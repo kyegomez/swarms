@@ -170,6 +170,13 @@ def is_base64_encoded(image_source: str) -> bool:
     return _mime_from_bytes(decoded) is not None
 
 
+def file_extension(source: str) -> str:
+    """Return the lowercase extension of a path or URL, ignoring any URL query."""
+    if source.startswith(("http://", "https://")):
+        source = urlparse(source).path
+    return Path(source).suffix.lower()
+
+
 def get_image_base64(image_source: str) -> str:
     """Return the image as a base64 data URI.
 
@@ -185,7 +192,7 @@ def get_image_base64(image_source: str) -> str:
         ValueError: If the URL is blocked or the base64 string is invalid.
     """
     # If already a data URI, return as-is
-    if image_source.startswith("data:image"):
+    if image_source.startswith("data:"):
         return image_source
 
     # Check if it's a raw base64 string (without data URI prefix)
@@ -204,7 +211,7 @@ def get_image_base64(image_source: str) -> str:
         with open(image_source, "rb") as file:
             image_data = file.read()
 
-    extension = Path(image_source).suffix.lower()
+    extension = file_extension(image_source)
     mime_type_mapping = {
         ".jpg": "image/jpeg",
         ".jpeg": "image/jpeg",
@@ -215,6 +222,7 @@ def get_image_base64(image_source: str) -> str:
         ".tiff": "image/tiff",
         ".tif": "image/tiff",
         ".svg": "image/svg+xml",
+        ".pdf": "application/pdf",
     }
     mime_type = (
         mime_type_mapping.get(extension)
