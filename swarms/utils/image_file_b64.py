@@ -178,7 +178,7 @@ def file_extension(source: str) -> str:
 
 
 def get_image_base64(image_source: str) -> str:
-    """Return the image as a base64 data URI.
+    """Return the image or PDF as a base64 data URI.
 
     Args:
         image_source (str): A file path, URL, data URI, or raw base64 string.
@@ -189,11 +189,24 @@ def get_image_base64(image_source: str) -> str:
     Raises:
         requests.HTTPError: If fetching the image from a URL fails.
         FileNotFoundError: If the local image file does not exist.
-        ValueError: If the URL is blocked or the base64 string is invalid.
+        ValueError: If the URL is blocked, the base64 string is invalid, or a data URI is neither an image nor a base64 PDF.
     """
-    # If already a data URI, return as-is
-    if image_source.startswith("data:"):
+    # If already an image data URI, return as-is
+    if image_source[:10].lower() == "data:image":
         return image_source
+
+    # A PDF data URI is rewritten so providers get the plain media type.
+    if image_source[:5].lower() == "data:":
+        header, _, payload = image_source.partition(",")
+        fields = header.lower().split(";")
+        if (
+            fields[0] == "data:application/pdf"
+            and fields[-1] == "base64"
+        ):
+            return f"data:application/pdf;base64,{payload}"
+        raise ValueError(
+            f"Unsupported data URI '{header}': only images and base64 PDFs are accepted."
+        )
 
     # Check if it's a raw base64 string (without data URI prefix)
     if is_base64_encoded(
