@@ -1182,8 +1182,10 @@ class AgentRearrange(SerializableMixin):
 
         Agents in the same step stream at once, their tokens interleaved.
         A sequential agent hands over when its model stream ends and finishes
-        post-processing, such as autosave, in the background. Answers are
-        still recorded in flow order.
+        post-processing, such as autosave, in the background, or after its
+        post when it has a channel. Answers are recorded in flow order, and a
+        post-processing error raises at that agent's next step or when the
+        stream ends.
 
         Args:
             task (str, optional): The task for the first step.
