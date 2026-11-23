@@ -64,6 +64,7 @@ from swarms.structs.comms_channel import (
     claim_agents,
 )
 from swarms.structs.conversation import Conversation
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.serialization import SerializableMixin
 from swarms.utils.finite_float import finite_float
 from swarms.utils.formatter import formatter
@@ -256,8 +257,8 @@ class GroupChat(SerializableMixin):
                 the winner writes a reply, at one extra call per turn.
 
         Raises:
-            ValueError: If fewer than two agents are provided, or if
-                recency_window is negative.
+            ValueError: If fewer than two agents are provided, two
+                agents share a name, or recency_window is negative.
         """
         self.name = name
         self.description = description
@@ -274,15 +275,17 @@ class GroupChat(SerializableMixin):
         if self.recency_window < 0:
             raise ValueError("recency_window must be 0 or more.")
 
+        # agents may be None, the documented error is ValueError not TypeError
+        if self.agents is None or len(self.agents) < 2:
+            raise ValueError("GroupChat requires at least 2 agents.")
+
+        check_duplicate_agent_names(self.agents)
+
         self.channel = channel
         claim_agents(self.agents, channel, self.name)
         self.conversation = Conversation(
             time_enabled=False, channel=channel
         )
-
-        # agents may be None, the documented error is ValueError not TypeError
-        if self.agents is None or len(self.agents) < 2:
-            raise ValueError("GroupChat requires at least 2 agents.")
 
         if self.auto_equip:
             self._ensure_respond_tool()
