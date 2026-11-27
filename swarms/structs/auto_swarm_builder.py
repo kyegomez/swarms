@@ -1,6 +1,7 @@
 import json
 import re
 import traceback
+from functools import partial
 from typing import Any, List, Optional, Type, get_args
 
 from dotenv import load_dotenv
@@ -14,10 +15,10 @@ from pydantic import (
 
 from swarms.structs.execution_utils import batched_run
 from swarms.structs.agent import Agent
-from swarms.structs.conversation import Conversation
 from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.multi_agent_exec import get_agents_info
 from swarms.structs.swarm_router import SwarmRouter, SwarmType
+from swarms.structs.usage_utils import add_usage
 from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
 from swarms.telemetry.otel import capture_init, trace_run
 
@@ -324,8 +325,7 @@ class AutoSwarmBuilder:
         self.max_agents = None
         self.max_json_repair_attempts = 1
         self.auto_execute = auto_execute
-        self.conversation = Conversation()
-        self._usage_sources = []
+        self._usage = empty_usage()
 
         self.reliability_check()
 
@@ -374,9 +374,9 @@ class AutoSwarmBuilder:
             system_prompt=self.system_prompt,
             response_format=config,
             max_tokens=self.max_tokens,
+            usage_hook=partial(add_usage, self._usage),
             **self.additional_llm_args,
         )
-        self._usage_sources.append(llm)
         return llm
 
     @property
@@ -388,18 +388,7 @@ class AutoSwarmBuilder:
         ``output_tokens``, ``cached_tokens``, ``reasoning_tokens``,
         ``total_tokens``.
         """
-        sources = {}
-        for source in self._usage_sources:
-            if isinstance(source, SwarmRouter):
-                for agent in source._usage_agents():
-                    sources.setdefault(id(agent), agent)
-            else:
-                sources.setdefault(id(source), source)
-        total = empty_usage()
-        for source in sources.values():
-            for key, value in source.usage.items():
-                total[key] += value
-        return total
+        return dict(self._usage)
 
     @staticmethod
     def _parse_llm_json(raw: Any) -> dict:
@@ -645,9 +634,11 @@ class AutoSwarmBuilder:
             agents=agents,
             output_type="dict",
         )
-        self._usage_sources.append(swarm_router)
 
-        output = swarm_router.run(task)
+        try:
+            output = swarm_router.run(task)
+        finally:
+            add_usage(self._usage, swarm_router)
 
         return {
             "name": config.name,
@@ -726,10 +717,13 @@ class AutoSwarmBuilder:
                 agents=agents,
                 output_type="dict",
             )
-            self._usage_sources.append(swarm_router)
+            spent_before = swarm_router.usage
 
             logger.info("Starting swarm router execution")
-            return swarm_router.run(task)
+            try:
+                return swarm_router.run(task)
+            finally:
+                add_usage(self._usage, swarm_router, spent_before)
         except Exception as e:
             logger.error(
                 f"Error in swarm router initialization/execution: {str(e)}",
