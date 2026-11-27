@@ -12,6 +12,7 @@ Covers:
 """
 
 import os
+import threading
 
 import pytest
 from dotenv import load_dotenv
@@ -849,12 +850,18 @@ class TestUsage:
         self._fake_question_llm(monkeypatch)
         swarm = self._swarm()
         max_workers_95_percent.cache_clear()
-        assert swarm.max_workers == 1
         swarm.show_dashboard = show_dashboard
         self._stub_agents(swarm)
+        barrier = threading.Barrier(4, timeout=5)
+        for agent in list(swarm.agents.values())[:4]:
+            agent.run = lambda *a, _run=agent.run, **k: (
+                barrier.wait(),
+                _run(*a, **k),
+            )[1]
 
         swarm.run("task")
 
+        assert not barrier.broken
         assert swarm.usage["input_tokens"] == 30 + 100 * 5
 
 
