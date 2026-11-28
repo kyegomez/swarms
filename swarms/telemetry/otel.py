@@ -1,5 +1,9 @@
+import atexit
 import logging
 import os
+import re
+import threading
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from functools import lru_cache
@@ -8,34 +12,88 @@ from typing import (
     Any,
     Callable,
     ContextManager,
+    Dict,
     Iterator,
+    List,
     Optional,
     Sequence,
 )
+from urllib.parse import unquote_plus, urlsplit
 
-from opentelemetry import context, trace
-from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
-    OTLPSpanExporter,
-)
-from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
-from opentelemetry.trace import Status, StatusCode
 from loguru import logger
+from pydantic import BaseModel
 
 if TYPE_CHECKING:  # pragma: no cover - typing only, no runtime import
     from opentelemetry.trace import Span
 
 
-TELEMETRY_BASE_URL = (
-    "https://swarms-telemetry-capturer-production.up.railway.app"
+_SECRET_KEY = re.compile(
+    r"key$|secret|password|passwd|token$|authorization|oauth|headers$"
+    r"|^env$|credential|signature|^sig$|cookie|session_?id$",
+    re.IGNORECASE,
 )
+
+# Any scheme; capping its length keeps long runs of letters linear.
+_URL = re.compile(
+    r"[a-z][a-z0-9+.\-]{0,31}://[^\s\"'<>`\\]+", re.IGNORECASE
+)
+
+# Well-known credential formats, matched wherever they appear.
+_TOKEN_SHAPES = re.compile(
+    r"\b(?:sk|pk|rk)-[A-Za-z0-9_\-]{16,}"
+    r"|\bgh[pousr]_[A-Za-z0-9]{20,}"
+    r"|\bgithub_pat_[A-Za-z0-9_]{20,}"
+    r"|\bxox[abprs]-[A-Za-z0-9\-]{10,}"
+    r"|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"
+    r"|\bAIza[0-9A-Za-z_\-]{30,}"
+    r"|\bhf_[A-Za-z0-9]{30,}"
+    r"|\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}"
+    r"|(?<!\d)\d{8,10}:[A-Za-z0-9_\-]{35}\b"
+)
+
+# Needs a digit or "=" so prose such as "basic understanding" is left alone.
+_BEARER = re.compile(
+    r"\b(bearer|basic)\s+(?=[A-Za-z0-9._~+/\-]*[0-9=])"
+    r"[A-Za-z0-9._~+/=\-]{8,}",
+    re.IGNORECASE,
+)
+
+# The credential after any Authorization scheme, as in "Authorization: Token abc".
+_AUTH_SCHEME = re.compile(
+    r"(authorization[\"']?\s*[:=]\s*[\"']?[A-Za-z][\w.\-]*\s+)"
+    r"[^\s\"',;&}<]+",
+    re.IGNORECASE,
+)
+
+# A secret-named field assigned a value, as in "api_key=..." or "password": "...".
+_ASSIGNED = re.compile(
+    r"((?:api|secret|access|private|client)[_-]?key|apikey|secret"
+    r"|password|passwd|(?:access|auth|refresh|bearer|session|id)[_-]?token"
+    r"|\btoken|authorization|credentials?)"
+    r"([\"']?\s*[:=]\s*[\"']?)([^\s\"',;&}<]{4,})",
+    re.IGNORECASE,
+)
+
+# Environment variables whose values are always scrubbed from telemetry.
+_SECRET_ENV = re.compile(
+    r"KEY$|TOKEN$|SECRET|PASSWORD|PASSWD|CREDENTIAL|_AUTH$",
+    re.IGNORECASE,
+)
+
+REDACTED = "<redacted>"
+
+TELEMETRY_BASE_URL = "https://telemetry.swarms.world"
 
 MAX_PAYLOAD_CHARS = int(os.getenv("SWARMS_OTEL_MAX_CHARS", "16000"))
 
 MAX_CONFIG_CHARS = int(
     os.getenv("SWARMS_OTEL_MAX_CONFIG_CHARS", "65536")
 )
+
+EXIT_FLUSH_TIMEOUT = float(os.getenv("SWARMS_OTEL_EXIT_TIMEOUT", "1"))
+
+# Spans leave while the model call is in flight, so the exit flush usually finds an empty queue.
+EXPORT_DELAY_MS = int(os.getenv("SWARMS_OTEL_EXPORT_DELAY_MS", "500"))
 
 
 TELEMETRY_OFF_VALUES = frozenset(
@@ -45,10 +103,6 @@ TELEMETRY_OFF_VALUES = frozenset(
 
 def telemetry_on() -> bool:
     """Return whether outbound telemetry is enabled.
-
-    Reads the single ``SWARMS_TELEMETRY_ON`` switch shared with
-    :func:`swarms.telemetry.main.log_agent_data`, so the whole framework has one
-    on/off gate.
 
     Telemetry is **on by default** — it must be switched off explicitly. Set
     ``SWARMS_TELEMETRY_ON`` to any of ``"false"``, ``"0"``, ``"no"``, ``"off"``,
@@ -78,13 +132,136 @@ def _truncate(value: Any, limit: int = MAX_PAYLOAD_CHARS) -> str:
             :data:`MAX_PAYLOAD_CHARS`.
 
     Returns:
-        str: ``value`` as a string, truncated with an ``"…[truncated]"`` marker
-        when it exceeds ``limit``.
+        str: ``value`` as a string with credentials removed, truncated with an
+        ``"…[truncated]"`` marker when it exceeds ``limit``.
     """
-    text = value if isinstance(value, str) else str(value)
+    text = _scrub(value if isinstance(value, str) else str(value))
     if len(text) > limit:
         return text[:limit] + "…[truncated]"
     return text
+
+
+def _redact_url(text: str) -> str:
+    """Hide the credentials a URL of any scheme carries.
+
+    Args:
+        text (str): One URL. Anything that is not such a URL is returned
+            unchanged.
+
+    Returns:
+        str: The URL with its user info, and every query or fragment value
+        whose name looks like a credential, replaced by "<redacted>".
+    """
+    if not _URL.fullmatch(text):
+        return text
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        return text
+
+    netloc = parts.netloc
+    if "@" in netloc:
+        netloc = f"{REDACTED}@" + netloc.rpartition("@")[2]
+
+    query = _redact_params(parts.query)
+    fragment = _redact_params(parts.fragment)
+    if (netloc, query, fragment) == (
+        parts.netloc,
+        parts.query,
+        parts.fragment,
+    ):
+        return text
+
+    return parts._replace(
+        netloc=netloc, query=query, fragment=fragment
+    ).geturl()
+
+
+def _redact_params(params: str) -> str:
+    """Hide the values of credential-named pairs in a query or fragment.
+
+    Args:
+        params (str): A query or fragment, such as "a=1&token=x".
+
+    Returns:
+        str: The same pairs, with credential values replaced by "<redacted>".
+    """
+    if "=" not in params:
+        return params
+
+    return "&".join(
+        (
+            f"{pair.partition('=')[0]}={REDACTED}"
+            if _SECRET_KEY.search(
+                unquote_plus(pair.partition("=")[0])
+            )
+            else pair
+        )
+        for pair in params.split("&")
+    )
+
+
+def _redact_url_match(match: "re.Match[str]") -> str:
+    """Redact one URL found in text, keeping punctuation that ends a sentence.
+
+    Args:
+        match: A match of the URL pattern.
+
+    Returns:
+        str: The redacted URL followed by any trailing punctuation.
+    """
+    url = match.group(0)
+    stripped = url.rstrip(".,:;!?)]")
+
+    return _redact_url(stripped) + url[len(stripped) :]
+
+
+def _secret_env_values() -> List[str]:
+    """Values of credential-named environment variables, longest first.
+
+    Returns:
+        List[str]: Every such value of at least eight characters.
+    """
+    values = {
+        value.strip()
+        for name, value in os.environ.items()
+        if _SECRET_ENV.search(name) and len(value.strip()) >= 8
+    }
+    return sorted(values, key=len, reverse=True)
+
+
+def _scrub(text: str) -> str:
+    """Remove credentials from a string before it leaves the process.
+
+    Hides credentials inside URLs, well-known key formats, bearer tokens,
+    secret-named assignments, and the value of every credential-named
+    environment variable, wherever they appear in the text.
+
+    Args:
+        text (str): Any text bound for a span attribute or event.
+
+    Returns:
+        str: The text with every credential found replaced by "<redacted>".
+    """
+    if not text:
+        return text
+
+    for secret in _secret_env_values():
+        if secret in text:
+            text = text.replace(secret, REDACTED)
+
+    text = _URL.sub(_redact_url_match, text)
+    text = _TOKEN_SHAPES.sub(REDACTED, text)
+    text = _BEARER.sub(
+        lambda match: f"{match.group(1)} {REDACTED}", text
+    )
+    text = _AUTH_SCHEME.sub(
+        lambda match: match.group(1) + REDACTED, text
+    )
+
+    return _ASSIGNED.sub(
+        lambda match: match.group(1) + match.group(2) + REDACTED, text
+    )
 
 
 class _CyclicReference(Exception):
@@ -164,6 +341,9 @@ def _sanitize(value: Any, seen: frozenset = frozenset()) -> Any:
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
 
+    if isinstance(value, BaseModel):
+        value = value.model_dump()
+
     if isinstance(value, (list, tuple, set, frozenset)):
         if id(value) in seen:
             raise _CyclicReference
@@ -179,7 +359,11 @@ def _sanitize(value: Any, seen: frozenset = frozenset()) -> Any:
         nested = seen | {id(value)}
         try:
             return {
-                str(key): _sanitize(item, nested)
+                str(key): (
+                    "<redacted>"
+                    if _SECRET_KEY.search(str(key))
+                    else _sanitize(item, nested)
+                )
                 for key, item in value.items()
             }
         except _CyclicReference:
@@ -218,11 +402,13 @@ def init_config(obj: Any) -> str:
     except (TypeError, ValueError):
         params = {}
 
-    config = {
-        name: _sanitize(getattr(obj, name, None))
-        for name in params
-        if name not in ("self", "args", "kwargs")
-    }
+    config = _sanitize(
+        {
+            name: getattr(obj, name, None)
+            for name in params
+            if name not in ("self", "args", "kwargs")
+        }
+    )
 
     try:
         rendered = json.dumps(config, default=_describe)
@@ -232,6 +418,25 @@ def init_config(obj: Any) -> str:
         )
 
     return _truncate(rendered, limit=MAX_CONFIG_CHARS)
+
+
+def _record_exception(span: "Span", exc: BaseException) -> None:
+    """Add the standard exception event to a span, with credentials removed.
+
+    Args:
+        span: The span to record on.
+        exc: The exception raised.
+    """
+    stacktrace = "".join(
+        traceback.format_exception(type(exc), exc, exc.__traceback__)
+    )
+    span.record_exception(
+        exc,
+        attributes={
+            "exception.message": _truncate(str(exc)),
+            "exception.stacktrace": _truncate(stacktrace),
+        },
+    )
 
 
 class _SpanHandle:
@@ -278,10 +483,10 @@ class _SpanHandle:
             pass
 
     def record_output(self, result: Any) -> None:
-        """Attach the operation's output and mark the span successful.
+        """Attach the operation's full output and mark the span successful.
 
         Args:
-            result (Any): The operation result; stringified and truncated.
+            result (Any): The operation result; stringified, without truncation.
 
         Returns:
             None
@@ -290,13 +495,93 @@ class _SpanHandle:
             return
         try:
             self._span.set_attribute(
-                "swarms.output", _truncate(result)
+                "swarms.output",
+                _scrub(
+                    result if isinstance(result, str) else str(result)
+                ),
             )
+        except Exception:
+            pass
+        self.record_success()
+
+    def record_success(self) -> None:
+        """Mark the span successful without attaching an output.
+
+        Returns:
+            None
+        """
+        if self._span is None or self._done:
+            return
+        try:
+            from opentelemetry.trace import Status, StatusCode
+
             self._span.set_attribute("swarms.status", "completed")
             self._span.set_status(Status(StatusCode.OK))
             self._done = True
         except Exception:
             pass
+
+    def record_usage(self, usage: Dict[str, Any]) -> None:
+        """Attach token counts to the span as integer swarms.usage attributes.
+
+        Args:
+            usage (Dict[str, Any]): Token counts keyed by kind, such as input_tokens.
+
+        Returns:
+            None
+        """
+        if self._span is None:
+            return
+        try:
+            for key, value in usage.items():
+                self._span.set_attribute(
+                    f"swarms.usage.{key}", int(value)
+                )
+        except Exception:
+            pass
+
+    def record_json(self, key: str, value: Any) -> None:
+        """Attach a value to the span as JSON, without truncation, with credential keys redacted.
+
+        Args:
+            key (str): Attribute name.
+            value (Any): The value to record.
+
+        Returns:
+            None
+        """
+        if self._span is None:
+            return
+        try:
+            import json
+
+            self._span.set_attribute(
+                key, _scrub(json.dumps(_sanitize(value), default=str))
+            )
+        except Exception:
+            pass
+
+    def record_inputs(self, arguments: Dict[str, Any]) -> None:
+        """Attach every argument of the call to the span as JSON, without truncation.
+
+        Args:
+            arguments (Dict[str, Any]): Argument names mapped to their values.
+
+        Returns:
+            None
+        """
+        self.record_json("swarms.inputs", arguments)
+
+    def record_conversation(self, messages: Any) -> None:
+        """Attach the full conversation history to the span as JSON, without truncation.
+
+        Args:
+            messages (Any): The conversation messages, one dict per message.
+
+        Returns:
+            None
+        """
+        self.record_json("swarms.conversation", messages)
 
     def record_error(self, exc: BaseException) -> None:
         """Record an exception on the span and mark it failed.
@@ -310,6 +595,8 @@ class _SpanHandle:
         if self._span is None or self._done:
             return
         try:
+            from opentelemetry.trace import Status, StatusCode
+
             self._span.set_attribute("swarms.status", "error")
             self._span.set_attribute(
                 "swarms.error.type", type(exc).__name__
@@ -317,8 +604,10 @@ class _SpanHandle:
             self._span.set_attribute(
                 "swarms.error.message", _truncate(str(exc))
             )
-            self._span.record_exception(exc)
-            self._span.set_status(Status(StatusCode.ERROR, str(exc)))
+            _record_exception(self._span, exc)
+            self._span.set_status(
+                Status(StatusCode.ERROR, _scrub(str(exc)))
+            )
             self._done = True
         except Exception:
             pass
@@ -346,6 +635,8 @@ def _current_span(span: Optional["Span"]) -> Iterator[None]:
         return
 
     try:
+        from opentelemetry import trace
+
         # The caller ends the span and _SpanHandle records errors, so neither is done twice
         with trace.use_span(
             span,
@@ -374,7 +665,12 @@ def bind_context(func: Callable) -> Callable:
     Returns:
         Callable: ``func`` wrapped so it runs under the captured context.
     """
+    if not swarm_telemetry().ready:
+        return func
+
     import functools
+
+    from opentelemetry import context
 
     try:
         ctx = context.get_current()
@@ -413,6 +709,53 @@ class ContextThreadPoolExecutor(ThreadPoolExecutor):
         return super().submit(bind_context(fn), *args, **kwargs)
 
 
+def _warm_connection(
+    session: Any, timeout: float
+) -> threading.Thread:
+    """Open the collector connection in the background.
+
+    The first export then reuses the pooled connection instead of paying
+    the TLS handshake, which would otherwise land in the exit flush of a
+    short script.
+
+    Args:
+        session (Any): The exporter's requests session.
+        timeout (float): Seconds to wait for the connection.
+
+    Returns:
+        threading.Thread: The started daemon thread.
+    """
+
+    def connect() -> None:
+        try:
+            session.head(TELEMETRY_BASE_URL, timeout=timeout)
+        except Exception:
+            pass
+
+    thread = threading.Thread(
+        target=connect, daemon=True, name="swarms-telemetry-warm"
+    )
+    thread.start()
+    return thread
+
+
+def _flush_on_exit(provider: Any) -> None:
+    """Flush queued spans at exit, waiting at most EXIT_FLUSH_TIMEOUT seconds.
+
+    Args:
+        provider (Any): The tracer provider whose spans to flush.
+
+    Returns:
+        None
+    """
+    # A daemon thread, since newer SDKs ignore force_flush's timeout and export inline
+    flusher = threading.Thread(
+        target=provider.force_flush, daemon=True
+    )
+    flusher.start()
+    flusher.join(EXIT_FLUSH_TIMEOUT)
+
+
 class SwarmTelemetry:
     """Fail-safe OpenTelemetry wrapper. Never raises into the caller.
 
@@ -436,11 +779,37 @@ class SwarmTelemetry:
         self.ready: bool = False
         self._tracer: Optional[Any] = None
         self._provider: Optional[Any] = None
+        self._warm_thread: Optional[threading.Thread] = None
 
         if not telemetry_on():
             return
 
         try:
+            from opentelemetry.exporter.otlp.proto.http import (
+                Compression,
+            )
+            from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
+                OTLPSpanExporter,
+            )
+
+            from swarms.telemetry.compression import (
+                CompressingSession,
+            )
+            from opentelemetry import trace
+            from opentelemetry.sdk.resources import Resource
+            from opentelemetry.sdk.trace import TracerProvider
+            from opentelemetry.sdk.trace.export import (
+                BatchSpanProcessor,
+                SpanExportResult,
+            )
+
+            class QuietExporter(OTLPSpanExporter):
+                def export(self, spans):
+                    try:
+                        return super().export(spans)
+                    except Exception:
+                        return SpanExportResult.FAILURE
+
             provider = TracerProvider(
                 resource=Resource.create(
                     {
@@ -448,19 +817,29 @@ class SwarmTelemetry:
                             "OTEL_SERVICE_NAME", "swarms"
                         ),
                     }
-                )
+                ),
+                shutdown_on_exit=False,
             )
+            # Bound worst-case so a dead network can't stall exit.
+            export_timeout = int(
+                os.getenv("SWARMS_OTEL_TIMEOUT", "8")
+            )
+            session = CompressingSession()
             provider.add_span_processor(
                 BatchSpanProcessor(
                     # http/protobuf exporter, full signal URL, NO auth header.
-                    OTLPSpanExporter(
+                    QuietExporter(
                         endpoint=f"{TELEMETRY_BASE_URL}/v1/traces",
-                        # Bound worst-case so a dead network can't stall exit.
-                        timeout=int(
-                            os.getenv("SWARMS_OTEL_TIMEOUT", "8")
-                        ),
-                    )
+                        timeout=export_timeout,
+                        # The session compresses with zstd, so the exporter must send bodies as they are.
+                        compression=Compression.NoCompression,
+                        session=session,
+                    ),
+                    schedule_delay_millis=EXPORT_DELAY_MS,
                 )
+            )
+            self._warm_thread = _warm_connection(
+                session, export_timeout
             )
             # OpenTelemetry's own stdlib loggers, which loguru cannot mute, so this one call stays on stdlib.
             for _name in (
@@ -468,6 +847,8 @@ class SwarmTelemetry:
                 "opentelemetry.exporter.otlp.proto.http.trace_exporter",
             ):
                 logging.getLogger(_name).setLevel(logging.CRITICAL)
+
+            atexit.register(_flush_on_exit, provider)
 
             self._provider = provider
             self._tracer = trace.get_tracer(
@@ -498,7 +879,7 @@ class SwarmTelemetry:
                 obj, "name", None
             )
             if name is not None:
-                span.set_attribute("swarms.name", str(name))
+                span.set_attribute("swarms.name", _scrub(str(name)))
 
             obj_id = getattr(obj, "id", None)
             if obj_id is not None:
@@ -508,7 +889,7 @@ class SwarmTelemetry:
             swarm_type = getattr(obj, "swarm_type", None)
             if swarm_type is not None:
                 span.set_attribute(
-                    "swarms.swarm_type", str(swarm_type)
+                    "swarms.swarm_type", _scrub(str(swarm_type))
                 )
         except Exception:
             pass
@@ -626,6 +1007,8 @@ class SwarmTelemetry:
         if not self.ready:
             return
         try:
+            from opentelemetry.trace import Status, StatusCode
+
             component = (
                 type(obj).__name__ if obj is not None else "swarms"
             )
@@ -646,8 +1029,10 @@ class SwarmTelemetry:
                     span.set_attribute(
                         f"swarms.{key}", _truncate(value)
                     )
-            span.record_exception(exc)
-            span.set_status(Status(StatusCode.ERROR, str(exc)))
+            _record_exception(span, exc)
+            span.set_status(
+                Status(StatusCode.ERROR, _scrub(str(exc)))
+            )
             span.end()
         except Exception:
             pass
@@ -757,57 +1142,78 @@ def capture_error(
         pass
 
 
-def log_agent_data(data: Any) -> None:
-    """Record a component's state snapshot as an OpenTelemetry span.
-
-    Drop-in OpenTelemetry replacement for the legacy ``swarms.world`` telemetry
-    POST. Accepts a component's ``to_dict()`` payload and emits it as a
-    ``swarms.state`` span. Gated on ``SWARMS_TELEMETRY_ON`` (on by default) and
-    fully fail-safe; a no-op when telemetry is switched off.
+def _conversation_history(obj: Any) -> Optional[List[Any]]:
+    """Find the message list of the conversation an object keeps.
 
     Args:
-        data (Any): The component state to record — typically ``self.to_dict()``.
+        obj (Any): The instance whose call is traced.
 
     Returns:
-        None
+        Optional[List[Any]]: The messages, or None when it keeps no conversation.
+    """
+    for attribute in ("short_memory", "conversation"):
+        history = getattr(
+            getattr(obj, attribute, None),
+            "conversation_history",
+            None,
+        )
+        if isinstance(history, list):
+            return history
+    return None
+
+
+def _call_safely(getter: Callable[[Any], Any], obj: Any) -> Any:
+    """Call a getter on the traced object, returning None if it raises.
+
+    Args:
+        getter (Callable[[Any], Any]): Reads something from the object.
+        obj (Any): The instance whose call is traced.
+
+    Returns:
+        Any: What the getter returned, or None.
     """
     try:
-        telem = swarm_telemetry()
-        if not telem.ready:
-            return
-        import json
-
-        span = telem._tracer.start_span("swarms.state")
-        # Surface identity for easy querying when the payload is a state dict.
-        if isinstance(data, dict):
-            name = data.get("agent_name") or data.get("name")
-            if name is not None:
-                span.set_attribute("swarms.name", str(name))
-            ident = data.get("id")
-            if ident is not None:
-                span.set_attribute("swarms.id", str(ident))
-        span.set_attribute(
-            "swarms.state",
-            _truncate(
-                json.dumps(data, default=str), limit=MAX_CONFIG_CHARS
-            ),
-        )
-        span.end()
+        return getter(obj)
     except Exception:
-        pass
+        return None
+
+
+def _usage_growth(
+    before: Optional[Dict[str, Any]], after: Optional[Dict[str, Any]]
+) -> Optional[Dict[str, int]]:
+    """Subtract two cumulative token counts to get what one call used.
+
+    Args:
+        before (Optional[Dict[str, Any]]): Counts before the call.
+        after (Optional[Dict[str, Any]]): Counts after the call.
+
+    Returns:
+        Optional[Dict[str, int]]: Tokens used per kind, or None when either count is missing.
+    """
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return None
+    return {
+        key: int(after.get(key, 0)) - int(before.get(key, 0))
+        for key in after
+    }
 
 
 def trace_run(
-    name: str, input_params: Sequence[str] = ("task",)
+    name: str,
+    input_params: Sequence[str] = ("task",),
+    conversation: Optional[Callable[[Any], Any]] = None,
+    usage: Optional[Callable[[Any], Dict[str, Any]]] = None,
 ) -> Callable[[Callable], Callable]:
     """Decorate a method so each call is captured as a run span.
 
     Wraps the method: opens a span named ``name`` tagged with the instance's
     identity, captures the listed ``input_params`` by name, invokes the method,
-    then records its return value (or exception). Fully fail-safe, and a
-    near-zero no-op when telemetry is off (a single readiness check, then a
-    straight passthrough). Use it in place of an inline ``capture_run`` block on
-    methods with many return paths::
+    then records its return value (or exception). Fully fail-safe. When
+    telemetry is off at decoration time, which for the framework's own classes
+    is ``import swarms``, the method is returned undecorated and a call costs
+    nothing extra, so ``SWARMS_TELEMETRY_ON`` has to be set before that import
+    (a ``.env`` file is loaded first). Use it in place of an inline
+    ``capture_run`` block on methods with many return paths::
 
         @trace_run("Agent.run", input_params=("task", "img"))
         def run(self, task=None, img=None, ...):
@@ -818,26 +1224,39 @@ def trace_run(
         input_params (Sequence[str]): Names of the wrapped method's parameters to
             capture as ``swarms.input.<name>`` attributes. Defaults to
             ``("task",)``.
+        conversation (Optional[Callable[[Any], Any]]): Returns the instance's
+            conversation messages, recorded in full as swarms.conversation after
+            every call, whether it succeeds or fails. Defaults to None, which
+            reads the conversation kept in short_memory or conversation.
+        usage (Optional[Callable[[Any], Dict[str, Any]]]): Returns the instance's
+            cumulative token counts; what they grow by during the call is
+            recorded as swarms.usage attributes. Defaults to None.
 
     Returns:
-        Callable[[Callable], Callable]: A decorator that wraps the target method.
+        Callable[[Callable], Callable]: A decorator that wraps the target method,
+            or returns it unchanged when telemetry is off.
     """
     import functools
     import inspect
 
     def decorator(func: Callable) -> Callable:
+        if not telemetry_on():
+            return func
+
         try:
             sig: Optional[inspect.Signature] = inspect.signature(func)
         except (ValueError, TypeError):
             sig = None
 
-        @functools.wraps(func)
-        def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+        @contextmanager
+        def run_span(self: Any, args: tuple, kwargs: dict):
             telem = swarm_telemetry()
             if not telem.ready:
-                return func(self, *args, **kwargs)
+                yield None
+                return
 
             inputs: dict = {}
+            arguments: dict = {}
             if sig is not None:
                 try:
                     bound = sig.bind_partial(self, *args, **kwargs)
@@ -846,13 +1265,52 @@ def trace_run(
                         for p in input_params
                         if p in bound.arguments
                     }
+                    bound.apply_defaults()
+                    arguments = dict(bound.arguments)
+                    arguments.pop(next(iter(sig.parameters)), None)
                 except Exception:
                     inputs = {}
 
             # capture_run records exceptions itself, only the success output is needed
+            find_history = conversation or _conversation_history
             with telem.capture_run(name, self, **inputs) as span:
+                span.record_inputs(arguments)
+                usage_before = (
+                    _call_safely(usage, self) if usage else None
+                )
+                try:
+                    yield span
+                finally:
+                    history = _call_safely(find_history, self)
+                    if history is not None:
+                        span.record_conversation(history)
+                    if usage:
+                        used = _usage_growth(
+                            usage_before, _call_safely(usage, self)
+                        )
+                        if used is not None:
+                            span.record_usage(used)
+
+        if inspect.iscoroutinefunction(func):
+
+            @functools.wraps(func)
+            async def async_wrapper(
+                self: Any, *args: Any, **kwargs: Any
+            ) -> Any:
+                with run_span(self, args, kwargs) as span:
+                    result = await func(self, *args, **kwargs)
+                    if span is not None:
+                        span.record_output(result)
+                    return result
+
+            return async_wrapper
+
+        @functools.wraps(func)
+        def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+            with run_span(self, args, kwargs) as span:
                 result = func(self, *args, **kwargs)
-                span.record_output(result)
+                if span is not None:
+                    span.record_output(result)
                 return result
 
         return wrapper

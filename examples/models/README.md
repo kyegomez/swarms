@@ -23,7 +23,6 @@ Set the matching API key as an environment variable before running any example (
 
 ### DeepSeek
 - [deepseek_r1.py](deepseek/deepseek_r1.py) — DeepSeek R1 (native API)
-- [fast_r1_groq.py](deepseek/fast_r1_groq.py) — DeepSeek R1 served via Groq
 - [groq_deepseek_agent.py](deepseek/groq_deepseek_agent.py) — DeepSeek on Groq agent
 
 ### GPT-OSS
@@ -38,7 +37,6 @@ Set the matching API key as an environment variable before running any example (
 - [swarms_api_mixture_of_agents.py](gpt_astra/swarms_api_mixture_of_agents.py) — MixtureOfAgents of gpt-6-astra agents through the Swarms API (`/v1/swarm/completions`)
 
 ### Llama 4
-- [llama_4.py](llama4/llama_4.py) — Llama 4 agent
 - [litellm_example.py](llama4/litellm_example.py) — Llama 4 via LiteLLM
 - [simple_agent.py](llama4/simple_agent.py) — Simple Llama 4 agent
 
@@ -54,7 +52,6 @@ Set the matching API key as an environment variable before running any example (
 ### OpenAI
 - [gpt_5_example.py](openai/gpt_5_example.py) — GPT-5 integration
 - [5.4_openai.py](openai/5.4_openai.py) — GPT-5.4 via Swarms client
-- [4o_mini_demo.py](openai/4o_mini_demo.py) — GPT-4o mini demo
 - [concurrent_gpt5.py](openai/concurrent_gpt5.py) — Concurrent GPT-5 processing
 - [example_o3.py](openai/example_o3.py) — o3 reasoning example
 - [o3_agent.py](openai/o3_agent.py) — o3 reasoning agent
@@ -63,6 +60,7 @@ Set the matching API key as an environment variable before running any example (
 
 ### OpenRouter
 - [glm_or.py](openrouter/glm_or.py) — GLM via OpenRouter
+- [glm_flash_or.py](openrouter/glm_flash_or.py) — GLM 5.3 Flash via OpenRouter
 - [hy3_or.py](openrouter/hy3_or.py) — Hunyuan 3 via OpenRouter
 
 ### Qwen

@@ -1,3 +1,4 @@
+import asyncio
 import threading
 import time
 from typing import List, Optional
@@ -313,6 +314,15 @@ def test_invalid_output_type_raises_at_init():
         )
 
 
+def test_invalid_flow_raises_at_init():
+    """A stray arrow fails at construction; a trailing comma is fine."""
+    agents = [_make_agent("A"), _make_agent("B")]
+    for flow in ("A -> B ->", "-> A"):
+        with pytest.raises(ValueError, match="empty step"):
+            AgentRearrange(agents=agents, flow=flow)
+    AgentRearrange(agents=agents, flow="A -> B, ")
+
+
 def test_set_custom_flow_validates_immediately():
     """set_custom_flow should reject an invalid flow at the call site,
     and leave the previous flow intact on failure."""
@@ -456,6 +466,31 @@ def test_run_basic():
 
     result = agent_rearrange.run("Calculate 5+5")
     assert result is not None
+
+
+def test_saved_conversation_does_not_leak_into_later_runs(
+    monkeypatch, tmp_path
+):
+    """A saved transcript must not seed the next run or a new pipeline."""
+    monkeypatch.chdir(tmp_path)
+    pipeline = _make_pipeline("A", "B")
+    pipeline.output_type = "dict"
+
+    pipeline.run("first task")
+    pipeline.conversation.save_as_json()
+
+    second = pipeline.run("second task")
+    fresh = _make_pipeline("A", "B")
+    fresh.output_type = "dict"
+    third = fresh.run("third task")
+
+    for messages, task in (
+        (second, "second task"),
+        (third, "third task"),
+    ):
+        contents = " ".join(str(m["content"]) for m in messages)
+        assert task in contents
+        assert "first task" not in contents
 
 
 def test_run_with_different_output_types():
@@ -621,6 +656,29 @@ def test_agent_error_raises():
         r.run("test")
 
 
+def test_agent_error_in_a_parallel_step_raises():
+    """A comma step must raise like a sequential one, not pass the error on."""
+    agents = create_sample_agents()
+    r = _make_rearrange(
+        agents, "ResearchAgent, WriterAgent -> ReviewerAgent"
+    )
+    reviewed = []
+
+    def bad_run(*args, **kwargs):
+        raise TypeError("unexpected error in agent")
+
+    by_name = {agent.agent_name: agent for agent in r.agents}
+    by_name["ResearchAgent"].run = lambda *a, **k: "research"
+    by_name["WriterAgent"].run = bad_run
+    by_name["ReviewerAgent"].run = lambda *a, **k: (
+        reviewed.append("ran") or "review"
+    )
+
+    with pytest.raises(TypeError, match="unexpected error in agent"):
+        r.run("test")
+    assert reviewed == []
+
+
 def test_callable_propagates():
     """__call__ must raise, not return the exception object."""
     agents = create_sample_agents()
@@ -697,7 +755,7 @@ def create_repeated_flow_agents():
             agent_name="Writer",
             agent_description="Expert in writing content",
             system_prompt="You are a writer. Write one concise sentence.",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             max_loops=1,
             verbose=False,
         ),
@@ -705,7 +763,7 @@ def create_repeated_flow_agents():
             agent_name="Reviewer",
             agent_description="Expert in reviewing content",
             system_prompt="You are a reviewer. Give one critique.",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             max_loops=1,
             verbose=False,
         ),
@@ -1037,13 +1095,15 @@ class TestBatchRunConcurrency:
         pipeline = _make_pipeline("AgentA", "AgentB")
         tasks = [f"t{i}" for i in range(6)]
 
-        with patch(
+        with patch("os.cpu_count", return_value=1), patch(
             "swarms.structs.agent_rearrange.ContextThreadPoolExecutor",
             wraps=ContextThreadPoolExecutor,
         ) as mock_tpe:
             pipeline.batch_run(tasks=tasks, batch_size=2)
             # 6 tasks / batch_size=2 -> 3 batches -> 3 executor instances
             assert mock_tpe.call_count == 3
+            # batch_size, not the CPU count, sizes each batch's pool.
+            assert mock_tpe.call_args.kwargs == {"max_workers": 2}
 
 
 # ============================================================================
@@ -1243,7 +1303,7 @@ def _scripted_agent(name, seen):
     """
     agent = Agent(
         agent_name=name,
-        model_name="gpt-4o-mini",
+        model_name="gpt-5.4-mini",
         max_loops=1,
         persistent_memory=False,
         print_on=False,
@@ -1605,3 +1665,129 @@ def test_concurrent_step_records_answers_not_transcripts():
     }
     assert recorded["B"] == "B-answer"
     assert recorded["C"] == "C-answer"
+
+
+class _RecordingSwarm:
+    """A swarm stand-in that records each task it is given."""
+
+    def __init__(self, name):
+        self.name = name
+        self.tasks = []
+
+    def run(self, task, img=None):
+        self.tasks.append(task)
+        return f"{self.name}-answer"
+
+
+def test_nested_swarm_runs_as_a_sequential_step():
+    """A swarm in the flow reads the conversation so far and records its answer."""
+    agents, calls = _recording_agents(["A", "B"])
+    swarm = _RecordingSwarm("Team")
+    rearrange = AgentRearrange(
+        agents=[agents[0], swarm, agents[1]],
+        flow="A -> Team -> B",
+        max_loops=1,
+    )
+    rearrange.run("plan the launch")
+
+    assert len(swarm.tasks) == 1
+    assert "plan the launch" in swarm.tasks[0]
+    assert "A: A-answer" in swarm.tasks[0]
+    recorded = {
+        m["role"]: m["content"]
+        for m in rearrange.conversation.conversation_history
+    }
+    assert recorded["Team"] == "Team-answer"
+    assert calls[-1]["task"] == "Team: Team-answer"
+    assert rearrange.agents[1].swarm is swarm
+
+
+def test_nested_swarm_runs_in_a_parallel_step():
+    """A swarm can share a parallel step with an agent."""
+    agents, _ = _recording_agents(["A", "B"])
+    swarm = _RecordingSwarm("Team")
+    rearrange = AgentRearrange(
+        agents=agents + [swarm], flow="A -> Team, B", max_loops=1
+    )
+    rearrange.run("go")
+
+    assert "A: A-answer" in swarm.tasks[0]
+    recorded = {
+        m["role"]: m["content"]
+        for m in rearrange.conversation.conversation_history
+    }
+    assert recorded["Team"] == "Team-answer"
+    assert recorded["B"] == "B-answer"
+
+
+def test_nested_swarm_can_repeat_in_the_flow():
+    """A swarm can run in more than one step and sees its earlier answer."""
+    agents, _ = _recording_agents(["A"])
+    swarm = _RecordingSwarm("Team")
+    rearrange = AgentRearrange(
+        agents=[swarm] + agents, flow="Team -> A -> Team", max_loops=1
+    )
+    rearrange.run("go")
+
+    assert len(swarm.tasks) == 2
+    assert "Team: Team-answer" in swarm.tasks[1]
+    assert "A: A-answer" in swarm.tasks[1]
+
+
+def test_nested_swarm_streams_its_output_as_one_chunk():
+    """Streaming a flow yields a swarm's whole output at once."""
+    rearrange = AgentRearrange(
+        agents=[_RecordingSwarm("Team")], flow="Team", max_loops=1
+    )
+
+    assert list(rearrange.run_stream("go")) == [
+        ("Team", "Team-answer")
+    ]
+
+
+def test_nested_swarm_without_a_name_is_rejected():
+    """A swarm needs a name for the flow to reference it."""
+    with pytest.raises(ValueError, match="needs a name"):
+        AgentRearrange(agents=[_RecordingSwarm("")], flow="x")
+
+
+def test_two_different_members_with_one_name_are_rejected():
+    """Two members sharing a name raise; one member listed twice is fine."""
+    writer, team = _make_agent("Writer"), _RecordingSwarm("Team")
+    with pytest.raises(ValueError, match="'Writer'"):
+        AgentRearrange(
+            agents=[writer, _make_agent("Writer")],
+            flow="Writer -> Writer",
+            channel=MagicMock(),
+        )
+    assert writer.channel is not None
+    AgentRearrange(
+        agents=[writer, writer, team, team], flow="Writer -> Team"
+    )
+
+
+class _HangingStreamer:
+    def __init__(self, name):
+        self.agent_name = name
+        self.cancelled = threading.Event()
+
+    async def arun_stream(self, task=None, messages=None, **kwargs):
+        yield f"{self.agent_name}-token"
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            self.cancelled.set()
+            raise
+
+
+def test_closing_run_stream_cancels_the_agent_still_streaming():
+    """A consumer that stops reading stops the agent it no longer reads."""
+    first, second = _HangingStreamer("A"), _HangingStreamer("B")
+    stream = AgentRearrange(
+        agents=[first, second], flow="A -> B"
+    ).run_stream("go")
+
+    next(stream)
+    stream.close()
+
+    assert first.cancelled.wait(5)
