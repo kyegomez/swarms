@@ -455,7 +455,7 @@ class HeavySwarm(SerializableMixin):
                                 update_stage("summarizing")
                                 final_result = (
                                     self._synthesize_results(
-                                        original_task=loop_task,
+                                        original_task=task,
                                         questions=questions,
                                         agent_results=agent_results,
                                     )
@@ -466,7 +466,7 @@ class HeavySwarm(SerializableMixin):
                             self.dashboard.show_synthesis_complete()
                         else:
                             final_result = self._synthesize_results(
-                                original_task=loop_task,
+                                original_task=task,
                                 questions=questions,
                                 agent_results=agent_results,
                             )
@@ -1335,7 +1335,7 @@ class HeavySwarm(SerializableMixin):
 
         # Create the prompt for question generation
         if self.variant == "heavy":
-            prompt = f"""
+            prompt = """
         System: Grok task decomposer. Generate 15 non-overlapping domain-specific questions via function tool.
 
         Specialists:
@@ -1361,13 +1361,11 @@ class HeavySwarm(SerializableMixin):
         - Ambiguity notes only in "thinking" field (≤60 words)
         - Each question must leverage the specialist's unique domain expertise
 
-        Task: {task}
-
         Use generate_grok_heavy_questions function only.
         """
             active_schema = grok_heavy_schema
         elif self.variant == "medium":
-            prompt = f"""
+            prompt = """
         System: Grok task decomposer. Generate 3 non-overlapping domain-specific questions via function tool.
 
         Specialists:
@@ -1381,13 +1379,11 @@ class HeavySwarm(SerializableMixin):
         - Ambiguity notes only in "thinking" field (≤60 words)
         - Each question must leverage the specialist's unique domain expertise
 
-        Task: {task}
-
         Use generate_grok_questions function only.
         """
             active_schema = grok_schema
         else:
-            prompt = f"""
+            prompt = """
         System: Technical task analyzer. Generate 4 non-overlapping analytical questions via function tool.
 
         Roles:
@@ -1401,8 +1397,6 @@ class HeavySwarm(SerializableMixin):
         - No duplication across roles. No meta text in questions
         - Ambiguity notes only in "thinking" field (≤40 words)
         - Focus on systematic methodology and quantitative analysis
-
-        Task: {task}
 
         Use generate_specialized_questions function only.
         """
