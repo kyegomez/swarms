@@ -4,6 +4,7 @@ import json
 import os
 import threading
 import time
+import uuid
 from contextlib import nullcontext
 from functools import cached_property, lru_cache
 from typing import (
@@ -95,7 +96,7 @@ from swarms.utils.index import (
 )
 from swarms.utils import llm_backend
 from swarms.utils.litellm_tokenizer import count_tokens
-from swarms.utils.litellm_wrapper import empty_usage
+from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager
 from swarms.utils.workspace_utils import get_workspace_dir
@@ -155,6 +156,13 @@ def _threadsafe_callback(
     return call
 
 
+class _StreamClosed(BaseException):
+    """Stops a run_stream run once its reader has closed the stream.
+
+    A BaseException, so the run's error handling and fallback models let it pass.
+    """
+
+
 class Agent:
     """
     Agent is the backbone to connect LLMs with tools and long term memory. Agent also provides the ability to
@@ -179,6 +187,7 @@ class Agent:
         saved_state_path (str): The path to the saved state
         autosave (bool): Autosave the state
         context_length (Optional[int]): The model's input window in tokens. Defaults to 128000. None looks it up from the model.
+        context_compression (Optional[bool]): Summarise the history once it reaches 90 percent of context_length. Defaults to None, which turns it on only when max_loops is "auto".
         transforms (Optional[Union[TransformConfig, dict]]): Message transformation configuration for handling context limits
         user_name (str): The user name
         long_term_memory (BaseVectorDatabase): The long term memory
@@ -426,7 +435,7 @@ class Agent:
         marketplace_prompt_id: Optional[str] = None,
         skills_dir: Optional[str] = None,
         selected_tools: Optional[Union[str, List[str]]] = "all",
-        context_compression: bool = True,
+        context_compression: Optional[bool] = None,
         persistent_memory: bool = False,
         messages: Optional[List[Dict[str, Any]]] = None,
         description: Optional[str] = None,
@@ -597,14 +606,7 @@ class Agent:
         # Prior turns, seeded into short_memory and re-sent as context on every run.
         self.messages = messages
 
-        # Applies to auto and integer max_loops alike
         self.context_compression = context_compression
-        if self.context_compression:
-            self._context_compressor = ContextCompressor(
-                threshold=0.9
-            )
-        else:
-            self._context_compressor = None
 
         # Initialize autonomous loop tracking structures
         self.autonomous_subtasks = []  # List of subtasks from plan
@@ -655,6 +657,15 @@ class Agent:
         self._autonomous_loop: Optional[AutonomousAgentLoop] = None
 
         self.setup_config()
+
+        # Resolved after setup_config, which can switch max_loops to "auto"
+        if self.context_compression is None:
+            self.context_compression = self.max_loops == "auto"
+        self._context_compressor = (
+            ContextCompressor(threshold=0.9)
+            if self.context_compression
+            else None
+        )
 
         if self.safety_prompt_on is True:
             self.system_prompt += f"\n\n{SAFETY_PROMPT}"
@@ -1241,6 +1252,10 @@ class Agent:
                                 self.short_memory.to_messages(
                                     self.agent_name,
                                     request_start,
+                                    # Only this run's rows, so an earlier run's task never takes the images.
+                                    task_turn=request_start
+                                    == history_start
+                                    and isinstance(self.llm, LiteLLM),
                                 )
                             )
 
@@ -1826,6 +1841,10 @@ Subtask Breakdown:
                                 self.short_memory.to_messages(
                                     self.agent_name,
                                     request_start,
+                                    # Only this run's rows, so an earlier run's task never takes the images.
+                                    task_turn=request_start
+                                    == history_start
+                                    and isinstance(self.llm, LiteLLM),
                                 )
                             )
 
@@ -2255,13 +2274,19 @@ Subtask Breakdown:
                 )
 
             backup_path = full_path + ".backup"
-            temp_path = full_path + ".temp"
+            temp_path = f"{full_path}.{uuid.uuid4().hex}.temp"
 
             # Ensure directory exists
             os.makedirs(os.path.dirname(full_path), exist_ok=True)
 
-            # First save to temporary file using SafeStateManager
-            SafeStateManager.save_state(self, temp_path)
+            # A Conversation is not a safe type, so save its messages as a list.
+            state = SafeLoaderUtils.create_state_dict(self)
+            state["short_memory"] = (
+                self.short_memory.conversation_history
+            )
+
+            with open(temp_path, "w") as f:
+                json.dump(state, f, indent=4, default=str)
 
             # If current file exists, create backup
             if os.path.exists(full_path):
@@ -2378,10 +2403,16 @@ Subtask Breakdown:
             )
 
             # Load state using SafeStateManager
-            SafeStateManager.load_state(self, resolved_path)
+            state = SafeStateManager.load_state(self, resolved_path)
 
             # Reinitialize any necessary runtime components
             self._reinitialize_after_load()
+
+            # Files saved before the history was written have none to restore.
+            history = state.get("short_memory")
+            if history is not None:
+                self.short_memory.clear()
+                self.short_memory.batch_add(history)
 
             if self.verbose:
                 self._log_state_info(resolved_path, saved=False)
@@ -2583,35 +2614,6 @@ Subtask Breakdown:
         logger.info(f"Removing tools: {[t.__name__ for t in tools]}")
         for tool in tools:
             self.tools.remove(tool)
-
-    def stream_response(
-        self, response: str, delay: float = 0.001
-    ) -> None:
-        """
-        Streams the response token by token.
-
-        Args:
-            response (str): The response text to be streamed.
-            delay (float, optional): Delay in seconds between printing each token. Default is 0.1 seconds.
-
-        Raises:
-            ValueError: If the response is not provided.
-            Exception: For any errors encountered during the streaming process.
-
-        Example:
-            response = "This is a sample response from the API."
-            stream_response(response)
-        """
-        # Check for required inputs
-        if not response:
-            raise ValueError("Response is required.")
-
-        try:
-            # Stream and print the response token by token
-            for token in response.split():
-                time.sleep(delay)
-        except Exception:
-            pass
 
     def _serialize_callable(
         self, attr_value: Callable
@@ -3237,6 +3239,8 @@ Subtask Breakdown:
         Tool-call results are fed back into the loop automatically (same as a normal
         run); the tokens from each subsequent LLM turn are also streamed through.
 
+        Closing the generator early stops the run at its next token.
+
         Args:
             task: The prompt / task string.
             img:  Optional image path or base64 string for vision models.
@@ -3255,8 +3259,11 @@ Subtask Breakdown:
         token_queue: queue.Queue = queue.Queue()
         _DONE = object()
         _exc: list = [None]
+        closed = threading.Event()
 
         def _on_token(token):
+            if closed.is_set():
+                raise _StreamClosed
             if isinstance(token, str) and token:
                 token_queue.put(token)
             elif isinstance(token, dict):
@@ -3265,6 +3272,7 @@ Subtask Breakdown:
                     token_queue.put(t)
 
         original_streaming_on = self.streaming_on
+        original_llm_stream = getattr(self.llm, "stream", None)
         self.streaming_on = True
 
         def _run_thread():
@@ -3275,6 +3283,10 @@ Subtask Breakdown:
                     streaming_callback=_on_token,
                     **kwargs,
                 )
+            except _StreamClosed:
+                # Cut off mid-response, the model call left llm.stream on.
+                if original_llm_stream is not None:
+                    self.llm.stream = original_llm_stream
             except Exception as exc:
                 _exc[0] = exc
             finally:
@@ -3284,13 +3296,16 @@ Subtask Breakdown:
         thread = threading.Thread(target=_run_thread, daemon=True)
         thread.start()
 
-        while True:
-            item = token_queue.get()
-            if item is _DONE:
-                break
-            yield item
-
-        thread.join()
+        try:
+            while True:
+                item = token_queue.get()
+                if item is _DONE:
+                    break
+                yield item
+        finally:
+            # Bounded, so a run that sends no further token cannot hang the reader.
+            closed.set()
+            thread.join(timeout=0.5)
 
         if _exc[0] is not None:
             raise _exc[0]
@@ -3388,29 +3403,6 @@ Subtask Breakdown:
             self.run(task=task, img=img, *args, **kwargs)
             for task, img in zip(tasks, imgs)
         ]
-
-    def showcase_config(self):
-
-        # Convert all values in config_dict to concise string representations
-        config_dict = self.to_dict()
-        for key, value in config_dict.items():
-            if isinstance(value, list):
-                # Format list as a comma-separated string
-                config_dict[key] = ", ".join(
-                    str(item) for item in value
-                )
-            elif isinstance(value, dict):
-                # Format dict as key-value pairs in a single string
-                config_dict[key] = ", ".join(
-                    f"{k}: {v}" for k, v in value.items()
-                )
-            else:
-                # Ensure any non-iterable value is a string
-                config_dict[key] = str(value)
-
-        return formatter.print_table(
-            f"Agent: {self.agent_name} Configuration", config_dict
-        )
 
     def talk_to(
         self, agent: Any, task: str, img: str = None, *args, **kwargs
