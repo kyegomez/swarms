@@ -1,5 +1,5 @@
 import datetime
-from typing import List
+from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -113,7 +113,8 @@ browser_and_terminal_tool_two = """
 
 
 # Function to parse tools and get their documentation
-def parse_tools(tools: List[BaseTool] = []):
+def parse_tools(tools: Optional[List[BaseTool]] = None):
+    tools = tools or []
     tool_docs = []
     for tool in tools:
         tool_doc = scrape_tool_func_docs(tool)
@@ -123,8 +124,9 @@ def parse_tools(tools: List[BaseTool] = []):
 
 # Function to generate the worker prompt
 def tool_usage_worker_prompt(
-    current_time=time, tools: List[callable] = []
+    current_time=time, tools: Optional[List[callable]] = None
 ):
+    tools = tools or []
     tool_docs = BaseTool(verbose=True, functions=tools)
 
     prompt = f"""
