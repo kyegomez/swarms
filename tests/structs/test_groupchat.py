@@ -16,16 +16,19 @@ back, which is exactly the case that previously went silent.
 
 import json
 import threading
+from unittest.mock import MagicMock
 
+import litellm
 import pytest
 
-from swarms.structs.concurrent_workflow import MAX_CONCURRENT_AGENTS
+from swarms import Agent
 from swarms.structs.groupchat import (
     GroupChat,
+    RESPOND_CHOICE,
     RESPOND_TOOL,
     _extract_args,
 )
-
+from swarms.utils.litellm_wrapper import LiteLLM
 
 # --------------------------------------------------------------------------
 # helpers
@@ -158,6 +161,8 @@ class TestExtractArgs:
     def test_score_is_clamped_into_range(self):
         assert _extract_args(respond_call(1.7, "m"))[0] == 1.0
         assert _extract_args(respond_call(-0.5, "m"))[0] == 0.0
+        for score in (float("nan"), float("inf"), float("-inf")):
+            assert _extract_args(respond_call(score, "m"))[0] == 0.0
 
     def test_non_numeric_score_defaults_to_zero(self):
         call = {
@@ -194,13 +199,6 @@ class TestConstructorValidation:
         ValueError, not a TypeError from len(None)."""
         with pytest.raises(ValueError, match="at least 2"):
             GroupChat(agents=None)
-
-    def test_deprecated_idle_timeout_is_still_accepted(self):
-        chat = make_chat(
-            [ScriptedAgent("A"), ScriptedAgent("B")],
-            idle_timeout=4.0,
-        )
-        assert chat.idle_timeout == 4.0
 
     def test_auto_equip_injects_the_respond_tool(self):
         bare_a, bare_b = BareAgent("A"), BareAgent("B")
@@ -326,18 +324,16 @@ class TestScheduling:
         # exhausted scripts fall silent, ending the chat on a lull.
         assert all(agent.calls >= 1 for agent in agents)
 
-    def test_every_bid_runs_at_once_up_to_the_cap(self):
-        barrier = threading.Barrier(MAX_CONCURRENT_AGENTS, timeout=5)
+    def test_every_bid_runs_at_once(self):
+        roster_size = 64
+        barrier = threading.Barrier(roster_size, timeout=5)
 
         class BarrierAgent(ScriptedAgent):
             def run(self, task=None, *args, **kwargs):
                 barrier.wait()
                 return super().run(task, *args, **kwargs)
 
-        agents = [
-            BarrierAgent(f"A{i}")
-            for i in range(MAX_CONCURRENT_AGENTS)
-        ]
+        agents = [BarrierAgent(f"A{i}") for i in range(roster_size)]
         make_chat(agents).run("topic")
 
         assert not barrier.broken
@@ -418,6 +414,75 @@ class TestScheduling:
         chat.run("topic")
 
         assert "still works" in contents(chat)
+
+    @pytest.mark.parametrize(
+        "agent_kwargs, sent_choice",
+        [({}, RESPOND_CHOICE), ({"reasoning_effort": "low"}, "auto")],
+    )
+    def test_bids_force_respond_and_log_each_reply_when_verbose(
+        self, monkeypatch, agent_kwargs, sent_choice
+    ):
+        sent = []
+
+        def completion(**params):
+            sent.append(params["tool_choice"])
+            return litellm.completion(
+                **params, mock_response="Just text."
+            )
+
+        log = MagicMock()
+        monkeypatch.setattr(
+            "swarms.utils.litellm_wrapper.completion", completion
+        )
+        monkeypatch.setattr(
+            "swarms.structs.serialization.logger", log
+        )
+        agents = [
+            Agent(
+                agent_name=name,
+                model_name="gpt-4o-mini",
+                max_loops=1,
+                print_on=False,
+                **agent_kwargs,
+            )
+            for name in ("A", "B")
+        ]
+        GroupChat(agents=agents, verbose=True).run("topic")
+        agents[0].run("again")
+
+        assert sent[:2] == [sent_choice, sent_choice]
+        assert sent[-1] == "auto"
+        assert "A bid 0.00, returned: 'Just text.'" in str(
+            log.mock_calls
+        )
+        assert "B bid 0.00, returned: 'Just text.'" in str(
+            log.mock_calls
+        )
+
+    def test_score_only_bids_ask_only_the_winner_for_a_reply(self):
+        class ToolAgent(ScriptedAgent):
+            def __init__(self, name, bids):
+                super().__init__(name, bids)
+                self.llm = LiteLLM(
+                    model_name="gpt-4o-mini",
+                    tools_list_dictionary=[RESPOND_TOOL],
+                )
+                self.asked = []
+
+            def run(self, task=None, *args, **kwargs):
+                tool = self.llm.tools_list_dictionary[0]["function"]
+                self.asked.append(tool["parameters"]["required"])
+                return super().run(task, *args, **kwargs)
+
+        winner = ToolAgent("A", [(0.9, ""), (0.0, "full reply")])
+        other = ToolAgent("B", [(0.6, "")])
+        chat = make_chat([winner, other], score_only_bids=True)
+        chat.run("topic")
+
+        bid, floor = ["score"], ["score", "message"]
+        assert contents(chat) == ["topic", "full reply"]
+        assert winner.asked == [bid, floor, bid]
+        assert winner.llm.tools_list_dictionary == [RESPOND_TOOL]
 
 
 # --------------------------------------------------------------------------
@@ -501,7 +566,30 @@ class TestGroupChatSilenceBias:
         )
         assert "AgentA" in formatted
         assert "AgentB, AgentC" in formatted
-        assert "Initial question" in formatted
+
+    def test_each_bid_carries_the_latest_message_once(self):
+        """The latest message is already the last turn, so the prompt does not quote it."""
+        requests = []
+
+        class RecordingAgent(ScriptedAgent):
+            def run(self, task=None, *args, **kwargs):
+                requests.append(task + json.dumps(kwargs["messages"]))
+                return super().run(task, *args, **kwargs)
+
+        chat = make_chat(
+            [
+                RecordingAgent("A", [(0.9, "first-reply-9c2e")]),
+                RecordingAgent("B"),
+            ],
+            max_loops=3,
+        )
+        chat.run("task-marker-7f3a")
+
+        task_counts = [r.count("task-marker-7f3a") for r in requests]
+        reply_counts = [r.count("first-reply-9c2e") for r in requests]
+
+        assert task_counts == [1, 1, 1, 1]
+        assert reply_counts == [0, 0, 1, 1]
 
     def test_prompt_does_not_contain_hardcoded_silence_threshold(
         self,
