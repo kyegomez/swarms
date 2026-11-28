@@ -439,7 +439,7 @@ class ForestSwarm:
         """
         self.name = name
         self.description = description
-        self.trees = trees or []
+        self.trees = [] if trees is None else trees
         self.verbose = verbose
         # Pass verbose to all trees
         for tree in self.trees:
