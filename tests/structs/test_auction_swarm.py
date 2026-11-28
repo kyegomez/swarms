@@ -33,3 +33,18 @@ def test_run_raises_when_every_winner_fails(monkeypatch):
         swarm.run("Summarise the report")
 
     assert str(info.value.__cause__) == "provider down"
+
+
+@pytest.mark.parametrize(
+    "arguments, expected",
+    [
+        ('{"confidence": NaN, "estimated_cost": 2.0}', (0.0, 1.0)),
+        ('{"confidence": "inf", "estimated_cost": 2.0}', (0.0, 1.0)),
+        ('{"confidence": 0.9, "estimated_cost": NaN}', (0.0, 1.0)),
+        ('{"confidence": 0.9, "estimated_cost": "-inf"}', (0.0, 1.0)),
+        ('{"confidence": 0.9, "estimated_cost": 2.0}', (0.9, 2.0)),
+    ],
+)
+def test_extract_bid_voids_non_finite_fields(arguments, expected):
+    call = {"function": {"name": "bid", "arguments": arguments}}
+    assert auction_swarm._extract_bid([call]) == expected
