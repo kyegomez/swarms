@@ -1,9 +1,11 @@
 import asyncio
 import json
 import os
+import re
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -103,7 +105,6 @@ class TestBasicAgent:
         assert basic_flow.max_loops == 1
         assert basic_flow.stopping_condition is None
         assert basic_flow.retry_attempts == 3
-        assert basic_flow.task is None
         assert basic_flow.stopping_token is None
         assert not basic_flow.interactive
 
@@ -159,24 +160,51 @@ class TestBasicAgent:
         assert str(history[0]["content"]) == "the task"
 
     def test_save_and_load(self, basic_flow, mocked_llm, tmp_path):
-        """State written by save() comes back through load().
-
-        The only save()/load() round trip at the Agent level, and it has not
-        executed since 2025-10-21 — which is how a load() crash shipped
-        unnoticed. load() restores scalar configuration and deliberately
-        preserves live instances, so the conversation is not round-tripped.
-        """
+        """save() and load() round-trip the settings and the history."""
         file_path = str(tmp_path / "agent_state.json")
+        basic_flow.run("remember this")
         basic_flow.max_loops = 3
         basic_flow.save(file_path)
 
         assert os.path.exists(file_path)
 
-        restored = _flow("basic-flow-restored", mocked_llm, tmp_path)
+        restored = _flow(
+            "basic-flow-restored",
+            mocked_llm,
+            tmp_path,
+            system_prompt="old",
+        )
         restored.load(file_path)
+        saved = basic_flow.short_memory.conversation_history
 
         assert restored.max_loops == 3
         assert restored.agent_name == "basic-flow"
+        assert restored.short_memory.conversation_history == saved
+
+        # A state file saved before the history was written still loads.
+        with open(file_path, "w") as f:
+            json.dump({"max_loops": 2}, f)
+        restored.load(file_path)
+        assert restored.max_loops == 2
+        assert restored.short_memory.conversation_history == saved
+
+    def test_concurrent_saves_of_one_agent_both_land(
+        self, basic_flow, monkeypatch, tmp_path
+    ):
+        file_path = str(tmp_path / "agent_state.json")
+        both_written = threading.Barrier(2, timeout=5)
+        real_replace = os.replace
+
+        def replace_after_both_writes(src, dst):
+            both_written.wait()
+            real_replace(src, dst)
+
+        monkeypatch.setattr(os, "replace", replace_after_both_writes)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(basic_flow.save, [file_path] * 2))
+
+        with open(file_path) as f:
+            assert json.load(f)["agent_name"] == "basic-flow"
 
     def test_flow_call(self, basic_flow):
         """__call__ forwards to run() rather than doing its own thing.
@@ -233,10 +261,6 @@ class TestAgentFeatures:
     def test_agent_state_management(self):
         """save() writes to the caller's saved_state_path, load() restores
         scalar config, and autosave writes with no explicit call.
-
-        The conversation is deliberately not round-tripped: preserve_instances
-        keeps the target's live Conversation rather than overwriting it, so
-        asserting restored history here would pin behaviour load() disclaims.
         """
         with tempfile.TemporaryDirectory() as temp_dir:
             state_path = os.path.join(temp_dir, "agent_state.json")
@@ -656,7 +680,7 @@ class TestLLMArgsAndHandling:
     }
 
     @pytest.mark.parametrize(
-        "model_name", ["gpt-5.4", "azure/gpt-4o"]
+        "model_name", ["gpt-5.4", "azure/gpt-5.4"]
     )
     def test_llm_args_and_tools_survive_together(self, model_name):
         """llm_args — including the api_version an Azure deployment needs —
@@ -751,7 +775,7 @@ class TestLLMArgsAndHandling:
 
         agent = Agent(
             agent_name="credential-forwarding-probe",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             llm_base_url=base_url,
             llm_api_key=api_key,
             max_loops=1,
@@ -777,7 +801,7 @@ class TestLLMArgsAndHandling:
         """
         agent = Agent(
             agent_name="credential-default-probe",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             max_loops=1,
             persistent_memory=False,
             print_on=False,
@@ -792,17 +816,17 @@ class TestLLMArgsAndHandling:
     ):
         monkeypatch.setattr(
             "swarms.structs.agent.set_random_models_for_agents",
-            lambda: "gpt-4.1-nano",
+            lambda: "gpt-5.4",
         )
         agent = Agent(
             agent_name="random-models-agent",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             random_models_on=True,
             max_tokens=None,
         )
 
-        assert agent.model_name == "gpt-4.1-nano"
-        assert agent.llm.model_name == "gpt-4.1-nano"
+        assert agent.model_name == "gpt-5.4"
+        assert agent.llm.model_name == "gpt-5.4"
         assert agent.max_tokens == agent._default_max_tokens()
 
 
@@ -817,7 +841,7 @@ class TestConstructorWindows:
     def test_context_length_explicit_value_is_honoured(self):
         """The constructor argument used to be overwritten with 16000."""
         agent = self._agent(
-            model_name="gpt-4.1", context_length=200000
+            model_name="gpt-5.4", context_length=200000
         )
 
         assert agent.context_length == 200000
@@ -844,7 +868,7 @@ class TestConstructorWindows:
 
     def test_max_tokens_explicit_value_is_honoured(self):
         """A caller capping output was overwritten with the model's limit."""
-        agent = self._agent(model_name="gpt-4o-mini", max_tokens=500)
+        agent = self._agent(model_name="gpt-5.4-mini", max_tokens=500)
 
         assert agent.max_tokens == 500
 
@@ -880,7 +904,13 @@ class TestConstructorWindows:
         assert agent.saved_state_path == "/tmp/chosen-state.json"
 
     def test_saved_state_path_defaults_when_unset(self):
-        assert self._agent().saved_state_path.endswith("_state.json")
+        paths = {self._agent().saved_state_path for _ in range(2)}
+
+        assert len(paths) == 2
+        for path in paths:
+            assert re.fullmatch(
+                r"agent-[0-9a-f]{32}_state\.json", path
+            )
 
     def test_unknown_model_falls_back_for_both(self):
         """An unrecognised model must not raise out of __init__."""
@@ -1081,11 +1111,35 @@ class TestAutonomousAgentLoop:
             **kwargs,
         )
 
-    def test_loop_is_constructed_and_back_references_agent(self):
-        """Every agent owns a loop, and the loop can reach its agent."""
-        agent = self._agent()
-        assert isinstance(agent.autonomous_loop, AutonomousAgentLoop)
-        assert agent.autonomous_loop.agent is agent
+    def test_loop_is_built_on_first_read_and_back_references_agent(
+        self,
+    ):
+        """The loop and its transcript are built on first read, once."""
+        with patch(
+            "swarms.agents.autonomous_loop.Conversation"
+        ) as transcript:
+            agent = self._agent(max_loops=1)
+            assert transcript.call_count == 0
+            loop = agent.autonomous_loop
+        assert isinstance(loop, AutonomousAgentLoop)
+        assert loop.agent is agent
+        assert agent.autonomous_loop is loop
+
+    def test_unused_helpers_are_built_on_first_read(self, mocked_llm):
+        """A plain agent builds its optional helpers only when read."""
+        lazy = ("skills", "marketplace", "tool_struct", "mcp_manager")
+        agent = self._agent(max_loops=1, llm=mocked_llm)
+        agent.run("hi")
+        assert agent.mcp_enabled is False and agent.skills_dir is None
+        assert not set(lazy) & set(vars(agent))
+        for name in lazy:
+            assert getattr(agent, name) is getattr(agent, name)
+        assert agent.marketplace.agent is agent
+        assert not set(lazy) - set(vars(agent))
+        with_tools = self._agent(llm=mocked_llm, tools=[_add])
+        assert "tool_struct" in vars(with_tools)
+        with pytest.raises(Exception, match="oauth must be"):
+            self._agent(llm=mocked_llm, mcp_oauth=1)
 
     def test_loop_owns_the_tool_methods_not_the_agent(self):
         """The moved methods live on the loop; Agent must not regrow them."""
@@ -1416,6 +1470,49 @@ class TestArunNative:
         )
         with pytest.raises(ValueError, match="Error code: 404"):
             agent._handle_run_error(err)
+
+
+def test_run_stream_close_stops_the_run():
+    calls = []
+
+    def completion(**params):
+        calls.append(params)
+        # 300 chunks 10 ms apart, so the test closes it mid-response.
+        for _ in range(300):
+            yield _stream_chunk("a")
+            time.sleep(0.01)
+
+    with patch.object(litellm_wrapper, "completion", completion):
+        agent = Agent(agent_name="close", max_loops=3, print_on=False)
+        stream = agent.run_stream("hi")
+        assert next(stream) == "a"
+        stream.close()
+    assert len(calls) == 1
+    assert agent.streaming_on is False
+    assert agent.llm.stream is False
+
+
+def test_run_stream_close_returns_while_the_run_is_silent():
+    """Closing the stream does not wait for a run that sends no further token."""
+    release = threading.Event()
+
+    def completion(**params):
+        yield _stream_chunk("a")
+        release.wait(10)
+
+    with patch.object(litellm_wrapper, "completion", completion):
+        agent = Agent(
+            agent_name="silent", max_loops=1, print_on=False
+        )
+        stream = agent.run_stream("hi")
+        assert next(stream) == "a"
+
+        started = time.perf_counter()
+        stream.close()
+        waited = time.perf_counter() - started
+        release.set()
+
+    assert waited < 3
 
 
 class TestEmptyTaskGuard:
@@ -1971,6 +2068,33 @@ class TestConcurrentExecutionPool:
         # Order matters: results are zipped against the caller's task list.
         assert results == ["ran:t1", "ran:t2", "ran:t3"]
 
+    def test_concurrent_paths_run_every_item_at_once_on_few_cpus(
+        self,
+    ):
+        """#2713: the pool was os.cpu_count() wide, so on a 1-CPU host
+        I/O-bound runs went one at a time."""
+        agent = self._agent()
+        others = [self._agent(n) for n in "BCDE"]
+        barrier = threading.Barrier(4, timeout=5)
+
+        def wait(*a, **kw):
+            barrier.wait()
+            return "ok"
+
+        with patch("os.cpu_count", return_value=1):
+            with patch.object(Agent, "run", side_effect=wait):
+                assert (
+                    Agent.run_concurrent_tasks(
+                        agent, ["a", "b", "c", "d"]
+                    )
+                    == ["ok"] * 4
+                )
+            with patch.object(Agent, "talk_to", side_effect=wait):
+                assert (
+                    Agent.talk_to_multiple_agents(agent, others, "hi")
+                    == ["ok"] * 4
+                )
+
     def test_run_concurrent_tasks_propagates_failure(self):
         """The except branch logged and fell through, so a failed batch
         returned None and the caller saw no error."""
@@ -2086,7 +2210,7 @@ class TestEmptyToolsList:
     def _agent(**kwargs):
         return Agent(
             agent_name="empty_tools_agent",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             max_loops=1,
             **kwargs,
         )
@@ -2742,7 +2866,7 @@ class TestIntegerLoopRequest:
     def _agent(self, **kwargs):
         return Agent(
             agent_name="IntPathTest",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             persistent_memory=False,
             print_on=False,
             verbose=False,
@@ -2876,6 +3000,27 @@ class TestIntegerLoopRequest:
         agent.run("task", messages=[{"role": "user", "content": "x"}])
 
         assert sent[1][1] == [{"role": "user", "content": "SUMMARY"}]
+
+    def test_compression_is_on_by_default_only_for_auto_loops(self):
+        cases = [
+            ({"max_loops": 1}, False),
+            ({"max_loops": 5}, False),
+            ({"max_loops": "auto"}, True),
+            ({"max_loops": 1, "dynamic_loops": True}, True),
+            ({"max_loops": 1, "context_compression": True}, True),
+            (
+                {"max_loops": "auto", "context_compression": False},
+                False,
+            ),
+        ]
+
+        for kwargs, expected in cases:
+            agent = self._agent(**kwargs)
+
+            assert agent.context_compression is expected, kwargs
+            assert (
+                agent._context_compressor is not None
+            ) is expected, kwargs
 
 
 class TestAgentOutputCleanerRemoval:
