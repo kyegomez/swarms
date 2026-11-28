@@ -1,7 +1,7 @@
 import math
 from typing import Any, Callable, List, Optional, Union
 
-from litellm import embedding
+from swarms.utils.llm_backend import embedding
 from tenacity import retry, stop_after_attempt, wait_exponential
 
 from swarms.structs.ma_blocks import find_agent_by_name
@@ -19,7 +19,6 @@ class AgentRouter:
         embedding_model (str): The embedding model to use for generating embeddings.
             Examples: 'text-embedding-ada-002', 'text-embedding-3-small', 'text-embedding-3-large',
             'cohere/embed-english-v3.0', 'huggingface/microsoft/codebert-base', etc.
-        n_agents (int): Number of agents to return in queries.
         api_key (str, optional): API key for the embedding service. If not provided,
             will use environment variables.
         api_base (str, optional): Custom API base URL for the embedding service.
@@ -29,13 +28,11 @@ class AgentRouter:
     def __init__(
         self,
         embedding_model: str = "text-embedding-ada-002",
-        n_agents: int = 1,
         api_key: Optional[str] = None,
         api_base: Optional[str] = None,
         agents: Optional[List[AgentType]] = None,
     ):
         self.embedding_model = embedding_model
-        self.n_agents = n_agents
         self.api_key = api_key
         self.api_base = api_base
         self.agents: List[AgentType] = []
@@ -181,19 +178,17 @@ class AgentRouter:
         Args:
             agent_name (str): The name of the agent to update.
         """
-        agent = find_agent_by_name(self.agents, agent_name)
-
-        history = agent.short_memory.return_history_as_string()
-        history_text = " ".join(history)
-        updated_text = f"{agent.name} {agent.description} {agent.system_prompt} {history_text}"
-
         try:
-            agent_index = self.agents.index(agent)
+            agent = find_agent_by_name(self.agents, agent_name)
         except ValueError:
             logger.warning(
                 f"Agent {agent_name} not found in the agents list."
             )
             return
+
+        history_text = agent.short_memory.return_history_as_string()
+        updated_text = f"{agent.name} {agent.description} {agent.system_prompt} {history_text}"
+        agent_index = self.agents.index(agent)
 
         updated_embedding = self._generate_embedding(updated_text)
         self.agent_embeddings[agent_index] = updated_embedding

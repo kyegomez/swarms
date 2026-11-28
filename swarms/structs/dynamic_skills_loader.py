@@ -8,21 +8,23 @@ cosine similarity to determine which skills should be loaded into the agent.
 
 import math
 import os
-import re
-from typing import Callable, Dict, List, Optional, Tuple, Union
+from collections import Counter
+from typing import Callable, Dict, List, Optional, Union
 
 import yaml
 from loguru import logger
+
+from swarms.tools.dynamic_tool_loader import _tokenize
 
 
 def skill_dirs(
     skills_dir: Optional[Union[str, List[str]]],
 ) -> List[str]:
     """
-    Normalise a ``skills_dir`` setting to a list of directories.
+    Normalise a skills_dir setting to a list of directories.
 
     Args:
-        skills_dir: One directory, a list of directories, or ``None``.
+        skills_dir: One directory, a list of directories, or None.
 
     Returns:
         The directories in the order given.
@@ -130,10 +132,12 @@ class DynamicSkillsLoader:
                 if content.startswith("---"):
                     parts = content.split("---", 2)
                     if len(parts) >= 3:
-                        frontmatter = yaml.safe_load(parts[1])
+                        frontmatter = yaml.safe_load(parts[1]) or {}
                         skills.append(
                             {
-                                "name": frontmatter.get("name", ""),
+                                "name": frontmatter.get(
+                                    "name", skill_folder
+                                ),
                                 "description": frontmatter.get(
                                     "description", ""
                                 ),
@@ -151,24 +155,12 @@ class DynamicSkillsLoader:
 
         return skills
 
-    def _tokenize_text(self, text: str) -> List[str]:
-        """
-        Tokenize text into words, removing punctuation and converting to lowercase.
-
-        Args:
-            text: Input text to tokenize
-
-        Returns:
-            List of lowercase tokens
-        """
-        # Remove punctuation and convert to lowercase
-        text = re.sub(r"[^\w\s]", "", text.lower())
-        # Split into words and filter out empty strings
-        return [word for word in text.split() if word]
-
     def _create_embedding(self, text: str) -> Dict[str, float]:
         """
         Create a simple term frequency embedding for the text.
+
+        Stopwords and single characters are dropped, so two texts only
+        score as similar when they share words that carry meaning.
 
         Args:
             text: Input text to embed
@@ -176,13 +168,7 @@ class DynamicSkillsLoader:
         Returns:
             Dictionary mapping words to their frequencies
         """
-        tokens = self._tokenize_text(text)
-        embedding = {}
-
-        for token in tokens:
-            embedding[token] = embedding.get(token, 0) + 1
-
-        return embedding
+        return dict(Counter(_tokenize(text)))
 
     def _cosine_similarity(
         self,
@@ -270,72 +256,3 @@ class DynamicSkillsLoader:
         )
 
         return relevant_skills
-
-    def get_skill_names(self, task: str) -> List[str]:
-        """
-        Get names of relevant skills for a task.
-
-        Args:
-            task: User task description
-
-        Returns:
-            List of skill names
-        """
-        relevant_skills = self.load_relevant_skills(task)
-        return [skill["name"] for skill in relevant_skills]
-
-    def load_full_skill_content(
-        self, skill_name: str
-    ) -> Optional[str]:
-        """
-        Load the full content of a specific skill.
-
-        Args:
-            skill_name: Name of the skill to load
-
-        Returns:
-            Full skill content or None if not found
-        """
-        for skill in self.skills_metadata:
-            if skill["name"] == skill_name:
-                return skill["content"]
-        return None
-
-    def get_similarity_scores(
-        self, task: str
-    ) -> List[Tuple[str, float]]:
-        """
-        Get similarity scores for all skills relative to a task.
-
-        Args:
-            task: User task description
-
-        Returns:
-            List of tuples (skill_name, similarity_score)
-        """
-        scores = []
-        for skill in self.skills_metadata:
-            similarity_score = self._calculate_task_similarity(
-                task, skill["description"]
-            )
-            scores.append((skill["name"], similarity_score))
-
-        # Sort by similarity score (highest first)
-        scores.sort(key=lambda x: x[1], reverse=True)
-        return scores
-
-
-def create_dynamic_skills_loader(
-    skills_dir: str, similarity_threshold: float = 0.3
-) -> DynamicSkillsLoader:
-    """
-    Factory function to create a dynamic skills loader.
-
-    Args:
-        skills_dir: Path to skills directory
-        similarity_threshold: Minimum similarity threshold
-
-    Returns:
-        Configured DynamicSkillsLoader instance
-    """
-    return DynamicSkillsLoader(skills_dir, similarity_threshold)

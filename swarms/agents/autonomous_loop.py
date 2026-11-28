@@ -27,6 +27,7 @@ from typing import Any, Callable, Dict, List, Optional, Union
 from loguru import logger
 
 from swarms.prompts.handoffs_prompt import get_handoffs_prompt
+from swarms.schemas.agent_errors import AgentLLMError
 from swarms.structs.autonomous_loop_utils import (
     assign_task_tool,
     cancel_sub_agent_tasks_tool,
@@ -49,7 +50,7 @@ from swarms.tools.handoffs_tool_schema import get_handoff_tool_schema
 from swarms.tools.py_func_to_openai_func_str import (
     convert_multiple_functions_to_openai_function_schema,
 )
-from swarms.structs.transcript import Transcript
+from swarms.structs.conversation import Conversation
 from swarms.tools.dynamic_tool_loader import SEARCH_TOOL_NAME
 from swarms.utils.formatter import formatter
 from swarms.utils.index import exists, format_data_structure
@@ -107,9 +108,33 @@ class AutonomousAgentLoop:
     def __init__(self, agent: Any):
         self.agent = agent
         # The real body sent to the model; short_memory mirrors it.
-        self._transcript = Transcript()
+        self._transcript = Conversation()
         # Removed before the next append, so runs do not stack copies.
         self._applied_handoff_block: Optional[str] = None
+        # The client this loop last built, and the inputs it was built from.
+        self._built_llm: Any = None
+        self._built_llm_signature: Optional[str] = None
+
+    def _refresh_llm(self) -> None:
+        """Rebuild the agent's client when its tools, prompt or model changed."""
+        if self.agent.llm is None:
+            return
+        signature = json.dumps(
+            [
+                self.agent.tools_list_dictionary,
+                self.agent.system_prompt,
+                self.agent.model_name,
+            ],
+            default=str,
+        )
+        if (
+            self.agent.llm is self._built_llm
+            and signature == self._built_llm_signature
+        ):
+            return
+        self.agent.llm = self.agent.llm_handling()
+        self._built_llm = self.agent.llm
+        self._built_llm_signature = signature
 
     def _accrete_skill(self, task: Optional[str]) -> Optional[str]:
         """Record the steps this run completed as a reusable skill.
@@ -142,7 +167,7 @@ class AutonomousAgentLoop:
 
     def _say_user(self, content: str, mirror: bool = True) -> None:
         """Add a user turn to the transcript (and to short_memory)."""
-        self._transcript.append_user(content)
+        self._transcript.add("user", str(content))
         if mirror:
             self.agent.short_memory.add(
                 role=self.agent.user_name, content=content
@@ -196,7 +221,7 @@ class AutonomousAgentLoop:
             return False
 
         # compact() already re-seeded short_memory, do not mirror the summary twice
-        self._transcript = Transcript()
+        self._transcript = Conversation()
         self._say_user(
             "[Compressed Memory Summary]\n"
             "Earlier turns were compressed to stay within the "
@@ -264,6 +289,7 @@ class AutonomousAgentLoop:
                 - Other types: Returns formatted conversation history based on output_type
 
         Raises:
+            AgentLLMError: If a model call fails, so run() can try the next fallback model.
             Exception: If planning phase fails after maximum attempts.
             Exception: If execution exceeds maximum iteration limits.
 
@@ -284,9 +310,11 @@ class AutonomousAgentLoop:
         try:
 
             # Cleared before seeding, or the opening turn is lost.
-            self._transcript = Transcript(list(messages or []))
+            self._transcript = Conversation()
+            self._transcript.conversation_history.extend(
+                messages or []
+            )
             self.agent.autonomous_subtasks = []
-            self.agent.current_subtask_index = 0
             self.agent.subtask_status = {}
             self.agent.plan_created = False
             self.agent.think_call_count = 0
@@ -345,8 +373,10 @@ class AutonomousAgentLoop:
                 deferred = [
                     t for t in planning_tools if t not in control
                 ]
-                self.agent.setup_dynamic_tools(always_loaded=control)
-                self.agent.defer_tool_schemas(deferred)
+                self.agent.tool_manager.setup_dynamic_tools(
+                    always_loaded=control
+                )
+                self.agent.tool_manager.defer_tool_schemas(deferred)
                 planning_tools = []
 
             # Get existing tool names to avoid duplicates
@@ -377,7 +407,9 @@ class AutonomousAgentLoop:
                         existing_tool_names.add(tool_name)
 
                 # Removed first, so a changed roster cannot go stale.
-                agent_registry = self.agent._get_agent_registry()
+                agent_registry = (
+                    self.agent.tool_manager.get_agent_registry()
+                )
                 if agent_registry:
                     handoff_prompt = get_handoffs_prompt(
                         list(agent_registry.values())
@@ -401,17 +433,15 @@ class AutonomousAgentLoop:
 
                     self._applied_handoff_block = handoff_block
 
-            # Reinitialize LLM with planning tools (and handoff tool if configured)
-            if self.agent.llm is not None:
-                self.agent.llm = self.agent.llm_handling()
+            self._refresh_llm()
 
             # Register planning tool handlers
             all_planning_tool_handlers = {
-                SEARCH_TOOL_NAME: self.agent._tool_search_tool,
+                SEARCH_TOOL_NAME: self.agent.tool_manager.tool_search_tool,
                 "create_plan": self._create_plan_tool,
                 "think": self._think_tool,
                 "subtask_done": self._subtask_done_tool,
-                "complete_task": self.agent._complete_task_tool,
+                "complete_task": self.agent.tool_manager.complete_task_tool,
                 "respond_to_user": lambda **kwargs: respond_to_user_tool(
                     self.agent, **kwargs
                 ),
@@ -469,7 +499,7 @@ class AutonomousAgentLoop:
             # Add handoff tool handler if handoffs are configured
             if exists(self.agent.handoffs):
                 planning_tool_handlers["handoff_task"] = (
-                    self.agent._handoff_task_tool
+                    self.agent.tool_manager.handoff_task_tool
                 )
 
             # Phase 1: Planning
@@ -497,12 +527,16 @@ class AutonomousAgentLoop:
                         img=img,
                         current_loop=0,
                         streaming_callback=streaming_callback,
-                        messages=self._transcript.messages,
+                        messages=self._transcript.to_messages(),
                         *args,
                         **kwargs,
                     )
 
-                    response = self.agent.parse_llm_output(response)
+                    response = (
+                        self.agent.tool_manager.parse_llm_output(
+                            response
+                        )
+                    )
                     self.agent.short_memory.add(
                         role=self.agent.agent_name, content=response
                     )
@@ -526,7 +560,7 @@ class AutonomousAgentLoop:
                                     )
 
                                     # Visualize function call
-                                    self.agent._visualize_function_call(
+                                    self.agent.tool_manager.visualize_function_call(
                                         "create_plan", arguments
                                     )
 
@@ -559,14 +593,12 @@ class AutonomousAgentLoop:
 
                                     # Visualize handoff tool call
                                     if self.agent.print_on:
-                                        self.agent._visualize_handoff_call(
+                                        self.agent.tool_manager.visualize_handoff_call(
                                             handoffs_list, tool_call
                                         )
 
-                                    result = (
-                                        self.agent._handoff_task_tool(
-                                            handoffs=handoffs_list
-                                        )
+                                    result = self.agent.tool_manager.handoff_task_tool(
+                                        handoffs=handoffs_list
                                     )
 
                                     # Add result to memory
@@ -628,11 +660,6 @@ class AutonomousAgentLoop:
                 exists(self.agent.tools)
                 and not self.agent.dynamic_tools
             ):
-                # Convert user tools to function schema
-                user_tools = convert_multiple_functions_to_openai_function_schema(
-                    self.agent.tools
-                )
-
                 # Get existing tool names to avoid duplicates
                 existing_tool_names = set()
                 if self.agent.tools_list_dictionary:
@@ -649,6 +676,21 @@ class AutonomousAgentLoop:
                 if self.agent.tools_list_dictionary is None:
                     self.agent.tools_list_dictionary = []
 
+                # Schemas are named after the function, so tools already listed are not converted again.
+                unlisted_tools = [
+                    tool
+                    for tool in self.agent.tools
+                    if getattr(tool, "__name__", None)
+                    not in existing_tool_names
+                ]
+                user_tools = (
+                    convert_multiple_functions_to_openai_function_schema(
+                        unlisted_tools
+                    )
+                    if unlisted_tools
+                    else []
+                )
+
                 tools_added = 0
                 for tool in user_tools:
                     tool_name = tool.get("function", {}).get(
@@ -659,9 +701,7 @@ class AutonomousAgentLoop:
                         existing_tool_names.add(tool_name)
                         tools_added += 1
 
-                # Reinitialize LLM with both planning tools and user tools
-                if self.agent.llm is not None:
-                    self.agent.llm = self.agent.llm_handling()
+                self._refresh_llm()
 
                 if self.agent.print_on and tools_added > 0:
                     formatter.print_panel(
@@ -680,8 +720,7 @@ class AutonomousAgentLoop:
             total_iterations = 0
 
             while not self._all_subtasks_complete():
-                total_iterations += 1
-                if total_iterations > max_subtask_iterations:
+                if total_iterations >= max_subtask_iterations:
                     if self.agent.print_on:
                         formatter.print_panel(
                             f"Maximum iterations ({max_subtask_iterations}) reached. Stopping execution.",
@@ -739,8 +778,10 @@ class AutonomousAgentLoop:
                 while (
                     not subtask_done
                     and subtask_iterations < max_subtask_loops
+                    and total_iterations < max_subtask_iterations
                 ):
                     subtask_iterations += 1
+                    total_iterations += 1
 
                     # Every tool call is answered here, so replacing the transcript orphans nothing
                     if self._maybe_compress_context():
@@ -753,13 +794,15 @@ class AutonomousAgentLoop:
                             img=img,
                             current_loop=subtask_iterations,
                             streaming_callback=streaming_callback,
-                            messages=self._transcript.messages,
+                            messages=self._transcript.to_messages(),
                             *args,
                             **kwargs,
                         )
 
-                        response = self.agent.parse_llm_output(
-                            response
+                        response = (
+                            self.agent.tool_manager.parse_llm_output(
+                                response
+                            )
                         )
                         self.agent.short_memory.add(
                             role=self.agent.agent_name,
@@ -831,13 +874,13 @@ class AutonomousAgentLoop:
                                                 )
                                             )
                                             if self.agent.print_on:
-                                                self.agent._visualize_handoff_call(
+                                                self.agent.tool_manager.visualize_handoff_call(
                                                     handoffs_list,
                                                     tool_call,
                                                 )
 
                                             try:
-                                                result = self.agent._handoff_task_tool(
+                                                result = self.agent.tool_manager.handoff_task_tool(
                                                     handoffs=handoffs_list
                                                 )
                                             except (
@@ -854,7 +897,7 @@ class AutonomousAgentLoop:
                                                 "subtask_done",
                                                 "complete_task",
                                             ):
-                                                self.agent._visualize_function_call(
+                                                self.agent.tool_manager.visualize_function_call(
                                                     function_name,
                                                     arguments,
                                                 )
@@ -903,7 +946,7 @@ class AutonomousAgentLoop:
                                             "subtask_done",
                                             "complete_task",
                                         ]:
-                                            self.agent._visualize_function_call(
+                                            self.agent.tool_manager.visualize_function_call(
                                                 function_name,
                                                 arguments,
                                                 result,
@@ -991,7 +1034,7 @@ class AutonomousAgentLoop:
                                             AttributeError,
                                         ):
                                             pass
-                                        self.agent._visualize_function_call(
+                                        self.agent.tool_manager.visualize_function_call(
                                             func_name, func_args
                                         )
 
@@ -1036,9 +1079,10 @@ class AutonomousAgentLoop:
                                         is True
                                     ):
                                         temp_llm = (
-                                            self.agent.temp_llm_instance_for_tool_summary()
+                                            self.agent.tool_manager.temp_llm_instance_for_tool_summary()
                                         )
-                                        tool_response = temp_llm.run(
+                                        tool_response = self.agent.llm_manager.run_side_call(
+                                            temp_llm,
                                             f"""
                                             Please analyze and summarize the following tool execution output in a clear and concise way. 
                                             Focus on the key information and insights that would be most relevant to the user's original request.
@@ -1046,7 +1090,7 @@ class AutonomousAgentLoop:
                                             
                                             Tool Output:
                                             {tool_output}
-                                            """
+                                            """,
                                         )
                                         self.agent.short_memory.add(
                                             role=self.agent.agent_name,
@@ -1059,7 +1103,7 @@ class AutonomousAgentLoop:
                                         logger.warning(
                                             f"Direct tool execution failed, using retry mechanism: {e}"
                                         )
-                                    self.agent.tool_execution_retry(
+                                    self.agent.tool_manager.tool_execution_retry(
                                         regular_tool_calls,
                                         subtask_iterations,
                                     )
@@ -1077,7 +1121,7 @@ class AutonomousAgentLoop:
                                 self._accrete_skill(task)
                                 return self.agent._generate_final_summary(
                                     streaming_callback=streaming_callback,
-                                    messages=self._transcript.messages,
+                                    messages=self._transcript.to_messages(),
                                 )
                         else:
                             # Handle regular tool execution
@@ -1115,7 +1159,7 @@ class AutonomousAgentLoop:
                                                 func_name
                                                 not in planning_tool_handlers
                                             ):
-                                                self.agent._visualize_function_call(
+                                                self.agent.tool_manager.visualize_function_call(
                                                     func_name,
                                                     func_args,
                                                 )
@@ -1148,9 +1192,10 @@ class AutonomousAgentLoop:
                                         is True
                                     ):
                                         temp_llm = (
-                                            self.agent.temp_llm_instance_for_tool_summary()
+                                            self.agent.tool_manager.temp_llm_instance_for_tool_summary()
                                         )
-                                        tool_response = temp_llm.run(
+                                        tool_response = self.agent.llm_manager.run_side_call(
+                                            temp_llm,
                                             f"""
                                             Please analyze and summarize the following tool execution output in a clear and concise way. 
                                             Focus on the key information and insights that would be most relevant to the user's original request.
@@ -1158,7 +1203,7 @@ class AutonomousAgentLoop:
                                             
                                             Tool Output:
                                             {tool_output}
-                                            """
+                                            """,
                                         )
                                         self.agent.short_memory.add(
                                             role=self.agent.agent_name,
@@ -1171,7 +1216,7 @@ class AutonomousAgentLoop:
                                         logger.warning(
                                             f"Direct tool execution failed, using retry mechanism: {e}"
                                         )
-                                    self.agent.tool_execution_retry(
+                                    self.agent.tool_manager.tool_execution_retry(
                                         response, subtask_iterations
                                     )
 
@@ -1212,10 +1257,13 @@ class AutonomousAgentLoop:
                             self.agent.short_memory.add(
                                 role="system", content=nudge
                             )
-                            self._transcript.append_user(nudge)
+                            self._transcript.add("user", nudge)
 
                             # Give the nudge a chance before refiring.
                             self.agent.think_call_count = 0
+
+                    except AgentLLMError:
+                        raise
 
                     except Exception as e:
                         if self.agent.verbose:
@@ -1434,8 +1482,6 @@ class AutonomousAgentLoop:
                 )
 
         self.agent.plan_created = True
-        if not is_revision:
-            self.agent.current_subtask_index = 0
 
         if not is_revision:
             if self.agent.verbose:
@@ -1496,7 +1542,7 @@ class AutonomousAgentLoop:
         schemas = getattr(agent, "_mcp_schemas_cache", None)
         if schemas is None:
             try:
-                schemas = agent.add_mcp_tools_to_memory()
+                schemas = agent.tool_manager.add_mcp_tools_to_memory()
             except Exception as error:
                 logger.error(f"Could not list MCP tools: {error}")
                 return set()
@@ -1538,10 +1584,12 @@ class AutonomousAgentLoop:
         for call in mcp_calls:
             name = call.get("function", {}).get("name", "unknown")
             if self.agent.print_on:
-                self.agent._visualize_function_call(name, {})
+                self.agent.tool_manager.visualize_function_call(
+                    name, {}
+                )
 
             try:
-                self.agent.mcp_tool_handling(
+                self.agent.tool_manager.mcp_tool_handling(
                     response=[call], current_loop=current_loop
                 )
                 outcome = f"{name} executed via MCP. See the tool output above."
@@ -1586,7 +1634,7 @@ class AutonomousAgentLoop:
             + [str(step.get("description", "")) for step in steps]
         )
         before = set(agent.tool_loader.loaded_names)
-        agent._tool_search_tool(
+        agent.tool_manager.tool_search_tool(
             query=query,
             max_results=PREWARM_TOOL_LIMIT,
             # Speculative, so relevance must beat an explicit search.
@@ -1694,10 +1742,6 @@ class AutonomousAgentLoop:
         - Stores the summary in the subtask dictionary
         - Resets think_call_count to allow fresh thinking for next subtask
 
-        **Progress Tracking:**
-        - Increments current_subtask_index to move to next subtask
-        - The autonomous loop uses this to determine when all subtasks are done
-
         **Memory Integration:**
         The completion is added to conversation memory with format:
         "[SUBTASK DONE] {task_id}: {summary} (Success: {success})"
@@ -1752,9 +1796,6 @@ class AutonomousAgentLoop:
 
         # Reset think call count when subtask is done
         self.agent.think_call_count = 0
-
-        # Move to next subtask
-        self.agent.current_subtask_index += 1
 
         if self.agent.verbose:
             logger.info(
