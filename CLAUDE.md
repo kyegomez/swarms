@@ -2,6 +2,41 @@
 
 This file teaches you how to build agents and multi-agent systems with the **Swarms** framework. Read it before writing any code in this repo.
 
+## Live documentation
+
+This file can lag the code. For current signatures and pages, query the docs MCP server or the plain-text docs:
+
+Two hosted MCP servers give an assistant live Swarms context instead of training data that may predate a rename:
+
+| Server | URL | Key | What it does |
+|---|---|---|---|
+| Docs | `https://docs.swarms.world/mcp` | none | Searches and reads the current documentation |
+| Marketplace | `https://swarms.world/mcp` | Swarms API key for calls | Searches, reads and publishes agents, prompts and tools on [swarms.world](https://swarms.world) |
+
+The whole documentation is also available as plain text at [docs.swarms.world/llms.txt](https://docs.swarms.world/llms.txt) (an index) and [docs.swarms.world/llms-full.txt](https://docs.swarms.world/llms-full.txt) (every page).
+
+Claude Code:
+
+```bash
+claude mcp add --transport http swarms-docs https://docs.swarms.world/mcp
+claude mcp add --transport http swarms-marketplace https://swarms.world/mcp \
+  --header "Authorization: Bearer $SWARMS_API_KEY"
+```
+
+Cursor, in `.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "swarms-docs": { "url": "https://docs.swarms.world/mcp" },
+    "swarms-marketplace": {
+      "url": "https://swarms.world/mcp",
+      "headers": { "Authorization": "Bearer ${env:SWARMS_API_KEY}" }
+    }
+  }
+}
+```
+
 ---
 
 ## Installation & Setup
@@ -108,11 +143,11 @@ print(result)
 | `tools` | list[Callable] | `None` | Python functions the agent can call |
 | `streaming_on` | bool | `False` | Stream tokens to stdout |
 | `interactive` | bool | `False` | REPL mode — prompt user for input each loop |
-| `context_length` | int | `None` | Token budget; triggers compression at 90 % |
-| `context_compression` | bool | `True` | Auto-summarise when near context limit (v12) |
+| `context_length` | int | `128000` | Token budget; triggers compression at 90 %. `None` looks up the model's input window |
+| `context_compression` | bool \| None | `None` | Auto-summarise when near context limit (v12). `None` turns it on only for `max_loops="auto"` |
 | `persistent_memory` | bool | `False` | Read/write MEMORY.md across restarts (v12); opt in explicitly |
 | `temperature` | float or None | `None` | Sampling temperature; omitted from requests when unset |
-| `max_tokens` | int | model's max output | Max tokens per LLM call. Unset resolves to the model's own output limit |
+| `max_tokens` | int | `16384` | Max tokens per LLM call. `None` looks up the model's own output limit |
 | `reasoning_effort` | str | `None` | `"low"`, `"medium"`, `"high"` for reasoning models |
 | `thinking_tokens` | int | `None` | Extended thinking budget (Claude) |
 | `output_type` | str | `"str-all-except-first"` | How to format returned output |
@@ -208,16 +243,17 @@ agent = Agent(
 )
 ```
 
-### `context_compression=True` (default)
+### `context_compression` (on by default only for `max_loops="auto"`)
 
-`ContextCompressor` fires automatically when token usage crosses 90 % of `context_length`. It summarises and rewrites `MEMORY.md` in place so long sessions never hit the context wall.
+`ContextCompressor` fires automatically when token usage crosses 90 % of `context_length`. It summarises and rewrites `MEMORY.md` in place so long sessions never hit the context wall. The default, `None`, turns it on when `max_loops="auto"` and leaves it off for integer `max_loops`. Pass `True` or `False` to choose either way.
 
 ```python
 agent = Agent(
     agent_name="LongSession",
     model_name="gpt-5.4",
+    max_loops=10,
     context_length=32000,
-    context_compression=True,   # default
+    context_compression=True,   # integer max_loops needs it turned on
 )
 ```
 
@@ -579,7 +615,7 @@ result = swarm.run("Produce a comprehensive competitive analysis of the AI chip 
 
 ### GroupChat
 
-An asynchronous, self-selecting groupchat. There are no rounds or speaker-selection functions — every agent listens in parallel and decides on its own whether to chime in. A forced `respond(score, message)` function call asks each agent how much it wants to speak (0..1); replies above `threshold` are broadcast. The chat ends when `max_loops` messages have been posted or no message arrives for `idle_timeout` seconds.
+A turn-based groupchat with one speaker per turn. Each turn, all agents privately bid via a forced `respond(score, message)` tool call with a self-rated desire to speak (0..1) and the reply they would give. The single highest bidder whose score clears `threshold` (after subtracting `recency_penalty` for agents that spoke within `recency_window` turns) takes the floor and has its message posted. The chat ends when no agent bids above `threshold` for a turn (a conversational lull), or when `max_loops` total messages have been posted.
 
 ```python
 from swarms import Agent
@@ -614,14 +650,15 @@ realist = Agent(
 
 chat = GroupChat(
     agents=[optimist, pessimist, realist],
-    max_loops=10,        # hard cap on total messages posted
-    threshold=0.5,       # min decision score (0..1) to publish a reply
-    idle_timeout=8.0,    # seconds of silence before stopping
+    max_loops=10,         # hard cap on total messages posted
+    threshold=0.5,        # min decision score (0..1) to publish a reply
+    recency_penalty=0.3,  # penalty applied to recent speakers
+    recency_window=1,     # number of recent speakers penalized
 )
 result = chat.run("Should we adopt AI for medical diagnosis?")
 ```
 
-**Tuning:** raise `threshold` for a more selective room; lower it for livelier chats. Raise `idle_timeout` if agents need time to think before replying.
+**Tuning:** raise `threshold` for a more selective room; lower it for livelier chats. Adjust `recency_penalty` and `recency_window` to prevent a single agent from dominating consecutive turns and pass the floor around.
 
 ---
 
@@ -732,7 +769,7 @@ result = router.run("Deep analysis: implications of AGI on global labour markets
 
 ### RoundRobinSwarm
 
-Distributes tasks to agents in a fixed rotation. Each agent handles every Nth task.
+Every agent takes a turn on the task, in a fixed order, and each agent sees the turns before it. `max_loops` sets how many times the whole roster goes around, so one `run` makes `len(agents) * max_loops` agent calls.
 
 ```python
 from swarms import Agent, RoundRobinSwarm
@@ -744,26 +781,19 @@ agents = [
 
 rr = RoundRobinSwarm(agents=agents, max_loops=1)
 
-tasks = ["Task A", "Task B", "Task C", "Task D", "Task E", "Task F"]
-for task in tasks:
-    result = rr.run(task)
+result = rr.run("Draft, critique and refine a launch announcement.")
 ```
 
 ---
 
 ### PlannerWorkerSwarm
 
-A planner agent generates a structured plan; worker agents execute each step.
+A planner–worker–judge loop: the swarm builds its own planner and judge from
+`planner_model_name` / `judge_model_name`, while `agents` are the workers that
+claim and execute plan steps.
 
 ```python
 from swarms import Agent, PlannerWorkerSwarm
-
-planner = Agent(
-    agent_name="Planner",
-    system_prompt="You create detailed, step-by-step execution plans.",
-    model_name="gpt-5.4",
-    max_loops=1,
-)
 
 workers = [
     Agent(agent_name=f"Worker-{i}", model_name="gpt-5.4-mini", max_loops=2)
@@ -771,8 +801,9 @@ workers = [
 ]
 
 swarm = PlannerWorkerSwarm(
-    planner_agent=planner,
-    worker_agents=workers,
+    agents=workers,
+    planner_model_name="gpt-5.4",
+    judge_model_name="gpt-5.4",
     max_loops=1,
 )
 result = swarm.run("Build a complete go-to-market strategy for a B2B SaaS product.")
@@ -782,7 +813,7 @@ result = swarm.run("Build a complete go-to-market strategy for a B2B SaaS produc
 
 ### AutoSwarmBuilder
 
-Pass a high-level description of the task — the framework automatically creates the agents, assigns roles, and runs the appropriate swarm architecture.
+Pass a high-level description of the task. With `auto_execute=True` (or `run(task, execute=True)`), the builder creates the agents, assigns roles, picks a swarm architecture and runs it.
 
 ```python
 from swarms import AutoSwarmBuilder
@@ -791,9 +822,12 @@ builder = AutoSwarmBuilder(
     name="MarketResearchSwarm",
     description="A swarm that produces comprehensive market research reports",
     max_loops=2,
+    auto_execute=True,
 )
 result = builder.run("Research the electric vehicle market and identify growth opportunities.")
 ```
+
+Without either flag, `run` only designs the swarm and returns a spec, chosen by `swarm_type`: `"return-agents"` (the default, agent specifications), `"return-swarm-router-config"` (the full router config) or `"return-agents-objects"` (built `Agent` objects that have not run).
 
 **When to use:** Rapid prototyping, when you don't know yet which structure fits, or when you want the LLM to decide.
 
@@ -1108,24 +1142,144 @@ These markers are also what labels a PR or issue `ai-generated`, so never strip 
 
 ---
 
-## Contributing: Update the framework docs (required)
+## Contributing: Tag and categorize every PR (required)
 
-The docs site lives in a separate repo, [The-Swarm-Corporation/swarms-framework-docs](https://github.com/The-Swarm-Corporation/swarms-framework-docs). Every change to the framework that users can see must come with a matching docs update there:
+Every PR must carry labels that say what kind of change it is and which part of the framework it touches. An unlabelled PR cannot be filtered or triaged, so label it when you open it, not later.
 
+A PR needs one label from each of these three groups:
+
+| Group | Labels | Who applies it |
+|---|---|---|
+| Category | `bug`, `enhancement`, `performance`, `tech-debt`, `documentation`, `tests` | You, when you open the PR |
+| Area | `structs`, `agents`, `tools`, `utils`, `prompts`, `telemetry`, `memory`, `models`, `artifacts` | The Labeler workflow, from the changed paths in `.github/labeler.yml` |
+| Authorship | `ai-generated` | The Label AI-generated workflow, from the disclosure line in the body |
+
+Pick the category from the WARP `TYPE` in the title:
+
+| WARP `TYPE` | Category label |
+|---|---|
+| `FIX` | `bug` |
+| `FEAT` | `enhancement` |
+| `PERF` | `performance` |
+| `REFACTOR`, `CHORE` | `tech-debt` |
+| `DOCS` | `documentation` |
+| `TEST` | `tests` |
+
+Pass the category when you create the PR:
+
+```bash
+gh pr create --title '[FIX][Agent._run][Raise AgentLLMError after retry exhaustion]' --label bug
+```
+
+After the PR is open, check that all three groups are present and add any that are missing:
+
+```bash
+gh pr view <number> --json labels --jq '.labels[].name'
+gh pr edit <number> --add-label structs
+```
+
+- **Use existing labels only.** Do not create a new label for one PR; list them with `gh label list`.
+- **One category per PR.** A PR that needs two is doing two things and should be split.
+- **Never remove a label a workflow added**, and never remove `ai-generated`.
+- **No permission to label:** a fork contributor without triage rights cannot set labels. Put `Category: <label>` as the first line of the PR body so a maintainer can apply it.
+
+---
+
+## Contributing: Update the framework docs (required, non-negotiable)
+
+The docs site lives in a separate repo, [The-Swarm-Corporation/swarms-framework-docs](https://github.com/The-Swarm-Corporation/swarms-framework-docs). **Every PR that affects a public-facing parameter or method, or that could make any page of the docs wrong or incomplete, must come with its own PR to swarms-framework-docs.** This is non-negotiable: a framework PR without its docs PR will not be merged.
+
+It applies to every one of these:
+
+- **New methods and parameters:** every new public method, function or parameter, however small.
 - **New features:** a new class, structure, function or module gets its own page, or a section on the page it belongs to.
 - **Input parameters:** an added, removed or renamed parameter, or a changed default.
 - **Output:** a changed return value, return type or output format.
+- **Behaviour:** a change in what a documented method does, raises or sends to the model.
 - **Removals and renames:** delete or rename the page, and add a redirect in `docs.json` so old links still work.
 
-Open the docs PR alongside the framework PR and link each from the other. If the docs can't change until the framework PR merges, open a docs issue that links the framework PR instead, and link that issue from the framework PR. Changes users can't see, such as tests or a refactor that keeps the same API, need no docs update.
+Open the docs PR at the same time as the framework PR and link each from the other. If the docs must wait for the framework PR to merge, still open the docs PR now; it is held until the framework PR merges. A docs issue in place of a PR does not count. Only changes users cannot see, such as tests, comments, or a refactor that keeps the same API and behaviour, need no docs PR, and the framework PR should say so.
 
 The docs are a Mintlify site: pages are `.mdx` files and the navigation is in `docs.json`. Run `mint broken-links` and `mint validate` in the docs repo before opening the PR.
 
 ---
 
+## Tests: only where they earn their place
+
+Not every change needs a unit test. Add one when it pins behaviour a user relies on that a later change could break: a bug fix, a new feature or a changed default. Renames, formatting, comments and docs need none, and neither does removing unused code (see below).
+
+When you do add a test, keep it small, compact and fast:
+
+- One test per behaviour. Put several cases in one table-driven test, not in near-copies.
+- Stub the model and the network. No live API calls, sleeps or real servers unless the behaviour is about them.
+- Reuse the stubs and helpers already in the test file instead of writing new ones.
+- Assert what a caller sees, not private state the change did not touch.
+- It must fail on the unpatched code and run in well under a second.
+
+---
+
+## Code style: clean, typed and readable
+
+Write code a reviewer can read top to bottom without stopping.
+
+- **Docstrings:** every public class, function and method gets one. Start with a short phrase saying what it does, then `Args` and `Returns`. Leave out long explanations and design history.
+- **Types:** annotate every parameter and every return value. Use `Optional[...]` when `None` is allowed, and prefer a specific type to `Any`.
+- **Spacing:** don't pack code together. Put a blank line between methods, and between the logical steps inside a function: setup, the main work, the result.
+- **Names:** say what a value is (`agent_outputs`, not `res`). Keep functions short enough to do one thing; split one that needs internal sections.
+- **Comments:** keep them to a minimum. See the next section.
+
+```python
+def collect_answers(
+    agents: List[Agent], task: str
+) -> Dict[str, str]:
+    """Run each agent on the task and collect its answer.
+
+    Args:
+        agents: The agents to run.
+        task: The task given to every agent.
+
+    Returns:
+        Each agent's answer, keyed by agent name.
+    """
+    answers: Dict[str, str] = {}
+
+    for agent in agents:
+        answers[agent.agent_name] = agent.run(task)
+
+    return answers
+```
+
+---
+
+## Docstrings: no backticks
+
+Never put a backtick in a docstring, anywhere in the repo: source, tests and examples alike. That covers single backticks around a name, double backticks, and Sphinx roles such as `` :meth:`close` `` or `` :class:`Agent` ``. Write names as plain words.
+
+A docstring is read as plain text in an editor, in `help()` and in tool schemas sent to a model, where backticks are only noise. Backticks are still fine in Markdown files, comments and the docs site.
+
+```python
+# Good
+def close(self) -> None:
+    """Release one open call; the last release closes every session.
+
+    Waits up to the manager's timeout, or 30 seconds when unset.
+    """
+```
+
+```python
+# Bad
+def close(self) -> None:
+    """Release one :meth:`open`; the last release closes every session.
+
+    Waits up to the manager's ``timeout``, or `30` when unset.
+    """
+```
+
+---
+
 ## Comments: one line, only when needed
 
-A comment is one line. If it needs a paragraph, it belongs in the docstring. Do not write multi-line comment blocks, banner comments, section dividers, or narration of what the code plainly does. Most code needs no comment at all.
+A comment is one line. If it needs a paragraph, it belongs in the docstring. Do not write multi-line comment blocks, banner comments, section dividers, or narration of what the code plainly does. Most code needs no comment at all. When a line really is hard to follow, give it one short, plain comment saying why it is there.
 
 ```python
 # Good
@@ -1143,6 +1297,16 @@ return [agent.run(task) for agent in agents]
 ```
 
 Multi-line comment blocks keep arriving in PRs and keep getting removed. Write them short the first time.
+
+---
+
+## Tests: none for removing unused code
+
+When a change only deletes code nothing uses (a method, a parameter, an attribute, a branch or a line), do not add a unit test for it. A test that the old name is gone, that a signature lacks the parameter, or that passing it raises `TypeError` checks that the deletion happened, which the diff already shows, and it guards nothing a user relies on.
+
+- Delete tests that only exercised the removed code.
+- Run the existing tests for the module to show nothing else broke.
+- If the removal changes behaviour a caller can see, it was not unused: test that behaviour as for any other change.
 
 ---
 
@@ -1165,7 +1329,7 @@ from swarms import Agent
 
 **Don't use `streaming_on=True` and `streaming_callback` together on the same agent** — `streaming_on` streams to stdout; `streaming_callback` streams to your function. Pick one.
 
-**Don't set `context_compression=False` on very long autonomous sessions** — without compression the agent will eventually hit the context limit and raise an error.
+**Don't set `context_compression=False` on very long autonomous sessions** — without compression the agent will eventually hit the context limit and raise an error. It is on by default for `max_loops="auto"`; a long integer-loop run needs `context_compression=True`.
 
 **For long-running autonomous agents in production**, always set:
 ```python
