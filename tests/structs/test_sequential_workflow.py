@@ -16,13 +16,13 @@ def test_sequential_workflow_initialization_with_agents():
     agent1 = Agent(
         agent_name="Agent-1",
         agent_description="First test agent",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
     agent2 = Agent(
         agent_name="Agent-2",
         agent_description="Second test agent",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
@@ -49,19 +49,19 @@ def test_sequential_workflow_multi_agent_execution():
     agent1 = Agent(
         agent_name="Research-Agent",
         agent_description="Agent for research tasks",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
     agent2 = Agent(
         agent_name="Analysis-Agent",
         agent_description="Agent for analyzing research results",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
     agent3 = Agent(
         agent_name="Summary-Agent",
         agent_description="Agent for summarizing findings",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
@@ -85,13 +85,13 @@ def test_sequential_workflow_batched_execution():
     agent1 = Agent(
         agent_name="Data-Collector",
         agent_description="Agent for collecting data",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
     agent2 = Agent(
         agent_name="Data-Processor",
         agent_description="Agent for processing collected data",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
@@ -120,13 +120,13 @@ async def test_sequential_workflow_async_execution():
     agent1 = Agent(
         agent_name="Async-Research-Agent",
         agent_description="Agent for async research tasks",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
     agent2 = Agent(
         agent_name="Async-Analysis-Agent",
         agent_description="Agent for async analysis",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
@@ -147,19 +147,19 @@ async def test_sequential_workflow_concurrent_execution():
     agent1 = Agent(
         agent_name="Concurrent-Research-Agent",
         agent_description="Agent for concurrent research",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
     agent2 = Agent(
         agent_name="Concurrent-Analysis-Agent",
         agent_description="Agent for concurrent analysis",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
     agent3 = Agent(
         agent_name="Concurrent-Summary-Agent",
         agent_description="Agent for concurrent summarization",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
@@ -187,19 +187,19 @@ def test_sequential_workflow_with_multi_agent_collaboration():
     agent1 = Agent(
         agent_name="Market-Research-Agent",
         agent_description="Agent for market research",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
     agent2 = Agent(
         agent_name="Competitive-Analysis-Agent",
         agent_description="Agent for competitive analysis",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
     agent3 = Agent(
         agent_name="Strategy-Development-Agent",
         agent_description="Agent for developing business strategies",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
@@ -241,7 +241,7 @@ def test_sequential_workflow_error_handling():
         agent1 = Agent(
             agent_name="Test-Agent",
             agent_description="Test agent",
-            model_name="gpt-4o",
+            model_name="gpt-5.4",
             max_loops=1,
         )
         SequentialWorkflow(agents=[agent1], max_loops=0)
@@ -252,19 +252,19 @@ def test_sequential_workflow_agent_names_extraction():
     agent1 = Agent(
         agent_name="Alpha-Agent",
         agent_description="First agent",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
     agent2 = Agent(
         agent_name="Beta-Agent",
         agent_description="Second agent",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
     agent3 = Agent(
         agent_name="Gamma-Agent",
         agent_description="Third agent",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
@@ -279,18 +279,43 @@ def test_sequential_workflow_agent_names_extraction():
     assert workflow.flow == expected_flow
 
 
+def test_two_different_agents_with_one_name_are_rejected():
+    first = Agent(
+        agent_name="Writer", model_name="gpt-5.4", max_loops=1
+    )
+    second = Agent(
+        agent_name="Writer", model_name="gpt-5.4", max_loops=1
+    )
+
+    with pytest.raises(ValueError, match="'Writer'"):
+        SequentialWorkflow(agents=[first, second])
+
+    with pytest.raises(ValueError, match="'SequentialWorkflow'"):
+        SequentialWorkflow(
+            agents=[
+                SequentialWorkflow(agents=[first]),
+                SequentialWorkflow(agents=[second]),
+            ]
+        )
+
+    assert (
+        SequentialWorkflow(agents=[first, first]).flow
+        == "Writer -> Writer"
+    )
+
+
 def test_sequential_workflow_team_awareness():
     """Test SequentialWorkflow with team awareness enabled"""
     agent1 = Agent(
         agent_name="Team-Member-1",
         agent_description="First team member",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
     agent2 = Agent(
         agent_name="Team-Member-2",
         agent_description="Second team member",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
@@ -394,8 +419,8 @@ def test_sequential_workflow_autosave_saves_conversation_after_run(
 
 
 def _make_workflow(drift_detection=False, **kwargs):
-    a1 = Agent(agent_name="A1", model_name="gpt-4o", max_loops=1)
-    a2 = Agent(agent_name="A2", model_name="gpt-4o", max_loops=1)
+    a1 = Agent(agent_name="A1", model_name="gpt-5.4", max_loops=1)
+    a2 = Agent(agent_name="A2", model_name="gpt-5.4", max_loops=1)
     return SequentialWorkflow(
         agents=[a1, a2],
         max_loops=1,
@@ -421,11 +446,17 @@ def test_workflow_drift_agent_is_agent_when_enabled():
     assert wf.drift_agent.agent_name == "DriftDetector"
 
 
-def test_workflow_drift_agent_uses_custom_model():
-    wf = _make_workflow(
-        drift_detection=True, drift_model="gpt-4o-mini"
-    )
-    assert wf.drift_agent.model_name == "gpt-4o-mini"
+@pytest.mark.parametrize(
+    "drift_kwargs, expected_model",
+    [
+        ({}, "claude-sonnet-5-5"),
+        ({"drift_model": "gpt-5.4-mini"}, "gpt-5.4-mini"),
+    ],
+    ids=["default", "custom"],
+)
+def test_workflow_drift_agent_model(drift_kwargs, expected_model):
+    wf = _make_workflow(drift_detection=True, **drift_kwargs)
+    assert wf.drift_agent.model_name == expected_model
 
 
 def test_workflow_drift_threshold_stored():
@@ -612,6 +643,32 @@ def test_workflow_drift_max_retries_zero_never_reruns():
     assert result == "only output"
 
 
+def test_drift_judge_scores_every_attempt_through_a_real_agent():
+    wf = _make_workflow(
+        drift_detection=True,
+        drift_threshold=0.75,
+        drift_max_retries=2,
+    )
+    score_call = {
+        "function": {
+            "name": "score_drift",
+            "arguments": '{"score": 0.1}',
+        },
+        "id": "call_1",
+        "type": "function",
+    }
+
+    with patch.object(
+        wf.agent_rearrange, "run", return_value="output"
+    ) as pipeline, patch.object(
+        wf.drift_agent.llm, "run", return_value=[score_call]
+    ) as judge:
+        wf.run("task")
+
+    assert judge.call_count == 3
+    assert pipeline.call_count == 3
+
+
 def test_negative_drift_max_retries_is_rejected():
     with pytest.raises(ValueError, match="drift_max_retries"):
         _make_workflow(drift_detection=True, drift_max_retries=-1)
@@ -657,7 +714,7 @@ def _recording_agents(names):
         agent = Agent(
             agent_name=name,
             system_prompt=f"You are {name}.",
-            model_name="gpt-4o",
+            model_name="gpt-5.4",
             max_loops=1,
         )
 
@@ -736,3 +793,71 @@ def test_collab_prompt_is_delivered_as_a_system_turn_at_run_time():
     # ...and the caller's agents are still untouched afterwards.
     for agent, original in zip(agents, originals):
         assert agent.system_prompt == original
+
+
+def test_comms_channel_records_the_run_in_agent_order(tmp_path):
+    from swarms.structs.file_channel import FileChannel
+
+    agents, _ = _recording_agents(["Researcher", "Writer"])
+    channel = FileChannel(tmp_path / "run.md")
+    workflow = SequentialWorkflow(
+        agents=agents, autosave=False, channel=channel
+    )
+
+    workflow.run("Report on EVs.")
+
+    assert [
+        (m["agent_name"], m["content"]) for m in channel.messages()
+    ] == [
+        ("User", "Report on EVs."),
+        ("Researcher", "Researcher-answer"),
+        ("Writer", "Writer-answer"),
+    ]
+
+
+def test_a_second_run_continues_the_channel(tmp_path):
+    from swarms.structs.file_channel import FileChannel
+
+    agents, calls = _recording_agents(["Researcher", "Writer"])
+    channel = FileChannel(tmp_path / "run.md")
+    SequentialWorkflow(
+        agents=agents, autosave=False, channel=channel
+    ).run("First.")
+    SequentialWorkflow(
+        agents=agents, autosave=False, channel=channel
+    ).run("Second.")
+
+    contents = [m["content"] for m in channel.messages()]
+    assert contents == [
+        "First.",
+        "Researcher-answer",
+        "Writer-answer",
+        "Second.",
+        "Researcher-answer",
+        "Writer-answer",
+    ]
+    # The second run's researcher saw the first run as prior turns.
+    seen = " ".join(m["content"] for m in calls[2]["messages"])
+    assert "First." in seen and "Writer-answer" in seen
+
+
+def test_member_channels_are_detached_in_favour_of_the_workflows(
+    tmp_path,
+):
+    from swarms.structs.file_channel import FileChannel
+
+    agents, _ = _recording_agents(["A", "B"])
+    agents[0].channel = FileChannel(tmp_path / "member.md")
+    channel = FileChannel(tmp_path / "run.md")
+
+    SequentialWorkflow(
+        agents=agents, autosave=False, channel=channel
+    ).run("Go.")
+
+    assert agents[0].channel is None
+    assert not (tmp_path / "member.md").exists()
+    assert [m["agent_name"] for m in channel.messages()] == [
+        "User",
+        "A",
+        "B",
+    ]

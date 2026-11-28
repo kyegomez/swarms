@@ -1,8 +1,7 @@
 import json
 import os
 import time
-import uuid
-from typing import Any, Callable, List
+from typing import Callable, List
 
 from pydantic import (
     BaseModel,
@@ -12,6 +11,7 @@ from pydantic import (
 )
 
 from swarms.tools.base_tool import BaseTool
+from swarms.utils.generate_id import generate_id
 from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.workspace_utils import get_workspace_dir
 
@@ -36,7 +36,7 @@ class Prompt(BaseModel):
     """
 
     id: str = Field(
-        default=uuid.uuid4().hex,
+        default_factory=lambda: generate_id("prompt"),
         description="Unique identifier for the prompt",
     )
     name: str = Field(
@@ -73,15 +73,6 @@ class Prompt(BaseModel):
         default="prompts",
         description="The folder path within WORKSPACE_DIR where the prompt will be autosaved",
     )
-    auto_generate_prompt: bool = Field(
-        default=False,
-        description="Flag to enable or disable auto-generating the prompt",
-    )
-    parent_folder: str = Field(
-        default_factory=get_workspace_dir,
-        description="The folder where the autosave folder is in",
-    )
-    llm: Any = None
 
     @model_validator(mode="after")
     def initialize_history(self):
@@ -165,42 +156,26 @@ class Prompt(BaseModel):
         """
         return self.content
 
-    def save_to_storage(self) -> None:
+    def add_tools(self, tools: List[Callable]) -> str:
         """
-        Placeholder method for saving the prompt to persistent storage.
-        In a production environment, this would integrate with a database or file system.
+        Appends the OpenAI function schema of the tools to the prompt.
 
-        Raises:
-            NotImplementedError: This method is a placeholder for storage integration.
-        """
-        raise NotImplementedError(
-            "Persistent storage integration is required."
-        )
-
-    def load_from_storage(
-        self, prompt_id: str = uuid.uuid4().hex
-    ) -> None:
-        """
-        Placeholder method for loading the prompt from persistent storage by its ID.
-        In a production environment, this would integrate with a database or file system.
+        The change is recorded like any other edit, so it is kept in
+        the edit history, can be rolled back and is autosaved.
 
         Args:
-            prompt_id (UUID): The unique identifier of the prompt to load.
+            tools (List[Callable]): Documented, type-hinted functions.
 
-        Raises:
-            NotImplementedError: This method is a placeholder for storage integration.
+        Returns:
+            str: The updated prompt content.
         """
-        raise NotImplementedError(
-            "Persistent storage integration is required."
-        )
-
-    def add_tools(self, tools: List[Callable]) -> str:
-        tools_prompt = BaseTool(
+        schema = BaseTool(
             tools=tools, tool_system_prompt=None
         ).convert_tool_into_openai_schema()
-        self.content += "\n"
-        self.content += "\n"
-        self.content += tools_prompt
+        self.edit_prompt(
+            f"{self.content}\n\n{json.dumps(schema, indent=2)}"
+        )
+        return self.content
 
     def _autosave(self) -> None:
         """

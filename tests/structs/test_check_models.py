@@ -57,9 +57,20 @@ class _AsyncClient(_Client):
         return _Response(_Client.data)
 
 
+# The backend's own list, fixed so the tests behave the same on litellm and RouteHub.
+BASE_MODELS = (
+    "gpt-5.4",
+    "claude-sonnet-4-6",
+    "openrouter/openai/gpt-5.4-mini",
+)
+
+
 @pytest.fixture(autouse=True)
 def fake_openrouter(monkeypatch):
     _Client.calls = 0
+    monkeypatch.setattr(
+        check_models, "_base_models", lambda: BASE_MODELS
+    )
     monkeypatch.setattr(check_models.httpx, "Client", _Client)
     monkeypatch.setattr(
         check_models.httpx, "AsyncClient", _AsyncClient
@@ -107,7 +118,7 @@ def test_available_models_include_litellm_and_openrouter():
 
     assert report["status"] == "success"
     assert report["count"] == len(report["models"])
-    assert "gpt-4o" in report["models"]
+    assert "gpt-5.4" in report["models"]
     assert "openrouter/fake-lab/alpha" in report["models"]
 
 
@@ -115,23 +126,22 @@ def test_available_models_without_openrouter_skips_the_fetch():
     report = get_available_models(include_openrouter=False)
 
     assert _Client.calls == 0
-    # litellm's own list already carries some openrouter/ names; only the
-    # live-fetched ones must be absent.
+    # The backend's own list carries some openrouter/ names; only the live-fetched ones must be absent.
     assert "openrouter/fake-lab/alpha" not in report["models"]
-    assert report["count"] == len(check_models._BASE_MODELS)
+    assert report["count"] == len(BASE_MODELS)
 
 
 def test_openrouter_duplicates_of_litellm_models_are_dropped(
     monkeypatch,
 ):
     monkeypatch.setattr(
-        _Client, "data", [{"id": "openai/gpt-4o"}, {"id": "gpt-4o"}]
+        _Client, "data", [{"id": "openai/gpt-5.4"}, {"id": "gpt-5.4"}]
     )
     report = get_available_models()
 
     models = report["models"]
-    assert models.count("gpt-4o") == 1
-    assert "openrouter/gpt-4o" not in models
+    assert models.count("gpt-5.4") == 1
+    assert "openrouter/gpt-5.4" not in models
 
 
 def test_exclude_keywords_are_case_insensitive():
@@ -150,16 +160,14 @@ def test_async_report_matches_sync():
 
 
 def test_is_model_available():
-    assert is_model_available("gpt-4o")
+    assert is_model_available("gpt-5.4")
     assert is_model_available("openrouter/fake-lab/beta")
     assert not is_model_available("no-such-model")
 
 
 def test_model_count_matches_report():
     assert model_count() == get_available_models()["count"]
-    assert model_count(include_openrouter=False) == len(
-        check_models._BASE_MODELS
-    )
+    assert model_count(include_openrouter=False) == len(BASE_MODELS)
     assert model_count(exclude_keywords=["gpt"]) < model_count()
 
 
