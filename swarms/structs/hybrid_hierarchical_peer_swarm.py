@@ -1,5 +1,5 @@
 import copy
-from typing import Callable, List, Union
+from typing import Callable, List, Optional, Union
 
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
@@ -106,7 +106,7 @@ class HybridHierarchicalClusterSwarm:
         self,
         name: str = "Hybrid Hierarchical-Cluster Swarm",
         description: str = "A swarm that uses a hybrid hierarchical-peer model to solve complex tasks.",
-        swarms: List[Union[SwarmRouter, Callable]] = [],
+        swarms: Optional[List[Union[SwarmRouter, Callable]]] = None,
         max_loops: int = 1,
         output_type: HistoryOutputType = "list",
         router_agent_model_name: str = "gpt-5.4",
@@ -115,7 +115,7 @@ class HybridHierarchicalClusterSwarm:
     ):
         self.name = name
         self.description = description
-        self.swarms = swarms
+        self.swarms = swarms or []
         self.max_loops = max_loops
         self.output_type = output_type
 
