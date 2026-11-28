@@ -1,3 +1,7 @@
+import asyncio
+
+import pytest
+
 from swarms.structs.agent import Agent
 from swarms.structs.majority_voting import MajorityVoting
 
@@ -8,21 +12,21 @@ def test_majority_voting_basic_execution():
     geographer = Agent(
         agent_name="Geography-Expert",
         agent_description="Expert in geography and world capitals",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
     historian = Agent(
         agent_name="History-Scholar",
         agent_description="Historical and cultural context specialist",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
     political_analyst = Agent(
         agent_name="Political-Analyst",
         agent_description="Political and administrative specialist",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
@@ -46,21 +50,21 @@ def test_majority_voting_multiple_loops():
     trivia_expert = Agent(
         agent_name="Trivia-Expert",
         agent_description="General knowledge and trivia specialist",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
     research_analyst = Agent(
         agent_name="Research-Analyst",
         agent_description="Research and fact-checking specialist",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
     subject_matter_expert = Agent(
         agent_name="Subject-Matter-Expert",
         agent_description="Deep subject matter expertise specialist",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
@@ -90,35 +94,35 @@ def test_majority_voting_business_scenario():
     market_strategist = Agent(
         agent_name="Market-Strategist",
         agent_description="Market strategy and competitive analysis specialist",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
     financial_analyst = Agent(
         agent_name="Financial-Analyst",
         agent_description="Financial modeling and ROI analysis specialist",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
     technical_architect = Agent(
         agent_name="Technical-Architect",
         agent_description="Technical feasibility and implementation specialist",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
     risk_manager = Agent(
         agent_name="Risk-Manager",
         agent_description="Risk assessment and compliance specialist",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
     operations_expert = Agent(
         agent_name="Operations-Expert",
         agent_description="Operations and implementation specialist",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
@@ -162,7 +166,7 @@ def test_majority_voting_error_handling():
     analyst = Agent(
         agent_name="Test-Analyst",
         agent_description="Test analyst",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
@@ -189,21 +193,21 @@ def test_majority_voting_different_output_types():
     Agent(
         agent_name="Security-Expert",
         agent_description="Cybersecurity and data protection specialist",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
     Agent(
         agent_name="Compliance-Officer",
         agent_description="Regulatory compliance and legal specialist",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
     Agent(
         agent_name="Privacy-Advocate",
         agent_description="Privacy protection and data rights specialist",
-        model_name="gpt-4o",
+        model_name="gpt-5.4",
         max_loops=1,
     )
 
@@ -263,7 +267,7 @@ def test_streaming_majority_voting():
             streaming_on=True,  # if concurrent agents want to be streamed
         )
 
-        swarm = MajorityVoting(agents=[agent, agent, agent])
+        swarm = MajorityVoting(agents=[agent])
 
         result = swarm.run(
             "Create a table of super high growth opportunities for AI. I have $40k to invest in ETFs, index funds, and more. Please create a table in markdown.",
@@ -294,6 +298,7 @@ def _record(agent, calls):
                 "agent": name,
                 "task": task,
                 "messages": list(messages or []),
+                "img": kwargs.get("img"),
                 "answer": answer,
             }
         )
@@ -314,7 +319,7 @@ def _recording_agents(names):
         agent = Agent(
             agent_name=name,
             agent_description=f"Recording voter {name}",
-            model_name="gpt-4o",
+            model_name="gpt-5.4",
             max_loops=1,
             persistent_memory=False,
             print_on=False,
@@ -383,6 +388,42 @@ def test_votes_recorded_are_answers_not_transcripts():
         ), f"{name} echoed the task back into the shared conversation"
 
 
+def test_voters_that_share_a_name_are_rejected():
+    agents, _ = _recording_agents(["Voter", "Voter"])
+
+    with pytest.raises(ValueError, match="'Voter'"):
+        MajorityVoting(agents=agents)
+
+    with pytest.raises(ValueError, match="'Voter'"):
+        MajorityVoting(agents=[agents[0], agents[0]])
+
+
+def test_every_voter_gets_the_image_on_every_loop():
+    mv, calls = _voting_system(["Voter-A", "Voter-B"], max_loops=2)
+
+    mv.run("What does the chart show?", img="chart.png")
+
+    voter_imgs = [
+        c["img"] for c in calls if c["agent"].startswith("Voter")
+    ]
+    assert voter_imgs == ["chart.png"] * 4
+
+
+def test_failing_voter_raises_instead_of_casting_its_error_as_a_vote():
+    mv, calls = _voting_system(
+        ["Voter-A", "Voter-B", "Voter-C"], max_loops=1
+    )
+
+    def down(task=None, messages=None, **kwargs):
+        raise RuntimeError("invalid x-api-key")
+
+    mv.agents[1].run = down
+
+    with pytest.raises(RuntimeError, match="invalid x-api-key"):
+        mv.run("go")
+    assert {c["agent"] for c in calls} == {"Voter-A", "Voter-C"}
+
+
 def test_consensus_agent_sees_its_own_prior_consensus_as_assistant():
     """The consensus agent's own turn must not come back labelled as the user's."""
     mv, calls = _voting_system(["Voter-A", "Voter-B"], max_loops=2)
@@ -417,3 +458,64 @@ def test_consensus_agent_sees_its_own_prior_consensus_as_assistant():
             assert not any(
                 call["answer"] in content for content in assistant
             ), f"{name}'s vote arrived as the consensus agent's own turn"
+
+
+def test_arun_awaits_voters_within_max_concurrency_like_run():
+    names = ["Voter-A", "Voter-B", "Voter-C"]
+    sync_mv, sync_calls = _voting_system(names, max_loops=2)
+    expected = sync_mv.run("go")
+    mv, calls = _voting_system(names, max_loops=2)
+    live, peak = [], []
+
+    def awaitable(run):
+        async def arun(task=None, img=None, *args, **kwargs):
+            live.append(task)
+            peak.append(len(live))
+            await asyncio.sleep(0)
+            live.pop()
+            return run(task=task, **kwargs)
+
+        return arun
+
+    for agent in [*mv.agents, mv.consensus_agent]:
+        agent.arun = awaitable(agent.run)
+
+    assert asyncio.run(mv.arun("go", max_concurrency=2)) == expected
+    assert max(peak) == 2
+    assert sorted(calls, key=str) == sorted(sync_calls, key=str)
+
+
+@pytest.mark.parametrize(
+    "extra, expected",
+    [
+        (
+            {},
+            {
+                "dynamic_temperature_enabled": False,
+                "temperature": None,
+            },
+        ),
+        (
+            {"dynamic_temperature_enabled": True},
+            {"dynamic_temperature_enabled": True},
+        ),
+        (
+            {"dynamic_temperature_enabled": False},
+            {"dynamic_temperature_enabled": False},
+        ),
+        (
+            {"dynamic_context_window": False},
+            {"dynamic_context_window": False},
+        ),
+        ({"max_loops": 2}, {"max_loops": 2}),
+    ],
+)
+def test_consensus_agent_defaults_and_kwargs_passthrough(
+    extra, expected
+):
+    mv = MajorityVoting(
+        agents=[Agent(agent_name="Voter-A", max_loops=1)],
+        additional_consensus_agent_kwargs=extra,
+    )
+    for attr, value in expected.items():
+        assert getattr(mv.consensus_agent, attr) == value

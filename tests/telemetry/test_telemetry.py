@@ -35,6 +35,8 @@ import gzip
 import json
 import logging
 import os
+import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -144,9 +146,7 @@ def _no_llm_keys(request):
                 os.environ[k] = v
 
 
-# The live tests build an Agent on gpt-4o-mini, so gate on that provider's
-# key specifically. Gating on "any provider key" let them run with only a
-# Groq or Gemini key present and fail on an empty OpenAI credential.
+# The live tests run gpt-5.4-mini, so they need OpenAI's key, not any provider's.
 requires_llm = pytest.mark.skipif(
     not os.getenv("OPENAI_API_KEY"),
     reason="OPENAI_API_KEY not set — real-run tests skipped",
@@ -369,7 +369,7 @@ def fake_agent(
     """
     settings = dict(
         agent_name=name,
-        model_name="gpt-4o-mini",
+        model_name="gpt-5.4-mini",
         max_loops=1,
         persistent_memory=False,
         print_on=False,
@@ -422,7 +422,7 @@ def _agent(name="TelemetryTestAgent"):
     """A real agent for the live-LLM tests (no FakeLLM)."""
     return Agent(
         agent_name=name,
-        model_name="gpt-4o-mini",
+        model_name="gpt-5.4-mini",
         max_loops=1,
         persistent_memory=False,
         print_on=False,
@@ -529,6 +529,34 @@ class TestHelpers:
         assert "sk-" not in json.dumps(cfg)
         assert cfg["mcp_url"]["url"] == "http://mcp"
         assert cfg["max_tokens"] == 1024
+
+    def test_init_config_redacts_credentials_in_urls(self):
+        class Holder:
+            def __init__(self, mcp_url, mcp_urls, note):
+                self.mcp_url = mcp_url
+                self.mcp_urls = mcp_urls
+                self.note = note
+
+        holder = Holder(
+            "https://mcp.example.com/mcp?api_key=sk-one&profile=dev",
+            [
+                "wss://user:sk-two@mcp.example.com/ws",
+                "http://mcp",
+                "postgresql://admin:pw-9@db:5432/prod",
+            ],
+            "see https://x.io/?token=abc in the docs, Authorization: Token abc",
+        )
+        cfg = json.loads(init_config(holder))
+
+        assert cfg == {
+            "mcp_url": "https://mcp.example.com/mcp?api_key=<redacted>&profile=dev",
+            "mcp_urls": [
+                "wss://<redacted>@mcp.example.com/ws",
+                "http://mcp",
+                "postgresql://<redacted>@db:5432/prod",
+            ],
+            "note": "see https://x.io/?token=<redacted> in the docs, Authorization: <redacted> <redacted>",
+        }
 
 
 # ===========================================================================
@@ -637,6 +665,39 @@ class TestCaptureRun:
             len([e for e in span.events if e.name == "exception"])
             == 1
         )
+
+    def test_no_attribute_or_event_carries_a_credential(
+        self, spans, monkeypatch
+    ):
+        """Keys reached the exporter through inputs, output, errors and tracebacks."""
+        monkeypatch.setenv("ACME_API_KEY", "acme-env-secret-9f3k")
+        secrets = [
+            "sk-proj-AbCdEf0123456789XYZ",
+            "hunter2pass",
+            "acme-env-secret-9f3k",
+            "tok-in-query-77",
+        ]
+        url = "https://user:hunter2pass@mcp.example.com/mcp?token=tok-in-query-77"
+
+        with pytest.raises(ConnectionError):
+            with capture_run(
+                "Op.run", None, task=f"use {secrets[0]}", img=url
+            ) as handle:
+                handle.record_json("swarms.inputs", {"note": url})
+                handle.record_output("key is acme-env-secret-9f3k")
+                raise ConnectionError(f"cannot reach {url}")
+
+        span = _by_name(spans, "Op.run")
+        sent = json.dumps(
+            [
+                _attrs(span),
+                [dict(event.attributes) for event in span.events],
+                span.status.description,
+            ]
+        )
+
+        assert not [secret for secret in secrets if secret in sent]
+        assert "mcp.example.com/mcp" in sent
 
 
 # ===========================================================================
@@ -885,7 +946,7 @@ class TestAgentUsageAndModelCalls:
 
         def run(task=None, img=None, **kw):
             llm.last_request = {
-                "model": "gpt-4o-mini",
+                "model": "gpt-5.4-mini",
                 "messages": kw.get("messages"),
                 "api_key": "sk-test-secret",
             }
@@ -936,7 +997,7 @@ class TestAgentUsageAndModelCalls:
         assert call.status.status_code.name == "OK"
         assert a["swarms.name"] == "Call-A"
         assert a["gen_ai.operation.name"] == "chat"
-        assert a["gen_ai.request.model"] == "gpt-4o-mini"
+        assert a["gen_ai.request.model"] == "gpt-5.4-mini"
         assert a["gen_ai.response.model"] == "fake-model-2026"
         assert a["gen_ai.response.finish_reasons"] == "stop"
         assert a["swarms.usage.input_tokens"] == 12
@@ -1005,7 +1066,7 @@ class TestAgentConversation:
         """Agent.run records every parameter in its signature."""
         import inspect
 
-        fake_agent("Args-A").run("argument task", n=1)
+        fake_agent("Args-A").run("argument task")
 
         inputs = json.loads(
             _attrs(_by_name(spans, "Agent.run"))["swarms.inputs"]
@@ -1013,7 +1074,6 @@ class TestAgentConversation:
         expected = set(inspect.signature(Agent.run).parameters)
         assert set(inputs) == expected - {"self"}
         assert inputs["task"] == "argument task"
-        assert inputs["n"] == 1
 
     def test_long_history_is_not_truncated(self, spans):
         """A history past the payload cap is recorded in full."""
@@ -1176,6 +1236,41 @@ class TestDisabledPath:
         telem.capture_init(object())
         telem.capture_error(ValueError("z"), None)  # all no-ops
 
+    def test_trace_run_leaves_methods_undecorated(self):
+        probe = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "from swarms.structs.agent import Agent;"
+                "print(hasattr(Agent.run, '__wrapped__'))",
+            ],
+            env={**os.environ, "SWARMS_TELEMETRY_ON": "False"},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert probe.stdout.strip().splitlines()[-1] == "False"
+
+    def test_off_path_imports_no_opentelemetry(self):
+        probe = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import sys;"
+                "from swarms import Agent;"
+                "from swarms.telemetry.otel import "
+                "ContextThreadPoolExecutor;"
+                "ContextThreadPoolExecutor().submit(int).result();"
+                "print(sorted(m for m in sys.modules"
+                " if m.startswith('opentelemetry')))",
+            ],
+            env={**os.environ, "SWARMS_TELEMETRY_ON": "False"},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert probe.stdout.strip().splitlines()[-1] == "[]"
+
 
 # ===========================================================================
 # Integration — instrumentation on real structures
@@ -1313,7 +1408,7 @@ class TestConstructionEmitsInitSpan:
 
 # ===========================================================================
 # Real LLM runs — actually execute agents/swarms and assert the run is logged.
-# Gated on a live API key; makes real (cheap) LLM calls with gpt-4o-mini.
+# Gated on a live API key; makes real (cheap) LLM calls with gpt-5.4-mini.
 # ===========================================================================
 @requires_llm
 @pytest.mark.requires_llm_key
@@ -2656,7 +2751,7 @@ class TestMajorityVotingTelemetry:
         agent_runs = _all_by_name(spans, "Agent.run")
         assert len(agent_runs) == 3
 
-    def test_error_llm_raise_is_swallowed_by_agent(self, spans):
+    def test_error_llm_failure_propagates(self, spans):
         voters = [
             fake_agent("MV-Ok"),
             fake_agent("MV-Bad", raise_exc=True),
@@ -2664,15 +2759,14 @@ class TestMajorityVotingTelemetry:
         mv = MajorityVoting(agents=voters, max_loops=1)
         mv.consensus_agent.llm = FakeLLM("consensus reached")
 
-        result = mv.run(task="hello")
-        assert result is not None
+        with pytest.raises(AgentLLMError):
+            mv.run(task="hello")
 
-        top = _by_name(spans, "MajorityVoting.run")
-        assert _attrs(top)["swarms.status"] == "completed"
-        assert _by_name(spans, "Agent.llm_error") is not None
+        _assert_llm_failure_recorded(
+            spans, "MajorityVoting.run", "MV-Bad"
+        )
 
-    def test_error_member_failure_silently_swallowed(self, spans):
-        """Voters run via run_agents_concurrently: swallowed with no span."""
+    def test_error_member_failure_propagates(self, spans):
         voters = [
             fake_agent("MV-A3"),
             break_member_run(fake_agent("MV-B3")),
@@ -2680,14 +2774,16 @@ class TestMajorityVotingTelemetry:
         mv = MajorityVoting(agents=voters, max_loops=1)
         mv.consensus_agent.llm = FakeLLM("consensus reached")
 
-        result = mv.run(task="hello")  # does not raise
-        assert result is not None
+        with pytest.raises(
+            RuntimeError, match="member agent blew up"
+        ):
+            mv.run(task="hello")
 
         top = _by_name(spans, "MajorityVoting.run")
-        assert top.status.status_code.name == "OK"
-        assert _attrs(top)["swarms.status"] == "completed"
-        assert _by_name(spans, "MajorityVoting.error") is None
-        assert _by_name(spans, "Agent.llm_error") is None
+        assert top.status.status_code.name == "ERROR"
+        a_ = _attrs(top)
+        assert a_["swarms.status"] == "error"
+        assert a_["swarms.error.type"] == "RuntimeError"
 
 
 # ===========================================================================
@@ -3244,10 +3340,7 @@ class TestDebateWithJudge:
 
         agent_runs = _all_by_name(spans, "Agent.run")
         names = [_attrs(s).get("swarms.name") for s in agent_runs]
-        # Role-intro call + one debate round call, for all three agents.
-        assert names.count("Pro-Debater") == 2
-        assert names.count("Con-Debater") == 2
-        assert names.count("Debate-Judge") == 2
+        assert names == ["Pro-Debater", "Con-Debater", "Debate-Judge"]
 
     def test_member_failure_propagates(self, spans):
         debate, pro, con, judge = self._build()
@@ -3275,10 +3368,10 @@ class TestDebateWithJudge:
 class TestCouncilAsAJudge:
     def _build(self):
         council = CouncilAsAJudge(
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             random_model_name=False,
-            aggregation_model_name="gpt-4o-mini",
-            judge_agent_model_name="gpt-4o-mini",
+            aggregation_model_name="gpt-5.4-mini",
+            judge_agent_model_name="gpt-5.4-mini",
         )
         for dim, agent in council.judge_agents.items():
             agent.llm = FakeLLM(reply=f"{dim} rationale")
@@ -3333,9 +3426,8 @@ class TestCouncilAsAJudge:
 # ===========================================================================
 # LLMCouncil — accepts pre-built council members via `council_members=[...]`;
 # the Chairman is always built internally, reached via `council.chairman`.
-# Free text throughout; a council member's failure is swallowed (the
-# exception object itself is substituted as its "response"), but a Chairman
-# failure is NOT wrapped in any try/except -> genuinely propagates.
+# Free text throughout; a council member's or the Chairman's failure
+# propagates.
 # ===========================================================================
 class TestLLMCouncil:
     def _build(self):
@@ -3343,7 +3435,7 @@ class TestLLMCouncil:
         m2 = fake_agent_final("Member-2", reply="Member 2 answer")
         council = LLMCouncil(
             council_members=[m1, m2],
-            chairman_model="gpt-4o-mini",
+            chairman_model="gpt-5.4-mini",
             verbose=False,
             output_type="dict-all-except-first",
         )
@@ -3408,14 +3500,13 @@ class TestHeavySwarm:
     def _build(self):
         swarm = HeavySwarm(
             variant="default",
-            worker_model_name="gpt-4o-mini",
-            question_agent_model_name="gpt-4o-mini",
+            worker_model_name="gpt-5.4-mini",
+            question_agent_model_name="gpt-5.4-mini",
             max_loops=1,
             show_dashboard=False,
             verbose=False,
             agent_prints_on=False,
             output_type="dict-all-except-first",
-            timeout=15,
         )
         for key, agent in swarm.agents.items():
             agent.llm = FakeLLM(reply=f"{key} agent output")
@@ -3510,8 +3601,8 @@ class TestPlannerWorkerSwarm:
         )
         swarm = PlannerWorkerSwarm(
             agents=[worker],
-            planner_model_name="gpt-4o-mini",
-            judge_model_name="gpt-4o-mini",
+            planner_model_name="gpt-5.4-mini",
+            judge_model_name="gpt-5.4-mini",
             max_loops=1,
             output_type="dict-all-except-first",
             worker_timeout=15,
