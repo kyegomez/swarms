@@ -7,7 +7,6 @@ used throughout the CLI application.
 
 import os
 import sys
-import time
 import webbrowser
 from pathlib import Path
 from typing import Optional, Tuple
@@ -15,7 +14,6 @@ from typing import Optional, Tuple
 from rich.align import Align
 from rich.console import Console, Group
 from rich.panel import Panel
-from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.rule import Rule
 from rich.table import Table
 from rich.text import Text
@@ -45,23 +43,24 @@ COLORS = {
 }
 
 
+PROVIDER_API_KEYS = (
+    ("OPENAI_API_KEY", "OpenAI"),
+    ("ANTHROPIC_API_KEY", "Anthropic"),
+    ("GROQ_API_KEY", "Groq"),
+    ("GOOGLE_API_KEY", "Google"),
+    ("COHERE_API_KEY", "Cohere"),
+    ("MISTRAL_API_KEY", "Mistral"),
+    ("TOGETHER_API_KEY", "Together AI"),
+    ("XAI_API_KEY", "xAI"),
+    ("OPENROUTER_API_KEY", "OpenRouter"),
+)
+
+
 def _detect_active_provider() -> str:
     """Return a label for the active AI provider(s), like Claude Code's model line."""
-    detected = []
-    if os.getenv("OPENAI_API_KEY"):
-        detected.append("OpenAI")
-    if os.getenv("ANTHROPIC_API_KEY"):
-        detected.append("Anthropic")
-    if os.getenv("GROQ_API_KEY"):
-        detected.append("Groq")
-    if os.getenv("GOOGLE_API_KEY"):
-        detected.append("Google")
-    if os.getenv("COHERE_API_KEY"):
-        detected.append("Cohere")
-    if os.getenv("MISTRAL_API_KEY"):
-        detected.append("Mistral")
-    if os.getenv("TOGETHER_API_KEY"):
-        detected.append("Together AI")
+    detected = [
+        label for name, label in PROVIDER_API_KEYS if os.getenv(name)
+    ]
 
     if not detected:
         return (
@@ -71,20 +70,6 @@ def _detect_active_provider() -> str:
     extras = len(detected) - 1
     suffix = f" +{extras} more" if extras else ""
     return f"{primary}{suffix} · Multi-Agent Framework"
-
-
-def create_spinner() -> Progress:
-    """
-    Create a custom spinner that shows each task's description.
-
-    Returns:
-        Progress: A Rich Progress instance configured as a spinner
-    """
-    return Progress(
-        SpinnerColumn(style=COLORS["primary"]),
-        TextColumn("[{task.description}]", style=COLORS["text"]),
-        console=console,
-    )
 
 
 def show_ascii_art():
@@ -273,10 +258,7 @@ def check_api_keys() -> Tuple[bool, str, str]:
         Tuple containing (success, status_icon, message)
     """
     api_keys = {
-        "OPENAI_API_KEY": os.getenv("OPENAI_API_KEY"),
-        "ANTHROPIC_API_KEY": os.getenv("ANTHROPIC_API_KEY"),
-        "GOOGLE_API_KEY": os.getenv("GOOGLE_API_KEY"),
-        "COHERE_API_KEY": os.getenv("COHERE_API_KEY"),
+        name: os.getenv(name) for name, _ in PROVIDER_API_KEYS
     }
 
     # At least one key must be present and non-empty
@@ -295,6 +277,22 @@ def check_api_keys() -> Tuple[bool, str, str]:
             "✗",
             "No API keys found in environment variables",
         )
+
+
+def check_swarms_api_key() -> Tuple[bool, str, str]:
+    """
+    Report whether SWARMS_API_KEY is set. It is optional, so this check never fails.
+
+    Returns:
+        Tuple containing (success, status_icon, message)
+    """
+    if os.getenv("SWARMS_API_KEY"):
+        return True, "✓", "SWARMS_API_KEY is set (not validated)"
+    return (
+        True,
+        "○",
+        "Not set. Optional; marketplace prompts need it (swarms get-api-key)",
+    )
 
 
 def check_dependencies() -> Tuple[bool, str, str]:
@@ -360,6 +358,7 @@ def run_setup_check(verbose: bool = False):
             (True, "✓", check_swarms_version(verbose)),
         ),
         ("API Keys", check_api_keys()),
+        ("Swarms API Key", check_swarms_api_key()),
         ("Dependencies", check_dependencies()),
         ("Environment File", check_env_file()),
         ("Workspace Directory", check_workspace_dir()),
@@ -472,45 +471,8 @@ def show_error(message: str, help_text: Optional[str] = None):
 
 
 def get_api_key():
-    """Retrieve API key with visual feedback."""
-    with create_spinner() as progress:
-        task = progress.add_task("Opening browser...")
-        webbrowser.open("https://swarms.world/platform/api-keys")
-        time.sleep(1)
-        progress.remove_task(task)
+    """Open the Swarms API-key page in the browser."""
+    webbrowser.open("https://swarms.world/platform/api-keys")
     console.print(
         f"\n[{COLORS['success']}]✓ API key page opened in your browser[/{COLORS['success']}]"
     )
-
-
-def check_login():
-    """
-    Verify login status with enhanced visual feedback.
-
-    Returns:
-        bool: True if login is successful
-    """
-    cache_dir = Path.home() / ".cache" / "swarms"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    cache_file = cache_dir / "auth"
-
-    if cache_file.exists():
-        with open(cache_file, "r") as f:
-            if f.read() == "logged_in":
-                console.print(
-                    f"[{COLORS['success']}]✓ Authentication verified[/{COLORS['success']}]"
-                )
-                return True
-
-    with create_spinner() as progress:
-        task = progress.add_task("Initializing session...")
-        time.sleep(1)
-        with open(cache_file, "w") as f:
-            f.write("logged_in")
-        cache_file.chmod(0o600)
-        progress.remove_task(task)
-
-    console.print(
-        f"[{COLORS['success']}]✓ Login successful![/{COLORS['success']}]"
-    )
-    return True
