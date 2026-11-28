@@ -1,4 +1,3 @@
-import time
 import re
 from contextlib import contextmanager
 from functools import cached_property
@@ -527,51 +526,11 @@ class Formatter:
             progress.update(task, completed=True)
         return result
 
-    def print_panel_token_by_token(
-        self,
-        tokens: str,
-        title: str = "Output",
-        style: str = "bold cyan",
-        delay: float = 0.01,
-        by_word: bool = False,
-    ) -> None:
-        """
-        Prints a string in real-time, token by token (character or word) inside a Rich panel.
-
-        Args:
-            tokens (str): The string to display in real-time.
-            title (str): Title of the panel.
-            style (str): Style for the panel border.
-            delay (float): Delay in seconds between displaying each token.
-            by_word (bool): If True, display by words; otherwise, display by characters.
-        """
-        from rich.live import Live
-        from rich.panel import Panel
-        from rich.text import Text
-
-        text = Text(style=DEFAULT_CONTENT_STYLE)
-
-        # Split tokens into characters or words
-        token_list = tokens.split() if by_word else tokens
-
-        with Live(
-            Panel(text, title=title, border_style=style),
-            console=self.console,
-            refresh_per_second=10,
-        ) as live:
-            for token in token_list:
-                text.append(token + (" " if by_word else ""))
-                live.update(
-                    Panel(text, title=title, border_style=style)
-                )
-                time.sleep(delay)
-
     def print_streaming_panel(
         self,
         streaming_response,
         title: str = "Agent Streaming Response",
         style: str = None,
-        collect_chunks: bool = False,
         on_chunk_callback: Optional[Callable] = None,
     ) -> str:
         """
@@ -583,11 +542,13 @@ class Formatter:
                 iterable of text parts, each a string or a (text, style) pair.
             title (str): Title of the panel.
             style (str): Style for the panel border (if None, will use random color).
-            collect_chunks (bool): Whether to collect individual chunks for conversation saving.
             on_chunk_callback (Optional[Callable]): Callback function to call for each chunk.
 
         Returns:
             str: The complete accumulated response text.
+
+        Raises:
+            Exception: Whatever the stream raises, once it is shown in the panel.
         """
         complete_response = ""
         with self.streaming_panel(title, style) as add:
@@ -622,6 +583,9 @@ class Formatter:
 
         Yields:
             Callable: Takes a text fragment and an optional style, and shows it.
+
+        Raises:
+            Exception: Whatever the streaming block raises, once it is shown in the panel.
         """
         from rich.live import Live
         from rich.panel import Panel
@@ -667,7 +631,9 @@ class Formatter:
                 streaming_text.append(
                     f"\n[Error: {str(e)}]", style="bold red"
                 )
-            live.update(render(True))
+                raise
+            finally:
+                live.update(render(True))
 
     def _create_dashboard_table(
         self, agents_data: List[Dict[str, Any]], title: str

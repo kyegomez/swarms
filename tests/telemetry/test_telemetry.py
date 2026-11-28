@@ -146,9 +146,7 @@ def _no_llm_keys(request):
                 os.environ[k] = v
 
 
-# The live tests build an Agent on gpt-4o-mini, so gate on that provider's
-# key specifically. Gating on "any provider key" let them run with only a
-# Groq or Gemini key present and fail on an empty OpenAI credential.
+# The live tests run gpt-5.4-mini, so they need OpenAI's key, not any provider's.
 requires_llm = pytest.mark.skipif(
     not os.getenv("OPENAI_API_KEY"),
     reason="OPENAI_API_KEY not set — real-run tests skipped",
@@ -371,7 +369,7 @@ def fake_agent(
     """
     settings = dict(
         agent_name=name,
-        model_name="gpt-4o-mini",
+        model_name="gpt-5.4-mini",
         max_loops=1,
         persistent_memory=False,
         print_on=False,
@@ -424,7 +422,7 @@ def _agent(name="TelemetryTestAgent"):
     """A real agent for the live-LLM tests (no FakeLLM)."""
     return Agent(
         agent_name=name,
-        model_name="gpt-4o-mini",
+        model_name="gpt-5.4-mini",
         max_loops=1,
         persistent_memory=False,
         print_on=False,
@@ -531,6 +529,34 @@ class TestHelpers:
         assert "sk-" not in json.dumps(cfg)
         assert cfg["mcp_url"]["url"] == "http://mcp"
         assert cfg["max_tokens"] == 1024
+
+    def test_init_config_redacts_credentials_in_urls(self):
+        class Holder:
+            def __init__(self, mcp_url, mcp_urls, note):
+                self.mcp_url = mcp_url
+                self.mcp_urls = mcp_urls
+                self.note = note
+
+        holder = Holder(
+            "https://mcp.example.com/mcp?api_key=sk-one&profile=dev",
+            [
+                "wss://user:sk-two@mcp.example.com/ws",
+                "http://mcp",
+                "postgresql://admin:pw-9@db:5432/prod",
+            ],
+            "see https://x.io/?token=abc in the docs, Authorization: Token abc",
+        )
+        cfg = json.loads(init_config(holder))
+
+        assert cfg == {
+            "mcp_url": "https://mcp.example.com/mcp?api_key=<redacted>&profile=dev",
+            "mcp_urls": [
+                "wss://<redacted>@mcp.example.com/ws",
+                "http://mcp",
+                "postgresql://<redacted>@db:5432/prod",
+            ],
+            "note": "see https://x.io/?token=<redacted> in the docs, Authorization: <redacted> <redacted>",
+        }
 
 
 # ===========================================================================
@@ -639,6 +665,39 @@ class TestCaptureRun:
             len([e for e in span.events if e.name == "exception"])
             == 1
         )
+
+    def test_no_attribute_or_event_carries_a_credential(
+        self, spans, monkeypatch
+    ):
+        """Keys reached the exporter through inputs, output, errors and tracebacks."""
+        monkeypatch.setenv("ACME_API_KEY", "acme-env-secret-9f3k")
+        secrets = [
+            "sk-proj-AbCdEf0123456789XYZ",
+            "hunter2pass",
+            "acme-env-secret-9f3k",
+            "tok-in-query-77",
+        ]
+        url = "https://user:hunter2pass@mcp.example.com/mcp?token=tok-in-query-77"
+
+        with pytest.raises(ConnectionError):
+            with capture_run(
+                "Op.run", None, task=f"use {secrets[0]}", img=url
+            ) as handle:
+                handle.record_json("swarms.inputs", {"note": url})
+                handle.record_output("key is acme-env-secret-9f3k")
+                raise ConnectionError(f"cannot reach {url}")
+
+        span = _by_name(spans, "Op.run")
+        sent = json.dumps(
+            [
+                _attrs(span),
+                [dict(event.attributes) for event in span.events],
+                span.status.description,
+            ]
+        )
+
+        assert not [secret for secret in secrets if secret in sent]
+        assert "mcp.example.com/mcp" in sent
 
 
 # ===========================================================================
@@ -887,7 +946,7 @@ class TestAgentUsageAndModelCalls:
 
         def run(task=None, img=None, **kw):
             llm.last_request = {
-                "model": "gpt-4o-mini",
+                "model": "gpt-5.4-mini",
                 "messages": kw.get("messages"),
                 "api_key": "sk-test-secret",
             }
@@ -938,7 +997,7 @@ class TestAgentUsageAndModelCalls:
         assert call.status.status_code.name == "OK"
         assert a["swarms.name"] == "Call-A"
         assert a["gen_ai.operation.name"] == "chat"
-        assert a["gen_ai.request.model"] == "gpt-4o-mini"
+        assert a["gen_ai.request.model"] == "gpt-5.4-mini"
         assert a["gen_ai.response.model"] == "fake-model-2026"
         assert a["gen_ai.response.finish_reasons"] == "stop"
         assert a["swarms.usage.input_tokens"] == 12
@@ -1349,7 +1408,7 @@ class TestConstructionEmitsInitSpan:
 
 # ===========================================================================
 # Real LLM runs — actually execute agents/swarms and assert the run is logged.
-# Gated on a live API key; makes real (cheap) LLM calls with gpt-4o-mini.
+# Gated on a live API key; makes real (cheap) LLM calls with gpt-5.4-mini.
 # ===========================================================================
 @requires_llm
 @pytest.mark.requires_llm_key
@@ -3309,10 +3368,10 @@ class TestDebateWithJudge:
 class TestCouncilAsAJudge:
     def _build(self):
         council = CouncilAsAJudge(
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             random_model_name=False,
-            aggregation_model_name="gpt-4o-mini",
-            judge_agent_model_name="gpt-4o-mini",
+            aggregation_model_name="gpt-5.4-mini",
+            judge_agent_model_name="gpt-5.4-mini",
         )
         for dim, agent in council.judge_agents.items():
             agent.llm = FakeLLM(reply=f"{dim} rationale")
@@ -3376,7 +3435,7 @@ class TestLLMCouncil:
         m2 = fake_agent_final("Member-2", reply="Member 2 answer")
         council = LLMCouncil(
             council_members=[m1, m2],
-            chairman_model="gpt-4o-mini",
+            chairman_model="gpt-5.4-mini",
             verbose=False,
             output_type="dict-all-except-first",
         )
@@ -3441,14 +3500,13 @@ class TestHeavySwarm:
     def _build(self):
         swarm = HeavySwarm(
             variant="default",
-            worker_model_name="gpt-4o-mini",
-            question_agent_model_name="gpt-4o-mini",
+            worker_model_name="gpt-5.4-mini",
+            question_agent_model_name="gpt-5.4-mini",
             max_loops=1,
             show_dashboard=False,
             verbose=False,
             agent_prints_on=False,
             output_type="dict-all-except-first",
-            timeout=15,
         )
         for key, agent in swarm.agents.items():
             agent.llm = FakeLLM(reply=f"{key} agent output")
@@ -3543,8 +3601,8 @@ class TestPlannerWorkerSwarm:
         )
         swarm = PlannerWorkerSwarm(
             agents=[worker],
-            planner_model_name="gpt-4o-mini",
-            judge_model_name="gpt-4o-mini",
+            planner_model_name="gpt-5.4-mini",
+            judge_model_name="gpt-5.4-mini",
             max_loops=1,
             output_type="dict-all-except-first",
             worker_timeout=15,

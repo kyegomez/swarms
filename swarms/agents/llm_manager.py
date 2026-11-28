@@ -315,6 +315,7 @@ class LLMManager:
                 "retries": agent.retry_attempts,
                 "reasoning_effort": agent.reasoning_effort,
                 "thinking_tokens": agent.thinking_tokens,
+                "response_format": agent.output_schema,
                 "reasoning_enabled": agent.reasoning_enabled,
                 "agent_name": agent.agent_name,
                 "prompt_caching": agent.prompt_caching,
@@ -371,7 +372,9 @@ class LLMManager:
                 additional_args.update(
                     {
                         "tools_list_dictionary": tools_list,
-                        "tool_choice": "auto",
+                        "tool_choice": additional_args.get(
+                            "tool_choice", "auto"
+                        ),
                         "parallel_tool_calls": parallel_tool_calls,
                     }
                 )
@@ -1086,7 +1089,6 @@ class LLMManager:
             ),
             title=f"🤖 Agent: {self.agent.agent_name} Loops: {current_loop}",
             style=None,  # Use random color like non-streaming approach
-            collect_chunks=True,
         )
         return "".join(content_out)
 
