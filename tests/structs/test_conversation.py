@@ -617,6 +617,14 @@ def test_load_filepath_restores_the_saved_history(tmp_path):
     ] == ["remember Helios"]
 
 
+@pytest.mark.parametrize(
+    "method", ["load_from_json", "load_from_yaml"]
+)
+def test_loading_a_missing_file_raises(tmp_path, method):
+    with pytest.raises(FileNotFoundError):
+        getattr(Conversation(), method)(str(tmp_path / "missing"))
+
+
 # ── memory_md_path initialization ──
 
 

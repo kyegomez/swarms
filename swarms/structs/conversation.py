@@ -1244,6 +1244,9 @@ class Conversation:
 
         Args:
             filename (str): Filename to load from.
+
+        Raises:
+            FileNotFoundError: If no file exists at filename.
         """
         if filename is not None and os.path.exists(filename):
             try:
@@ -1260,12 +1263,19 @@ class Conversation:
                     f"Failed to load conversation: {str(e)}\nTraceback: {traceback.format_exc()}"
                 )
                 raise
+        else:
+            raise FileNotFoundError(
+                f"No conversation file at {filename}"
+            )
 
     def load_from_yaml(self, filename: str):
         """Load the conversation history and metadata from a YAML file.
 
         Args:
             filename (str): Filename to load from.
+
+        Raises:
+            FileNotFoundError: If no file exists at filename.
         """
         import yaml
 
@@ -1284,6 +1294,10 @@ class Conversation:
                     f"Failed to load conversation: {str(e)}\nTraceback: {traceback.format_exc()}"
                 )
                 raise
+        else:
+            raise FileNotFoundError(
+                f"No conversation file at {filename}"
+            )
 
     def load(self, filename: str):
         """Load the conversation history and metadata from a file.
