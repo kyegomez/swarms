@@ -310,7 +310,7 @@ class SwarmRouter(SerializableMixin):
         self.name = name
         self.description = description
         self.max_loops = max_loops
-        self.agents = agents or []
+        self.agents = [] if agents is None else agents
         self.swarm_type = swarm_type
         self.autosave = autosave
         self.rearrange_flow = rearrange_flow

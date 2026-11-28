@@ -116,7 +116,7 @@ class HybridHierarchicalClusterSwarm:
     ):
         self.name = name
         self.description = description
-        self.swarms = swarms or []
+        self.swarms = [] if swarms is None else swarms
         self.max_loops = max_loops
         self.output_type = output_type
 
