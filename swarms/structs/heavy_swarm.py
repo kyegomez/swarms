@@ -12,7 +12,7 @@ from swarms.prompts.heavy_swarm_prompts import (
     grok_schema,
     schema,
 )
-from swarms.structs.agent import reset_agents
+from swarms.structs.agent import Agent, reset_agents
 from swarms.structs.context_utils import messages_for
 from swarms.structs.conversation import Conversation
 from swarms.structs.serialization import SerializableMixin
@@ -592,15 +592,54 @@ class HeavySwarm(SerializableMixin):
             Dict[str, str]: Results from each agent
         """
 
-        if self.show_dashboard:
-            return self._execute_agents_with_dashboard(
-                questions, agents, img
+        execute = (
+            self._execute_agents_with_dashboard
+            if self.show_dashboard
+            else self._execute_agents_basic
+        )
+        failures: List[str] = []
+        results = execute(questions, agents, failures, img)
+
+        if failures and len(failures) == len(results):
+            raise RuntimeError(
+                f"Every HeavySwarm worker failed. First error: {failures[0]}"
             )
-        else:
-            return self._execute_agents_basic(questions, agents, img)
+        return results
+
+    def _record_worker_failure(
+        self, agent: Agent, error: Exception, failures: List[str]
+    ) -> str:
+        """Log a failed worker and record it in the conversation for synthesis.
+
+        Args:
+            agent: The worker whose run raised.
+            error: The exception it raised.
+            failures: The run's failure list, which this appends to.
+
+        Returns:
+            The error text kept in place of the worker's answer.
+        """
+        self._log(
+            "ERROR",
+            f"❌ Error in {agent.agent_name}: {str(error)} Traceback: {traceback.format_exc()}",
+        )
+        failures.append(f"{agent.agent_name}: {error}")
+        self.conversation.add(
+            role=agent.agent_name,
+            content=(
+                f"[WORKER FAILED] {agent.agent_name} did not answer. "
+                f"Error: {error}. Its answer is missing from this synthesis."
+            ),
+            category="output",
+        )
+        return f"Error: {str(error)}"
 
     def _execute_agents_basic(
-        self, questions: Dict, agents: Dict, img: Optional[str] = None
+        self,
+        questions: Dict,
+        agents: Dict,
+        failures: List[str],
+        img: Optional[str] = None,
     ) -> Dict[str, str]:
         """
         Execute specialized agents in parallel without dashboard visualization.
@@ -623,6 +662,7 @@ class HeavySwarm(SerializableMixin):
                 - alternatives_question: Question for Alternatives Agent
                 - verification_question: Question for Verification Agent
             agents (Dict): Dictionary of specialized agent instances from create_agents()
+            failures (List[str]): Collects each failed worker's error.
             img (str, optional): Image input for agents that support visual analysis.
                 Defaults to None.
 
@@ -652,11 +692,9 @@ class HeavySwarm(SerializableMixin):
                 )
                 return agent_type, result
             except Exception as e:
-                self._log(
-                    "ERROR",
-                    f"❌ Error in {agent_type} Agent: {str(e)} Traceback: {traceback.format_exc()}",
+                return agent_type, self._record_worker_failure(
+                    agent, e, failures
                 )
-                return agent_type, f"Error: {str(e)}"
 
         # Prepare agent tasks
         if self.variant == "heavy":
@@ -758,7 +796,11 @@ class HeavySwarm(SerializableMixin):
         return results
 
     def _execute_agents_with_dashboard(
-        self, questions: Dict, agents: Dict, img: Optional[str] = None
+        self,
+        questions: Dict,
+        agents: Dict,
+        failures: List[str],
+        img: Optional[str] = None,
     ) -> Dict[str, str]:
         """
         Execute specialized agents in parallel with rich dashboard visualization and progress tracking.
@@ -789,6 +831,7 @@ class HeavySwarm(SerializableMixin):
                 - verification_question: Validation and feasibility assessment query
             agents (Dict): Dictionary of specialized agent instances with keys:
                 - research, analysis, alternatives, verification
+            failures (List[str]): Collects each failed worker's error.
             img (str, optional): Image input for agents supporting visual analysis.
                 Defaults to None.
 
@@ -976,11 +1019,9 @@ class HeavySwarm(SerializableMixin):
 
                 except Exception as e:
                     tracker.error(agent_key, agent_type)
-                    self._log(
-                        "ERROR",
-                        f"❌ Error in {agent_type} Agent: {str(e)} Traceback: {traceback.format_exc()}",
+                    return agent_type, self._record_worker_failure(
+                        agent, e, failures
                     )
-                    return agent_type, f"Error: {str(e)}"
 
             # Prepare agent tasks with keys
             if self.variant == "heavy":
