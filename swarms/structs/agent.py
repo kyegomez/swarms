@@ -4,8 +4,9 @@ import json
 import os
 import threading
 import time
+import uuid
 from contextlib import nullcontext
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from typing import (
     Any,
     Callable,
@@ -77,6 +78,7 @@ from swarms.telemetry.otel import (
     capture_init,
     trace_run,
 )
+from swarms.tools.base_tool import BaseTool
 from swarms.tools.dynamic_tool_loader import (
     DynamicToolLoader,
 )
@@ -84,7 +86,6 @@ from swarms.tools.mcp_manager import MCPManager
 from swarms.utils.file_processing import create_file_in_folder
 from swarms.utils.formatter import formatter
 from swarms.utils.generate_id import generate_id
-from swarms.utils.generate_keys import generate_api_key
 from swarms.utils.get_reasoning_efforts import ReasoningEffort
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
@@ -95,7 +96,7 @@ from swarms.utils.index import (
 )
 from swarms.utils import llm_backend
 from swarms.utils.litellm_tokenizer import count_tokens
-from swarms.utils.litellm_wrapper import empty_usage
+from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager
 from swarms.utils.workspace_utils import get_workspace_dir
@@ -155,6 +156,13 @@ def _threadsafe_callback(
     return call
 
 
+class _StreamClosed(BaseException):
+    """Stops a run_stream run once its reader has closed the stream.
+
+    A BaseException, so the run's error handling and fallback models let it pass.
+    """
+
+
 class Agent:
     """
     Agent is the backbone to connect LLMs with tools and long term memory. Agent also provides the ability to
@@ -179,6 +187,7 @@ class Agent:
         saved_state_path (str): The path to the saved state
         autosave (bool): Autosave the state
         context_length (Optional[int]): The model's input window in tokens. Defaults to 128000. None looks it up from the model.
+        context_compression (Optional[bool]): Summarise the history once it reaches 90 percent of context_length. Defaults to None, which turns it on only when max_loops is "auto".
         transforms (Optional[Union[TransformConfig, dict]]): Message transformation configuration for handling context limits
         user_name (str): The user name
         long_term_memory (BaseVectorDatabase): The long term memory
@@ -426,7 +435,7 @@ class Agent:
         marketplace_prompt_id: Optional[str] = None,
         skills_dir: Optional[str] = None,
         selected_tools: Optional[Union[str, List[str]]] = "all",
-        context_compression: bool = True,
+        context_compression: Optional[bool] = None,
         persistent_memory: bool = False,
         messages: Optional[List[Dict[str, Any]]] = None,
         description: Optional[str] = None,
@@ -435,7 +444,8 @@ class Agent:
     ):
         # super().__init__(*args, **kwargs)
         self.id = id or generate_id("agent")
-        self.skills = SkillsManager(skills_dir=skills_dir)
+        if skills_dir is not None:
+            self.skills = SkillsManager(skills_dir=skills_dir)
         self._skills_prompt = ""
         self.selected_tools = selected_tools
         self.llm = llm
@@ -443,7 +453,6 @@ class Agent:
         self.stopping_condition = stopping_condition
         self.loop_interval = loop_interval
         self.retry_attempts = retry_attempts
-        self.task = None
         self.stopping_token = stopping_token
         self.interactive = interactive
         self.dashboard = dashboard
@@ -461,8 +470,8 @@ class Agent:
             agent_description = description
         self.agent_description = agent_description
         # Fallback: this once overwrote the caller's own path.
-        self.saved_state_path = saved_state_path or (
-            f"{generate_api_key(prefix='agent-')}_state.json"
+        self.saved_state_path = (
+            saved_state_path or f"{generate_id('agent')}_state.json"
         )
         self.autosave = autosave
         self.long_term_memory = long_term_memory
@@ -536,7 +545,6 @@ class Agent:
 
         self.dynamic_tools = dynamic_tools
         self.tool_loader: Optional[DynamicToolLoader] = None
-        self._mcp_tools_deferred = False
         self._usage = empty_usage()
         self._mcp_schemas_cache: Optional[List[dict]] = None
 
@@ -555,28 +563,22 @@ class Agent:
         self.max_subtask_iterations = max_subtask_iterations
         self.max_subtask_loops = max_subtask_loops
         self.reasoning_enabled = reasoning_enabled
-        self.fallback_model_name = fallback_model_name
         self.handoffs = handoffs
         self.capabilities = capabilities
         self.mode = mode
         self.publish_to_marketplace = publish_to_marketplace
         self.marketplace_prompt_id = marketplace_prompt_id
 
-        self.mcp_manager = MCPManager(
-            mcp_url=self.mcp_url,
-            mcp_urls=self.mcp_urls,
-            mcp_config=self.mcp_config,
-            mcp_configs=self.mcp_configs,
-            api_key=self.mcp_api_key,
-            authorization_token=self.mcp_authorization_token,
-            oauth=self.mcp_oauth,
-            headers=self.mcp_headers,
-            transport=self.mcp_transport,
-            timeout=self.mcp_timeout,
-            agent_name=self.agent_name,
-            verbose=self.verbose,
-            retry_attempts=self.tool_retry_attempts,
+        mcp_settings = (
+            self.mcp_url,
+            self.mcp_urls,
+            self.mcp_config,
+            self.mcp_configs,
+            self.mcp_oauth,
         )
+        if any(setting is not None for setting in mcp_settings):
+            # Invalid MCP settings raise here, not on first use.
+            self.mcp_manager = self._build_mcp_manager()
 
         if self.random_models_on is True:
             self.model_name = set_random_models_for_agents()
@@ -604,20 +606,10 @@ class Agent:
         # Prior turns, seeded into short_memory and re-sent as context on every run.
         self.messages = messages
 
-        # Applies to auto and integer max_loops alike
         self.context_compression = context_compression
-        if self.context_compression:
-            self._context_compressor = ContextCompressor(
-                threshold=0.9
-            )
-        else:
-            self._context_compressor = None
 
         # Initialize autonomous loop tracking structures
         self.autonomous_subtasks = []  # List of subtasks from plan
-        self.current_subtask_index = (
-            0  # Current subtask being executed
-        )
         self.subtask_status = {}  # Track status of each subtask
         self.plan_created = False  # Whether a plan has been created
         self.think_call_count = (
@@ -629,9 +621,6 @@ class Agent:
 
         # Async subagent support
         self._subagent_registry = None
-
-        # Owns fetching prompts from, and publishing prompts to, the Swarms Marketplace
-        self.marketplace = AgentMarketplaceHandler(agent=self)
 
         # Load prompt from marketplace if marketplace_prompt_id is provided
         if self.marketplace_prompt_id:
@@ -665,9 +654,18 @@ class Agent:
         # Reads config off this agent, so it must come after the config is set
         self.llm_manager = LLMManager(agent=self)
         self.tool_manager = ToolManager(agent=self)
-        self.autonomous_loop = AutonomousAgentLoop(agent=self)
+        self._autonomous_loop: Optional[AutonomousAgentLoop] = None
 
         self.setup_config()
+
+        # Resolved after setup_config, which can switch max_loops to "auto"
+        if self.context_compression is None:
+            self.context_compression = self.max_loops == "auto"
+        self._context_compressor = (
+            ContextCompressor(threshold=0.9)
+            if self.context_compression
+            else None
+        )
 
         if self.safety_prompt_on is True:
             self.system_prompt += f"\n\n{SAFETY_PROMPT}"
@@ -675,8 +673,13 @@ class Agent:
         # Conversation owns MEMORY.md under $WORKSPACE_DIR/agents/{agent_name}-{id}/.
         self.short_memory = self.short_memory_init()
 
-        # Initialize the tools
-        self.tool_manager.setup_tools()
+        # Tools are validated now; an agent without any builds the executor on first use.
+        if (
+            self.tools is not None
+            or exists(self.tool_schema)
+            or exists(self.list_base_models)
+        ):
+            self.tool_manager.setup_tools()
 
         if self.interactive is True:
             self.reasoning_prompt_on = False
@@ -726,10 +729,53 @@ class Agent:
         """
         return self.marketplace.publish()
 
+    @cached_property
+    def skills(self) -> SkillsManager:
+        """The agent's skills manager, built on first access."""
+        return SkillsManager()
+
+    @cached_property
+    def marketplace(self) -> AgentMarketplaceHandler:
+        """The agent's Swarms Marketplace handler, built on first access."""
+        return AgentMarketplaceHandler(agent=self)
+
+    @cached_property
+    def tool_struct(self) -> BaseTool:
+        """The agent's tool executor, built on first access."""
+        return BaseTool(tools=self.tools, verbose=self.verbose)
+
+    @cached_property
+    def mcp_manager(self) -> MCPManager:
+        """The agent's MCP manager, built on first access."""
+        return self._build_mcp_manager()
+
+    def _build_mcp_manager(self) -> MCPManager:
+        """Build the MCP manager from the agent's MCP settings.
+
+        Returns:
+            MCPManager: A manager holding the configured connections.
+        """
+        return MCPManager(
+            mcp_url=self.mcp_url,
+            mcp_urls=self.mcp_urls,
+            mcp_config=self.mcp_config,
+            mcp_configs=self.mcp_configs,
+            api_key=self.mcp_api_key,
+            authorization_token=self.mcp_authorization_token,
+            oauth=self.mcp_oauth,
+            headers=self.mcp_headers,
+            transport=self.mcp_transport,
+            timeout=self.mcp_timeout,
+            agent_name=self.agent_name,
+            verbose=self.verbose,
+            retry_attempts=self.tool_retry_attempts,
+        )
+
     @property
     def skills_dir(self) -> Optional[str]:
         """Directory the agent loads Agent Skills from."""
-        return self.skills.skills_dir
+        skills = self.__dict__.get("skills")
+        return skills.skills_dir if skills is not None else None
 
     @skills_dir.setter
     def skills_dir(self, skills_dir: Optional[str]) -> None:
@@ -772,6 +818,18 @@ class Agent:
                 self, verbose=self.verbose
             )
         return self._workspace
+
+    @property
+    def autonomous_loop(self) -> AutonomousAgentLoop:
+        """
+        This agent's max_loops="auto" loop, created on first access.
+
+        Returns:
+            AutonomousAgentLoop: The loop that runs this agent autonomously.
+        """
+        if self._autonomous_loop is None:
+            self._autonomous_loop = AutonomousAgentLoop(agent=self)
+        return self._autonomous_loop
 
     def _get_agent_workspace_dir(self) -> str:
         """
@@ -845,7 +903,7 @@ class Agent:
         ``mcp_url``, ``mcp_urls``, ``mcp_config`` and ``mcp_configs`` into a
         single list of connections.
         """
-        manager = getattr(self, "mcp_manager", None)
+        manager = self.__dict__.get("mcp_manager")
         return manager is not None and manager.enabled
 
     def _load_prompt_from_marketplace(self) -> None:
@@ -1194,6 +1252,10 @@ class Agent:
                                 self.short_memory.to_messages(
                                     self.agent_name,
                                     request_start,
+                                    # Only this run's rows, so an earlier run's task never takes the images.
+                                    task_turn=request_start
+                                    == history_start
+                                    and isinstance(self.llm, LiteLLM),
                                 )
                             )
 
@@ -1433,7 +1495,10 @@ class Agent:
                 flattened string rendering of it.
 
         Returns:
-            Any: The conversation shaped by ``output_type``, on every path.
+            Any: The conversation shaped by output_type.
+
+        Raises:
+            AgentLLMError: If the summary call fails, so run() can try the next fallback model.
         """
         summary_prompt = get_summary_prompt()
         self.short_memory.add(
@@ -1507,6 +1572,9 @@ Subtask Breakdown:
             return history_output_formatter(
                 self.short_memory, type=self.output_type
             )
+
+        except AgentLLMError:
+            raise
 
         except Exception as e:
             if self.verbose:
@@ -1773,6 +1841,10 @@ Subtask Breakdown:
                                 self.short_memory.to_messages(
                                     self.agent_name,
                                     request_start,
+                                    # Only this run's rows, so an earlier run's task never takes the images.
+                                    task_turn=request_start
+                                    == history_start
+                                    and isinstance(self.llm, LiteLLM),
                                 )
                             )
 
@@ -2055,7 +2127,7 @@ Subtask Breakdown:
             logger.info(f"Running concurrent tasks: {tasks}")
             # Call-scoped pool, as in heavy_swarm: no idle threads per agent.
             with ContextThreadPoolExecutor(
-                max_workers=os.cpu_count()
+                max_workers=max(1, len(tasks))
             ) as executor:
                 futures = [
                     executor.submit(
@@ -2202,13 +2274,19 @@ Subtask Breakdown:
                 )
 
             backup_path = full_path + ".backup"
-            temp_path = full_path + ".temp"
+            temp_path = f"{full_path}.{uuid.uuid4().hex}.temp"
 
             # Ensure directory exists
             os.makedirs(os.path.dirname(full_path), exist_ok=True)
 
-            # First save to temporary file using SafeStateManager
-            SafeStateManager.save_state(self, temp_path)
+            # A Conversation is not a safe type, so save its messages as a list.
+            state = SafeLoaderUtils.create_state_dict(self)
+            state["short_memory"] = (
+                self.short_memory.conversation_history
+            )
+
+            with open(temp_path, "w") as f:
+                json.dump(state, f, indent=4, default=str)
 
             # If current file exists, create backup
             if os.path.exists(full_path):
@@ -2325,10 +2403,16 @@ Subtask Breakdown:
             )
 
             # Load state using SafeStateManager
-            SafeStateManager.load_state(self, resolved_path)
+            state = SafeStateManager.load_state(self, resolved_path)
 
             # Reinitialize any necessary runtime components
             self._reinitialize_after_load()
+
+            # Files saved before the history was written have none to restore.
+            history = state.get("short_memory")
+            if history is not None:
+                self.short_memory.clear()
+                self.short_memory.batch_add(history)
 
             if self.verbose:
                 self._log_state_info(resolved_path, saved=False)
@@ -2458,7 +2542,6 @@ Subtask Breakdown:
         self.short_memory = self.short_memory_init()
         self.tool_manager.handle_tool_schema_ops()
         self.autonomous_subtasks = []
-        self.current_subtask_index = 0
         self.subtask_status = {}
         self.plan_created = False
         self.think_call_count = 0
@@ -2531,35 +2614,6 @@ Subtask Breakdown:
         logger.info(f"Removing tools: {[t.__name__ for t in tools]}")
         for tool in tools:
             self.tools.remove(tool)
-
-    def stream_response(
-        self, response: str, delay: float = 0.001
-    ) -> None:
-        """
-        Streams the response token by token.
-
-        Args:
-            response (str): The response text to be streamed.
-            delay (float, optional): Delay in seconds between printing each token. Default is 0.1 seconds.
-
-        Raises:
-            ValueError: If the response is not provided.
-            Exception: For any errors encountered during the streaming process.
-
-        Example:
-            response = "This is a sample response from the API."
-            stream_response(response)
-        """
-        # Check for required inputs
-        if not response:
-            raise ValueError("Response is required.")
-
-        try:
-            # Stream and print the response token by token
-            for token in response.split():
-                time.sleep(delay)
-        except Exception:
-            pass
 
     def _serialize_callable(
         self, attr_value: Callable
@@ -3185,6 +3239,8 @@ Subtask Breakdown:
         Tool-call results are fed back into the loop automatically (same as a normal
         run); the tokens from each subsequent LLM turn are also streamed through.
 
+        Closing the generator early stops the run at its next token.
+
         Args:
             task: The prompt / task string.
             img:  Optional image path or base64 string for vision models.
@@ -3203,8 +3259,11 @@ Subtask Breakdown:
         token_queue: queue.Queue = queue.Queue()
         _DONE = object()
         _exc: list = [None]
+        closed = threading.Event()
 
         def _on_token(token):
+            if closed.is_set():
+                raise _StreamClosed
             if isinstance(token, str) and token:
                 token_queue.put(token)
             elif isinstance(token, dict):
@@ -3213,6 +3272,7 @@ Subtask Breakdown:
                     token_queue.put(t)
 
         original_streaming_on = self.streaming_on
+        original_llm_stream = getattr(self.llm, "stream", None)
         self.streaming_on = True
 
         def _run_thread():
@@ -3223,6 +3283,10 @@ Subtask Breakdown:
                     streaming_callback=_on_token,
                     **kwargs,
                 )
+            except _StreamClosed:
+                # Cut off mid-response, the model call left llm.stream on.
+                if original_llm_stream is not None:
+                    self.llm.stream = original_llm_stream
             except Exception as exc:
                 _exc[0] = exc
             finally:
@@ -3232,13 +3296,16 @@ Subtask Breakdown:
         thread = threading.Thread(target=_run_thread, daemon=True)
         thread.start()
 
-        while True:
-            item = token_queue.get()
-            if item is _DONE:
-                break
-            yield item
-
-        thread.join()
+        try:
+            while True:
+                item = token_queue.get()
+                if item is _DONE:
+                    break
+                yield item
+        finally:
+            # Bounded, so a run that sends no further token cannot hang the reader.
+            closed.set()
+            thread.join(timeout=0.5)
 
         if _exc[0] is not None:
             raise _exc[0]
@@ -3337,29 +3404,6 @@ Subtask Breakdown:
             for task, img in zip(tasks, imgs)
         ]
 
-    def showcase_config(self):
-
-        # Convert all values in config_dict to concise string representations
-        config_dict = self.to_dict()
-        for key, value in config_dict.items():
-            if isinstance(value, list):
-                # Format list as a comma-separated string
-                config_dict[key] = ", ".join(
-                    str(item) for item in value
-                )
-            elif isinstance(value, dict):
-                # Format dict as key-value pairs in a single string
-                config_dict[key] = ", ".join(
-                    f"{k}: {v}" for k, v in value.items()
-                )
-            else:
-                # Ensure any non-iterable value is a string
-                config_dict[key] = str(value)
-
-        return formatter.print_table(
-            f"Agent: {self.agent_name} Configuration", config_dict
-        )
-
     def talk_to(
         self, agent: Any, task: str, img: str = None, *args, **kwargs
     ) -> Any:
@@ -3398,7 +3442,7 @@ Subtask Breakdown:
         """
         # Scoped to the call, see run_concurrent_tasks for why
         with ContextThreadPoolExecutor(
-            max_workers=os.cpu_count()
+            max_workers=max(1, len(agents))
         ) as executor:
             # Create futures for each agent conversation
             futures = [

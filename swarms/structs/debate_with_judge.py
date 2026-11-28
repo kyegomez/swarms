@@ -280,6 +280,7 @@ class DebateWithJudge:
             raise ValueError("Task must be a non-empty string")
 
         self.conversation.clear()
+        self.conversation.add(role="User", content=task)
         reset_agents(
             (self.pro_agent, self.con_agent, self.judge_agent)
         )
@@ -426,6 +427,10 @@ class DebateWithJudge:
             str: The prompt for the Judge agent.
         """
         is_final_round = round_num == self.max_loops - 1
+
+        if round_num > 0:
+            # The judge already holds its previous synthesis as its last turn.
+            topic = f"your synthesis from loop {round_num}"
 
         prompt = JUDGE_ROUND_PROMPT.format(
             loop_number=round_num + 1,
