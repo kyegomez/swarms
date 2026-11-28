@@ -1,6 +1,5 @@
 import concurrent.futures
 import json
-import os
 import threading
 import time
 import traceback
@@ -22,18 +21,25 @@ from swarms.schemas.planner_worker_schemas import (
 )
 from swarms.structs.agent import Agent
 from swarms.structs.context_utils import messages_for
+from swarms.structs.comms_channel import (
+    CommsChannel,
+    claim_agents,
+)
 from swarms.structs.conversation import Conversation
 from swarms.tools.base_tool import BaseTool
+from swarms.tools.tool_choice import forced_tool_choice
 from swarms.utils.workspace_manager import WorkspaceManager
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
 from swarms.utils.output_types import OutputType
+from swarms.utils.litellm_wrapper import empty_usage
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
     trace_run,
 )
+from swarms.structs.usage_utils import total_usage
 
 
 class TaskQueue:
@@ -271,17 +277,26 @@ class TaskQueue:
             )
 
     def is_all_done(self) -> bool:
-        """True if all tasks are in a terminal state."""
-        terminal = {
-            PlannerTaskStatus.COMPLETED,
-            PlannerTaskStatus.FAILED,
-            PlannerTaskStatus.CANCELLED,
+        """True once no task is in flight and none can still be claimed."""
+        in_flight = {
+            PlannerTaskStatus.CLAIMED,
+            PlannerTaskStatus.RUNNING,
         }
         with self._lock:
-            if not self._tasks:
-                return True
-            return all(
-                t.status in terminal for t in self._tasks.values()
+            completed_ids = {
+                tid
+                for tid, t in self._tasks.items()
+                if t.status == PlannerTaskStatus.COMPLETED
+            }
+            return not any(
+                t.status in in_flight
+                or (
+                    t.status == PlannerTaskStatus.PENDING
+                    and all(
+                        dep in completed_ids for dep in t.depends_on
+                    )
+                )
+                for t in self._tasks.values()
             )
 
     def get_results_summary(self) -> Dict[str, str]:
@@ -369,9 +384,7 @@ class WorkerPool:
         self.task_queue = task_queue
         self.conversation = conversation
         self.img = img
-        self.max_workers = max_workers or min(
-            len(agents), os.cpu_count() or 4
-        )
+        self.max_workers = max_workers or len(agents)
         self.poll_interval = poll_interval
         self.task_timeout = task_timeout
         self._stop_event = threading.Event()
@@ -443,7 +456,7 @@ class WorkerPool:
 
             try:
                 # Reset agent memory so prior tasks don't leak into this one
-                agent.short_memory = agent.short_memory_init()
+                agent.reset()
 
                 # Build context: worker focus prompt + task description + dependency results
                 dep_context = self.task_queue.get_dependency_results(
@@ -505,6 +518,17 @@ class WorkerPool:
                         task.id, str(e), current.version
                     )
 
+    @property
+    def usage(self) -> dict:
+        """
+        Provider token usage summed over every agent this structure holds.
+
+        Returns:
+            A new dict with input_tokens, output_tokens, cached_tokens,
+            reasoning_tokens and total_tokens, totalled across every run.
+        """
+        return total_usage(self)
+
 
 class PlannerWorkerSwarm:
     """A swarm that separates planning from execution.
@@ -558,6 +582,7 @@ class PlannerWorkerSwarm:
         output_type: OutputType = "dict-all-except-first",
         autosave: bool = False,
         verbose: bool = False,
+        channel: Optional[CommsChannel] = None,
         *args,
         **kwargs,
     ):
@@ -584,8 +609,14 @@ class PlannerWorkerSwarm:
 
         # Internal state
         self.task_queue = TaskQueue()
-        self.conversation = Conversation(time_enabled=False)
+        self.channel = channel
+        claim_agents(self.agents, channel, self.name)
+        self.conversation = Conversation(
+            time_enabled=False, channel=channel
+        )
         self._original_task: Optional[str] = None
+        # Planners and judges are built per call, so their usage is kept here.
+        self._single_use_usage = empty_usage()
 
         self._reliability_checks()
 
@@ -615,6 +646,7 @@ class PlannerWorkerSwarm:
             max_loops=1,
             base_model=PlannerTaskSpec,
             tools_list_dictionary=[schema],
+            llm_args={"tool_choice": forced_tool_choice(schema)},
             output_type="dict-all-except-first",
         )
 
@@ -723,7 +755,10 @@ class PlannerWorkerSwarm:
             f"[PlannerWorkerSwarm] Running {planner_name} (depth={depth})"
         )
 
-        raw_output = planner.run(task=task, img=img)
+        try:
+            raw_output = planner.run(task=task, img=img)
+        finally:
+            self._keep_usage(planner)
 
         spec = self._parse_structured_output(
             raw_output, PlannerTaskSpec
@@ -777,6 +812,19 @@ class PlannerWorkerSwarm:
 
         return added_tasks
 
+    def _keep_usage(self, agent: Agent) -> None:
+        """
+        Add a single-use agent's usage to the swarm total.
+
+        Args:
+            agent: The planner or judge that just ran.
+        """
+        for key, value in (
+            getattr(agent, "usage", None) or {}
+        ).items():
+            if key in self._single_use_usage:
+                self._single_use_usage[key] += value
+
     def _run_judge(self, img: Optional[str] = None) -> CycleVerdict:
         """Run the judge agent to evaluate cycle results."""
         schema = BaseTool().base_model_to_dict(CycleVerdict)
@@ -789,32 +837,37 @@ class PlannerWorkerSwarm:
             max_loops=1,
             base_model=CycleVerdict,
             tools_list_dictionary=[schema],
+            llm_args={"tool_choice": forced_tool_choice(schema)},
             output_type="dict-all-except-first",
         )
 
+        # The goal and each result are already in the conversation turns.
         all_tasks = self.task_queue.get_all_tasks()
         task_report = "\n".join(
             [
-                f"- [{t.status.value}] {t.title}: {t.result or t.error or 'No result'}"
+                f"- [{t.status.value}] {t.title}"
+                + ("" if t.result else f": {t.error or 'No result'}")
                 for t in all_tasks
             ]
         )
 
         eval_task = (
-            f"Original goal: {self._original_task}\n\n"
-            f"Task execution report:\n{task_report}\n\n"
+            f"Task status report:\n{task_report}\n\n"
             "Evaluate whether the goal has been achieved. "
             "If not, identify specific gaps and provide instructions for the next planning cycle."
         )
 
-        # The history goes as typed turns rather than inside the task string:
-        # the judge's own earlier verdicts come back as assistant turns, so a
-        # second cycle can tell its own reasoning from the planner's.
-        raw_output = judge.run(
-            task=eval_task,
-            img=img,
-            messages=messages_for("CycleJudge", self.conversation),
-        )
+        # Typed turns, so the judge's past verdicts read as its own.
+        try:
+            raw_output = judge.run(
+                task=eval_task,
+                img=img,
+                messages=messages_for(
+                    "CycleJudge", self.conversation
+                ),
+            )
+        finally:
+            self._keep_usage(judge)
 
         try:
             verdict = self._parse_structured_output(
@@ -884,7 +937,10 @@ class PlannerWorkerSwarm:
             raise ValueError("A task is required")
 
         self._original_task = task
-        self.conversation.clear()
+        self.task_queue.clear()
+        self.conversation = Conversation(
+            time_enabled=False, channel=self.channel
+        )
         self.conversation.add(role="User", content=task)
 
         verdict = None
@@ -950,3 +1006,14 @@ class PlannerWorkerSwarm:
             conversation=self.conversation,
             type=self.output_type,
         )
+
+    @property
+    def usage(self) -> dict:
+        """
+        Provider token usage summed over every agent this structure holds.
+
+        Returns:
+            A new dict with input_tokens, output_tokens, cached_tokens,
+            reasoning_tokens and total_tokens, totalled across every run.
+        """
+        return total_usage(self)

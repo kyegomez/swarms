@@ -1,9 +1,5 @@
 import os
-
-try:
-    import pytest
-except ImportError:
-    pytest = None
+import time
 
 from loguru import logger
 
@@ -72,8 +68,6 @@ def test_agent_registry_initialization():
         registry2 = AgentRegistry(
             name="Test Registry",
             description="Test description",
-            return_json=False,
-            auto_save=True,
         )
         assert (
             registry2.name == "Test Registry"
@@ -81,10 +75,6 @@ def test_agent_registry_initialization():
         assert (
             registry2.description == "Test description"
         ), "Custom description should be set"
-        assert (
-            registry2.return_json is False
-        ), "return_json should be False"
-        assert registry2.auto_save is True, "auto_save should be True"
 
         logger.info("✓ AgentRegistry initialization test passed")
 
@@ -621,7 +611,7 @@ def test_agent_registry_find_agent_by_id():
 
         registry.add(agent)
 
-        found_agent = registry.find_agent_by_id(agent.agent_name)
+        found_agent = registry.find_agent_by_id(agent.id)
 
         assert (
             found_agent is not None
@@ -913,84 +903,21 @@ def test_agent_registry_thread_safety():
         raise
 
 
-if __name__ == "__main__":
-    import sys
+def test_agent_registry_stamps_the_time_each_agent_is_added(
+    monkeypatch,
+):
+    agent = Agent(
+        agent_name="Stamped-Agent",
+        model_name="gpt-5.4",
+        max_loops=1,
+        verbose=False,
+        print_on=False,
+    )
+    added_at = time.gmtime(1893553445)
+    monkeypatch.setattr(time, "gmtime", lambda *args: added_at)
 
-    test_dict = {
-        "test_agent_registry_initialization": test_agent_registry_initialization,
-        "test_agent_registry_add_single_agent": test_agent_registry_add_single_agent,
-        "test_agent_registry_add_multiple_agents": test_agent_registry_add_multiple_agents,
-        "test_agent_registry_get_agent": test_agent_registry_get_agent,
-        "test_agent_registry_delete_agent": test_agent_registry_delete_agent,
-        "test_agent_registry_update_agent": test_agent_registry_update_agent,
-        "test_agent_registry_list_agents": test_agent_registry_list_agents,
-        "test_agent_registry_return_all_agents": test_agent_registry_return_all_agents,
-        "test_agent_registry_query_with_condition": test_agent_registry_query_with_condition,
-        "test_agent_registry_query_without_condition": test_agent_registry_query_without_condition,
-        "test_agent_registry_find_agent_by_name": test_agent_registry_find_agent_by_name,
-        "test_agent_registry_find_agent_by_id": test_agent_registry_find_agent_by_id,
-        "test_agent_registry_agents_to_json": test_agent_registry_agents_to_json,
-        "test_agent_registry_initialization_with_agents": test_agent_registry_initialization_with_agents,
-        "test_agent_registry_error_duplicate_agent": test_agent_registry_error_duplicate_agent,
-        "test_agent_registry_error_nonexistent_agent": test_agent_registry_error_nonexistent_agent,
-        "test_agent_registry_retrieved_agents_can_run": test_agent_registry_retrieved_agents_can_run,
-        "test_agent_registry_thread_safety": test_agent_registry_thread_safety,
-    }
+    registry = AgentRegistry(agents=[agent])
 
-    if len(sys.argv) > 1:
-        requested_tests = []
-        for test_name in sys.argv[1:]:
-            if test_name in test_dict:
-                requested_tests.append(test_dict[test_name])
-            elif test_name == "all" or test_name == "--all":
-                requested_tests = list(test_dict.values())
-                break
-            else:
-                print(f"⚠ Warning: Test '{test_name}' not found.")
-                print(
-                    f"Available tests: {', '.join(test_dict.keys())}"
-                )
-                sys.exit(1)
-
-        tests_to_run = requested_tests
-    else:
-        tests_to_run = list(test_dict.values())
-
-    if len(tests_to_run) == 1:
-        print(f"Running: {tests_to_run[0].__name__}")
-    else:
-        print(f"Running {len(tests_to_run)} test(s)...")
-
-    passed = 0
-    failed = 0
-
-    for test_func in tests_to_run:
-        try:
-            print(f"\n{'='*60}")
-            print(f"Running: {test_func.__name__}")
-            print(f"{'='*60}")
-            test_func()
-            print(f"✓ PASSED: {test_func.__name__}")
-            passed += 1
-        except Exception as e:
-            print(f"✗ FAILED: {test_func.__name__}")
-            print(f"  Error: {str(e)}")
-            import traceback
-
-            traceback.print_exc()
-            failed += 1
-
-    print(f"\n{'='*60}")
-    print(f"Test Summary: {passed} passed, {failed} failed")
-    print(f"{'='*60}")
-
-    if len(sys.argv) == 1:
-        print("\n💡 Tip: Run a specific test with:")
-        print(
-            "   python test_agent_registry.py test_agent_registry_initialization"
-        )
-        print("\n   Or use pytest:")
-        print("   pytest test_agent_registry.py")
-        print(
-            "   pytest test_agent_registry.py::test_agent_registry_initialization"
-        )
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S", added_at)
+    assert registry.agent_registry.time_registry_creatd == stamp
+    assert registry.agent_registry.agents[0].time_added == stamp

@@ -1,4 +1,6 @@
 import hashlib
+import subprocess
+import sys
 
 import pytest
 
@@ -874,6 +876,20 @@ def test_graph_workflow_backend_fallback():
         )
 
 
+def test_import_swarms_does_not_load_graph_libraries():
+    loaded = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys, swarms; print(sorted({'networkx', 'rustworkx', 'graphviz'} & set(sys.modules)))",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert loaded.strip() == "[]"
+
+
 @pytest.mark.parametrize("backend", ["networkx", "rustworkx"])
 def test_graph_workflow_max_loops_accumulates_results(backend):
     """Test that max_loops > 1 actually executes multiple iterations and
@@ -1552,6 +1568,47 @@ def test_predecessor_outputs_are_typed_turns_not_one_user_blob():
     assert "OUT_A" not in prompt and "OUT_B" not in prompt
 
 
+def test_each_node_passes_on_only_its_answer_on_every_run():
+    """A node hands on its answer, not its history, however many runs."""
+
+    class CountingModel:
+        def __init__(self, name):
+            self.name = name
+            self.requests = []
+
+        def run(self, task=None, *args, messages=None, **kwargs):
+            self.requests.append(messages or [])
+            return f"{self.name}-answer-{len(self.requests)}"
+
+    models = {name: CountingModel(name) for name in ("A", "B")}
+    wf = GraphWorkflow.from_spec(
+        agents=[
+            Agent(
+                agent_name=name,
+                llm=model,
+                max_loops=1,
+                print_on=False,
+                persistent_memory=False,
+            )
+            for name, model in models.items()
+        ],
+        edges=[("A", "B")],
+    )
+
+    for run in (1, 2):
+        results = wf.run(f"task {run}")
+
+        assert results == {
+            "A": f"A-answer-{run}",
+            "B": f"B-answer-{run}",
+        }
+        sent_to_b = models["B"].requests[-1][:-1]
+        assert [m["content"] for m in sent_to_b] == [
+            f"task {run}",
+            f"A: A-answer-{run}",
+        ]
+
+
 def _usage_agent(name, input_tokens=0, output_tokens=0):
     """An offline Agent whose run() reports a fixed usage per call through the real hook."""
     from unittest.mock import patch
@@ -1727,6 +1784,113 @@ def test_usage_returns_a_copy():
     wf.usage["input_tokens"] = 999
 
     assert wf.usage["input_tokens"] == 5
+
+
+def _barrier_agent(name: str, barrier):
+    """Return a mock agent whose run blocks until the whole barrier arrives."""
+    a = _mock_agent(name)
+
+    def run(*args, **kwargs):
+        barrier.wait()
+        return f"output-{name}"
+
+    a.run.side_effect = run
+    return a
+
+
+def test_graph_workflow_runs_a_wide_layer_at_once_by_default():
+    import threading
+
+    width = 64
+    barrier = threading.Barrier(width, timeout=5)
+    wf = GraphWorkflow(name="wide")
+    for i in range(width):
+        wf.add_node(_barrier_agent(f"n{i}", barrier))
+
+    wf.run("task")
+
+    assert not barrier.broken
+    assert wf._max_workers is None
+
+
+def test_graph_workflow_max_parallel_nodes_still_caps_the_pool():
+    import threading
+    import time
+
+    lock = threading.Lock()
+    running = peak = 0
+
+    def run(*args, **kwargs):
+        nonlocal running, peak
+        with lock:
+            running += 1
+            peak = max(peak, running)
+        time.sleep(0.02)
+        with lock:
+            running -= 1
+        return "ok"
+
+    wf = GraphWorkflow(name="capped", max_parallel_nodes=3)
+    for i in range(12):
+        a = _mock_agent(f"n{i}")
+        a.run.side_effect = run
+        wf.add_node(a)
+
+    wf.run("task")
+
+    assert peak <= 3
+
+
+@pytest.mark.parametrize(
+    "on_error, b_output, saved",
+    [
+        ("continue", "output-B", 2),
+        ("skip_descendants", None, 0),
+        ("raise", None, 0),
+    ],
+)
+def test_graph_workflow_on_error(tmp_path, on_error, b_output, saved):
+    agents = [_mock_agent(name) for name in "ABC"]
+    agents[0].run.side_effect = RuntimeError("boom")
+    wf = GraphWorkflow(
+        checkpoint_dir=str(tmp_path), on_error=on_error
+    )
+    for agent in agents:
+        wf.add_node(agent)
+    wf.add_edge("A", "B")
+
+    if on_error == "raise":
+        with pytest.raises(RuntimeError, match="boom"):
+            wf.run("task")
+    else:
+        results = wf.run("task")
+        assert (results["B"], results["C"]) == (b_output, "output-C")
+    assert agents[1].run.called == (b_output is not None)
+    # A failed layer is saved only under "continue", so a rerun retries it.
+    assert len(list(tmp_path.glob("*.json"))) == saved
+
+
+@pytest.mark.parametrize("backend", ["networkx", "rustworkx"])
+def test_overlapping_edges_send_predecessor_output_once(backend):
+    """An edge declared twice reaches the target once on every backend."""
+    if backend == "rustworkx" and not RUSTWORKX_AVAILABLE:
+        pytest.skip("rustworkx not available")
+
+    agents = [_mock_agent(name) for name in ("A", "B", "C")]
+    wf = GraphWorkflow.from_spec(
+        agents,
+        [("A", ["B", "C"]), (["A", "C"], "B")],
+        backend=backend,
+    )
+    wf.run("task")
+
+    contents = [
+        message["content"]
+        for message in agents[1].run.call_args.kwargs["messages"]
+    ]
+    assert contents.count("A: output-A") == 1
+    assert "C: output-C" in contents
+    assert wf.graph_backend.in_degree("B") == 2
 
 
 if __name__ == "__main__":
