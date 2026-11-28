@@ -24,20 +24,35 @@ from swarms.prompts.llm_council_prompts import (
     get_grok_councilor_prompt,
     get_synthesis_prompt,
 )
-from swarms.structs.execution_utils import batched_run
-from swarms.structs.agent import Agent
+from swarms.structs.agent import Agent, reset_agents
+from swarms.structs.context_utils import agent_answer
 from swarms.structs.conversation import Conversation
+from swarms.structs.execution_utils import batched_run
 from swarms.structs.multi_agent_exec import (
     batched_grid_agent_execution,
     run_agents_concurrently,
 )
+from swarms.telemetry.otel import capture_init, trace_run
+from swarms.utils.generate_id import generate_id
 from swarms.utils.history_output_formatter import (
     HistoryOutputType,
     history_output_formatter,
 )
-from swarms.telemetry.otel import capture_init, trace_run
-from swarms.utils.generate_id import generate_id
 from swarms.utils.litellm_wrapper import empty_usage
+
+DEFAULT_COUNCIL_MODELS: List[str] = [
+    "gpt-6-luna",
+    "gemini/gemini-3.5-flash-lite",
+    "anthropic/claude-haiku-5-5",
+    "xai/grok-4.3",
+]
+
+
+def _raise_member_failure(results) -> None:
+    """Re-raise the first exception the concurrent runner returned as a result."""
+    for result in results:
+        if isinstance(result, Exception):
+            raise result
 
 
 class LLMCouncil:
@@ -61,27 +76,37 @@ class LLMCouncil:
         chairman_model: str = "gpt-5.1",
         verbose: bool = True,
         output_type: HistoryOutputType = "dict-all-except-first",
+        council_models: Optional[List[str]] = None,
     ):
         """
         Initialize the LLM Council.
 
         Args:
             council_members: List of Agent instances representing council members.
-                           If None, creates default council with GPT-5.1, Gemini 3 Pro,
-                           Claude Sonnet 4.5, and Grok-4.
+                           If None, creates a default council of four members:
+                           GPT (gpt-6-luna), Gemini (gemini/gemini-3.5-flash-lite),
+                           Claude (anthropic/claude-haiku-5-5) and Grok
+                           (xai/grok-4.3).
             chairman_model: Model name for the Chairman agent that synthesizes responses.
             verbose: Whether to log progress through each stage.
             output_type: Format for the output. Options: "list", "dict", "string", "final", "json", "yaml", etc.
+            council_models: Optional list of four model names overriding
+                DEFAULT_COUNCIL_MODELS for the preset GPT, Gemini, Claude,
+                and Grok councilors when council_members is None.
         """
         self.id = id or generate_id("llm-council")
         self.name = name
         self.description = description
         self.verbose = verbose
         self.output_type = output_type
+        self.council_models = council_models
+        self.chairman_model = chairman_model
 
         # Create default council members if none provided
         if council_members is None:
-            self.council_members = self._create_default_council()
+            self.council_members = self._create_default_council(
+                council_models
+            )
         else:
             self.council_members = council_members
 
@@ -93,7 +118,6 @@ class LLMCouncil:
             model_name=chairman_model,
             max_loops=1,
             verbose=verbose,
-            temperature=0.7,
         )
 
         self.conversation = Conversation(
@@ -111,66 +135,71 @@ class LLMCouncil:
         # Capture the full __init__ configuration if telemetry is enabled.
         capture_init(self)
 
-    def _create_default_council(self) -> List[Agent]:
-        """
-        Create default council members with specialized prompts and models.
+    def _create_default_council(
+        self, model_names: Optional[List[str]] = None
+    ) -> List[Agent]:
+        """Create default council members with specialized prompts and models.
+
+        Args:
+            model_names: Optional list of four model names for GPT, Gemini,
+                Claude, and Grok councilors. Defaults to DEFAULT_COUNCIL_MODELS.
 
         Returns:
             List of Agent instances configured as council members.
         """
+        models = (
+            list(DEFAULT_COUNCIL_MODELS)
+            if model_names is None
+            else list(model_names)
+        )
+        if len(models) != len(DEFAULT_COUNCIL_MODELS):
+            raise ValueError(
+                f"council_models must contain {len(DEFAULT_COUNCIL_MODELS)} "
+                f"model names (GPT, Gemini, Claude, Grok), got {len(models)}"
+            )
 
-        # GPT-5.1 Agent - Analytical and comprehensive
         gpt_agent = Agent(
-            agent_name="GPT-5.1-Councilor",
+            agent_name="GPT-Councilor",
             agent_description="Analytical and comprehensive AI councilor specializing in deep analysis and thorough responses",
             system_prompt=get_gpt_councilor_prompt(),
-            model_name="gpt-5.1",
+            model_name=models[0],
             max_loops=1,
             verbose=False,
-            temperature=0.7,
         )
 
-        # Gemini 3 Pro Agent - Concise and processed
         gemini_agent = Agent(
-            agent_name="Gemini-3-Pro-Councilor",
+            agent_name="Gemini-Councilor",
             agent_description="Concise and well-processed AI councilor specializing in clear, structured responses",
             system_prompt=get_gemini_councilor_prompt(),
-            model_name="gemini-2.5-flash",  # Using available Gemini model
+            model_name=models[1],
             max_loops=1,
             verbose=False,
-            temperature=0.7,
         )
 
-        # Claude Sonnet 4.5 Agent - Balanced and thoughtful
         claude_agent = Agent(
-            agent_name="Claude-Sonnet-4.5-Councilor",
+            agent_name="Claude-Councilor",
             agent_description="Thoughtful and balanced AI councilor specializing in nuanced and well-reasoned responses",
             system_prompt=get_claude_councilor_prompt(),
-            model_name="anthropic/claude-sonnet-4-5",  # Using available Claude model
+            model_name=models[2],
             max_loops=1,
             verbose=False,
-            temperature=0.0,
             top_p=None,
         )
 
-        # Grok-4 Agent - Creative and innovative
         grok_agent = Agent(
-            agent_name="Grok-4-Councilor",
+            agent_name="Grok-Councilor",
             agent_description="Creative and innovative AI councilor specializing in unique perspectives and creative solutions",
             system_prompt=get_grok_councilor_prompt(),
-            model_name="xai/grok-4-1-fast-reasoning",  # Using available model as proxy for Grok-4
+            model_name=models[3],
             max_loops=1,
             verbose=False,
-            temperature=0.8,
         )
 
-        members = [gpt_agent, gemini_agent, claude_agent, grok_agent]
-
-        return members
+        return [gpt_agent, gemini_agent, claude_agent, grok_agent]
 
     @trace_run(
         "LLMCouncil.run",
-        input_params=("task", "tasks", "img", "imgs"),
+        input_params=("task",),
     )
     def run(self, task: str):
         """
@@ -184,12 +213,15 @@ class LLMCouncil:
             with all council member responses, evaluations, and final synthesis.
 
         Raises:
-            ValueError: If ``task`` is not a non-empty string.
+            ValueError: If task is not a non-empty string.
+            Exception: The first council member's error, if any member
+                fails while answering or ranking. The chairman is not run.
         """
         if not isinstance(task, str) or not task.strip():
             raise ValueError("task must be a non-empty string")
 
         self.conversation.clear()
+        reset_agents([*self.council_members, self.chairman])
 
         self.conversation.add(role="User", content=task)
 
@@ -204,17 +236,12 @@ class LLMCouncil:
             task=task,
             return_agent_output_dict=True,
         )
+        _raise_member_failure(results_dict.values())
 
         # Map results to member names
         original_responses = {
-            member.agent_name: response
-            for member, response in zip(
-                self.council_members,
-                [
-                    results_dict.get(member.agent_name, "")
-                    for member in self.council_members
-                ],
-            )
+            member.agent_name: results_dict.get(member.agent_name, "")
+            for member in self.council_members
         }
 
         # Add each council member's response to conversation
@@ -244,6 +271,7 @@ class LLMCouncil:
             )
 
         # Every member ranks all responses, concurrently
+        reset_agents(self.council_members)
         evaluation_tasks = [
             get_evaluation_prompt(
                 task, anonymous_responses, member.agent_name
@@ -255,10 +283,13 @@ class LLMCouncil:
         evaluation_results = batched_grid_agent_execution(
             self.council_members, evaluation_tasks
         )
+        _raise_member_failure(evaluation_results)
 
         # Map results to member names
         evaluations = {
-            member.agent_name: evaluation_results[i]
+            member.agent_name: agent_answer(
+                member, fallback=evaluation_results[i]
+            )
             for i, member in enumerate(self.council_members)
         }
 

@@ -14,7 +14,6 @@ def basic_seq():
         reserved_slots=2,
         max_loops=5,
         verbose=False,
-        enable_logging=False,
     )
 
 
@@ -28,7 +27,6 @@ def custom_retry_seq():
         retry_backoff_multiplier=1.5,
         retry_max_delay=10.0,
         verbose=False,
-        enable_logging=False,
     )
 
 
@@ -61,8 +59,6 @@ def test_default_initialization():
     assert seq.max_loops == 10
     assert seq.max_tokens == 2000
     assert seq.num_samples == 30
-    assert seq.enable_logging is True
-    assert seq.log_level == "INFO"
     assert seq.verbose is True
     assert seq.max_retries == 3
     assert seq.retry_delay == 1.0
@@ -82,8 +78,6 @@ def test_custom_initialization():
         max_loops=15,
         max_tokens=3000,
         num_samples=20,
-        enable_logging=False,
-        log_level="DEBUG",
         verbose=False,
         proposer_model_name="proposer-model",
         aggregator_model_name="aggregator-model",
@@ -102,8 +96,6 @@ def test_custom_initialization():
     assert seq.max_loops == 15
     assert seq.max_tokens == 3000
     assert seq.num_samples == 20
-    assert seq.enable_logging is False
-    assert seq.log_level == "DEBUG"
     assert seq.verbose is False
     assert seq.max_retries == 5
     assert seq.retry_delay == 2.0
@@ -561,6 +553,31 @@ def test_metrics_initialization(basic_seq):
     assert metrics["execution_time_seconds"] == 0
 
 
+def test_run_reports_metrics_for_that_run_only(
+    basic_seq, mock_agents
+):
+    """A reused instance reports each run's counts, not a running total."""
+    proposer, aggregator = mock_agents
+    proposer.run.return_value = "Sample"
+    aggregator.run.return_value = "Aggregated"
+
+    with patch.object(basic_seq, "proposer", proposer), patch.object(
+        basic_seq, "aggregator", aggregator
+    ):
+        first = basic_seq.run("First task")
+        second = basic_seq.run("Second task")
+
+    for result in (first, second):
+        assert result["metrics"]["total_samples_generated"] == len(
+            result["all_samples"]
+        )
+        assert (
+            result["metrics"]["total_aggregations"]
+            == result["aggregation_steps"]
+        )
+    assert basic_seq.get_metrics()["total_samples_generated"] == 3
+
+
 def test_metrics_tracking(basic_seq, mock_agents):
     """Test that metrics are properly tracked during execution."""
     proposer, aggregator = mock_agents
@@ -620,7 +637,6 @@ def test_full_integration_small_samples():
         reserved_slots=1,
         max_loops=2,
         verbose=False,
-        enable_logging=False,
     )
 
     proposer, aggregator = Mock(), Mock()
@@ -647,7 +663,6 @@ def test_model_name_overrides():
         proposer_model_name="proposer-model",
         aggregator_model_name="aggregator-model",
         verbose=False,
-        enable_logging=False,
     )
 
     # The agents should be initialized with the override names
@@ -657,9 +672,7 @@ def test_model_name_overrides():
 
 def test_temperature_settings():
     """Test that temperature settings are applied correctly."""
-    seq = SelfMoASeq(
-        temperature=0.5, verbose=False, enable_logging=False
-    )
+    seq = SelfMoASeq(temperature=0.5, verbose=False)
 
     assert seq.proposer.temperature == 0.5
     assert (
@@ -680,7 +693,6 @@ def test_minimum_valid_configuration():
         max_loops=1,
         num_samples=2,
         verbose=False,
-        enable_logging=False,
     )
 
     assert seq.window_size == 2
@@ -695,7 +707,6 @@ def test_zero_retries():
         max_retries=0,
         num_samples=2,
         verbose=False,
-        enable_logging=False,
     )
 
     assert seq.max_retries == 0
@@ -724,7 +735,6 @@ def test_large_configuration():
         retry_backoff_multiplier=3.0,
         retry_max_delay=300.0,
         verbose=False,
-        enable_logging=False,
     )
 
     assert seq.window_size == 20
@@ -744,9 +754,9 @@ class _TranscriptAgent:
         self.calls = 0
         self.inits = 0
 
-    def short_memory_init(self):
+    def reset(self):
         self.inits += 1
-        return []
+        self.short_memory = []
 
     def run(self, task, *args, **kwargs):
         self.calls += 1

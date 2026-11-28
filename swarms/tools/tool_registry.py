@@ -60,9 +60,6 @@ class ToolStorage:
             tools=[],
         )
 
-        # Pool
-        self.pool = ThreadPoolExecutor(max_workers=os.cpu_count())
-
     def add_tool(self, func: Callable) -> None:
         """
         Adds a tool to the storage.
@@ -77,13 +74,12 @@ class ToolStorage:
             name = func.__name__
             docs = func.__doc__
 
-            self.add_tool_to_log(name, docs)
-
             logger.info(f"Adding tool: {name}")
             if name in self._tools:
                 raise ValueError(
                     f"Tool with name {name} already exists."
                 )
+            self.add_tool_to_log(name, docs)
             self._tools[name] = func
             logger.info(f"Added tool: {name}")
         except ValueError as e:
