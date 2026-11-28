@@ -8,7 +8,10 @@ from swarms.structs.auto_swarm_builder import (
     AgentSpec,
     AutoSwarmBuilder,
 )
-from swarms.structs.ma_utils import set_random_models_for_agents
+from swarms.structs.ma_utils import (
+    models,
+    set_random_models_for_agents,
+)
 
 load_dotenv()
 
@@ -406,34 +409,25 @@ def test_set_random_models_for_agents_with_none():
     assert result in model_names
 
 
-@pytest.mark.skip(
-    reason="This test requires API key and makes LLM calls"
-)
-def test_auto_swarm_builder_return_agents_objects_integration():
-    """Integration test for AutoSwarmBuilder with swarm_type='return-agents-objects'.
+@pytest.mark.parametrize("model_name", models)
+def test_random_model_is_one_its_provider_still_serves(model_name):
+    shut_down_or_scheduled = {
+        "claude-3-sonnet-20240229",
+        "claude-sonnet-4-20250514",
+        "deepseek-r1-distill-qwen-32b",
+        "moonshotai/kimi-k2-instruct",
+        "llama-3.1-8b-instant",
+        "o3-mini",
+        "o4-mini",
+        "o3",
+        "gpt-4.1-nano",
+        "gpt-4o",
+        "gpt-4o-mini",
+    }
+    provider, _, model_id = model_name.partition("/")
 
-    This test requires OPENAI_API_KEY and makes actual LLM calls.
-    Run manually with: pytest -k test_auto_swarm_builder_return_agents_objects_integration -v
-    """
-    builder = AutoSwarmBuilder(
-        swarm_type="return-agents-objects",
-        model_name="gpt-5.4",
-        max_loops=1,
-        verbose=False,
-    )
-
-    agents = builder.run(
-        "Create a team of 2 data analysis agents with specific roles"
-    )
-
-    # Verify agents were created
-    assert isinstance(agents, list)
-    assert len(agents) >= 1
-    assert all(isinstance(agent, Agent) for agent in agents)
-    assert all(hasattr(agent, "agent_name") for agent in agents)
-    assert all(
-        hasattr(agent, "agent_description") for agent in agents
-    )
+    assert provider and model_id
+    assert model_id not in shut_down_or_scheduled
 
 
 def test_agent_spec_to_agent_all_fields():

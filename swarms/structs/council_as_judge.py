@@ -115,9 +115,7 @@ def judge_system_prompt() -> str:
 
 
 @lru_cache(maxsize=128)
-def build_judge_prompt(
-    dimension_name: str, task: str, task_response: str
-) -> str:
+def build_judge_prompt(dimension_name: str, task: str) -> str:
     """
     Builds a prompt for evaluating a specific dimension.
     Cached to avoid repeated string creation for same inputs.
@@ -125,7 +123,6 @@ def build_judge_prompt(
     Args:
         dimension_name (str): Name of the evaluation dimension
         task (str): The task containing the response to evaluate
-        task_response (str): The response within the task to evaluate
 
     Returns:
         str: The formatted evaluation prompt
@@ -153,13 +150,9 @@ def build_judge_prompt(
     4. Suggest specific improvements where applicable
     5. Maintain a technical, analytical tone
 
-    --- BEGIN TASK ---
+    --- BEGIN TASK AND RESPONSE ---
     {task}
-    --- END TASK ---
-
-    --- BEGIN RESPONSE ---
-    {task_response}
-    --- END RESPONSE ---
+    --- END TASK AND RESPONSE ---
 
     ### Technical Analysis ({dimension_name.upper()} Dimension):
     Provide a comprehensive analysis that would be valuable for response improvement.
@@ -245,7 +238,8 @@ class CouncilAsAJudge:
             description (str): Description of the council's purpose
             model_name (str): Name of the model to use for evaluations
             output_type (str): Type of output to return
-            cache_size (int): Size of the LRU cache for prompts
+            cache_size (int): Unused. The prompt builders keep their
+                own module-level cache of 128 entries.
             max_workers (int): Maximum number of worker threads for parallel execution
             random_model_name (bool): Whether to use random model names
             max_loops (int): Maximum number of loops for agents
@@ -285,38 +279,6 @@ class CouncilAsAJudge:
 
         if self.random_model_name:
             self.model_name = set_random_models_for_agents()
-
-        self.concurrent_setup()
-
-    def concurrent_setup(self):
-
-        # Configure caching
-        self._configure_caching(self.cache_size)
-
-    def _configure_caching(self, cache_size: int) -> None:
-        """
-        Configure caching for frequently used functions.
-
-        Args:
-            cache_size (int): Size of the LRU cache
-        """
-        # Update cache sizes for cached functions
-        judge_system_prompt.cache_info = (
-            lambda: None
-        )  # Reset cache info
-        build_judge_prompt.cache_info = lambda: None
-        aggregator_system_prompt.cache_info = lambda: None
-
-        # Set new cache sizes
-        judge_system_prompt.__wrapped__.__wrapped__ = lru_cache(
-            maxsize=cache_size
-        )(judge_system_prompt.__wrapped__)
-        build_judge_prompt.__wrapped__.__wrapped__ = lru_cache(
-            maxsize=cache_size
-        )(build_judge_prompt.__wrapped__)
-        aggregator_system_prompt.__wrapped__.__wrapped__ = lru_cache(
-            maxsize=cache_size
-        )(aggregator_system_prompt.__wrapped__)
 
     def _create_judges(self) -> Dict[str, Agent]:
         """
@@ -389,10 +351,8 @@ class CouncilAsAJudge:
             DimensionEvaluationError: If evaluation fails
         """
         try:
-            prompt = build_judge_prompt(dim, task, task)
             result = agent.run(
-                f"{prompt} \n\n Evaluate the following response for the {dim} dimension: {task}.",
-                messages=[],
+                build_judge_prompt(dim, task), messages=[]
             )
 
             self.conversation.add(
@@ -408,7 +368,7 @@ class CouncilAsAJudge:
 
     @trace_run(
         "CouncilAsAJudge.run",
-        input_params=("task", "tasks", "img", "imgs"),
+        input_params=("task",),
     )
     def run(self, task: str) -> None:
         """
@@ -509,12 +469,11 @@ class CouncilAsAJudge:
         )
 
         async def _judge(dim: str, agent: Agent) -> Tuple[str, str]:
-            prompt = build_judge_prompt(dim, task, task)
+            prompt = build_judge_prompt(dim, task)
             async with semaphore:
                 try:
                     return agent.agent_name, await agent.arun(
-                        f"{prompt} \n\n Evaluate the following response for the {dim} dimension: {task}.",
-                        messages=[],
+                        prompt, messages=[]
                     )
                 except Exception as e:
                     raise DimensionEvaluationError(
