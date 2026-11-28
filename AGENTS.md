@@ -36,7 +36,13 @@ print(agent.run("Summarise the current state of LLM research."))
 
 - Commit, PR and issue titles use WARP: `[TYPE][Function/FileName][Short description]`.
 - Disclose AI authorship: a co-author trailer on commits and a "Generated with" line naming the agent and model on PRs and issues.
+- Tag and categorize every PR when you open it. Set one category label from the WARP `TYPE`: `FIX` is `bug`, `FEAT` is `enhancement`, `PERF` is `performance`, `REFACTOR` and `CHORE` are `tech-debt`, `DOCS` is `documentation`, `TEST` is `tests` (`gh pr create --label bug`). Workflows add the area label (`structs`, `agents`, `tools`, ...) and `ai-generated`; check all three are present and never remove them.
 - Format with `black --line-length 70` and lint with `ruff check .`.
-- User-visible changes need a matching PR in [swarms-framework-docs](https://github.com/The-Swarm-Corporation/swarms-framework-docs).
+- Write clean, readable code: a docstring on every public class, function and method (a short phrase, then `Args` and `Returns`), type hints on every parameter and return value, and blank lines between methods and between the steps inside a function.
+- Never use backticks in a docstring, anywhere in the repo. Write names as plain words: no single or double backticks and no Sphinx roles such as `` :meth:`close` ``.
+- Keep comments to a minimum. When a line is hard to follow, give it one short, plain comment, never a multi-line block.
+- Removing unused code (a method, parameter, attribute or line) needs no new unit test. Delete the tests that only exercised it and run the module's existing tests.
+- Not every change needs a unit test. When you add one, keep it small and fast: one table-driven test per behaviour, stubbed model and network, no near-copies.
+- Non-negotiable: every PR that affects a public-facing parameter or method, including every new method or parameter, or that could affect the docs in any way, must come with its own PR to [swarms-framework-docs](https://github.com/The-Swarm-Corporation/swarms-framework-docs), linked both ways. A framework PR without its docs PR will not be merged, and a docs issue does not count in its place.
 
 `CLAUDE.md` has the full contribution rules.
