@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 from loguru import logger
 from pydantic import BaseModel
 
+from swarms.agents.autonomous_loop import _format_tool_error
 from swarms.prompts.handoffs_prompt import get_handoffs_prompt
 from swarms.schemas.agent_errors import AgentToolExecutionError
 from swarms.structs.autonomous_loop_utils import (
@@ -35,6 +36,22 @@ If there are any errors or issues, highlight them prominently.
 Tool Output:
 {output}
 """
+
+
+def bind_tool_to_agent(tool: Any, agent_name: str) -> Any:
+    """Give a tool that acts as its agent, such as a MessageBoard tool, the agent's name.
+
+    Args:
+        tool: A tool callable. One with a bind_agent hook is bound.
+        agent_name: The name of the agent that holds the tool.
+
+    Returns:
+        Any: The bound tool, or the tool unchanged when it has no hook.
+    """
+    bind_agent = getattr(tool, "bind_agent", None)
+    if callable(bind_agent):
+        return bind_agent(agent_name)
+    return tool
 
 
 def _name(tool_call: Any) -> Optional[str]:
@@ -77,6 +94,11 @@ class ToolManager:
             BaseTool: The executor, also stored on agent.tool_struct.
         """
         agent = self.agent
+        if agent.tools:
+            agent.tools = [
+                bind_tool_to_agent(tool, agent.agent_name)
+                for tool in agent.tools
+            ]
         agent.tool_struct = BaseTool(
             tools=agent.tools, verbose=agent.verbose
         )
@@ -308,11 +330,9 @@ class ToolManager:
                     f"Could not fetch MCP tools to defer: {error}"
                 )
                 agent._mcp_schemas_cache = []
-                agent._mcp_tools_deferred = True
                 return 0
             agent._mcp_schemas_cache = cached
 
-        agent._mcp_tools_deferred = True
         self.defer_tool_schemas(cached)
         if agent.verbose:
             logger.info(
@@ -625,11 +645,10 @@ class ToolManager:
             if _name(call) != SEARCH_TOOL_NAME:
                 continue
             try:
-                arguments = _arguments(call)
-            except (ValueError, TypeError):
-                arguments = {}
+                result = self.tool_search_tool(**_arguments(call))
+            except Exception as error:
+                result = _format_tool_error(SEARCH_TOOL_NAME, error)
 
-            result = self.tool_search_tool(**arguments)
             agent.short_memory.add(
                 role="Tool Executor",
                 content=f"tool_search result: {result}",

@@ -17,6 +17,7 @@ from swarms.structs.agent import reset_agents
 from swarms.structs.context_utils import messages_for
 from swarms.structs.conversation import Conversation
 from swarms.structs.serialization import SerializableMixin
+from swarms.tools.tool_choice import forced_tool_choice
 from swarms.tools.tool_type import tool_type
 from swarms.utils.formatter import formatter
 from swarms.utils.get_cpu_cores import max_workers_95_percent
@@ -209,7 +210,6 @@ class HeavySwarm(SerializableMixin):
             name (str): Name identifier for the swarm instance
             description (str): Description of the swarm's purpose
             agents (Dict[str, Agent]): Dictionary of specialized agent instances (created internally)
-            timeout (int): Maximum execution time per agent in seconds
             question_agent_model_name (str): Model name for question generation
             worker_model_name (str): Model name for specialized worker agents
             verbose (bool): Enable detailed logging output
@@ -250,7 +250,6 @@ class HeavySwarm(SerializableMixin):
             "A swarm of agents that can analyze a task and generate "
             "specialized questions for each agent role"
         ),
-        timeout: int = 900,
         question_agent_model_name: str = "gpt-5.4",
         worker_model_name: str = "gpt-5.4",
         verbose: bool = False,
@@ -268,7 +267,6 @@ class HeavySwarm(SerializableMixin):
             name (str, optional): Identifier name for the swarm instance. Defaults to "HeavySwarm".
             description (str, optional): Description of the swarm's purpose and capabilities.
                 Defaults to standard description.
-            timeout (int, optional): Maximum execution time per agent in seconds. Defaults to 300.
             question_agent_model_name (str, optional): Language model for
                 question generation. Defaults to "gpt-5.4".
             worker_model_name (str, optional): Language model for specialized
@@ -304,7 +302,6 @@ class HeavySwarm(SerializableMixin):
         """
         self.name = name
         self.description = description
-        self.timeout = timeout
         self.question_agent_model_name = question_agent_model_name
         self.worker_model_name = worker_model_name
         self.verbose = verbose
@@ -337,12 +334,12 @@ class HeavySwarm(SerializableMixin):
         Display comprehensive swarm configuration information in a rich dashboard format.
 
         This method creates and displays a professionally styled information table containing
-        all key swarm configuration parameters including models, timeouts, and operational
+        all key swarm configuration parameters including models and operational
         settings. The display uses Swarms-inspired styling with red headers and borders.
 
         The dashboard includes:
         - Swarm identification (name, description)
-        - Execution parameters (timeout, loops per agent)
+        - Execution parameters (loops per agent)
         - Model configurations (question and worker models)
         - Performance settings (max workers, aggregation strategy)
 
@@ -359,7 +356,6 @@ class HeavySwarm(SerializableMixin):
         self.dashboard.show_config(
             name=self.name,
             description=self.description,
-            timeout=self.timeout,
             question_model=self.question_agent_model_name,
             worker_model=self.worker_model_name,
             max_workers=self.max_workers,
@@ -425,7 +421,7 @@ class HeavySwarm(SerializableMixin):
 
     @trace_run(
         "HeavySwarm.run",
-        input_params=("task", "tasks", "img", "imgs"),
+        input_params=("task", "img"),
     )
     def run(self, task: str, img: Optional[str] = None) -> str:
         """
@@ -811,19 +807,8 @@ class HeavySwarm(SerializableMixin):
                 ):
                     key = future_to_agent[future]
                     try:
-                        agent_key, result = future.result(
-                            timeout=self.timeout
-                        )
+                        agent_key, result = future.result()
                         results[agent_key] = result
-                    except concurrent.futures.TimeoutError:
-                        tracker.timeout(key, key)
-                        self._log(
-                            "ERROR",
-                            f"⏰ Timeout for {key} Agent after {self.timeout}s",
-                        )
-                        results[key] = (
-                            f"Timeout after {self.timeout} seconds"
-                        )
                     except Exception as e:
                         tracker.error(key, key)
                         self._log(
@@ -1103,9 +1088,9 @@ class HeavySwarm(SerializableMixin):
         System: Grok task decomposer. Generate 3 non-overlapping domain-specific questions via function tool.
 
         Specialists:
-        - Harper (Creative Writing & Storytelling): narrative framing, metaphors, human storytelling angles
-        - Benjamin (Data, Finance & Economics): quantitative data, financial modeling, economic implications
-        - Lucas (Coding, Programming & Technical): technical implementation, algorithms, systems architecture
+        - Harper (Research & Facts): evidence gathering, fact verification against primary sources, data with provenance
+        - Benjamin (Logic, Math & Code): step-by-step reasoning, mathematical and computational verification, stress-testing assumptions
+        - Lucas (Creative & Divergent Thinking): contrarian views, blind spots and hidden assumptions, novel solutions
 
         Requirements:
         - Each question ≤40 words, domain-specific, action-oriented
@@ -1140,8 +1125,7 @@ class HeavySwarm(SerializableMixin):
         """
             active_schema = schema
 
-        # Named so the decomposer treats the image as part of the task
-        # rather than guessing at what the sentence refers to.
+        # Named so the decomposer reads the image as part of the task.
         if img:
             prompt += (
                 "\n        An image accompanies this task. Read it and write "
@@ -1156,7 +1140,7 @@ class HeavySwarm(SerializableMixin):
             tools_list_dictionary=active_schema,
             max_tokens=max_tokens,
             top_p=None,  # Anthropic rejects temperature and top_p together
-            tool_choice="auto",
+            tool_choice=forced_tool_choice(active_schema[0]),
             usage_hook=self._add_question_usage,
         )
 

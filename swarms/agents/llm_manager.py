@@ -372,7 +372,9 @@ class LLMManager:
                 additional_args.update(
                     {
                         "tools_list_dictionary": tools_list,
-                        "tool_choice": "auto",
+                        "tool_choice": additional_args.get(
+                            "tool_choice", "auto"
+                        ),
                         "parallel_tool_calls": parallel_tool_calls,
                     }
                 )
@@ -1087,7 +1089,6 @@ class LLMManager:
             ),
             title=f"🤖 Agent: {self.agent.agent_name} Loops: {current_loop}",
             style=None,  # Use random color like non-streaming approach
-            collect_chunks=True,
         )
         return "".join(content_out)
 
