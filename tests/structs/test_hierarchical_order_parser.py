@@ -145,6 +145,127 @@ def test_conversation_turn_with_tool_call_in_content():
     assert orders[0].agent_name == "Worker"
 
 
+@pytest.mark.parametrize(
+    "output",
+    [
+        [
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "function": {
+                            "name": "handoff",
+                            "arguments": json.dumps(_spec()),
+                        }
+                    }
+                ],
+            }
+        ],
+        [
+            {
+                "role": "assistant",
+                "content": "Here is the plan",
+                "tool_calls": [
+                    {
+                        "function": {
+                            "name": "handoff",
+                            "arguments": json.dumps(_spec()),
+                        }
+                    }
+                ],
+            }
+        ],
+        [
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "function": {
+                            "name": "handoff",
+                            "arguments": _spec(),
+                        }
+                    }
+                ],
+            }
+        ],
+        [
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "function": {
+                            "name": "other",
+                            "arguments": {"foo": "bar"},
+                        }
+                    },
+                    {
+                        "function": {
+                            "name": "handoff",
+                            "arguments": json.dumps(_spec()),
+                        }
+                    },
+                ],
+            }
+        ],
+    ],
+)
+def test_conversation_turn_with_standard_tool_calls(
+    output: list[dict[str, object]],
+):
+    """Parse standard tool calls from conversation turns."""
+    plan, orders = parse_orders(output)
+    assert plan == "do it"
+    assert orders[0].agent_name == "Worker"
+
+
+def _handoff(payload):
+    return {
+        "function": {
+            "name": "handoff",
+            "arguments": json.dumps(payload),
+        }
+    }
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        [
+            {
+                "content": [_handoff(_spec())],
+                "tool_calls": [_handoff(_spec(plan="other plan"))],
+            }
+        ],
+        [
+            {
+                **_spec(),
+                "tool_calls": [_handoff(_spec(plan="other plan"))],
+            }
+        ],
+        [
+            {"tool_calls": [_handoff(_spec(plan="other plan"))]},
+            _handoff(_spec()),
+        ],
+        [
+            {
+                "tool_calls": [
+                    _handoff({"plan": "other plan", "orders": [123]})
+                ]
+            },
+            _spec(),
+        ],
+    ],
+)
+def test_known_handoff_precedes_tool_calls_handoff(output):
+    """Prefer a handoff in a known shape over standard tool calls."""
+    plan, orders = parse_orders(output)
+    assert plan == "do it"
+    assert orders[0].agent_name == "Worker"
+
+
 def test_bare_spec_inside_a_list():
     plan, orders = parse_orders([_spec()])
     assert plan == "do it"
