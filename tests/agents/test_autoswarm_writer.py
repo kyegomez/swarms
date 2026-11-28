@@ -541,7 +541,7 @@ class TestFileOutput:
 
 class TestCLIAutoswarmArgs:
     def test_output_flag_short(self):
-        from swarms.cli.main import setup_argument_parser
+        from swarms.cli.parser import setup_argument_parser
 
         parser = setup_argument_parser()
         args = parser.parse_args(
@@ -550,7 +550,7 @@ class TestCLIAutoswarmArgs:
                 "--task",
                 "test",
                 "--model",
-                "gpt-4",
+                "gpt-5.4",
                 "-o",
                 "out.py",
             ]
@@ -558,7 +558,7 @@ class TestCLIAutoswarmArgs:
         assert args.output == "out.py"
 
     def test_output_flag_long(self):
-        from swarms.cli.main import setup_argument_parser
+        from swarms.cli.parser import setup_argument_parser
 
         parser = setup_argument_parser()
         args = parser.parse_args(
@@ -567,7 +567,7 @@ class TestCLIAutoswarmArgs:
                 "--task",
                 "test",
                 "--model",
-                "gpt-4",
+                "gpt-5.4",
                 "--output",
                 "out.py",
             ]
@@ -575,7 +575,7 @@ class TestCLIAutoswarmArgs:
         assert args.output == "out.py"
 
     def test_no_run_flag(self):
-        from swarms.cli.main import setup_argument_parser
+        from swarms.cli.parser import setup_argument_parser
 
         parser = setup_argument_parser()
         args = parser.parse_args(
@@ -584,14 +584,14 @@ class TestCLIAutoswarmArgs:
                 "--task",
                 "test",
                 "--model",
-                "gpt-4",
+                "gpt-5.4",
                 "--no-run",
             ]
         )
         assert args.no_run is True
 
     def test_output_dir_flag_short(self):
-        from swarms.cli.main import setup_argument_parser
+        from swarms.cli.parser import setup_argument_parser
 
         parser = setup_argument_parser()
         args = parser.parse_args(
@@ -600,7 +600,7 @@ class TestCLIAutoswarmArgs:
                 "--task",
                 "test",
                 "--model",
-                "gpt-4",
+                "gpt-5.4",
                 "-d",
                 "/tmp/out",
             ]
@@ -608,7 +608,7 @@ class TestCLIAutoswarmArgs:
         assert args.output_dir == "/tmp/out"
 
     def test_output_dir_flag_long(self):
-        from swarms.cli.main import setup_argument_parser
+        from swarms.cli.parser import setup_argument_parser
 
         parser = setup_argument_parser()
         args = parser.parse_args(
@@ -617,7 +617,7 @@ class TestCLIAutoswarmArgs:
                 "--task",
                 "test",
                 "--model",
-                "gpt-4",
+                "gpt-5.4",
                 "--output-dir",
                 "/tmp/out",
             ]
@@ -625,18 +625,18 @@ class TestCLIAutoswarmArgs:
         assert args.output_dir == "/tmp/out"
 
     def test_defaults(self):
-        from swarms.cli.main import setup_argument_parser
+        from swarms.cli.parser import setup_argument_parser
 
         parser = setup_argument_parser()
         args = parser.parse_args(
-            ["autoswarm", "--task", "test", "--model", "gpt-4"]
+            ["autoswarm", "--task", "test", "--model", "gpt-5.4"]
         )
         assert args.output is None
         assert args.output_dir is None
         assert args.no_run is False
 
     def test_all_flags_combined(self):
-        from swarms.cli.main import setup_argument_parser
+        from swarms.cli.parser import setup_argument_parser
 
         parser = setup_argument_parser()
         args = parser.parse_args(
@@ -645,7 +645,7 @@ class TestCLIAutoswarmArgs:
                 "--task",
                 "do stuff",
                 "--model",
-                "gpt-4",
+                "gpt-5.4",
                 "-o",
                 "my_file.py",
                 "-d",
@@ -654,7 +654,7 @@ class TestCLIAutoswarmArgs:
             ]
         )
         assert args.task == "do stuff"
-        assert args.model == "gpt-4"
+        assert args.model == "gpt-5.4"
         assert args.output == "my_file.py"
         assert args.output_dir == "/tmp/out"
         assert args.no_run is True

@@ -19,6 +19,7 @@ from swarms.telemetry.otel import (
     trace_run,
 )
 from swarms.utils.generate_id import generate_id
+from swarms.structs.usage_utils import total_usage
 
 
 class HandOffsResponse(BaseModel):
@@ -234,9 +235,13 @@ class MultiAgentRouter:
             None: The conversation is mutated in place.
 
         Raises:
-            ValueError: If the boss selected an agent name that is not
-                registered with this router.
+            ValueError: If the boss selected no agent, or an agent name
+                that is not registered with this router.
         """
+        if not boss_response_str["handoffs"]:
+            raise ValueError(
+                "The boss selected no agent for this task"
+            )
 
         handoff_agent_name = boss_response_str["handoffs"][0][
             "agent_name"
@@ -392,7 +397,7 @@ class MultiAgentRouter:
 
     @trace_run(
         "MultiAgentRouter.run",
-        input_params=("task", "tasks", "img", "imgs"),
+        input_params=("task",),
     )
     def run(self, task: str):
         """
@@ -477,3 +482,14 @@ class MultiAgentRouter:
                 except Exception as e:
                     logger.error(f"Error routing task {task!r}: {e}")
         return results
+
+    @property
+    def usage(self) -> dict:
+        """
+        Provider token usage summed over every agent this structure holds.
+
+        Returns:
+            A new dict with input_tokens, output_tokens, cached_tokens,
+            reasoning_tokens and total_tokens, totalled across every run.
+        """
+        return total_usage(self)

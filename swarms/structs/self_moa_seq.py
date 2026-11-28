@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Optional
 from swarms.structs.serialization import SerializableMixin
 from swarms.structs.agent import Agent
 from swarms.telemetry.otel import capture_init, trace_run
+from swarms.structs.usage_utils import total_usage
 
 
 class SelfMoASeq(SerializableMixin):
@@ -31,8 +32,6 @@ class SelfMoASeq(SerializableMixin):
         max_loops: int = 10,
         max_tokens: int = 2000,
         num_samples: int = 30,
-        enable_logging: bool = True,
-        log_level: str = "INFO",
         verbose: bool = True,
         proposer_model_name: Optional[str] = None,
         aggregator_model_name: Optional[str] = None,
@@ -52,8 +51,6 @@ class SelfMoASeq(SerializableMixin):
         self.max_loops = max_loops
         self.max_tokens = max_tokens
         self.num_samples = num_samples
-        self.enable_logging = enable_logging
-        self.log_level = log_level
         self.verbose = verbose
 
         # Retry configuration
@@ -172,9 +169,7 @@ class SelfMoASeq(SerializableMixin):
                 self._log(
                     "debug", f"Generating sample {i+1}/{num_samples}"
                 )
-                self.proposer.short_memory = (
-                    self.proposer.short_memory_init()
-                )
+                self.proposer.reset()
                 sample = self.proposer.run(task)
                 samples.append(sample)
                 self.metrics["total_samples_generated"] += 1
@@ -253,9 +248,7 @@ class SelfMoASeq(SerializableMixin):
                 best_so_far,
             )
 
-            self.aggregator.short_memory = (
-                self.aggregator.short_memory_init()
-            )
+            self.aggregator.reset()
             aggregated = self.aggregator.run(prompt)
             self.metrics["total_aggregations"] += 1
 
@@ -291,13 +284,14 @@ class SelfMoASeq(SerializableMixin):
                 - final_output: The best synthesized response
                 - all_samples: List of generated samples
                 - aggregation_steps: Number of aggregation iterations
-                - metrics: Performance metrics
+                - metrics: Performance metrics for this run only
         """
         self._log(
             "info",
             f"Starting Self-MoA-Seq run with {self.num_samples} samples",
         )
         start_time = datetime.now()
+        self.metrics = dict.fromkeys(self.metrics, 0)
 
         try:
             # Validate input
@@ -388,3 +382,14 @@ class SelfMoASeq(SerializableMixin):
     def get_metrics(self) -> Dict[str, Any]:
         """Get current performance metrics."""
         return self.metrics.copy()
+
+    @property
+    def usage(self) -> dict:
+        """
+        Provider token usage summed over every agent this structure holds.
+
+        Returns:
+            A new dict with input_tokens, output_tokens, cached_tokens,
+            reasoning_tokens and total_tokens, totalled across every run.
+        """
+        return total_usage(self)

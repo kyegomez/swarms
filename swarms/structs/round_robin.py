@@ -12,6 +12,7 @@ from swarms.utils.output_types import OutputType
 from swarms.structs.ma_blocks import return_all_agent_names
 from swarms.structs.serialization import SerializableMixin
 from swarms.telemetry.otel import capture_init, trace_run
+from swarms.structs.usage_utils import total_usage
 
 logger = initialize_logger("round-robin")
 
@@ -101,7 +102,6 @@ class RoundRobinSwarm(SerializableMixin):
         agents (List[Agent]): List of agents in the swarm.
         verbose (bool): Flag to enable verbose mode.
         max_loops (int): Maximum number of loops to run.
-        index (int): Current index of the agent being executed.
         output_type (OutputType): Type of output format.
         conversation (Conversation): Conversation history for the swarm.
 
@@ -131,7 +131,6 @@ class RoundRobinSwarm(SerializableMixin):
         self.agents = agents
         self.verbose = verbose
         self.max_loops = max_loops
-        self.index = 0
         self.output_type = output_type
 
         # Initialize conversation for tracking agent interactions
@@ -191,7 +190,7 @@ class RoundRobinSwarm(SerializableMixin):
 
     @trace_run(
         "RoundRobinSwarm.run",
-        input_params=("task", "tasks", "img", "imgs"),
+        input_params=("task",),
     )
     def run(
         self, task: str, *args, **kwargs
@@ -235,8 +234,6 @@ class RoundRobinSwarm(SerializableMixin):
                 )
 
                 for i, current_agent in enumerate(self.agents):
-                    self.index = (loop * n) + i
-
                     prev_name = (
                         self.agents[i - 1].agent_name
                         if i > 0
@@ -329,3 +326,14 @@ class RoundRobinSwarm(SerializableMixin):
             >>> results = swarm.run_batch(["Task 1", "Task 2", "Task 3"])
         """
         return batched_run(self.run, tasks)
+
+    @property
+    def usage(self) -> dict:
+        """
+        Provider token usage summed over every agent this structure holds.
+
+        Returns:
+            A new dict with input_tokens, output_tokens, cached_tokens,
+            reasoning_tokens and total_tokens, totalled across every run.
+        """
+        return total_usage(self)

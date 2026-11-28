@@ -12,9 +12,11 @@ from swarms.prompts.heavy_swarm_prompts import (
     grok_schema,
     schema,
 )
+from swarms.structs.agent import reset_agents
 from swarms.structs.context_utils import messages_for
 from swarms.structs.conversation import Conversation
 from swarms.structs.serialization import SerializableMixin
+from swarms.tools.tool_choice import forced_tool_choice
 from swarms.tools.tool_type import tool_type
 from swarms.utils.formatter import formatter
 from swarms.utils.get_cpu_cores import max_workers_95_percent
@@ -64,7 +66,6 @@ class HeavySwarm(SerializableMixin):
             name (str): Name identifier for the swarm instance
             description (str): Description of the swarm's purpose
             agents (Dict[str, Agent]): Dictionary of specialized agent instances (created internally)
-            timeout (int): Maximum execution time per agent in seconds
             question_agent_model_name (str): Model name for question generation
             worker_model_name (str): Model name for specialized worker agents
             verbose (bool): Enable detailed logging output
@@ -105,7 +106,6 @@ class HeavySwarm(SerializableMixin):
             "A swarm of agents that can analyze a task and generate "
             "specialized questions for each agent role"
         ),
-        timeout: int = 900,
         question_agent_model_name: str = "gpt-5.4",
         worker_model_name: str = "gpt-5.4",
         verbose: bool = False,
@@ -123,7 +123,6 @@ class HeavySwarm(SerializableMixin):
             name (str, optional): Identifier name for the swarm instance. Defaults to "HeavySwarm".
             description (str, optional): Description of the swarm's purpose and capabilities.
                 Defaults to standard description.
-            timeout (int, optional): Maximum execution time per agent in seconds. Defaults to 300.
             question_agent_model_name (str, optional): Language model for
                 question generation. Defaults to "gpt-5.4".
             worker_model_name (str, optional): Language model for specialized
@@ -159,7 +158,6 @@ class HeavySwarm(SerializableMixin):
         """
         self.name = name
         self.description = description
-        self.timeout = timeout
         self.question_agent_model_name = question_agent_model_name
         self.worker_model_name = worker_model_name
         self.verbose = verbose
@@ -192,12 +190,12 @@ class HeavySwarm(SerializableMixin):
         Display comprehensive swarm configuration information in a rich dashboard format.
 
         This method creates and displays a professionally styled information table containing
-        all key swarm configuration parameters including models, timeouts, and operational
+        all key swarm configuration parameters including models and operational
         settings. The display uses Swarms-inspired styling with red headers and borders.
 
         The dashboard includes:
         - Swarm identification (name, description)
-        - Execution parameters (timeout, loops per agent)
+        - Execution parameters (loops per agent)
         - Model configurations (question and worker models)
         - Performance settings (max workers, aggregation strategy)
 
@@ -214,7 +212,6 @@ class HeavySwarm(SerializableMixin):
         self.dashboard.show_config(
             name=self.name,
             description=self.description,
-            timeout=self.timeout,
             question_model=self.question_agent_model_name,
             worker_model=self.worker_model_name,
             max_workers=self.max_workers,
@@ -280,7 +277,7 @@ class HeavySwarm(SerializableMixin):
 
     @trace_run(
         "HeavySwarm.run",
-        input_params=("task", "tasks", "img", "imgs"),
+        input_params=("task", "img"),
     )
     def run(self, task: str, img: Optional[str] = None) -> str:
         """
@@ -320,8 +317,7 @@ class HeavySwarm(SerializableMixin):
             self.dashboard.show_task_init(task)
 
         self.conversation.clear()
-        for agent in self.agents.values():
-            agent.short_memory = agent.short_memory_init()
+        reset_agents(self.agents.values())
 
         # Add initial task to conversation
         self.conversation.add(
@@ -611,13 +607,13 @@ class HeavySwarm(SerializableMixin):
 
         This method provides the core agent execution functionality using concurrent.futures
         for true parallel processing. It executes the four specialized agents simultaneously
-        to maximize efficiency while providing basic error handling and timeout management.
+        to maximize efficiency while providing basic error handling.
 
         The execution process:
         1. Prepare agent tasks with their respective specialized questions
         2. Submit all tasks to ThreadPoolExecutor for parallel execution
         3. Collect results as agents complete their work
-        4. Handle timeouts and exceptions gracefully
+        4. Handle exceptions gracefully
         5. Log results to conversation history
 
         Args:
@@ -640,7 +636,7 @@ class HeavySwarm(SerializableMixin):
         Note:
             This method uses ThreadPoolExecutor with max_workers limit for parallel execution.
             Each agent runs independently and results are collected as they complete.
-            Timeout and exception handling ensure robustness even if individual agents fail.
+            Exception handling ensures robustness even if individual agents fail.
         """
 
         # Define agent execution tasks
@@ -748,18 +744,8 @@ class HeavySwarm(SerializableMixin):
             ):
                 agent_type = future_to_agent[future]
                 try:
-                    agent_name, result = future.result(
-                        timeout=self.timeout
-                    )
+                    agent_name, result = future.result()
                     results[agent_name.lower()] = result
-                except concurrent.futures.TimeoutError:
-                    self._log(
-                        "ERROR",
-                        f"⏰ Timeout for {agent_type} Agent after {self.timeout}s",
-                    )
-                    results[agent_type.lower()] = (
-                        f"Timeout after {self.timeout} seconds"
-                    )
                 except Exception as e:
                     self._log(
                         "ERROR",
@@ -1097,9 +1083,7 @@ class HeavySwarm(SerializableMixin):
                 ):
                     agent_key = future_to_agent[future]
                     try:
-                        agent_name, result = future.result(
-                            timeout=self.timeout
-                        )
+                        agent_name, result = future.result()
                         results[
                             agent_name.lower()
                             .replace("🔍 ", "")
@@ -1107,11 +1091,6 @@ class HeavySwarm(SerializableMixin):
                             .replace("⚡ ", "")
                             .replace("✅ ", "")
                         ] = result
-                    except concurrent.futures.TimeoutError:
-                        tracker.timeout(agent_key, agent_key)
-                        results[agent_key] = (
-                            f"Timeout after {self.timeout} seconds"
-                        )
                     except Exception as e:
                         tracker.error(agent_key, agent_key)
                         results[agent_key] = f"Exception: {str(e)}"
@@ -1392,9 +1371,9 @@ class HeavySwarm(SerializableMixin):
         System: Grok task decomposer. Generate 3 non-overlapping domain-specific questions via function tool.
 
         Specialists:
-        - Harper (Creative Writing & Storytelling): narrative framing, metaphors, human storytelling angles
-        - Benjamin (Data, Finance & Economics): quantitative data, financial modeling, economic implications
-        - Lucas (Coding, Programming & Technical): technical implementation, algorithms, systems architecture
+        - Harper (Research & Facts): evidence gathering, fact verification against primary sources, data with provenance
+        - Benjamin (Logic, Math & Code): step-by-step reasoning, mathematical and computational verification, stress-testing assumptions
+        - Lucas (Creative & Divergent Thinking): contrarian views, blind spots and hidden assumptions, novel solutions
 
         Requirements:
         - Each question ≤40 words, domain-specific, action-oriented
@@ -1429,8 +1408,7 @@ class HeavySwarm(SerializableMixin):
         """
             active_schema = schema
 
-        # Named so the decomposer treats the image as part of the task
-        # rather than guessing at what the sentence refers to.
+        # Named so the decomposer reads the image as part of the task.
         if img:
             prompt += (
                 "\n        An image accompanies this task. Read it and write "
@@ -1445,7 +1423,7 @@ class HeavySwarm(SerializableMixin):
             tools_list_dictionary=active_schema,
             max_tokens=max_tokens,
             top_p=None,  # Anthropic rejects temperature and top_p together
-            tool_choice="auto",
+            tool_choice=forced_tool_choice(active_schema[0]),
             usage_hook=self._add_question_usage,
         )
 
@@ -1454,6 +1432,20 @@ class HeavySwarm(SerializableMixin):
 
         # Parse the tool calls and return clean data
         out = self._parse_tool_calls(raw_output)
+
+        required = active_schema[0]["function"]["parameters"][
+            "required"
+        ]
+        missing = [
+            key
+            for key in required
+            if key.endswith("_question") and not out.get(key)
+        ]
+        if missing and "error" not in out:
+            out = {
+                "error": "Question generator returned no "
+                + ", ".join(missing)
+            }
 
         self._log(
             "INFO",
@@ -1501,47 +1493,18 @@ class HeavySwarm(SerializableMixin):
         if "error" in result:
             return {"error": result["error"]}
 
-        if self.variant == "heavy":
-            heavy_keys = [
-                "harper",
-                "benjamin",
-                "lucas",
-                "olivia",
-                "james",
-                "charlotte",
-                "henry",
-                "mia",
-                "william",
-                "sebastian",
-                "jack",
-                "owen",
-                "luna",
-                "elizabeth",
-                "noah",
-            ]
-            return {
-                f"{k}_question": result.get(f"{k}_question", "")
-                for k in heavy_keys
-            }
-
-        if self.variant == "medium":
-            return {
-                "harper_question": result.get("harper_question", ""),
-                "benjamin_question": result.get(
-                    "benjamin_question", ""
-                ),
-                "lucas_question": result.get("lucas_question", ""),
-            }
+        active_schema = {
+            "heavy": grok_heavy_schema,
+            "medium": grok_schema,
+        }.get(self.variant, schema)
+        required = active_schema[0]["function"]["parameters"][
+            "required"
+        ]
 
         return {
-            "research_question": result.get("research_question", ""),
-            "analysis_question": result.get("analysis_question", ""),
-            "alternatives_question": result.get(
-                "alternatives_question", ""
-            ),
-            "verification_question": result.get(
-                "verification_question", ""
-            ),
+            key: result.get(key, "")
+            for key in required
+            if key.endswith("_question")
         }
 
     def get_questions_as_list(
@@ -1589,38 +1552,4 @@ class HeavySwarm(SerializableMixin):
         if "error" in questions:
             return [f"Error: {questions['error']}"]
 
-        if self.variant == "heavy":
-            heavy_keys = [
-                "harper",
-                "benjamin",
-                "lucas",
-                "olivia",
-                "james",
-                "charlotte",
-                "henry",
-                "mia",
-                "william",
-                "sebastian",
-                "jack",
-                "owen",
-                "luna",
-                "elizabeth",
-                "noah",
-            ]
-            return [
-                questions.get(f"{k}_question", "") for k in heavy_keys
-            ]
-
-        if self.variant == "medium":
-            return [
-                questions.get("harper_question", ""),
-                questions.get("benjamin_question", ""),
-                questions.get("lucas_question", ""),
-            ]
-
-        return [
-            questions.get("research_question", ""),
-            questions.get("analysis_question", ""),
-            questions.get("alternatives_question", ""),
-            questions.get("verification_question", ""),
-        ]
+        return list(questions.values())
