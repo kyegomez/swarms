@@ -29,8 +29,10 @@ from swarms.structs.comms_channel import (
     CommsChannel,
     claim_agents,
 )
+from swarms.structs.context_utils import agent_answer
 from swarms.structs.conversation import Conversation
 from swarms.structs.executor_utils import ReusableExecutorMixin
+from swarms.utils.litellm_wrapper import TASK_TURN_KEY
 from swarms.utils.loguru_logger import initialize_logger
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
@@ -344,7 +346,7 @@ class RustworkxBackend(GraphBackend):
             raise ImportError(
                 "rustworkx is not installed. Install it with: pip install rustworkx"
             )
-        self.graph = rx.PyDiGraph()
+        self.graph = rx.PyDiGraph(multigraph=False)
         # Mapping from node ID (string) to node index (int)
         self._node_id_to_index: Dict[str, int] = {}
         # Mapping from node index (int) to node ID (string)
@@ -858,7 +860,6 @@ class GraphWorkflow(ReusableExecutorMixin):
         self._compiled = False
         self._sorted_layers = []
         self._execution_plan = []
-        self._successors_map = {}
         self._predecessors_cache = {}
         self.max_parallel_nodes = max_parallel_nodes
         # Nodes are network-bound LLM calls, so the default is layer width, not CPU count.
@@ -965,7 +966,6 @@ class GraphWorkflow(ReusableExecutorMixin):
         self._compiled = False
         self._sorted_layers = []
         self._execution_plan = []
-        self._successors_map = {}
         self._compilation_timestamp = None
 
         # Clear predecessors cache when graph structure changes
@@ -1018,7 +1018,6 @@ class GraphWorkflow(ReusableExecutorMixin):
 
             # Built once, reused for validation and per-node predecessor lookups
             succ, pred = self.graph_backend.adjacency()
-            self._successors_map = succ
             self._predecessors_cache = {
                 node_id: tuple(parents)
                 for node_id, parents in pred.items()
@@ -1512,29 +1511,7 @@ class GraphWorkflow(ReusableExecutorMixin):
         Args:
             entry_points (List[str]): List of node IDs to serve as entry points.
         """
-        if self.verbose:
-            logger.debug(f"Setting entry points: {entry_points}")
-
-        try:
-            for node_id in entry_points:
-                if node_id not in self.nodes:
-                    error_msg = f"Entry point node '{node_id}' does not exist in GraphWorkflow"
-                    logger.error(error_msg)
-                    raise ValueError(error_msg)
-
-            self.entry_points = entry_points
-            self._invalidate_compilation()
-
-            if self.verbose:
-                logger.success(
-                    f"Successfully set entry points: {entry_points}"
-                )
-
-        except Exception as e:
-            logger.exception(
-                f"Error in GraphWorkflow.set_entry_points: {e}"
-            )
-            raise e
+        self._set_points("entry", entry_points)
 
     def set_end_points(self, end_points: List[str]) -> None:
         """
@@ -1543,27 +1520,30 @@ class GraphWorkflow(ReusableExecutorMixin):
         Args:
             end_points (List[str]): List of node IDs to serve as end points.
         """
+        self._set_points("end", end_points)
+
+    def _set_points(self, role: str, node_ids: List[str]) -> None:
         if self.verbose:
-            logger.debug(f"Setting end points: {end_points}")
+            logger.debug(f"Setting {role} points: {node_ids}")
 
         try:
-            for node_id in end_points:
+            for node_id in node_ids:
                 if node_id not in self.nodes:
-                    error_msg = f"End point node '{node_id}' does not exist in GraphWorkflow"
+                    error_msg = f"{role.capitalize()} point node '{node_id}' does not exist in GraphWorkflow"
                     logger.error(error_msg)
                     raise ValueError(error_msg)
 
-            self.end_points = end_points
+            setattr(self, f"{role}_points", node_ids)
             self._invalidate_compilation()
 
             if self.verbose:
                 logger.success(
-                    f"Successfully set end points: {end_points}"
+                    f"Successfully set {role} points: {node_ids}"
                 )
 
         except Exception as e:
             logger.exception(
-                f"Error in GraphWorkflow.set_end_points: {e}"
+                f"Error in GraphWorkflow.set_{role}_points: {e}"
             )
             raise e
 
@@ -1700,57 +1680,46 @@ class GraphWorkflow(ReusableExecutorMixin):
         """
         Automatically set entry points to nodes with no incoming edges.
         """
-        if self.verbose:
-            logger.debug("Auto-setting entry points")
-
-        try:
-            self.entry_points = [
-                n
-                for n in self.nodes
-                if self.graph_backend.in_degree(n) == 0
-            ]
-
-            if self.verbose:
-                logger.info(
-                    f"Auto-set entry points: {self.entry_points}"
-                )
-
-            if not self.entry_points and self.nodes:
-                logger.warning(
-                    "No entry points found - all nodes have incoming edges (possible cycle)"
-                )
-
-        except Exception as e:
-            logger.exception(
-                f"Error in GraphWorkflow.auto_set_entry_points: {e}"
-            )
-            raise e
+        self._auto_set_points("entry")
 
     def auto_set_end_points(self) -> None:
         """
         Automatically set end points to nodes with no outgoing edges.
         """
+        self._auto_set_points("end")
+
+    def _auto_set_points(self, role: str) -> None:
+        """Set the entry or end points to nodes with no edges in or out.
+
+        Args:
+            role: "entry" for nodes with no incoming edges, "end" for
+                nodes with no outgoing edges.
+        """
         if self.verbose:
-            logger.debug("Auto-setting end points")
+            logger.debug(f"Auto-setting {role} points")
 
         try:
-            self.end_points = [
-                n
-                for n in self.nodes
-                if self.graph_backend.out_degree(n) == 0
-            ]
+            if role == "entry":
+                degree = self.graph_backend.in_degree
+                edges = "incoming"
+            else:
+                degree = self.graph_backend.out_degree
+                edges = "outgoing"
+
+            points = [n for n in self.nodes if degree(n) == 0]
+            setattr(self, f"{role}_points", points)
 
             if self.verbose:
-                logger.info(f"Auto-set end points: {self.end_points}")
+                logger.info(f"Auto-set {role} points: {points}")
 
-            if not self.end_points and self.nodes:
+            if not points and self.nodes:
                 logger.warning(
-                    "No end points found - all nodes have outgoing edges (possible cycle)"
+                    f"No {role} points found - all nodes have {edges} edges (possible cycle)"
                 )
 
         except Exception as e:
             logger.exception(
-                f"Error in GraphWorkflow.auto_set_end_points: {e}"
+                f"Error in GraphWorkflow.auto_set_{role}_points: {e}"
             )
             raise e
 
@@ -1810,7 +1779,13 @@ class GraphWorkflow(ReusableExecutorMixin):
                 if pred in prev_outputs
             ]
 
-            messages = [{"role": "user", "content": str(task)}]
+            messages = [
+                {
+                    "role": "user",
+                    "content": str(task),
+                    TASK_TURN_KEY: True,
+                }
+            ]
 
             if pred_outputs and layer_idx > 0:
                 # One turn per predecessor rather than every output joined into one block.
@@ -1990,7 +1965,7 @@ class GraphWorkflow(ReusableExecutorMixin):
 
     @trace_run(
         "GraphWorkflow.run",
-        input_params=("task", "tasks", "img", "imgs"),
+        input_params=("task", "img"),
     )
     def run(
         self,
@@ -2260,12 +2235,15 @@ class GraphWorkflow(ReusableExecutorMixin):
                                 _prompt=prompt,
                                 _messages=messages,
                             ):
-                                return _agent.run(
+                                output = _agent.run(
                                     task=_prompt,
                                     img=img,
                                     messages=_messages,
                                     *args,
                                     **kwargs,
+                                )
+                                return agent_answer(
+                                    _agent, fallback=output
                                 )
 
                             return _run_agent
@@ -2282,12 +2260,15 @@ class GraphWorkflow(ReusableExecutorMixin):
                                     _nid, token
                                 )
                             )
-                            return _agent.run(
+                            output = _agent.run(
                                 task=_prompt,
                                 img=img,
                                 messages=_messages,
                                 *args,
                                 **call_kwargs,
+                            )
+                            return agent_answer(
+                                _agent, fallback=output
                             )
 
                         return _run_agent_streaming
@@ -3169,7 +3150,6 @@ class GraphWorkflow(ReusableExecutorMixin):
         path: str,
         payload: Dict[str, Any],
         overwrite: bool = True,
-        ensure_extension: bool = False,
     ) -> str:
         """
         Write ``payload`` as JSON, creating parent directories.
@@ -3178,7 +3158,6 @@ class GraphWorkflow(ReusableExecutorMixin):
             path: Destination path.
             payload: The dict to write.
             overwrite: When ``False``, refuse to replace an existing file.
-            ensure_extension: Append ``.json`` when ``path`` lacks it.
 
         Returns:
             The path actually written.
@@ -3186,9 +3165,6 @@ class GraphWorkflow(ReusableExecutorMixin):
         Raises:
             FileExistsError: If the file exists and ``overwrite`` is ``False``.
         """
-        if ensure_extension and not path.endswith(".json"):
-            path += ".json"
-
         if os.path.exists(path) and not overwrite:
             raise FileExistsError(
                 f"File {path} already exists. Set overwrite=True to replace it."
@@ -3609,16 +3585,16 @@ class GraphWorkflow(ReusableExecutorMixin):
         Raises:
             FileExistsError: If the file exists and ``overwrite`` is ``False``.
         """
+        if not filepath.endswith(".json"):
+            filepath += ".json"
+
         try:
-            return self._write_json(
+            return self.save(
                 filepath,
-                self.to_dict(
-                    shallow=False,
-                    include_conversation=include_conversation,
-                    include_runtime_state=include_runtime_state,
-                ),
+                shallow=False,
+                include_conversation=include_conversation,
+                include_runtime_state=include_runtime_state,
                 overwrite=overwrite,
-                ensure_extension=True,
             )
         except FileExistsError:
             raise
