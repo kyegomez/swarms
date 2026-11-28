@@ -1598,12 +1598,18 @@ class Conversation:
         )
         return cls(name=name, conversations_dir=conv_dir)
 
-    def return_dict_final(self):
-        """Return the final message as a dictionary."""
+    def return_dict_final(self) -> Dict[str, Any]:
+        """Return the final message as a dictionary, or {} when empty."""
+        if not self.conversation_history:
+            return {}
+
         return self.conversation_history[-1]
 
-    def return_list_final(self):
-        """Return the final message as a list."""
+    def return_list_final(self) -> List[Any]:
+        """Return the final message's content in a list, or [] when empty."""
+        if not self.conversation_history:
+            return []
+
         return [
             self.conversation_history[-1]["content"],
         ]
