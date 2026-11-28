@@ -1,3 +1,4 @@
+import asyncio
 import threading
 import time
 from typing import List, Optional
@@ -754,7 +755,7 @@ def create_repeated_flow_agents():
             agent_name="Writer",
             agent_description="Expert in writing content",
             system_prompt="You are a writer. Write one concise sentence.",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             max_loops=1,
             verbose=False,
         ),
@@ -762,7 +763,7 @@ def create_repeated_flow_agents():
             agent_name="Reviewer",
             agent_description="Expert in reviewing content",
             system_prompt="You are a reviewer. Give one critique.",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             max_loops=1,
             verbose=False,
         ),
@@ -1302,7 +1303,7 @@ def _scripted_agent(name, seen):
     """
     agent = Agent(
         agent_name=name,
-        model_name="gpt-4o-mini",
+        model_name="gpt-5.4-mini",
         max_loops=1,
         persistent_memory=False,
         print_on=False,
@@ -1763,3 +1764,30 @@ def test_two_different_members_with_one_name_are_rejected():
     AgentRearrange(
         agents=[writer, writer, team, team], flow="Writer -> Team"
     )
+
+
+class _HangingStreamer:
+    def __init__(self, name):
+        self.agent_name = name
+        self.cancelled = threading.Event()
+
+    async def arun_stream(self, task=None, messages=None, **kwargs):
+        yield f"{self.agent_name}-token"
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            self.cancelled.set()
+            raise
+
+
+def test_closing_run_stream_cancels_the_agent_still_streaming():
+    """A consumer that stops reading stops the agent it no longer reads."""
+    first, second = _HangingStreamer("A"), _HangingStreamer("B")
+    stream = AgentRearrange(
+        agents=[first, second], flow="A -> B"
+    ).run_stream("go")
+
+    next(stream)
+    stream.close()
+
+    assert first.cancelled.wait(5)
