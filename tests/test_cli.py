@@ -82,7 +82,6 @@ class TestSetupArgumentParser:
             "init",
             "onboarding",
             "get-api-key",
-            "check-login",
             "run-agents",
             "load-markdown",
             "agent",
@@ -216,11 +215,11 @@ class TestRouteCommand:
         self.route_command(args)
         mock_handler.assert_called_once_with(args)
 
-    @patch("swarms.cli.main.handle_onboarding")
-    def test_routes_onboarding(self, mock_handler):
-        args = make_args(command="onboarding")
+    @patch("swarms.cli.main.run_setup_check")
+    def test_routes_onboarding(self, mock_fn):
+        args = make_args(command="onboarding", verbose=True)
         self.route_command(args)
-        mock_handler.assert_called_once_with(args)
+        mock_fn.assert_called_once_with(verbose=True)
 
     @patch("swarms.cli.main.handle_run_agents")
     def test_routes_run_agents(self, mock_handler):
@@ -270,12 +269,6 @@ class TestRouteCommand:
         self.route_command(args)
         mock_fn.assert_called_once()
 
-    @patch("swarms.cli.main.check_login")
-    def test_routes_check_login(self, mock_fn):
-        args = make_args(command="check-login")
-        self.route_command(args)
-        mock_fn.assert_called_once()
-
     @patch("swarms.cli.main.run_setup_check")
     def test_routes_setup_check(self, mock_fn):
         args = make_args(command="setup-check", verbose=True)
@@ -289,13 +282,6 @@ class TestRouteCommand:
         mock_run.assert_called_once_with(
             ["pip", "install", "--upgrade", "swarms"], check=True
         )
-
-    @patch("swarms.cli.main.show_error")
-    def test_unknown_command_shows_error(self, mock_show_error):
-        # We bypass argparse validation by crafting args directly
-        args = argparse.Namespace(command="definitely-not-a-command")
-        self.route_command(args)
-        mock_show_error.assert_called_once()
 
 
 # ===========================================================================
@@ -459,6 +445,21 @@ class TestHandleAgent:
         # model_name is passed either positionally or as keyword
         assert call_kwargs is not None
 
+    def test_missing_task_exits_before_building_the_agent(self):
+        from swarms.cli.parser import setup_argument_parser
+
+        args = setup_argument_parser().parse_args(
+            ["agent", "--name", "A", "--description", "d"]
+            + ["--system-prompt", "s"]
+        )
+        with patch("swarms.cli.commands.Agent") as mock_agent, patch(
+            "swarms.cli.commands.show_error"
+        ) as mock_err, pytest.raises(SystemExit) as exit_info:
+            self.handle_agent(args)
+        assert exit_info.value.code == 1
+        assert "task" in str(mock_err.call_args)
+        mock_agent.assert_not_called()
+
 
 # ===========================================================================
 # 6. handle_autoswarm
@@ -535,29 +536,6 @@ class TestRunAutoswarm:
             task="build something", model="gpt-4o", no_run=True
         )
         mock_write.assert_called_once()
-
-
-# ===========================================================================
-# 8. handle_onboarding
-# ===========================================================================
-
-
-class TestHandleOnboarding:
-    @patch("swarms.cli.commands.run_setup_check")
-    def test_delegates_to_setup_check(self, mock_check):
-        from swarms.cli.commands import handle_onboarding
-
-        args = make_args(command="onboarding", verbose=False)
-        handle_onboarding(args)
-        mock_check.assert_called_once_with(verbose=False)
-
-    @patch("swarms.cli.commands.run_setup_check")
-    def test_passes_verbose_flag(self, mock_check):
-        from swarms.cli.commands import handle_onboarding
-
-        args = make_args(command="onboarding", verbose=True)
-        handle_onboarding(args)
-        mock_check.assert_called_once_with(verbose=True)
 
 
 class TestHandleInit:
@@ -688,6 +666,8 @@ class TestCLIUtils:
             "COHERE_API_KEY",
             "MISTRAL_API_KEY",
             "TOGETHER_API_KEY",
+            "XAI_API_KEY",
+            "OPENROUTER_API_KEY",
         ):
             monkeypatch.delenv(key, raising=False)
         result = _detect_active_provider()
@@ -712,12 +692,58 @@ class TestCLIUtils:
             "COHERE_API_KEY",
             "MISTRAL_API_KEY",
             "TOGETHER_API_KEY",
+            "XAI_API_KEY",
+            "OPENROUTER_API_KEY",
         ):
             monkeypatch.delenv(key, raising=False)
         monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
         monkeypatch.setenv("ANTHROPIC_API_KEY", "ant-test")
         result = _detect_active_provider()
         assert "+1 more" in result
+
+    @pytest.mark.parametrize(
+        "env_var",
+        [
+            "OPENAI_API_KEY",
+            "ANTHROPIC_API_KEY",
+            "GOOGLE_API_KEY",
+            "GROQ_API_KEY",
+            "MISTRAL_API_KEY",
+            "TOGETHER_API_KEY",
+            "COHERE_API_KEY",
+            "XAI_API_KEY",
+            "OPENROUTER_API_KEY",
+        ],
+    )
+    def test_setup_check_accepts_every_init_provider(
+        self, monkeypatch, env_var
+    ):
+        import os
+
+        from swarms.cli.utils import (
+            _detect_active_provider,
+            check_api_keys,
+        )
+
+        for key in list(os.environ):
+            if key.endswith("_API_KEY"):
+                monkeypatch.delenv(key)
+        monkeypatch.setenv(env_var, "test-key")
+
+        assert check_api_keys()[0]
+        assert "No API key" not in _detect_active_provider()
+
+    @pytest.mark.parametrize(
+        "key, expected", [("sk-swarms", "is set"), ("", "Not set")]
+    )
+    def test_check_swarms_api_key_never_fails(
+        self, monkeypatch, key, expected
+    ):
+        from swarms.cli.utils import check_swarms_api_key
+
+        monkeypatch.setenv("SWARMS_API_KEY", key)
+        passed, _, message = check_swarms_api_key()
+        assert passed and expected in message
 
 
 # ===========================================================================
@@ -748,6 +774,8 @@ class TestShowAsciiArt:
             "COHERE_API_KEY",
             "MISTRAL_API_KEY",
             "TOGETHER_API_KEY",
+            "XAI_API_KEY",
+            "OPENROUTER_API_KEY",
         ):
             monkeypatch.delenv(key, raising=False)
         recorder = Console(record=True, width=120, file=io.StringIO())
@@ -796,3 +824,28 @@ class TestMain:
             with pytest.raises(SystemExit) as exit_info:
                 main()
             assert exit_info.value.code == 1
+
+    @pytest.mark.parametrize(
+        "argv, expected, banner",
+        [
+            (["--version"], "swarms ", False),
+            ([], "Commands:", True),
+        ],
+    )
+    @patch("swarms.cli.main.show_ascii_art")
+    def test_version_and_no_args_exit_zero(
+        self, mock_art, capsys, argv, expected, banner
+    ):
+        from swarms.cli.main import main
+        from swarms.cli.utils import check_swarms_version
+
+        with patch("sys.argv", ["swarms", *argv]):
+            try:
+                main()
+            except SystemExit as exit_info:
+                assert exit_info.code == 0
+        out = capsys.readouterr().out
+        assert expected in out
+        assert mock_art.called is banner
+        if argv:
+            assert out == f"swarms {check_swarms_version()}\n"

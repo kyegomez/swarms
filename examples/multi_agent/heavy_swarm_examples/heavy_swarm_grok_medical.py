@@ -16,7 +16,6 @@ swarm = HeavySwarm(
     variant="medium",
     show_dashboard=True,
     max_loops=2,
-    timeout=600,
 )
 
 result = swarm.run(

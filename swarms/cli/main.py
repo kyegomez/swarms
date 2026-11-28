@@ -22,14 +22,16 @@ from swarms.cli.commands import (
     handle_llm_council,
     handle_load_markdown,
     handle_models,
-    handle_onboarding,
     handle_run_agents,
     handle_tips,
 )
 from swarms.cli.errors import _show_command_error
-from swarms.cli.parser import COMMAND_CHOICES, setup_argument_parser
+from swarms.cli.parser import (
+    COMMAND_CHOICES,
+    format_help,
+    setup_argument_parser,
+)
 from swarms.cli.utils import (
-    check_login,
     get_api_key,
     run_setup_check,
     show_ascii_art,
@@ -54,8 +56,6 @@ def route_command(args: argparse.Namespace) -> None:
     Route the command to the appropriate handler function.
 
     Maps CLI commands to their respective handler functions and executes them.
-    If a command is not recognized, displays an error message with helpful
-    suggestions.
 
     Args:
         args: Parsed command line arguments containing:
@@ -69,9 +69,10 @@ def route_command(args: argparse.Namespace) -> None:
     """
     command_handlers: Dict[str, Any] = {
         "init": handle_init,
-        "onboarding": handle_onboarding,
+        "onboarding": lambda args: run_setup_check(
+            verbose=args.verbose
+        ),
         "get-api-key": lambda args: get_api_key(),
-        "check-login": lambda args: check_login(),
         "run-agents": handle_run_agents,
         "load-markdown": handle_load_markdown,
         "agent": handle_agent,
@@ -89,14 +90,7 @@ def route_command(args: argparse.Namespace) -> None:
         "models": handle_models,
     }
 
-    handler = command_handlers.get(args.command)
-    if handler:
-        handler(args)
-    else:
-        show_error(
-            "Unknown command",
-            f"Command '{args.command}' is not recognized. Use 'swarms help' to see available commands.",
-        )
+    command_handlers[args.command](args)
 
 
 def main() -> None:
@@ -125,7 +119,9 @@ def main() -> None:
         purposes while maintaining a clean user experience.
     """
     try:
-        show_ascii_art()
+        # The version line stays bare so scripts can parse it.
+        if "--version" not in sys.argv[1:]:
+            show_ascii_art()
 
         # Catch a mistyped command before argparse's generic "invalid choice"
         if (
@@ -149,6 +145,10 @@ def main() -> None:
 
         parser = setup_argument_parser()
         args = parser.parse_args()
+
+        if args.command is None:
+            print(format_help(parser))
+            return
 
         try:
             route_command(args)

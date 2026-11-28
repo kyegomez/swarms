@@ -5,6 +5,7 @@ import shutil
 import textwrap
 from typing import Any, Dict, List, Optional
 
+from swarms.cli.utils import check_swarms_version
 
 DEFAULT_HEAVY_SWARM_MODEL: str = "gpt-5.4"
 
@@ -14,7 +15,6 @@ COMMANDS: Dict[str, str] = {
     "init": "Create a .env file and workspace directory for a new project",
     "onboarding": "Run the environment setup check (same as setup-check)",
     "get-api-key": "Open the Swarms platform API key page in your browser",
-    "check-login": "Verify authentication status and initialize cache",
     "run-agents": "Execute agents from a YAML configuration file",
     "load-markdown": "Load agents from markdown files with YAML frontmatter",
     "agent": "Create and run a custom agent",
@@ -35,7 +35,7 @@ HELP_EXAMPLES: List[str] = [
     "chat --model-name gpt-5.4",
     "chat --model-name claude-opus-4-6",
     "chat --model-name gpt-4o",
-    "chat --model-name gemini/gemini-2.0-flash",
+    "chat --model-name gemini/gemini-3.6-flash",
     "agent --name 'MyAgent' --task 'Summarize this'",
     "autoswarm --task 'analyze data' --model gpt-4",
     "heavy-swarm --task 'complex analysis'",
@@ -207,7 +207,14 @@ def setup_argument_parser() -> argparse.ArgumentParser:
         help="Show this help message and exit",
     )
     parser.add_argument(
+        "--version",
+        action="version",
+        version=f"swarms {check_swarms_version()}",
+        help="Print the installed swarms version and exit",
+    )
+    parser.add_argument(
         "command",
+        nargs="?",
         metavar="COMMAND",
         choices=COMMAND_CHOICES,
         help=f"Command to execute. Available commands: {', '.join(COMMAND_CHOICES)}",
