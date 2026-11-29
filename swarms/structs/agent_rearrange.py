@@ -628,10 +628,11 @@ class AgentRearrange(SerializableMixin):
 
     def _run_concurrent_workflow(
         self,
+        agents_by_name: Dict[str, Any],
+        /,
         agent_names: List[str],
         img: str = None,
         *args,
-        agents_by_name: Dict[str, Any],
         **kwargs,
     ) -> Dict[str, str]:
         """
@@ -642,6 +643,7 @@ class AgentRearrange(SerializableMixin):
         simultaneously and their results are collected and returned.
 
         Args:
+            agents_by_name (Dict[str, Any]): The agents keyed by name.
             agent_names (List[str]): List of agent names to run concurrently.
                 These agents will execute in parallel.
             img (str, optional): Image input for agents that support it.
@@ -703,12 +705,13 @@ class AgentRearrange(SerializableMixin):
 
     def _run_sequential_workflow(
         self,
+        agents_by_name: Dict[str, Any],
+        /,
         agent_name: str,
         steps: List[List[str]],
         task_idx: int = None,
         img: str = None,
         *args,
-        agents_by_name: Dict[str, Any],
         **kwargs,
     ) -> str:
         """
@@ -719,6 +722,7 @@ class AgentRearrange(SerializableMixin):
         is enabled, allowing the agent to understand its position in the workflow.
 
         Args:
+            agents_by_name (Dict[str, Any]): The agents keyed by name.
             agent_name (str): Name of the agent to run sequentially.
             tasks (List[str]): List of all tasks in the flow for awareness context.
                 Used to determine the agent's position and provide awareness info.
@@ -842,10 +846,10 @@ class AgentRearrange(SerializableMixin):
                     # Concurrent processing - comma detected
                     concurrent_results = (
                         self._run_concurrent_workflow(
+                            agents_by_name,
                             agent_names=agent_names,
                             img=img,
                             *args,
-                            agents_by_name=agents_by_name,
                             **kwargs,
                         )
                     )
@@ -855,12 +859,12 @@ class AgentRearrange(SerializableMixin):
                     # Sequential processing
                     agent_name = agent_names[0]
                     result = self._run_sequential_workflow(
+                        agents_by_name,
                         agent_name=agent_name,
                         steps=steps,
                         task_idx=task_idx,
                         img=img,
                         *args,
-                        agents_by_name=agents_by_name,
                         **kwargs,
                     )
 
@@ -1096,13 +1100,13 @@ class AgentRearrange(SerializableMixin):
 
     async def _run_sequential_workflow_stream(
         self,
+        agents_by_name: Dict[str, Any],
+        /,
         agent_name: str,
         steps: List[List[str]],
         task_idx: int = None,
         img: str = None,
         with_events: bool = False,
-        *,
-        agents_by_name: Dict[str, Any],
         **kwargs,
     ):
         """Stream a single sequential agent.
@@ -1157,11 +1161,11 @@ class AgentRearrange(SerializableMixin):
 
     async def _run_concurrent_workflow_stream(
         self,
+        agents_by_name: Dict[str, Any],
+        /,
         agent_names: List[str],
         img: str = None,
         with_events: bool = False,
-        *,
-        agents_by_name: Dict[str, Any],
         **kwargs,
     ):
         """Run agents in parallel, interleaving their tokens.
@@ -1285,21 +1289,21 @@ class AgentRearrange(SerializableMixin):
 
             if len(agent_names) > 1:
                 async for evt in self._run_concurrent_workflow_stream(
+                    agents_by_name,
                     agent_names=agent_names,
                     img=img,
                     with_events=with_events,
-                    agents_by_name=agents_by_name,
                     **kwargs,
                 ):
                     yield evt
             else:
                 async for evt in self._run_sequential_workflow_stream(
+                    agents_by_name,
                     agent_name=agent_names[0],
                     steps=self.steps,
                     task_idx=task_idx,
                     img=img,
                     with_events=with_events,
-                    agents_by_name=agents_by_name,
                     **kwargs,
                 ):
                     yield evt
