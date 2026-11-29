@@ -9,10 +9,13 @@ from pydantic import BaseModel, Field, ValidationError
 
 from swarms.prompts.phased_fan_out_workflow_prompts import (
     PHASED_FAN_OUT_WORKFLOW_LEAD_PROMPT,
+)
+from swarms.prompts.phased_fan_out_workflow_prompts import (
     PHASED_FAN_OUT_WORKFLOW_SIZE_GUIDELINES as SIZE_GUIDELINES,
 )
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
+from swarms.structs.ma_blocks import find_agent_by_name
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
@@ -294,10 +297,10 @@ class PhasedFanOutWorkflow:
         Returns:
             Agent: A new agent instance.
         """
-        for agent in self.agents:
-            if agent.agent_name == name:
-                return fresh_agent(agent)
-        spec = next(a for a in plan.inline_agents if a.name == name)
+        try:
+            return fresh_agent(find_agent_by_name(self.agents, name))
+        except ValueError:
+            spec = find_agent_by_name(plan.inline_agents, name)
         return Agent(
             agent_name=spec.name,
             system_prompt=spec.system_prompt,
