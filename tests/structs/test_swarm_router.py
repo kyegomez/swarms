@@ -2,6 +2,7 @@ import json
 from collections import Counter
 from fractions import Fraction
 from operator import attrgetter
+from types import MappingProxyType
 from unittest.mock import patch
 
 import pytest
@@ -1319,7 +1320,9 @@ def test_cached_swarm_is_rebuilt_when_agents_or_settings_change():
         keys.append(router._compute_swarm_cache_key())
         router.director_settings["k"] = [True, 2]
         keys.append(router._compute_swarm_cache_key())
-    assert len(set(keys)) == 4
+        router.director_settings["p"] = MappingProxyType({})
+        keys.append(router._compute_swarm_cache_key())
+    assert len(set(keys)) == 5
 
 
 def test_fallback_swarms_must_be_a_list():

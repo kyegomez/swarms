@@ -1,6 +1,5 @@
 import copy
 import traceback
-from collections.abc import Hashable
 from typing import (
     Any,
     Callable,
@@ -53,7 +52,7 @@ _REARRANGE_DOCS_URL = "https://docs.swarms.world/api/agent-rearrange"
 logger = initialize_logger(log_folder="swarm_router")
 
 
-def _freeze(value: Any) -> Hashable:
+def _freeze(value: Any) -> tuple:
     """Return a hashable form of value for a cache key.
 
     Dicts, lists, tuples and sets are frozen item by item, so a change to
@@ -68,10 +67,12 @@ def _freeze(value: Any) -> Hashable:
         frozen = tuple(_freeze(v) for v in value)
     elif isinstance(value, (set, frozenset)):
         frozen = frozenset(_freeze(v) for v in value)
-    elif isinstance(value, Hashable):
-        frozen = value
     else:
-        frozen = id(value)
+        try:
+            hash(value)
+            frozen = value
+        except TypeError:
+            frozen = id(value)
     return (type(value), frozen)
 
 
