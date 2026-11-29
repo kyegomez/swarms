@@ -723,6 +723,29 @@ def test_error_logged_once():
     ), f"_catch_error called {call_count} times, expected 1"
 
 
+def test_run_async_error_logged_once():
+    """_catch_error should fire exactly once per failure in run_async."""
+    r = _make_pipeline("ResearchAgent", "WriterAgent")
+    r.remove_agent("WriterAgent")
+
+    call_count = 0
+    original_catch = r._catch_error
+
+    def counting_catch(e):
+        nonlocal call_count
+        call_count += 1
+        original_catch(e)
+
+    r._catch_error = counting_catch
+
+    with pytest.raises(ValueError):
+        asyncio.run(r.run_async("test"))
+
+    assert (
+        call_count == 1
+    ), f"_catch_error called {call_count} times, expected 1"
+
+
 def test_successful_run_returns_result():
     """A successful run must return a non-None result."""
     agents = create_sample_agents()
