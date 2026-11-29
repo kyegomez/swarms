@@ -887,7 +887,11 @@ class SwarmRouter(SerializableMixin):
             self.list_all_agents,
             self.director_model_name,
             self.director_settings,
-            self.worker_tools,
+            (
+                None
+                if self.worker_tools is None
+                else tuple(map(id, self.worker_tools))
+            ),
             self.channel,
         )
         return (swarm_type, agent_ids, _freeze(config))
