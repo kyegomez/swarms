@@ -1061,12 +1061,9 @@ class AgentRearrange(SerializableMixin):
             Any: The result of the task execution, format depends on output_type setting.
         """
 
-        try:
-            return await asyncio.to_thread(
-                self.run, task=task, img=img, *args, **kwargs
-            )
-        except Exception as e:
-            self._catch_error(e)
+        return await asyncio.to_thread(
+            self.run, task=task, img=img, *args, **kwargs
+        )
 
     async def _run_sequential_workflow_stream(
         self,
