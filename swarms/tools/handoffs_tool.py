@@ -5,7 +5,7 @@ This module provides a tool function that allows agents to dynamically
 delegate tasks to other specialized agents.
 """
 
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
 
 from loguru import logger
@@ -136,30 +136,21 @@ def handoff_task(
 
     else:
         # Multiple agents - execute in parallel
-        with ThreadPoolExecutor(
-            max_workers=len(handoffs)
-        ) as executor:
-            future_to_handoff = {}
+        handoffs_by_agent: Dict[str, List[Dict[str, str]]] = {}
+        for handoff in handoffs:
+            handoffs_by_agent.setdefault(
+                handoff["agent_name"], []
+            ).append(handoff)
 
-            for handoff in handoffs:
-                agent_name = handoff["agent_name"]
-                task = handoff.get("task", "")
-
-                if agent_name in agent_registry:
-                    agent = agent_registry[agent_name]
-                    future = executor.submit(agent.run, task=task)
-                    future_to_handoff[future] = handoff
-
-            # Collect results as they complete
-            for future in as_completed(future_to_handoff):
-                handoff = future_to_handoff[future]
-                agent_name = handoff["agent_name"]
+        def delegate(agent_name: str) -> None:
+            agent = agent_registry[agent_name]
+            for handoff in handoffs_by_agent[agent_name]:
                 task = handoff.get("task", "")
                 reasoning = handoff.get("reasoning", "")
 
                 try:
                     response = agent_answer(
-                        agent_registry[agent_name], future.result()
+                        agent, agent.run(task=task)
                     )
                     result = f"""
                     Agent: {agent_name}
@@ -175,6 +166,11 @@ def handoff_task(
                     error_msg = f"Error executing handoff to {agent_name}: {str(e)}"
                     logger.error(error_msg)
                     errors.append(error_msg)
+
+        with ThreadPoolExecutor(
+            max_workers=len(handoffs_by_agent)
+        ) as executor:
+            list(executor.map(delegate, handoffs_by_agent))
 
     # Format final response
     if results:
