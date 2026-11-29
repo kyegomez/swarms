@@ -201,12 +201,18 @@ class ToolManager:
         handoffs = self.agent.handoffs
         if isinstance(handoffs, dict):
             return handoffs
+        registry = {}
         if isinstance(handoffs, (list, tuple)):
-            return {
-                getattr(target, "agent_name", str(target)): target
-                for target in handoffs
-            }
-        return {}
+            for target in handoffs:
+                name = getattr(target, "agent_name", str(target))
+                if registry.get(name, target) is not target:
+                    raise ValueError(
+                        f"Two handoff agents are named {name!r}. "
+                        "Handoffs are matched by name, so give each "
+                        "agent a unique agent_name."
+                    )
+                registry[name] = target
+        return registry
 
     def handoff_task_tool(
         self, handoffs: List[Dict[str, str]]
