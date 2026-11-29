@@ -1,5 +1,6 @@
 import copy
 import traceback
+from collections.abc import Hashable
 from typing import (
     Any,
     Callable,
@@ -50,6 +51,22 @@ _DOCS_URL = "https://docs.swarms.world/api/swarm-router"
 _REARRANGE_DOCS_URL = "https://docs.swarms.world/api/agent-rearrange"
 
 logger = initialize_logger(log_folder="swarm_router")
+
+
+def _freeze(value: Any) -> Hashable:
+    """Return a hashable form of value for a cache key.
+
+    Dicts, lists, tuples and sets are frozen item by item, so a change to
+    their contents changes the result. Other unhashable values are keyed
+    by identity.
+    """
+    if isinstance(value, dict):
+        return frozenset((k, _freeze(v)) for k, v in value.items())
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze(v) for v in value)
+    if isinstance(value, (set, frozenset)):
+        return frozenset(_freeze(v) for v in value)
+    return value if isinstance(value, Hashable) else id(value)
 
 
 # Swarm types that build their own agents, and the settings that pick their models
@@ -829,7 +846,7 @@ class SwarmRouter(SerializableMixin):
 
     def _compute_swarm_cache_key(
         self, swarm_type: Optional[str] = None
-    ):
+    ) -> tuple:
         """Build a stable cache key for the underlying swarm instance.
 
         Keyed on swarm_type, agent identities, and construction-time config.
@@ -839,6 +856,9 @@ class SwarmRouter(SerializableMixin):
         Args:
             swarm_type (str, optional): The swarm type being keyed. Defaults
                 to self.swarm_type; fallbacks pass their own.
+
+        Returns:
+            tuple: The swarm type, the agent ids and the frozen config.
         """
         swarm_type = swarm_type or self.swarm_type
         agent_ids = tuple(id(a) for a in (self.agents or []))
@@ -864,11 +884,7 @@ class SwarmRouter(SerializableMixin):
             self.worker_tools,
             self.channel,
         )
-        try:
-            config_hash = hash(config)
-        except TypeError:
-            config_hash = hash(repr(config))
-        return (swarm_type, agent_ids, config_hash)
+        return (swarm_type, agent_ids, _freeze(config))
 
     def _create_swarm(
         self,
