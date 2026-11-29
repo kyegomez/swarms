@@ -1,11 +1,22 @@
 import random
 from typing import Any, Callable, Dict, List, Optional, Union
 
-
 from swarms.prompts.collaborative_prompts import (
     get_multi_agent_collaboration_prompt_one,
 )
 from swarms.utils.litellm_wrapper import LiteLLM
+
+models = [
+    "anthropic/claude-sonnet-5-5",
+    "openai/gpt-6-luna",
+    "groq/openai/gpt-oss-120b",
+    "openai/gpt-5.6-sol",
+    "openai/gpt-5.6-terra",
+    "openai/gpt-6.1-sol",
+    "openai/gpt-5.4",
+    "groq/openai/gpt-oss-20b",
+    "openai/gpt-5.6-luna",
+]
 
 
 def list_all_agents(
@@ -93,19 +104,6 @@ def list_all_agents(
         return all_agents
 
     return all_agents
-
-
-models = [
-    "anthropic/claude-sonnet-5-5",
-    "openai/gpt-6-luna",
-    "groq/openai/gpt-oss-120b",
-    "openai/gpt-5.6-sol",
-    "openai/gpt-5.6-terra",
-    "openai/gpt-6.1-sol",
-    "openai/gpt-5.4",
-    "groq/openai/gpt-oss-20b",
-    "openai/gpt-5.6-luna",
-]
 
 
 def set_random_models_for_agents(
