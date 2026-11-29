@@ -197,6 +197,9 @@ class ToolManager:
 
         Returns:
             Dict[str, Any]: The registry built from agent.handoffs.
+
+        Raises:
+            ValueError: If two different handoff agents share a name.
         """
         handoffs = self.agent.handoffs
         if isinstance(handoffs, dict):
