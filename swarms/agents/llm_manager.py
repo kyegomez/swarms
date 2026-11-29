@@ -583,7 +583,6 @@ class LLMManager:
             self._print_thinking("".join(thinking_parts))
 
     def _print_thinking(self, thinking: str) -> None:
-        """Show reasoning in a Thinking panel when the agent prints."""
         if self.agent.print_on:
             formatter.print_thinking_panel(
                 thinking,
