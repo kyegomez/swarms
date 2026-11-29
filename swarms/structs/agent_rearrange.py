@@ -232,15 +232,12 @@ class AgentRearrange(SerializableMixin):
         Validates the configuration parameters to ensure the system can run properly.
 
         Performs comprehensive validation checks on critical parameters including
-        agents list, max_loops, flow pattern, and output_type to prevent runtime errors.
+        agents list, flow pattern, and output_type to prevent runtime errors.
         """
         if self.agents is None or len(self.agents) == 0:
             raise ValueError("Agents list cannot be None or empty")
 
         self._require_unique_agent_names()
-
-        if self.max_loops == 0:
-            raise ValueError("max_loops cannot be 0")
 
         if self.flow is None or self.flow == "":
             raise ValueError("flow cannot be None or empty")
