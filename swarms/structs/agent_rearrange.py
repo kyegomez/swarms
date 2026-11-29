@@ -28,11 +28,8 @@ from swarms.utils.generate_id import generate_id
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
-from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager
-
-logger = initialize_logger(log_folder="rearrange")
 
 
 def _split_steps(segments: List[str]) -> List[List[str]]:
