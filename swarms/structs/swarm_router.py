@@ -951,8 +951,8 @@ class SwarmRouter(SerializableMixin):
         self,
         task: Optional[str] = None,
         img: Optional[str] = None,
-        *args,
-        **kwargs,
+        *args: Any,
+        **kwargs: Any,
     ) -> Any:
         """Execute work on the configured swarm type.
 
