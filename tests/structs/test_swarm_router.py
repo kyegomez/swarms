@@ -1172,6 +1172,11 @@ def test_without_fallbacks_the_original_error_propagates_unchanged():
     assert excinfo.value is boom
     assert router.fallback_attempts == []
 
+    with pytest.raises(RuntimeError) as batch_error:
+        router.batch_run(["go"])
+
+    assert batch_error.value.__cause__ is boom
+
 
 def test_a_swarm_that_fails_to_construct_also_falls_back():
     router, built = _fallback_router(fallbacks=["ConcurrentWorkflow"])

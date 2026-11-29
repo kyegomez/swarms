@@ -403,10 +403,10 @@ class SwarmRouter(SerializableMixin):
             * swarm_type is not None.
             * swarm_type is a string and one of the valid SwarmType
               members.
-            * rearrange_flow is provided when swarm_type="AgentRearrange".
             * max_loops != 0.
-            * fallback_swarms, if given, is a list of valid swarm types,
-              and rearrange_flow is set if it includes AgentRearrange.
+            * fallback_swarms, if given, is a list of valid swarm types.
+            * rearrange_flow is set when AgentRearrange is the swarm type
+              or a fallback.
             * Exactly 3 agents are given when DebateWithJudge is the swarm
               type or a fallback.
 
@@ -451,15 +451,6 @@ class SwarmRouter(SerializableMixin):
                     f"See {_DOCS_URL}"
                 )
 
-            if (
-                self.swarm_type == "AgentRearrange"
-                and self.rearrange_flow is None
-            ):
-                raise SwarmRouterConfigError(
-                    "SwarmRouter: rearrange_flow cannot be 'none' when using AgentRearrange. "
-                    f"Check the SwarmRouter docs to learn of required parameters. {_REARRANGE_DOCS_URL}"
-                )
-
             # Validate max_loops
             if self.max_loops == 0:
                 raise SwarmRouterConfigError(
@@ -479,20 +470,20 @@ class SwarmRouter(SerializableMixin):
                             f"SwarmRouter fallback_swarms entry {fallback!r} is not a "
                             f"valid swarm type. Valid types: {', '.join(valid_swarm_types)}"
                         )
-                if (
-                    "AgentRearrange" in self.fallback_swarms
-                    and self.rearrange_flow is None
-                ):
-                    raise SwarmRouterConfigError(
-                        "SwarmRouter fallback_swarms includes 'AgentRearrange', which "
-                        "requires rearrange_flow to be set."
-                    )
+
+            chain = self._swarm_type_chain()
+            if (
+                "AgentRearrange" in chain
+                and self.rearrange_flow is None
+            ):
+                raise SwarmRouterConfigError(
+                    "SwarmRouter: AgentRearrange, as the swarm type or a fallback, "
+                    "requires rearrange_flow to be set. "
+                    f"Check the SwarmRouter docs to learn of required parameters. {_REARRANGE_DOCS_URL}"
+                )
 
             agent_count = len(self.agents or [])
-            if (
-                "DebateWithJudge" in self._swarm_type_chain()
-                and agent_count != 3
-            ):
+            if "DebateWithJudge" in chain and agent_count != 3:
                 raise SwarmRouterConfigError(
                     "SwarmRouter: DebateWithJudge needs exactly 3 agents, "
                     f"[pro, con, judge], got {agent_count}."
@@ -881,13 +872,13 @@ class SwarmRouter(SerializableMixin):
 
         The task is accepted for call-site compatibility but is not part of the
         cache key and is not passed to the factory. Runtime inputs such as
-        task and img are forwarded later by _run.
+        task and img are forwarded later by run.
 
         Args:
             task (str, optional): Runtime task associated with the creation
                 request. Defaults to None.
             swarm_type (str, optional): Which swarm to build. Defaults to
-                self.swarm_type; _run passes each fallback here.
+                self.swarm_type; run passes each fallback here.
             *args: Positional arguments forwarded to the selected factory.
             **kwargs: Keyword arguments forwarded to the selected factory.
 
@@ -951,21 +942,31 @@ class SwarmRouter(SerializableMixin):
                 self.swarm, "conversation", None
             )
 
-    def _run(
+    @trace_run(
+        "SwarmRouter.run",
+        input_params=("task", "img"),
+        usage=lambda router: router.usage,
+    )
+    def run(
         self,
         task: Optional[str] = None,
         img: Optional[str] = None,
         *args,
         **kwargs,
     ) -> Any:
-        """Run the selected swarm with a single task and optional image.
+        """Execute work on the configured swarm type.
+
+        Creates the underlying swarm if needed, forwards the supplied runtime
+        payload to it, and autosaves state/metadata after successful execution
+        when autosave is enabled.
 
         Args:
-            task (str, optional): Single task passed to swarm.run.
-            img (str, optional): Image path, URL, or encoded image data passed
-                to swarm.run as img.
+            task (str, optional): Single task to execute.
+            img (str, optional): Image path, URL, or encoded image data to pass
+                to the underlying swarm.
             *args: Positional arguments forwarded while creating the swarm.
-            **kwargs: Keyword arguments forwarded to swarm.run.
+            **kwargs: Keyword arguments forwarded to the underlying
+                swarm.run call.
 
         Returns:
             Any: Result returned by the underlying swarm.
@@ -975,6 +976,10 @@ class SwarmRouter(SerializableMixin):
                 type, primary and fallbacks alike, fails.
             Exception: Without fallbacks, whatever the swarm raised.
         """
+        self._log(
+            "info",
+            f"SwarmRouter '{self.name}': Executing task: {task}",
+        )
         run_kwargs = {"task": task}
 
         if img is not None:
@@ -1035,57 +1040,6 @@ class SwarmRouter(SerializableMixin):
 
         return result
 
-    @trace_run(
-        "SwarmRouter.run",
-        input_params=("task", "img"),
-        usage=lambda router: router.usage,
-    )
-    def run(
-        self,
-        task: Optional[str] = None,
-        img: Optional[str] = None,
-        *args,
-        **kwargs,
-    ) -> Any:
-        """Execute work on the configured swarm type.
-
-        Creates the underlying swarm if needed, forwards the supplied runtime
-        payload to it, and autosaves state/metadata after successful execution
-        when autosave is enabled.
-
-        Args:
-            task (str, optional): Single task to execute.
-            img (str, optional): Image path, URL, or encoded image data to pass
-                to the underlying swarm.
-            *args: Positional arguments forwarded while creating the swarm.
-            **kwargs: Keyword arguments forwarded to the underlying
-                swarm.run call.
-
-        Returns:
-            Any: Result returned by the underlying swarm.
-
-        Raises:
-            SwarmRouterRunError: Re-raised when the underlying router run error
-                is encountered.
-        """
-        try:
-            self._log(
-                "info",
-                f"SwarmRouter '{self.name}': Executing task: {task}",
-            )
-            return self._run(
-                task=task,
-                img=img,
-                *args,
-                **kwargs,
-            )
-        except SwarmRouterRunError as e:
-            self._log(
-                "error",
-                f"Error executing task: {e} Traceback: {traceback.format_exc()}",
-            )
-            raise e
-
     def __call__(
         self,
         task: str,
@@ -1140,24 +1094,18 @@ class SwarmRouter(SerializableMixin):
         self._log("info", f"Executing batch of tasks: {tasks}")
         if imgs is not None:
             kwargs["imgs"] = imgs
+        results = []
         try:
-            results = []
             for task in tasks:
-                try:
-                    result = self.run(task, img=img, *args, **kwargs)
-                    results.append(result)
-                except Exception as e:
-                    raise RuntimeError(
-                        f"SwarmRouter: Error executing batch task on swarm: {e} "
-                        f"Traceback: {traceback.format_exc()}"
-                    )
-            return results
+                results.append(
+                    self.run(task, img=img, *args, **kwargs)
+                )
         except Exception as e:
-            self._log(
-                "error",
-                f"Error executing batch of tasks: {e} Traceback: {traceback.format_exc()}",
-            )
-            raise e
+            self._log("error", f"Error executing batch of tasks: {e}")
+            raise RuntimeError(
+                f"SwarmRouter: Error executing batch task on swarm: {e}"
+            ) from e
+        return results
 
     def concurrent_run(
         self,
