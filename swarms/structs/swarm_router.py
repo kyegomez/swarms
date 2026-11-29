@@ -477,9 +477,11 @@ class SwarmRouter(SerializableMixin):
                 and self.rearrange_flow is None
             ):
                 raise SwarmRouterConfigError(
-                    "SwarmRouter: AgentRearrange, as the swarm type or a fallback, "
-                    "requires rearrange_flow to be set. "
+                    "SwarmRouter: rearrange_flow cannot be 'none' when using AgentRearrange. "
                     f"Check the SwarmRouter docs to learn of required parameters. {_REARRANGE_DOCS_URL}"
+                    if self.swarm_type == "AgentRearrange"
+                    else "SwarmRouter fallback_swarms includes 'AgentRearrange', which "
+                    "requires rearrange_flow to be set."
                 )
 
             agent_count = len(self.agents or [])
