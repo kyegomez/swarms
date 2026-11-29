@@ -58,15 +58,21 @@ def _freeze(value: Any) -> Hashable:
 
     Dicts, lists, tuples and sets are frozen item by item, so a change to
     their contents changes the result. Other unhashable values are keyed
-    by identity.
+    by identity. Each value is paired with its type, so True and 1 differ.
     """
     if isinstance(value, dict):
-        return frozenset((k, _freeze(v)) for k, v in value.items())
-    if isinstance(value, (list, tuple)):
-        return tuple(_freeze(v) for v in value)
-    if isinstance(value, (set, frozenset)):
-        return frozenset(_freeze(v) for v in value)
-    return value if isinstance(value, Hashable) else id(value)
+        frozen = frozenset(
+            (_freeze(k), _freeze(v)) for k, v in value.items()
+        )
+    elif isinstance(value, (list, tuple)):
+        frozen = tuple(_freeze(v) for v in value)
+    elif isinstance(value, (set, frozenset)):
+        frozen = frozenset(_freeze(v) for v in value)
+    elif isinstance(value, Hashable):
+        frozen = value
+    else:
+        frozen = id(value)
+    return (type(value), frozen)
 
 
 # Swarm types that build their own agents, and the settings that pick their models

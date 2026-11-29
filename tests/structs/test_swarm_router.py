@@ -1314,7 +1314,9 @@ def test_cached_swarm_is_rebuilt_when_agents_or_settings_change():
         keys.append(router._compute_swarm_cache_key())
         router.worker_tools.append(max)
         keys.append(router._compute_swarm_cache_key())
-    assert len(set(keys)) == 3
+        router.director_settings["k"] = [True, 2]
+        keys.append(router._compute_swarm_cache_key())
+    assert len(set(keys)) == 4
 
 
 def test_fallback_swarms_must_be_a_list():
