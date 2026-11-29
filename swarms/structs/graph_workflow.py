@@ -31,6 +31,7 @@ from swarms.structs.comms_channel import (
 )
 from swarms.structs.context_utils import agent_answer
 from swarms.structs.conversation import Conversation
+from swarms.utils.litellm_wrapper import TASK_TURN_KEY
 from swarms.utils.loguru_logger import initialize_logger
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
@@ -344,7 +345,7 @@ class RustworkxBackend(GraphBackend):
             raise ImportError(
                 "rustworkx is not installed. Install it with: pip install rustworkx"
             )
-        self.graph = rx.PyDiGraph()
+        self.graph = rx.PyDiGraph(multigraph=False)
         # Mapping from node ID (string) to node index (int)
         self._node_id_to_index: Dict[str, int] = {}
         # Mapping from node index (int) to node ID (string)
@@ -1678,57 +1679,46 @@ class GraphWorkflow:
         """
         Automatically set entry points to nodes with no incoming edges.
         """
-        if self.verbose:
-            logger.debug("Auto-setting entry points")
-
-        try:
-            self.entry_points = [
-                n
-                for n in self.nodes
-                if self.graph_backend.in_degree(n) == 0
-            ]
-
-            if self.verbose:
-                logger.info(
-                    f"Auto-set entry points: {self.entry_points}"
-                )
-
-            if not self.entry_points and self.nodes:
-                logger.warning(
-                    "No entry points found - all nodes have incoming edges (possible cycle)"
-                )
-
-        except Exception as e:
-            logger.exception(
-                f"Error in GraphWorkflow.auto_set_entry_points: {e}"
-            )
-            raise e
+        self._auto_set_points("entry")
 
     def auto_set_end_points(self) -> None:
         """
         Automatically set end points to nodes with no outgoing edges.
         """
+        self._auto_set_points("end")
+
+    def _auto_set_points(self, role: str) -> None:
+        """Set the entry or end points to nodes with no edges in or out.
+
+        Args:
+            role: "entry" for nodes with no incoming edges, "end" for
+                nodes with no outgoing edges.
+        """
         if self.verbose:
-            logger.debug("Auto-setting end points")
+            logger.debug(f"Auto-setting {role} points")
 
         try:
-            self.end_points = [
-                n
-                for n in self.nodes
-                if self.graph_backend.out_degree(n) == 0
-            ]
+            if role == "entry":
+                degree = self.graph_backend.in_degree
+                edges = "incoming"
+            else:
+                degree = self.graph_backend.out_degree
+                edges = "outgoing"
+
+            points = [n for n in self.nodes if degree(n) == 0]
+            setattr(self, f"{role}_points", points)
 
             if self.verbose:
-                logger.info(f"Auto-set end points: {self.end_points}")
+                logger.info(f"Auto-set {role} points: {points}")
 
-            if not self.end_points and self.nodes:
+            if not points and self.nodes:
                 logger.warning(
-                    "No end points found - all nodes have outgoing edges (possible cycle)"
+                    f"No {role} points found - all nodes have {edges} edges (possible cycle)"
                 )
 
         except Exception as e:
             logger.exception(
-                f"Error in GraphWorkflow.auto_set_end_points: {e}"
+                f"Error in GraphWorkflow.auto_set_{role}_points: {e}"
             )
             raise e
 
@@ -1788,7 +1778,13 @@ class GraphWorkflow:
                 if pred in prev_outputs
             ]
 
-            messages = [{"role": "user", "content": str(task)}]
+            messages = [
+                {
+                    "role": "user",
+                    "content": str(task),
+                    TASK_TURN_KEY: True,
+                }
+            ]
 
             if pred_outputs and layer_idx > 0:
                 # One turn per predecessor rather than every output joined into one block.
@@ -1968,7 +1964,7 @@ class GraphWorkflow:
 
     @trace_run(
         "GraphWorkflow.run",
-        input_params=("task", "tasks", "img", "imgs"),
+        input_params=("task", "img"),
     )
     def run(
         self,

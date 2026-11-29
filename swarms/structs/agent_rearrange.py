@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import copy
 from concurrent.futures import as_completed
 from typing import Any, Dict, List, Optional, get_args
@@ -178,8 +179,6 @@ class AgentRearrange(SerializableMixin):
         autosave (bool): Whether to save the conversation to the workspace
             directory after each run
         team_awareness (bool): Whether agents are aware of team structure
-        time_enabled (bool): Whether to track timestamps
-        message_id_on (bool): Whether to include message IDs
         conversation (Conversation): Conversation history management
     """
 
@@ -195,8 +194,6 @@ class AgentRearrange(SerializableMixin):
         output_type: OutputType = "all",
         autosave: bool = False,
         team_awareness: bool = False,
-        time_enabled: bool = False,
-        message_id_on: bool = False,
         collab_prompt: Optional[str] = None,
         channel: Optional[CommsChannel] = None,
     ):
@@ -209,17 +206,16 @@ class AgentRearrange(SerializableMixin):
         self.max_loops = max_loops if max_loops > 0 else 1
         self.output_type = output_type
         self.autosave = autosave
-        self.time_enabled = time_enabled
-        self.message_id_on = message_id_on
         self.team_awareness = team_awareness
         self.collab_prompt = collab_prompt
         self.channel = channel
-        # Seeds team awareness itself, seeding here too doubled the system message
 
+        # Reliability check ensures the system is configured correctly before running
+        self.reliability_check()
+
+        # Claim agents ensures that the agents are registered and ready to use
         claim_agents(self.agents, channel, self.name)
         self._reset_conversation()
-
-        self.reliability_check()
 
         self.workspace = WorkspaceManager(
             self,
@@ -241,11 +237,16 @@ class AgentRearrange(SerializableMixin):
         if self.agents is None or len(self.agents) == 0:
             raise ValueError("Agents list cannot be None or empty")
 
+        self._require_unique_agent_names()
+
         if self.max_loops == 0:
             raise ValueError("max_loops cannot be 0")
 
         if self.flow is None or self.flow == "":
             raise ValueError("flow cannot be None or empty")
+
+        if not all(self.steps):
+            raise ValueError(f"flow {self.flow!r} has an empty step")
 
         if self.output_type is None or self.output_type == "":
             raise ValueError("output_type cannot be None or empty")
@@ -255,6 +256,36 @@ class AgentRearrange(SerializableMixin):
                 f"output_type must be one of "
                 f"{sorted(_VALID_OUTPUT_TYPES)}; got {self.output_type!r}"
             )
+
+    def _require_unique_agent_names(self) -> None:
+        """Reject two different members that share a name.
+
+        Steps run by name, so a repeated name would run only the first
+        member for every step that names it. The same member listed
+        twice is allowed.
+
+        Raises:
+            ValueError: Two different members have the same name.
+        """
+        owners: Dict[str, Any] = {}
+
+        for member in self.agents:
+            # Each nested swarm gets a new wrapper, so compare what was passed
+            source = (
+                member.swarm
+                if isinstance(member, _SwarmMember)
+                else member
+            )
+
+            if (
+                owners.setdefault(member.agent_name, source)
+                is not source
+            ):
+                raise ValueError(
+                    f"Two different agents are named '{member.agent_name}'. "
+                    "AgentRearrange runs each step by name, so only the "
+                    "first of them would run. Give each one its own name."
+                )
 
     def set_custom_flow(self, flow: str):
         """
@@ -521,9 +552,9 @@ class AgentRearrange(SerializableMixin):
     def _reset_conversation(self) -> None:
         """Start a fresh shared conversation, re-seeding team awareness."""
         self.conversation = Conversation(
-            time_enabled=self.time_enabled,
+            time_enabled=True,
             token_count=False,
-            message_id_on=self.message_id_on,
+            message_id_on=True,
             channel=self.channel,
         )
 
@@ -832,7 +863,7 @@ class AgentRearrange(SerializableMixin):
 
     @trace_run(
         "AgentRearrange.run",
-        input_params=("task", "tasks", "img", "imgs"),
+        input_params=("task", "img"),
     )
     def run(
         self,
@@ -860,8 +891,13 @@ class AgentRearrange(SerializableMixin):
             The result from executing the task through the agent rearrange system.
             The format depends on the configured output_type.
 
+        Raises:
+            ValueError: A name in the flow is not a registered agent.
+                Raised before any agent runs.
         """
         try:
+            self.validate_flow()
+
             out = self._run(
                 task=task,
                 img=img,
@@ -904,9 +940,9 @@ class AgentRearrange(SerializableMixin):
         clone.workspace = WorkspaceManager(clone, enabled=False)
 
         clone.conversation = Conversation(
-            time_enabled=self.time_enabled,
+            time_enabled=True,
             token_count=False,
-            message_id_on=self.message_id_on,
+            message_id_on=True,
             channel=self.channel,
         )
 
@@ -928,25 +964,17 @@ class AgentRearrange(SerializableMixin):
         *args,
         **kwargs,
     ) -> List[str]:
-        """
-        Process multiple tasks in batches for efficient execution.
-
-        This method allows processing multiple tasks by dividing them into
-        smaller batches and processing each batch sequentially. This is useful
-        for managing memory usage and resource allocation when dealing with
-        large numbers of tasks.
+        """Run tasks with at most batch_size executing concurrently.
 
         Args:
-            tasks (List[str]): List of tasks to process through the agent workflow.
-            img (Optional[List[str]]): Optional list of images corresponding to tasks.
-                Must be the same length as tasks list. Defaults to None.
-            batch_size (int): Number of tasks to process simultaneously in each batch.
-                Defaults to 10.
-            *args: Additional positional arguments passed to individual task execution.
-            **kwargs: Additional keyword arguments passed to individual task execution.
+            tasks: Tasks to run through the workflow.
+            img: Optional per-task images, same length as tasks.
+            batch_size: Maximum number of concurrent tasks.
+            *args: Extra positional arguments forwarded to each run.
+            **kwargs: Extra keyword arguments forwarded to each run.
 
         Returns:
-            List[str]: List of results corresponding to input tasks in the same order.
+            Results in the same order as tasks.
         """
         if batch_size <= 0:
             raise ValueError(
@@ -956,37 +984,14 @@ class AgentRearrange(SerializableMixin):
             raise ValueError(
                 f"img length ({len(img)}) must match tasks length ({len(tasks)})"
             )
-        results = []
-        for i in range(0, len(tasks), batch_size):
-            batch_tasks = tasks[i : i + batch_size]
-            batch_imgs = (
-                img[i : i + batch_size]
-                if img
-                else [None] * len(batch_tasks)
-            )
 
-            # Each task gets an isolated clone; _clone_for_task survives agents a full deepcopy(self) would choke on.
-            max_workers = len(batch_tasks)
-            futures_ordered = []
-            with ContextThreadPoolExecutor(
-                max_workers=max_workers
-            ) as executor:
-                for task_item, img_path in zip(
-                    batch_tasks, batch_imgs
-                ):
-                    clone = self._clone_for_task()
-                    future = executor.submit(
-                        clone.run,
-                        task_item,
-                        img_path,
-                        *args,
-                        **kwargs,
-                    )
-                    futures_ordered.append(future)
-                batch_results = [f.result() for f in futures_ordered]
-            results.extend(batch_results)
-
-        return results
+        return self.concurrent_run(
+            tasks,
+            img,
+            min(batch_size, len(tasks)) or 1,
+            *args,
+            **kwargs,
+        )
 
     def concurrent_run(
         self,
@@ -1232,7 +1237,13 @@ class AgentRearrange(SerializableMixin):
 
         Not yet supported in streaming mode: max_loops greater than 1,
         and custom_tasks. Use run for those.
+
+        Raises:
+            ValueError: A name in the flow is not a registered agent.
+                Raised before any agent streams.
         """
+        self.validate_flow()
+
         # A reused instance would otherwise carry the previous task's transcript
         self._reset_conversation()
 
@@ -1278,9 +1289,11 @@ class AgentRearrange(SerializableMixin):
         q: _queue.Queue = _queue.Queue()
         DONE = object()
         exc_holder: List[Optional[Exception]] = [None]
+        consumer: List[asyncio.Task] = []
 
         def runner():
             async def consume():
+                consumer.append(asyncio.current_task())
                 async for evt in self.arun_stream(
                     task=task,
                     img=img,
@@ -1291,6 +1304,8 @@ class AgentRearrange(SerializableMixin):
 
             try:
                 asyncio.run(consume())
+            except asyncio.CancelledError:
+                pass
             except Exception as e:  # noqa: BLE001
                 exc_holder[0] = e
             finally:
@@ -1298,11 +1313,19 @@ class AgentRearrange(SerializableMixin):
 
         t = threading.Thread(target=runner, daemon=True)
         t.start()
-        while True:
-            item = q.get()
-            if item is DONE:
-                break
-            yield item
+        finished = False
+        try:
+            while True:
+                item = q.get()
+                if item is DONE:
+                    finished = True
+                    break
+                yield item
+        finally:
+            if not finished:
+                run = consumer[0]
+                with contextlib.suppress(RuntimeError):
+                    run.get_loop().call_soon_threadsafe(run.cancel)
         t.join()
         if exc_holder[0] is not None:
             raise exc_holder[0]
