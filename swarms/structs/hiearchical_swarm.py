@@ -2,8 +2,8 @@ import copy
 import inspect
 import json
 import traceback
-from types import SimpleNamespace
 from concurrent.futures import as_completed
+from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional, Union
 
 from loguru import logger
@@ -25,25 +25,29 @@ from swarms.schemas.hs_schemas import (
     HierarchicalOrder,
     JudgeReport,
     OrderBatch,
+)
+from swarms.schemas.hs_schemas import (
     SwarmSpec as SwarmSpec,
 )
 from swarms.structs.agent import Agent, reset_agents
+from swarms.structs.comms_channel import (
+    CommsChannel,
+    claim_agents,
+)
 from swarms.structs.context_utils import (
     messages_for,
     new_context_for,
     split_last_turn,
-)
-from swarms.structs.comms_channel import (
-    CommsChannel,
-    claim_agents,
 )
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import batched_run
 from swarms.structs.hierarchical_order_parser import (
     parse_orders as _parse_orders,
 )
+from swarms.structs.ma_blocks import find_agent_by_name
 from swarms.structs.ma_utils import list_all_agents
 from swarms.structs.omni_agent_types import AgentListType
+from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
@@ -58,7 +62,6 @@ from swarms.utils.history_output_formatter import (
 )
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager
-from swarms.structs.usage_utils import total_usage
 
 _ORDER_BATCH_SCHEMA = BaseTool().base_model_to_dict(OrderBatch)
 _JUDGE_REPORT_SCHEMA = BaseTool().base_model_to_dict(JudgeReport)
@@ -808,7 +811,7 @@ class HierarchicalSwarm:
             Exception: If agent execution fails.
         """
         try:
-            agent = self._find_worker(agent_name)
+            agent = find_agent_by_name(self.agents, agent_name)
             worker_task, worker_extra = self._worker_run_payload(
                 agent, agent_name, task
             )
@@ -918,7 +921,7 @@ class HierarchicalSwarm:
             The output and None, or the failure twice.
         """
         try:
-            self._find_worker(order.agent_name)
+            find_agent_by_name(self.agents, order.agent_name)
         except ValueError:
             # Retrying cannot help; the director is asked to reassign instead.
             failure = self._record_unknown_agent(order)
@@ -979,13 +982,6 @@ class HierarchicalSwarm:
             if parameter.kind is inspect.Parameter.VAR_KEYWORD:
                 return True
         return False
-
-    def _find_worker(self, agent_name: str) -> Any:
-        """Find a worker by display name, leaf agent or nested swarm."""
-        for agent in self.agents or []:
-            if self._agent_display_name(agent) == agent_name:
-                return agent
-        raise ValueError(f"Agent with name '{agent_name}' not found")
 
     def _execute_orders_once(
         self,

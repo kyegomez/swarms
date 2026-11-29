@@ -371,17 +371,11 @@ class AgentRearrange(SerializableMixin):
         Args:
             agent_name (str): The name of the agent to be removed.
         """
-        for index, agent in enumerate(self.agents):
-            if agent.agent_name == agent_name:
-                self._log(
-                    "info",
-                    f"Removing agent {agent_name} from the swarm.",
-                )
-                del self.agents[index]
-                return
-        raise ValueError(
-            f"No agent named {agent_name!r} in the swarm."
+        agent = find_agent_by_name(self.agents, agent_name)
+        self._log(
+            "info", f"Removing agent {agent_name} from the swarm."
         )
+        self.agents.remove(agent)
 
     def add_agents(self, agents: List[Any]):
         """

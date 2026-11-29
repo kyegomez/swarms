@@ -7,12 +7,12 @@ from typing import Any, Callable, Dict, List, Optional
 from swarms.structs.agent import Agent
 from swarms.structs.context_utils import agent_answer
 from swarms.structs.conversation import Conversation
+from swarms.structs.ma_blocks import find_agent_by_name
 from swarms.structs.omni_agent_types import AgentType
+from swarms.structs.usage_utils import total_usage
+from swarms.telemetry.otel import capture_init, trace_run
 from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.output_types import OutputType
-from swarms.telemetry.otel import capture_init, trace_run
-from swarms.structs.usage_utils import total_usage
-
 
 logger = initialize_logger(log_folder="social_algorithms")
 
@@ -153,10 +153,6 @@ class SocialAlgorithms:
             raise ValueError("max_execution_time must be positive")
 
     def add_agent(self, agent: Agent) -> None:
-        if not isinstance(agent, Agent):
-            raise ValueError(
-                "Agent must be an instance of the Agent class"
-            )
 
         self.agents.append(agent)
 
@@ -166,14 +162,11 @@ class SocialAlgorithms:
             )
 
     def remove_agent(self, agent_name: str) -> None:
-        for index, agent in enumerate(self.agents):
-            if agent.agent_name == agent_name:
-                del self.agents[index]
-                break
-        else:
-            raise AgentNotFoundError(
-                f"No agent found with name: {agent_name}"
-            )
+        try:
+            agent = find_agent_by_name(self.agents, agent_name)
+        except ValueError as e:
+            raise AgentNotFoundError(str(e)) from e
+        self.agents.remove(agent)
 
         if self.verbose:
             logger.info(f"Removed agent: {agent_name}")

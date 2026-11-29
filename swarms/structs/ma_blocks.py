@@ -156,7 +156,10 @@ def find_agent_by_name(
         raise ValueError("Agent name cannot be empty or whitespace")
 
     for agent in agents:
-        if agent.agent_name == agent_name:
+        if (
+            getattr(agent, "agent_name", None)
+            or getattr(agent, "name", None)
+        ) == agent_name:
             return agent
 
     raise ValueError(f"Agent with name '{agent_name}' not found")
