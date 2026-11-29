@@ -292,6 +292,7 @@ class LiteLLM:
         response_format: any = None,
         agent_name: str = None,
         usage_hook: Optional[Callable[[dict], None]] = None,
+        thinking_hook: Optional[Callable[[str], None]] = None,
         *args,
         **kwargs,
     ):
@@ -417,6 +418,7 @@ class LiteLLM:
         self.response_format = response_format
         self.agent_name = agent_name
         self.usage_hook = usage_hook
+        self.thinking_hook = thinking_hook
         self.usage = empty_usage()
         self.last_finish_reason: Optional[str] = None
         self.last_response_model: Optional[str] = None
@@ -609,17 +611,16 @@ class LiteLLM:
         ):
             thinking_parts.append(message.reasoning_content)
 
-        # Display all thinking content in a dedicated panel
-        if thinking_parts:
+        thinking = "\n\n".join(thinking_parts)
+        if thinking and self.thinking_hook is not None:
+            self.thinking_hook(thinking)
+        elif thinking:
             title = (
                 f"{self.agent_name} | Thinking"
                 if self.agent_name
                 else "Thinking"
             )
-            formatter.print_thinking_panel(
-                "\n\n".join(thinking_parts),
-                title=title,
-            )
+            formatter.print_thinking_panel(thinking, title=title)
 
         # Return only the main content so memory stays clean
         return message.content or ""

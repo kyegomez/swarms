@@ -322,6 +322,7 @@ class LLMManager:
                 "cache_config": agent.cache_config,
                 # The agent keeps the running total, so a rebuilt LLM does not reset it.
                 "usage_hook": agent._add_usage,
+                "thinking_hook": self._print_thinking,
                 # Omitting these sends custom-endpoint traffic to the default provider instead.
                 "base_url": agent.llm_base_url,
                 "api_key": agent.llm_api_key,
@@ -572,32 +573,26 @@ class LLMManager:
 
             # First non-thinking chunk — flush accumulated thinking
             if thinking_parts and not thinking_displayed:
-                if self.agent.print_on:
-                    formatter.print_thinking_panel(
-                        "".join(thinking_parts),
-                        title=self._thinking_title(),
-                    )
+                self._print_thinking("".join(thinking_parts))
                 thinking_displayed = True
 
             yield chunk
 
         # Edge case: stream ended with only thinking and no content chunks
-        if (
-            thinking_parts
-            and not thinking_displayed
-            and self.agent.print_on
-        ):
-            formatter.print_thinking_panel(
-                "".join(thinking_parts), title=self._thinking_title()
-            )
+        if thinking_parts and not thinking_displayed:
+            self._print_thinking("".join(thinking_parts))
 
-    def _thinking_title(self) -> str:
-        """Panel title for reasoning output."""
-        return (
-            f"{self.agent.agent_name} | Thinking"
-            if self.agent.agent_name
-            else "Thinking"
-        )
+    def _print_thinking(self, thinking: str) -> None:
+        """Show reasoning in a Thinking panel when the agent prints."""
+        if self.agent.print_on:
+            formatter.print_thinking_panel(
+                thinking,
+                title=(
+                    f"{self.agent.agent_name} | Thinking"
+                    if self.agent.agent_name
+                    else "Thinking"
+                ),
+            )
 
     # Invocation.
 
