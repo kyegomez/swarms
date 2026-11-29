@@ -101,6 +101,8 @@ def test_initialization():
     )
     assert agent_rearrange.max_loops == 1
     assert agent_rearrange.verbose is True
+    assert agent_rearrange.conversation.time_enabled is True
+    assert agent_rearrange.conversation.message_id_on is True
 
 
 def test_initialization_with_team_awareness():
@@ -1079,31 +1081,52 @@ class TestBatchRunConcurrency:
         ), "Expected at least two batch_run tasks to overlap in execution"
 
     def test_threadpoolexecutor_is_used(self):
-        """Patch the executor to confirm it is invoked for each batch."""
+        """Patch the executor to confirm batch_run uses a single pool."""
         pipeline = _make_pipeline("AgentA", "AgentB")
         tasks = ["t1", "t2", "t3"]
 
         with patch(
-            "swarms.structs.agent_rearrange.ContextThreadPoolExecutor",
+            "swarms.structs.execution_utils.ContextThreadPoolExecutor",
             wraps=ContextThreadPoolExecutor,
         ) as mock_tpe:
             pipeline.batch_run(tasks=tasks, batch_size=10)
             assert mock_tpe.call_count == 1
+            assert mock_tpe.call_args.kwargs == {"max_workers": 3}
 
-    def test_multiple_batches_uses_executor_per_batch(self):
-        """One executor context-manager per batch."""
+    def test_multiple_tasks_reuse_single_executor_bounded_by_batch_size(
+        self,
+    ):
+        """One executor pool bounded by batch_size, not os.cpu_count."""
         pipeline = _make_pipeline("AgentA", "AgentB")
         tasks = [f"t{i}" for i in range(6)]
 
         with patch("os.cpu_count", return_value=1), patch(
-            "swarms.structs.agent_rearrange.ContextThreadPoolExecutor",
+            "swarms.structs.execution_utils.ContextThreadPoolExecutor",
             wraps=ContextThreadPoolExecutor,
         ) as mock_tpe:
             pipeline.batch_run(tasks=tasks, batch_size=2)
-            # 6 tasks / batch_size=2 -> 3 batches -> 3 executor instances
-            assert mock_tpe.call_count == 3
-            # batch_size, not the CPU count, sizes each batch's pool.
+            assert mock_tpe.call_count == 1
+            # batch_size, not the CPU count, sizes the pool.
             assert mock_tpe.call_args.kwargs == {"max_workers": 2}
+
+    def test_slow_task_does_not_stall_later_tasks(self):
+        """A freed worker starts the next task without waiting for a straggler."""
+        pipeline = _make_pipeline("AgentA", "AgentB")
+        third_started = threading.Event()
+
+        def _mock_run(self_inner, task=None, img=None, *a, **kw):
+            if task == "slow":
+                assert third_started.wait(timeout=1.0)
+            elif task == "fast2":
+                third_started.set()
+            return f"done:{task}"
+
+        with patch.object(AgentRearrange, "_run", _mock_run):
+            results = pipeline.batch_run(
+                tasks=["slow", "fast1", "fast2"], batch_size=2
+            )
+
+        assert results == ["done:slow", "done:fast1", "done:fast2"]
 
 
 # ============================================================================
@@ -1143,6 +1166,10 @@ class TestConversationIsolation:
             pipeline.batch_run(tasks=tasks, batch_size=10)
 
         assert len(seen_conversations) == len(tasks)
+        assert all(
+            c.time_enabled and c.message_id_on
+            for c in seen_conversations
+        )
         for i in range(len(seen_conversations)):
             for j in range(i + 1, len(seen_conversations)):
                 assert (
@@ -1266,7 +1293,7 @@ class TestBatchSizeBoundaries:
         """Even batch_size=1 should go through the executor."""
         pipeline = _make_pipeline("AgentA", "AgentB")
         with patch(
-            "swarms.structs.agent_rearrange.ContextThreadPoolExecutor",
+            "swarms.structs.execution_utils.ContextThreadPoolExecutor",
             wraps=ContextThreadPoolExecutor,
         ) as mock_tpe:
             pipeline.batch_run(tasks=["only"], batch_size=1)
