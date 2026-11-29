@@ -15,7 +15,6 @@ from swarms.structs.context_utils import (
 )
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import run_concurrently
-from swarms.structs.ma_blocks import find_agent_by_name
 from swarms.structs.serialization import SerializableMixin
 from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
@@ -395,6 +394,40 @@ class AgentRearrange(SerializableMixin):
         """
         self.agents.extend(_as_member(a) for a in agents)
 
+    def _agents_by_name(self) -> Dict[str, Any]:
+        """Map each agent name to the first agent with that name.
+
+        Returns:
+            Dict[str, Any]: The agents keyed by name.
+        """
+        agents_by_name: Dict[str, Any] = {}
+
+        for agent in self.agents:
+            agents_by_name.setdefault(agent.agent_name, agent)
+
+        return agents_by_name
+
+    @staticmethod
+    def _get_agent(agents_by_name: Dict[str, Any], name: str) -> Any:
+        """Return the agent with this name.
+
+        Args:
+            agents_by_name (Dict[str, Any]): The agents keyed by name.
+            name (str): The agent name to look up.
+
+        Returns:
+            Any: The agent with this name.
+
+        Raises:
+            ValueError: No agent has this name.
+        """
+        if name not in agents_by_name:
+            raise ValueError(
+                f"Agent '{name}' is not registered in this AgentRearrange instance."
+            )
+
+        return agents_by_name[name]
+
     @property
     def steps(self) -> List[List[str]]:
         """The flow as steps, each a list of agent names that run together.
@@ -427,6 +460,8 @@ class AgentRearrange(SerializableMixin):
         if not self.flow or not self.flow.strip():
             raise ValueError("flow cannot be empty")
 
+        agents_by_name = self._agents_by_name()
+
         for raw_step, agent_names in zip(
             self.flow.split("->"), self.steps
         ):
@@ -435,9 +470,7 @@ class AgentRearrange(SerializableMixin):
                     f"Empty agent name in flow segment {raw_step!r}"
                 )
             for agent_name in agent_names:
-                try:
-                    find_agent_by_name(self.agents, agent_name)
-                except (TypeError, ValueError):
+                if agent_name not in agents_by_name:
                     raise ValueError(
                         f"Agent '{agent_name}' is not registered."
                     )
@@ -598,6 +631,7 @@ class AgentRearrange(SerializableMixin):
         agent_names: List[str],
         img: str = None,
         *args,
+        agents_by_name: Dict[str, Any],
         **kwargs,
     ) -> Dict[str, str]:
         """
@@ -623,19 +657,14 @@ class AgentRearrange(SerializableMixin):
             "info", f"Running agents in parallel: {agent_names}"
         )
 
-        agents_to_run = []
-        missing = []
-        for name in agent_names:
-            try:
-                agents_to_run.append(
-                    find_agent_by_name(self.agents, name)
-                )
-            except (TypeError, ValueError):
-                missing.append(name)
+        missing = [
+            name for name in agent_names if name not in agents_by_name
+        ]
         if missing:
             raise ValueError(
                 f"Agent(s) {missing} not registered in this AgentRearrange instance."
             )
+        agents_to_run = [agents_by_name[name] for name in agent_names]
 
         # Built per agent, not shared: each sees its own turns as `assistant`.
         results = [None] * len(agents_to_run)
@@ -679,6 +708,7 @@ class AgentRearrange(SerializableMixin):
         task_idx: int = None,
         img: str = None,
         *args,
+        agents_by_name: Dict[str, Any],
         **kwargs,
     ) -> str:
         """
@@ -704,12 +734,7 @@ class AgentRearrange(SerializableMixin):
         """
         self._log("info", f"Running agent sequentially: {agent_name}")
 
-        try:
-            agent = find_agent_by_name(self.agents, agent_name)
-        except (TypeError, ValueError):
-            raise ValueError(
-                f"Agent '{agent_name}' is not registered in this AgentRearrange instance."
-            )
+        agent = self._get_agent(agents_by_name, agent_name)
 
         # The system_prompt is baked into the LLM at build time, so assigning to it here never reaches the request.
         awareness_info = self._get_sequential_awareness(
@@ -800,6 +825,8 @@ class AgentRearrange(SerializableMixin):
             else:
                 tasks.insert(position, c_task)
 
+        agents_by_name = self._agents_by_name()
+
         loop_count = 0
         while loop_count < self.max_loops:
             self._log(
@@ -818,6 +845,7 @@ class AgentRearrange(SerializableMixin):
                             agent_names=agent_names,
                             img=img,
                             *args,
+                            agents_by_name=agents_by_name,
                             **kwargs,
                         )
                     )
@@ -832,6 +860,7 @@ class AgentRearrange(SerializableMixin):
                         task_idx=task_idx,
                         img=img,
                         *args,
+                        agents_by_name=agents_by_name,
                         **kwargs,
                     )
 
@@ -1072,6 +1101,8 @@ class AgentRearrange(SerializableMixin):
         task_idx: int = None,
         img: str = None,
         with_events: bool = False,
+        *,
+        agents_by_name: Dict[str, Any],
         **kwargs,
     ):
         """Stream a single sequential agent.
@@ -1079,7 +1110,7 @@ class AgentRearrange(SerializableMixin):
         Yields agent name and token pairs by default, or structured event
         dicts when with_events is True.
         """
-        agent = find_agent_by_name(self.agents, agent_name)
+        agent = self._get_agent(agents_by_name, agent_name)
 
         # Injected via a temporary system-prompt extension, see _run_sequential_workflow
         awareness_info = self._get_sequential_awareness(
@@ -1129,6 +1160,8 @@ class AgentRearrange(SerializableMixin):
         agent_names: List[str],
         img: str = None,
         with_events: bool = False,
+        *,
+        agents_by_name: Dict[str, Any],
         **kwargs,
     ):
         """Run agents in parallel, interleaving their tokens.
@@ -1154,7 +1187,7 @@ class AgentRearrange(SerializableMixin):
 
         async def producer(name: str):
             try:
-                agent = find_agent_by_name(self.agents, name)
+                agent = self._get_agent(agents_by_name, name)
                 prior, step_task = base_inputs[name]
                 run_kwargs = {
                     "task": step_task,
@@ -1246,6 +1279,8 @@ class AgentRearrange(SerializableMixin):
 
         self.conversation.add("User", task)
 
+        agents_by_name = self._agents_by_name()
+
         for task_idx, agent_names in enumerate(self.steps):
 
             if len(agent_names) > 1:
@@ -1253,6 +1288,7 @@ class AgentRearrange(SerializableMixin):
                     agent_names=agent_names,
                     img=img,
                     with_events=with_events,
+                    agents_by_name=agents_by_name,
                     **kwargs,
                 ):
                     yield evt
@@ -1263,6 +1299,7 @@ class AgentRearrange(SerializableMixin):
                     task_idx=task_idx,
                     img=img,
                     with_events=with_events,
+                    agents_by_name=agents_by_name,
                     **kwargs,
                 ):
                     yield evt
