@@ -133,9 +133,6 @@ class SwarmRouterConfig(BaseModel):
         description="The task to be executed by the swarm",
     )
 
-    class Config:
-        arbitrary_types_allowed = True
-
 
 class SwarmRouterRunError(Exception):
     """Raised when the underlying swarm fails during task execution."""
@@ -253,7 +250,6 @@ class SwarmRouter(SerializableMixin):
             per swarm that failed during the most recent run.
         swarm_workspace_dir (str | None): Autosave workspace, set when
             autosave=True.
-        logs (list): Per-instance log buffer.
 
     Factory-backed swarm types:
         SequentialWorkflow, ConcurrentWorkflow, AgentRearrange,
@@ -336,7 +332,6 @@ class SwarmRouter(SerializableMixin):
         self.rearrange_flow = rearrange_flow
         self.fallback_swarms = fallback_swarms
         self.output_type = output_type
-        self.logs = []
         self.multi_agent_collab_prompt = multi_agent_collab_prompt
         self.list_all_agents = list_all_agents
         self.conversation = conversation
