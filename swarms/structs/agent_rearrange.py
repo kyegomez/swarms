@@ -179,8 +179,6 @@ class AgentRearrange(SerializableMixin):
         autosave (bool): Whether to save the conversation to the workspace
             directory after each run
         team_awareness (bool): Whether agents are aware of team structure
-        time_enabled (bool): Whether to track timestamps
-        message_id_on (bool): Whether to include message IDs
         conversation (Conversation): Conversation history management
     """
 
@@ -196,8 +194,6 @@ class AgentRearrange(SerializableMixin):
         output_type: OutputType = "all",
         autosave: bool = False,
         team_awareness: bool = False,
-        time_enabled: bool = False,
-        message_id_on: bool = False,
         collab_prompt: Optional[str] = None,
         channel: Optional[CommsChannel] = None,
     ):
@@ -210,14 +206,14 @@ class AgentRearrange(SerializableMixin):
         self.max_loops = max_loops if max_loops > 0 else 1
         self.output_type = output_type
         self.autosave = autosave
-        self.time_enabled = time_enabled
-        self.message_id_on = message_id_on
         self.team_awareness = team_awareness
         self.collab_prompt = collab_prompt
         self.channel = channel
-        # Seeds team awareness itself, seeding here too doubled the system message
 
+        # Reliability check ensures the system is configured correctly before running
         self.reliability_check()
+
+        # Claim agents ensures that the agents are registered and ready to use
         claim_agents(self.agents, channel, self.name)
         self._reset_conversation()
 
@@ -556,9 +552,9 @@ class AgentRearrange(SerializableMixin):
     def _reset_conversation(self) -> None:
         """Start a fresh shared conversation, re-seeding team awareness."""
         self.conversation = Conversation(
-            time_enabled=self.time_enabled,
+            time_enabled=True,
             token_count=False,
-            message_id_on=self.message_id_on,
+            message_id_on=True,
             channel=self.channel,
         )
 
@@ -944,9 +940,9 @@ class AgentRearrange(SerializableMixin):
         clone.workspace = WorkspaceManager(clone, enabled=False)
 
         clone.conversation = Conversation(
-            time_enabled=self.time_enabled,
+            time_enabled=True,
             token_count=False,
-            message_id_on=self.message_id_on,
+            message_id_on=True,
             channel=self.channel,
         )
 
@@ -968,25 +964,17 @@ class AgentRearrange(SerializableMixin):
         *args,
         **kwargs,
     ) -> List[str]:
-        """
-        Process multiple tasks in batches for efficient execution.
-
-        This method allows processing multiple tasks by dividing them into
-        smaller batches and processing each batch sequentially. This is useful
-        for managing memory usage and resource allocation when dealing with
-        large numbers of tasks.
+        """Run tasks with at most batch_size executing concurrently.
 
         Args:
-            tasks (List[str]): List of tasks to process through the agent workflow.
-            img (Optional[List[str]]): Optional list of images corresponding to tasks.
-                Must be the same length as tasks list. Defaults to None.
-            batch_size (int): Number of tasks to process simultaneously in each batch.
-                Defaults to 10.
-            *args: Additional positional arguments passed to individual task execution.
-            **kwargs: Additional keyword arguments passed to individual task execution.
+            tasks: Tasks to run through the workflow.
+            img: Optional per-task images, same length as tasks.
+            batch_size: Maximum number of concurrent tasks.
+            *args: Extra positional arguments forwarded to each run.
+            **kwargs: Extra keyword arguments forwarded to each run.
 
         Returns:
-            List[str]: List of results corresponding to input tasks in the same order.
+            Results in the same order as tasks.
         """
         if batch_size <= 0:
             raise ValueError(
@@ -996,37 +984,14 @@ class AgentRearrange(SerializableMixin):
             raise ValueError(
                 f"img length ({len(img)}) must match tasks length ({len(tasks)})"
             )
-        results = []
-        for i in range(0, len(tasks), batch_size):
-            batch_tasks = tasks[i : i + batch_size]
-            batch_imgs = (
-                img[i : i + batch_size]
-                if img
-                else [None] * len(batch_tasks)
-            )
 
-            # Each task gets an isolated clone; _clone_for_task survives agents a full deepcopy(self) would choke on.
-            max_workers = len(batch_tasks)
-            futures_ordered = []
-            with ContextThreadPoolExecutor(
-                max_workers=max_workers
-            ) as executor:
-                for task_item, img_path in zip(
-                    batch_tasks, batch_imgs
-                ):
-                    clone = self._clone_for_task()
-                    future = executor.submit(
-                        clone.run,
-                        task_item,
-                        img_path,
-                        *args,
-                        **kwargs,
-                    )
-                    futures_ordered.append(future)
-                batch_results = [f.result() for f in futures_ordered]
-            results.extend(batch_results)
-
-        return results
+        return self.concurrent_run(
+            tasks,
+            img,
+            min(batch_size, len(tasks)) or 1,
+            *args,
+            **kwargs,
+        )
 
     def concurrent_run(
         self,
