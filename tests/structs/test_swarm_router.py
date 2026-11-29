@@ -1151,8 +1151,12 @@ def test_every_swarm_failing_raises_with_the_whole_chain():
         fallbacks=["ConcurrentWorkflow"],
         ConcurrentWorkflow=last,
     )
+    no_traceback = patch(
+        "swarms.structs.swarm_router.traceback.format_exc",
+        side_effect=AssertionError("formatted with verbose off"),
+    )
 
-    with pytest.raises(SwarmRouterRunError) as excinfo:
+    with pytest.raises(SwarmRouterRunError) as excinfo, no_traceback:
         router.run("go")
 
     message = str(excinfo.value)

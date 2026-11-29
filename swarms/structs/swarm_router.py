@@ -418,13 +418,14 @@ class SwarmRouter(SerializableMixin):
                 logged with a full traceback before being re-raised.
         """
         try:
-            self._log(
-                "info",
-                f"[SwarmRouter Reliability Check] Initializing SwarmRouter '{self.name}'. "
-                "Validating required parameters for robust operation.\n"
-                "For detailed documentation on SwarmRouter configuration, usage, and available swarm types, "
-                f"please visit: {_DOCS_URL}",
-            )
+            if self.verbose:
+                self._log(
+                    "info",
+                    f"[SwarmRouter Reliability Check] Initializing SwarmRouter '{self.name}'. "
+                    "Validating required parameters for robust operation.\n"
+                    "For detailed documentation on SwarmRouter configuration, usage, and available swarm types, "
+                    f"please visit: {_DOCS_URL}",
+                )
 
             # Check swarm type first since it affects other validations
             if self.swarm_type is None:
@@ -501,10 +502,11 @@ class SwarmRouter(SerializableMixin):
             self.setup()
 
         except SwarmRouterConfigError as e:
-            self._log(
-                "error",
-                f"SwarmRouterConfigError: {e} Full Traceback: {traceback.format_exc()}",
-            )
+            if self.verbose:
+                self._log(
+                    "error",
+                    f"SwarmRouterConfigError: {e} Full Traceback: {traceback.format_exc()}",
+                )
             raise e
 
     def setup(self):
@@ -904,7 +906,10 @@ class SwarmRouter(SerializableMixin):
         cache_key = self._compute_swarm_cache_key(swarm_type)
         cached = self._swarm_cache.get(cache_key)
         if cached is not None:
-            self._log("debug", f"Reusing cached swarm: {swarm_type}")
+            if self.verbose:
+                self._log(
+                    "debug", f"Reusing cached swarm: {swarm_type}"
+                )
             return cached
 
         # Use factory pattern for O(1) lookup
@@ -1069,10 +1074,11 @@ class SwarmRouter(SerializableMixin):
                 is encountered.
         """
         try:
-            self._log(
-                "info",
-                f"SwarmRouter '{self.name}': Executing task: {task}",
-            )
+            if self.verbose:
+                self._log(
+                    "info",
+                    f"SwarmRouter '{self.name}': Executing task: {task}",
+                )
             return self._run(
                 task=task,
                 img=img,
@@ -1080,10 +1086,11 @@ class SwarmRouter(SerializableMixin):
                 **kwargs,
             )
         except SwarmRouterRunError as e:
-            self._log(
-                "error",
-                f"Error executing task: {e} Traceback: {traceback.format_exc()}",
-            )
+            if self.verbose:
+                self._log(
+                    "error",
+                    f"Error executing task: {e} Traceback: {traceback.format_exc()}",
+                )
             raise e
 
     def __call__(
@@ -1137,7 +1144,8 @@ class SwarmRouter(SerializableMixin):
         Raises:
             RuntimeError: If any task execution fails.
         """
-        self._log("info", f"Executing batch of tasks: {tasks}")
+        if self.verbose:
+            self._log("info", f"Executing batch of tasks: {tasks}")
         if imgs is not None:
             kwargs["imgs"] = imgs
         try:
@@ -1153,10 +1161,11 @@ class SwarmRouter(SerializableMixin):
                     )
             return results
         except Exception as e:
-            self._log(
-                "error",
-                f"Error executing batch of tasks: {e} Traceback: {traceback.format_exc()}",
-            )
+            if self.verbose:
+                self._log(
+                    "error",
+                    f"Error executing batch of tasks: {e} Traceback: {traceback.format_exc()}",
+                )
             raise e
 
     def concurrent_run(
@@ -1203,8 +1212,9 @@ class SwarmRouter(SerializableMixin):
                 run_on_copy, tasks, *args, imgs=imgs, **kwargs
             )
         except Exception as e:
-            self._log(
-                "error",
-                f"Error executing tasks concurrently: {e} Traceback: {traceback.format_exc()}",
-            )
+            if self.verbose:
+                self._log(
+                    "error",
+                    f"Error executing tasks concurrently: {e} Traceback: {traceback.format_exc()}",
+                )
             raise e
