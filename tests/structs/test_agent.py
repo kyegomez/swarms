@@ -1922,6 +1922,41 @@ def test_handoff_returns_each_delegates_answer_not_its_transcript(
     assert "answer 2" not in parallel
 
 
+def test_handoffs_to_one_agent_run_one_after_another(tmp_path):
+    from swarms.tools.handoffs_tool import handoff_task
+
+    class SlowLLM:
+        calls = 0
+
+        def run(self, task=None, *args, **kwargs):
+            SlowLLM.calls += 1
+            answer = f"answer {SlowLLM.calls}"
+            time.sleep(0.1)
+            return answer
+
+    researcher = _flow("Researcher", SlowLLM(), tmp_path)
+    result = handoff_task(
+        [
+            {
+                "agent_name": "Researcher",
+                "task": task,
+                "reasoning": "r",
+            }
+            for task in ("topic A", "topic B")
+        ],
+        agent_registry={"Researcher": researcher},
+    )
+
+    history = researcher.short_memory.conversation_history
+    assert [m["content"] for m in history[-4:]] == [
+        "topic A",
+        "answer 1",
+        "topic B",
+        "answer 2",
+    ]
+    assert "answer 1" in result and "answer 2" in result
+
+
 class TestListTools:
     """#2426: Agent.list_tools names every tool the agent can call."""
 
