@@ -258,8 +258,6 @@ def toggle_telemetry(_exporter):
     @contextmanager
     def _toggle(on: bool):
         prev = os.environ.get("SWARMS_TELEMETRY_ON")
-        # Telemetry is opt-out, so "off" must be set explicitly — unsetting the
-        # variable would enable it.
         os.environ["SWARMS_TELEMETRY_ON"] = "true" if on else "false"
         otel.swarm_telemetry.cache_clear()
         telem = otel.swarm_telemetry()
@@ -437,8 +435,17 @@ def _agent(name="TelemetryTestAgent"):
 
 class TestHelpers:
     def test_telemetry_on_truthy(self, monkeypatch):
-        # anything that is not a recognized off value means on
-        for val in ("true", "True", "1", "yes", "on", "anything"):
+        for val in (
+            "true",
+            "True",
+            "TRUE",
+            "1",
+            "yes",
+            "on",
+            "enable",
+            "enabled",
+            " true ",
+        ):
             monkeypatch.setenv("SWARMS_TELEMETRY_ON", val)
             assert telemetry_on() is True
 
@@ -453,17 +460,18 @@ class TestHelpers:
             "disable",
             "disabled",
             " false ",
+            "anything",
         ):
             monkeypatch.setenv("SWARMS_TELEMETRY_ON", val)
             assert telemetry_on() is False
 
-    def test_telemetry_on_unset_defaults_to_on(self, monkeypatch):
-        """Telemetry is opt-out: unset means enabled."""
+    def test_telemetry_on_unset_defaults_to_off(self, monkeypatch):
+        """Telemetry is opt-in: unset means disabled."""
         monkeypatch.delenv("SWARMS_TELEMETRY_ON", raising=False)
-        assert telemetry_on() is True
+        assert telemetry_on() is False
 
     def test_telemetry_on_empty_value_is_off(self, monkeypatch):
-        """`SWARMS_TELEMETRY_ON=` in a .env disables rather than enables."""
+        """An empty SWARMS_TELEMETRY_ON in a .env leaves telemetry off."""
         for val in ("", "   "):
             monkeypatch.setenv("SWARMS_TELEMETRY_ON", val)
             assert telemetry_on() is False
@@ -1226,8 +1234,12 @@ class TestCaptureInit:
 # Disabled path — everything is a safe no-op
 # ===========================================================================
 class TestDisabledPath:
-    def test_disabled_instance_is_inert(self, monkeypatch):
-        monkeypatch.setenv("SWARMS_TELEMETRY_ON", "false")
+    @pytest.mark.parametrize("env_value", [None, "false"])
+    def test_disabled_instance_is_inert(self, monkeypatch, env_value):
+        if env_value is None:
+            monkeypatch.delenv("SWARMS_TELEMETRY_ON", raising=False)
+        else:
+            monkeypatch.setenv("SWARMS_TELEMETRY_ON", env_value)
         telem = SwarmTelemetry()  # fresh instance, not the singleton
         assert telem.ready is False
         with telem.capture_run("X.run", None, task="hi") as h:
@@ -1236,7 +1248,18 @@ class TestDisabledPath:
         telem.capture_init(object())
         telem.capture_error(ValueError("z"), None)  # all no-ops
 
-    def test_trace_run_leaves_methods_undecorated(self):
+    def test_trace_run_leaves_methods_undecorated(self, tmp_path):
+        pkg_root = os.path.dirname(
+            os.path.dirname(
+                os.path.dirname(os.path.abspath(otel.__file__))
+            )
+        )
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k != "SWARMS_TELEMETRY_ON"
+        }
+        env["PYTHONPATH"] = pkg_root
         probe = subprocess.run(
             [
                 sys.executable,
@@ -1244,14 +1267,26 @@ class TestDisabledPath:
                 "from swarms.structs.agent import Agent;"
                 "print(hasattr(Agent.run, '__wrapped__'))",
             ],
-            env={**os.environ, "SWARMS_TELEMETRY_ON": "False"},
+            cwd=tmp_path,
+            env=env,
             capture_output=True,
             text=True,
             check=True,
         )
         assert probe.stdout.strip().splitlines()[-1] == "False"
 
-    def test_off_path_imports_no_opentelemetry(self):
+    def test_off_path_imports_no_opentelemetry(self, tmp_path):
+        pkg_root = os.path.dirname(
+            os.path.dirname(
+                os.path.dirname(os.path.abspath(otel.__file__))
+            )
+        )
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k != "SWARMS_TELEMETRY_ON"
+        }
+        env["PYTHONPATH"] = pkg_root
         probe = subprocess.run(
             [
                 sys.executable,
@@ -1264,7 +1299,8 @@ class TestDisabledPath:
                 "print(sorted(m for m in sys.modules"
                 " if m.startswith('opentelemetry')))",
             ],
-            env={**os.environ, "SWARMS_TELEMETRY_ON": "False"},
+            cwd=tmp_path,
+            env=env,
             capture_output=True,
             text=True,
             check=True,
