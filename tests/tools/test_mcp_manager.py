@@ -697,7 +697,10 @@ class TestToolDiscovery:
         assert {t["function"]["name"] for t in tools} >= {"add"}
 
     def test_follows_list_tools_pagination(self, monkeypatch):
-        pages = {None: (["alpha", "beta"], "2"), "2": (["gamma"], None)}
+        pages = {
+            None: (["alpha", "beta"], "2"),
+            "2": (["gamma"], None),
+        }
 
         class _PagedSession:
             async def list_tools(self, params=None):
