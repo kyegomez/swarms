@@ -480,6 +480,17 @@ def test_a_boss_reply_with_no_handoffs_raises_a_clear_error():
         router.route_task("x")
 
 
+def test_a_boss_reply_that_is_not_json_raises_a_clear_error():
+    router, _ = _local_router()
+    router.name, router.model = "R", "boss-model"
+    router.function_caller = SimpleNamespace(
+        run=lambda task: "Sorry, I can't help."
+    )
+
+    with pytest.raises(ValueError, match="boss-model.*Sorry, I can"):
+        router.route_task("x")
+
+
 def test_a_handoff_without_a_task_key_falls_back_to_the_original():
     """HandOffsResponse.task is Optional, so the key may be absent."""
     router, ran = _local_router()
