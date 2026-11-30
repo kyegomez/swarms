@@ -430,8 +430,8 @@ class AgentRearrange(SerializableMixin):
 
         Args:
             agent_name (str): The agent to describe.
-            steps (List[List[str]]): The parsed flow, including any
-                custom_tasks splice.
+            steps (List[List[str]]): The parsed flow, one list of agent
+                names per step.
             task_idx (int, optional): The step's index. When given, it is used
                 instead of a search by name, so a repeated agent gets the
                 right position.
@@ -712,37 +712,37 @@ class AgentRearrange(SerializableMixin):
         Args:
             task (str, optional): The task that starts the conversation.
             img (str, optional): Image input for every agent.
-            custom_tasks (Dict[str, str], optional): Its first entry maps an
-                agent in the flow to a step inserted just before it.
+            custom_tasks (Dict[str, str], optional): A task for each named
+                agent, added to the conversation as a User turn just before
+                that agent's step. Each name must have a step of its own.
             *args: Unsupported; any value raises TypeError.
             **kwargs: Passed to each step.
 
         Returns:
             Any: The conversation, in the format output_type names.
         """
+        custom_tasks = custom_tasks or {}
+        solo_agents = {
+            names[0] for names in self.steps if len(names) == 1
+        }
+        unknown = sorted(set(custom_tasks) - solo_agents)
+        if unknown:
+            raise ValueError(
+                f"custom_tasks names {unknown}, but the flow runs no step "
+                "with only that agent."
+            )
+
         # A reused instance would otherwise carry the previous task's transcript
         self._reset_conversation()
 
         self.conversation.add("User", task)
 
-        # A raw copy, custom_tasks splices into it and self.steps stays unmutated
-        tasks = self.flow.split("->")
         response_dict = {}
+        steps = self.steps
 
         self._log(
-            "info", f"Starting task execution with {len(tasks)} steps"
+            "info", f"Starting task execution with {len(steps)} steps"
         )
-
-        # Handle custom tasks
-        if custom_tasks is not None:
-            self._log("info", "Processing custom tasks")
-            c_agent_name, c_task = next(iter(custom_tasks.items()))
-            position = tasks.index(c_agent_name)
-
-            if position > 0:
-                tasks[position - 1] += "->" + c_task
-            else:
-                tasks.insert(position, c_task)
 
         loop_count = 0
         while loop_count < self.max_loops:
@@ -750,8 +750,6 @@ class AgentRearrange(SerializableMixin):
                 "info",
                 f"Starting loop {loop_count + 1}/{self.max_loops}",
             )
-
-            steps = _split_steps(tasks)
 
             for task_idx, agent_names in enumerate(steps):
 
@@ -770,6 +768,11 @@ class AgentRearrange(SerializableMixin):
                 else:
                     # Sequential processing
                     agent_name = agent_names[0]
+                    if agent_name in custom_tasks:
+                        self.conversation.add(
+                            "User", custom_tasks[agent_name]
+                        )
+
                     result = self._run_sequential_workflow(
                         agent_name=agent_name,
                         steps=steps,
