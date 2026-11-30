@@ -728,8 +728,8 @@ class AgentRearrange(SerializableMixin):
         unknown = sorted(set(custom_tasks) - solo_agents)
         if unknown:
             raise ValueError(
-                f"custom_tasks names {unknown}, but the flow runs no step "
-                "with only that agent."
+                f"custom_tasks names {unknown}, which have no step of "
+                "their own in the flow."
             )
 
         # A reused instance would otherwise carry the previous task's transcript
