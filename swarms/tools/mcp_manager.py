@@ -944,12 +944,21 @@ class MCPManager:
         async def _op():
             async with self._session(connection) as session:
                 result = await session.list_tools()
-                if format == "openai":
-                    return [
-                        self._mcp_tool_to_openai(tool)
-                        for tool in result.tools
-                    ]
-                return list(result.tools)
+                tools = list(result.tools)
+                while cursor := getattr(
+                    result, "next_cursor", None
+                ) or getattr(result, "nextCursor", None):
+                    from mcp.types import PaginatedRequestParams
+
+                    result = await session.list_tools(
+                        params=PaginatedRequestParams(cursor=cursor)
+                    )
+                    tools.extend(result.tools)
+            if format == "openai":
+                return [
+                    self._mcp_tool_to_openai(tool) for tool in tools
+                ]
+            return tools
 
         return await self._with_retries(
             _op, description=f"list_tools({self.label(connection)})"

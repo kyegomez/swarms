@@ -23,7 +23,9 @@ import socket
 import subprocess
 import sys
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -693,6 +695,31 @@ class TestToolDiscovery:
         )
         tools = manager.get_tools()
         assert {t["function"]["name"] for t in tools} >= {"add"}
+
+    def test_follows_list_tools_pagination(self, monkeypatch):
+        pages = {None: (["alpha", "beta"], "2"), "2": (["gamma"], None)}
+
+        class _PagedSession:
+            async def list_tools(self, params=None):
+                names, next_cursor = pages[
+                    params.cursor if params else None
+                ]
+                return SimpleNamespace(
+                    tools=[
+                        SimpleNamespace(name=n, description="")
+                        for n in names
+                    ],
+                    next_cursor=next_cursor,
+                )
+
+        @asynccontextmanager
+        async def _session(connection):
+            yield _PagedSession()
+
+        manager = MCPManager(mcp_url="http://127.0.0.1:1/mcp")
+        monkeypatch.setattr(manager, "_session", _session)
+
+        assert manager.list_tool_names() == ["alpha", "beta", "gamma"]
 
 
 ########################################################
