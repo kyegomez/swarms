@@ -9,10 +9,13 @@ from pydantic import BaseModel, Field, ValidationError
 
 from swarms.prompts.phased_fan_out_workflow_prompts import (
     PHASED_FAN_OUT_WORKFLOW_LEAD_PROMPT,
+)
+from swarms.prompts.phased_fan_out_workflow_prompts import (
     PHASED_FAN_OUT_WORKFLOW_SIZE_GUIDELINES as SIZE_GUIDELINES,
 )
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
+from swarms.structs.ma_blocks import find_agent_by_name
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
@@ -73,6 +76,29 @@ class WorkflowPlan(BaseModel):
     )
 
 
+def _json_before_prose(text: str) -> Any:
+    """Parse the first JSON value in a text, allowing prose around it.
+
+    Args:
+        text: The text holding a JSON object or array.
+
+    Returns:
+        Any: The parsed JSON value.
+    """
+    start = min(
+        (i for i in (text.find("{"), text.find("[")) if i != -1),
+        default=-1,
+    )
+    if start == -1:
+        return json.loads(text)
+
+    rest = text[start:]
+    value, end = json.JSONDecoder().raw_decode(rest)
+    if re.fullmatch(r"[ \t]*(\n[^\[{]*)?", rest[end:]):
+        return value
+    return json.loads(rest)
+
+
 def _parse_json(raw: Any) -> Any:
     """Parse JSON from an LLM reply, tolerating code fences and surrounding prose.
 
@@ -84,24 +110,26 @@ def _parse_json(raw: Any) -> Any:
     """
     if not isinstance(raw, str):
         return raw
+
     text = raw.strip()
+    candidates = [text]
     fenced = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
     if fenced:
-        text = fenced.group(1).strip()
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        start = min(
-            (i for i in (text.find("{"), text.find("[")) if i != -1),
-            default=-1,
-        )
-        if start == -1:
-            raise
-        rest = text[start:]
-        value, end = json.JSONDecoder().raw_decode(rest)
-        if re.fullmatch(r"[ \t]*(\n[^\[{]*)?", rest[end:]):
-            return value
-        return json.loads(rest)
+        candidates.append(fenced.group(1).strip())
+
+    for candidate in candidates:
+        try:
+            return json.loads(candidate)
+        except json.JSONDecodeError:
+            pass
+
+    # Fenced block first; a fence inside a JSON string cuts it short.
+    for candidate in candidates[:0:-1]:
+        try:
+            return _json_before_prose(candidate)
+        except json.JSONDecodeError:
+            pass
+    return _json_before_prose(text)
 
 
 def fresh_agent(agent: Any) -> Any:
@@ -127,9 +155,19 @@ def fresh_agent(agent: Any) -> Any:
             not in (param.VAR_POSITIONAL, param.VAR_KEYWORD)
             and hasattr(agent, name)
         }
-        if isinstance(config.get("llm"), LiteLLM):
+        own_llm = isinstance(config.get("llm"), LiteLLM)
+        if own_llm:
             config.pop("llm")
+        config["tools_list_dictionary"] = list(
+            agent.tools_list_dictionary
+        )
         fresh = type(agent)(**config)
+        fresh.system_prompt = agent.system_prompt
+        fresh.tools_list_dictionary = list(
+            agent.tools_list_dictionary
+        )
+        if own_llm:
+            fresh.llm_handling()
     else:
         fresh = copy.deepcopy(agent)
     fresh.output_type = "final"
@@ -259,10 +297,10 @@ class PhasedFanOutWorkflow:
         Returns:
             Agent: A new agent instance.
         """
-        for agent in self.agents:
-            if agent.agent_name == name:
-                return fresh_agent(agent)
-        spec = next(a for a in plan.inline_agents if a.name == name)
+        try:
+            return fresh_agent(find_agent_by_name(self.agents, name))
+        except ValueError:
+            spec = find_agent_by_name(plan.inline_agents, name)
         return Agent(
             agent_name=spec.name,
             system_prompt=spec.system_prompt,

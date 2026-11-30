@@ -1,6 +1,7 @@
 import os
 
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,7 +16,7 @@ def _minimal_agents():
             agent_name="Agent1",
             agent_description="Test Agent1",
             system_prompt="You are Agent1",
-            model_name="openai/gpt-4o",
+            model_name="openai/gpt-5.4",
             max_loops=1,
             verbose=False,
             print_on=False,
@@ -24,7 +25,7 @@ def _minimal_agents():
             agent_name="Agent2",
             agent_description="Test Agent2",
             system_prompt="You are Agent2",
-            model_name="openai/gpt-4o",
+            model_name="openai/gpt-5.4",
             max_loops=1,
             verbose=False,
             print_on=False,
@@ -114,7 +115,7 @@ def test_multi_agent_router_initialization_custom_params():
     """Test MultiAgentRouter initialization with custom parameters"""
     custom_name = "custom-router"
     custom_description = "Custom description"
-    custom_model = "gpt-4"
+    custom_model = "gpt-5.4-mini"
     custom_temperature = 0.5
     custom_output_type = "json"
 
@@ -466,6 +467,30 @@ def test_skip_null_tasks_actually_skips_on_the_single_path():
     )
 
     assert ran == [], f"the agent ran despite a null task: {ran}"
+
+
+def test_a_boss_reply_with_no_handoffs_raises_a_clear_error():
+    """An empty handoffs list used to raise a bare IndexError."""
+    router, _ = _local_router()
+    router.function_caller = SimpleNamespace(
+        run=lambda task: '{"handoffs": []}'
+    )
+
+    with pytest.raises(ValueError, match="selected no agent"):
+        router.route_task("x")
+
+
+def test_a_boss_reply_that_is_not_json_raises_a_clear_error():
+    router, _ = _local_router()
+    router.name, router.model = "R", "boss-model"
+    router.function_caller = SimpleNamespace(
+        run=lambda task: "Sorry, I can't help."
+    )
+
+    with pytest.raises(
+        ValueError, match="'R'.*boss-model.*Sorry, I can"
+    ):
+        router.route_task("x")
 
 
 def test_a_handoff_without_a_task_key_falls_back_to_the_original():

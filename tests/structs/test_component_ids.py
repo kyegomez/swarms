@@ -10,6 +10,7 @@ from swarms import (
     MajorityVoting,
     MixtureOfAgents,
     MultiAgentRouter,
+    Prompt,
     SwarmRouter,
 )
 from swarms.agents.agent_judge import AgentJudge
@@ -28,7 +29,7 @@ def _agent(name: str = "IdTest") -> Agent:
     """An offline agent — constructed only, never run."""
     return Agent(
         agent_name=name,
-        model_name="gpt-4o-mini",
+        model_name="gpt-5.4-mini",
         max_loops=1,
         persistent_memory=False,
         print_on=False,
@@ -61,6 +62,7 @@ BUILDERS = {
     "MultiAgentRouter": lambda: MultiAgentRouter(
         agents=[_agent("mar")]
     ),
+    "Prompt": lambda: Prompt(content="x"),
 }
 
 CLASSES = {
@@ -142,7 +144,7 @@ def test_agent_explicit_id():
         Agent(
             id="fixed-agent-id",
             agent_name="Explicit",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             persistent_memory=False,
             print_on=False,
         ).id
@@ -177,6 +179,7 @@ def test_swarm_explicit_id():
         ("SwarmRouter", "swarm-router-"),
         ("MixtureOfAgents", "mixture-of-agents-"),
         ("MultiAgentRouter", "multi-agent-router-"),
+        ("Prompt", "prompt-"),
     ],
 )
 def test_ids_are_prefixed_by_component(name, prefix):

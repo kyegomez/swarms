@@ -5,7 +5,7 @@ build-backend = "poetry.core.masonry.api"
 
 [tool.poetry]
 name = "swarms"
-version = "16.0.4"
+version = "17.0.3"
 description = "Multi-agent orchestration framework: build agents, workflows and swarms over any LLM"
 license = "Apache-2.0"
 authors = ["Kye Gomez <kye@swarms.world>"]
@@ -63,7 +63,6 @@ classifiers = [
 
 [tool.poetry.dependencies]
 python = ">=3.10,<4.0"
-toml = "*"
 loguru = "*"
 pydantic = "*"
 tenacity = "*"
@@ -80,7 +79,7 @@ schedule = "*"
 opentelemetry-sdk = "*"
 opentelemetry-exporter-otlp-proto-http = "*"
 zstandard = "*"
-routehub = { version = ">=0.2.0", extras = ["fast"], optional = true }
+routehub = { version = ">=0.4.0", extras = ["fast"], optional = true }
 rustworkx = { version = "*", optional = true }
 
 [tool.poetry.extras]
@@ -95,7 +94,6 @@ swarms = "swarms.cli.main:main"
 [tool.poetry.group.lint.dependencies]
 black = ">=23.1,<27.0"
 ruff = ">=0.5.1,<0.16.2"
-types-toml = "^0.10.8.1"
 types-pytz = ">=2023.3,<2027.0"
 types-chardet = "^5.0.4.6"
 mypy-protobuf = ">=3,<6"

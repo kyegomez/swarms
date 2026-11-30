@@ -528,7 +528,7 @@ class TestQuestionAgentPerVariant:
     and its sampling settings have to be ones every provider accepts.
     """
 
-    def _capture(self, monkeypatch):
+    def _capture(self, monkeypatch, reply=""):
         seen = {}
 
         class FakeLiteLLM:
@@ -536,7 +536,7 @@ class TestQuestionAgentPerVariant:
                 seen.update(kwargs)
 
             def run(self, task, *args, **kwargs):
-                return ""
+                return reply
 
         monkeypatch.setattr(
             "swarms.structs.heavy_swarm.LiteLLM", FakeLiteLLM
@@ -582,6 +582,10 @@ class TestQuestionAgentPerVariant:
 
         tool = seen["tools_list_dictionary"][0]["function"]
         assert tool["name"] == function_name
+        assert seen["tool_choice"] == {
+            "type": "function",
+            "function": {"name": function_name},
+        }
         for role in roles:
             assert (
                 f"{role}_question" in tool["parameters"]["properties"]
@@ -605,6 +609,39 @@ class TestQuestionAgentPerVariant:
         assert "temperature" not in seen
         assert "frequency_penalty" not in seen
         assert "presence_penalty" not in seen
+
+    @pytest.mark.parametrize(
+        "arguments", [None, '{"research_question": "r?"}']
+    )
+    def test_run_raises_when_questions_are_missing(
+        self, monkeypatch, arguments
+    ):
+        from types import SimpleNamespace
+
+        call = SimpleNamespace(
+            id="call-1",
+            function=SimpleNamespace(
+                name="generate_specialized_questions",
+                arguments=arguments,
+            ),
+        )
+        self._capture(monkeypatch, [call] if arguments else None)
+        swarm = HeavySwarm(
+            worker_model_name=MODEL,
+            question_agent_model_name=MODEL,
+        )
+        tasks = []
+        for agent in swarm.agents.values():
+            agent.run = lambda task, *args, **kwargs: tasks.append(
+                task
+            )
+
+        with pytest.raises(
+            RuntimeError, match="verification_question"
+        ):
+            swarm.run("A task")
+
+        assert tasks == []
 
     def test_medium_get_questions_only_returns_its_roster(
         self, monkeypatch
@@ -651,12 +688,15 @@ class TestUsage:
         from types import SimpleNamespace
 
         usage = self.QUESTION_USAGE
+        requests = []
 
         class FakeLiteLLM:
             def __init__(self, **kwargs):
                 self.usage_hook = kwargs.get("usage_hook")
+                self.prompt = kwargs.get("system_prompt", "")
 
             def run(self, task, *args, **kwargs):
+                requests.append(self.prompt + task)
                 if self.usage_hook is not None:
                     self.usage_hook(dict(usage))
                 arguments = {"thinking": "t"}
@@ -680,6 +720,7 @@ class TestUsage:
         monkeypatch.setattr(
             "swarms.structs.heavy_swarm.LiteLLM", FakeLiteLLM
         )
+        return requests
 
     @staticmethod
     def _stub_agents(swarm, input_tokens=100, output_tokens=10):
@@ -748,6 +789,24 @@ class TestUsage:
         assert swarm.usage["input_tokens"] == 2 * (30 + 100 * 5)
         assert swarm.usage["output_tokens"] == 2 * (7 + 10 * 5)
 
+    def test_each_request_sends_the_task_and_last_synthesis_once(
+        self, monkeypatch
+    ):
+        requests = self._fake_question_llm(monkeypatch)
+        swarm = self._swarm(max_loops=2)
+        self._stub_agents(swarm)
+        swarm.agents["synthesis"].run = lambda task, messages: (
+            requests.append(task + str(messages)) or "SYNTHESIS"
+        )
+
+        swarm.run("volcanoes")
+
+        question_1, _, question_2, synthesis_2 = requests
+        assert question_1.count("volcanoes") == 1
+        assert question_2.count("volcanoes") == 1
+        assert question_2.count("SYNTHESIS") == 1
+        assert synthesis_2.count("SYNTHESIS") == 1
+
     def test_usage_grows_across_runs(self, monkeypatch):
         self._fake_question_llm(monkeypatch)
         swarm = self._swarm()
@@ -801,6 +860,70 @@ class TestUsage:
         swarm.run("task")
 
         assert swarm.usage["input_tokens"] == 30 + 100 * 5
+
+
+@pytest.mark.parametrize("variant", ["default", "medium", "heavy"])
+def test_workers_get_only_loop_tools_and_their_own(variant):
+    """Workers get the loop-control tools and worker_tools, nothing else."""
+
+    def lookup(query: str) -> str:
+        """Look something up.
+
+        Args:
+            query: What to look up.
+
+        Returns:
+            The answer.
+        """
+        return query
+
+    swarm = HeavySwarm(
+        worker_model_name=MODEL,
+        question_agent_model_name=MODEL,
+        variant=variant,
+        worker_tools=[lookup],
+    )
+    allowed = {
+        "create_plan",
+        "subtask_done",
+        "complete_task",
+        "respond_to_user",
+        "lookup",
+    }
+
+    workers = [
+        a for a in swarm.agents.values() if a.max_loops == "auto"
+    ]
+    assert workers
+    for worker in workers:
+        assert set(worker.list_tools()) == allowed, worker.agent_name
+
+
+def test_the_synthesis_row_is_the_answer(monkeypatch):
+    swarm = HeavySwarm(
+        worker_model_name=MODEL,
+        question_agent_model_name=MODEL,
+        output_type="final",
+        max_loops=2,
+    )
+    roles = ["research", "analysis", "alternatives", "verification"]
+    monkeypatch.setattr(
+        swarm,
+        "execute_question_generation",
+        lambda task, img=None: {f"{r}_question": r for r in roles},
+    )
+    for role in roles:
+        swarm.agents[role].run = (
+            lambda *a, _r=role, **kw: f"{_r} found"
+        )
+    swarm.agents["synthesis"].call_llm = lambda *a, **kw: "SYNTHESIS"
+
+    assert swarm.run("task") == "SYNTHESIS"
+    assert [
+        m["content"]
+        for m in swarm.conversation.conversation_history
+        if m["role"] == "Synthesis Agent"
+    ] == ["SYNTHESIS", "SYNTHESIS"]
 
 
 def test_second_run_carries_nothing_from_the_first(monkeypatch):
