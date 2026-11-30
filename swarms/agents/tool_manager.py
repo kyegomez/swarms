@@ -811,7 +811,7 @@ class ToolManager:
             return
 
         output = agent.tool_struct.execute_function_calls_from_api_response(
-            response
+            response, raise_on_error=True
         )
         if not self._record_tool_output(calls, output):
             return
@@ -851,6 +851,7 @@ class ToolManager:
         output = await asyncio.to_thread(
             agent.tool_struct.execute_function_calls_from_api_response,
             response,
+            raise_on_error=True,
         )
         if not self._record_tool_output(calls, output):
             return
