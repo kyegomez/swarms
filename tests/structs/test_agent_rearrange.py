@@ -354,6 +354,10 @@ def test_run_gives_custom_task_to_named_agent():
     with pytest.raises(ValueError, match="custom_tasks"):
         pipeline.run("Research tides", custom_tasks={"Nobody": "x"})
 
+    pipeline.flow = "ResearchAgent, WriterAgent"
+    with pytest.raises(ValueError, match="custom_tasks"):
+        pipeline.run("Research tides", custom_tasks=custom)
+
 
 def test_explain_returns_plan_without_calling_llms():
     """explain(return_str=True) yields a human-readable plan; no LLM calls."""
