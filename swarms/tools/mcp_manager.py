@@ -945,9 +945,12 @@ class MCPManager:
             async with self._session(connection) as session:
                 result = await session.list_tools()
                 tools = list(result.tools)
-                while cursor := getattr(
-                    result, "next_cursor", None
-                ) or getattr(result, "nextCursor", None):
+                seen = set()
+                while (
+                    cursor := getattr(result, "next_cursor", None)
+                    or getattr(result, "nextCursor", None)
+                ) and cursor not in seen:
+                    seen.add(cursor)
                     from mcp.types import PaginatedRequestParams
 
                     result = await session.list_tools(
