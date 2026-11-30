@@ -378,8 +378,12 @@ class AgentRearrange(SerializableMixin):
         self._agent_index_key = None
 
     def _get_agent(self, name: str) -> Any:
-        key = (id(self.agents), len(self.agents))
-        if getattr(self, "_agent_index_key", None) != key:
+        key = getattr(self, "_agent_index_key", None)
+        if (
+            key is None
+            or key[0] is not self.agents
+            or key[1] != len(self.agents)
+        ):
             self._agent_index = {}
             for member in self.agents:
                 self._agent_index.setdefault(
@@ -387,7 +391,7 @@ class AgentRearrange(SerializableMixin):
                     or getattr(member, "name", None),
                     member,
                 )
-            self._agent_index_key = key
+            self._agent_index_key = (self.agents, len(self.agents))
         if name not in self._agent_index:
             raise ValueError(
                 f"Agent '{name}' is not registered in this AgentRearrange instance."
