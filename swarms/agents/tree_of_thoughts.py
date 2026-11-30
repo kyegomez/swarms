@@ -274,12 +274,14 @@ def _decode(text: str) -> Any:
             RecursionError,
         ):
             continue
-    start, end = text.find("{"), text.rfind("}")
-    if 0 <= start < end:
+    decoder = json.JSONDecoder()
+    for start, char in enumerate(text):
+        if char != "{":
+            continue
         try:
-            return json.loads(text[start : end + 1])
+            return decoder.raw_decode(text, start)[0]
         except ValueError:
-            pass
+            continue
     return None
 
 
@@ -307,13 +309,17 @@ def _tool_arguments(
         if not isinstance(call, dict):
             continue
         function = call.get("function")
+        if function is None and call.get("name") == tool_name:
+            function = call
         if function is None:
             return call
         if not isinstance(function, dict) or function.get(
             "name"
         ) not in (None, tool_name):
             continue
-        arguments = function.get("arguments")
+        arguments = function.get(
+            "arguments", function.get("parameters")
+        )
         if isinstance(arguments, str):
             arguments = _decode(arguments)
         if isinstance(arguments, dict):
