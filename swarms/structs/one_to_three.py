@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Union
 from swarms.structs.agent import Agent
 from swarms.structs.context_utils import run_on_conversation
 from swarms.structs.conversation import Conversation
+from swarms.structs.ma_blocks import find_agent_by_name
 from swarms.structs.omni_agent_types import AgentListType
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
@@ -16,10 +17,10 @@ logger = initialize_logger(log_folder="one_to_three")
 def _check_receivers(sender: Agent, receivers: AgentListType) -> None:
     if receivers is None or len(receivers) != 3:
         raise ValueError("The number of receivers must be exactly 3.")
-    named = {}
-    for agent in [sender, *receivers]:
+    agents = [sender, *receivers]
+    for agent in agents:
         name = getattr(agent, "agent_name", None)
-        if named.setdefault(name, agent) is not agent:
+        if name and find_agent_by_name(agents, name) is not agent:
             raise ValueError(
                 f"More than one agent is named {name!r}. "
                 "Agent names must be unique."
