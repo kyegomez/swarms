@@ -3127,7 +3127,7 @@ class TestMultiAgentRouter:
         router, _ = self._build()
         router.function_caller = FakeBossCaller("not valid json")
 
-        with pytest.raises(json.JSONDecodeError):
+        with pytest.raises(ValueError):
             router.run(task="Analyze this")
 
         span = _by_name(spans, "MultiAgentRouter.run")
@@ -3135,7 +3135,7 @@ class TestMultiAgentRouter:
         a = _attrs(span)
         assert span.status.status_code.name == "ERROR"
         assert a["swarms.status"] == "error"
-        assert a["swarms.error.type"] == "JSONDecodeError"
+        assert a["swarms.error.type"] == "ValueError"
         assert any(e.name == "exception" for e in span.events)
 
 
