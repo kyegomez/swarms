@@ -15,7 +15,6 @@ from swarms.structs.context_utils import (
 )
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import run_concurrently
-from swarms.structs.ma_blocks import find_agent_by_name
 from swarms.structs.serialization import SerializableMixin
 from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
@@ -346,6 +345,7 @@ class AgentRearrange(SerializableMixin):
             "info", f"Adding agent {agent.agent_name} to the swarm."
         )
         self.agents.append(agent)
+        self._agent_index_key = None
 
     def remove_agent(self, agent_name: str):
         """
@@ -357,11 +357,12 @@ class AgentRearrange(SerializableMixin):
         Raises:
             ValueError: No agent has that name.
         """
-        agent = find_agent_by_name(self.agents, agent_name)
+        agent = self._get_agent(agent_name)
         self._log(
             "info", f"Removing agent {agent_name} from the swarm."
         )
         self.agents.remove(agent)
+        self._agent_index_key = None
 
     def add_agents(self, agents: List[Any]):
         """
@@ -374,6 +375,24 @@ class AgentRearrange(SerializableMixin):
             ValueError: A swarm has no name.
         """
         self.agents.extend(_as_member(a) for a in agents)
+        self._agent_index_key = None
+
+    def _get_agent(self, name: str) -> Any:
+        key = (id(self.agents), len(self.agents))
+        if getattr(self, "_agent_index_key", None) != key:
+            self._agent_index = {}
+            for member in self.agents:
+                self._agent_index.setdefault(
+                    getattr(member, "agent_name", None)
+                    or getattr(member, "name", None),
+                    member,
+                )
+            self._agent_index_key = key
+        if name not in self._agent_index:
+            raise ValueError(
+                f"Agent '{name}' is not registered in this AgentRearrange instance."
+            )
+        return self._agent_index[name]
 
     @property
     def steps(self) -> List[List[str]]:
@@ -410,12 +429,7 @@ class AgentRearrange(SerializableMixin):
                     f"Empty agent name in flow segment {raw_step!r}"
                 )
             for agent_name in agent_names:
-                try:
-                    find_agent_by_name(self.agents, agent_name)
-                except (TypeError, ValueError):
-                    raise ValueError(
-                        f"Agent '{agent_name}' is not registered."
-                    )
+                self._get_agent(agent_name)
 
         self._log("info", f"Flow: {self.flow} is valid.")
         return True
@@ -591,10 +605,8 @@ class AgentRearrange(SerializableMixin):
         missing = []
         for name in agent_names:
             try:
-                agents_to_run.append(
-                    find_agent_by_name(self.agents, name)
-                )
-            except (TypeError, ValueError):
+                agents_to_run.append(self._get_agent(name))
+            except ValueError:
                 missing.append(name)
         if missing:
             raise ValueError(
@@ -661,12 +673,7 @@ class AgentRearrange(SerializableMixin):
         """
         self._log("info", f"Running agent sequentially: {agent_name}")
 
-        try:
-            agent = find_agent_by_name(self.agents, agent_name)
-        except (TypeError, ValueError):
-            raise ValueError(
-                f"Agent '{agent_name}' is not registered in this AgentRearrange instance."
-            )
+        agent = self._get_agent(agent_name)
 
         # The system_prompt is baked into the LLM at build time, so assigning to it here never reaches the request.
         awareness_info = self._get_sequential_awareness(
@@ -1016,7 +1023,7 @@ class AgentRearrange(SerializableMixin):
         Yields agent name and token pairs by default, or structured event
         dicts when with_events is True.
         """
-        agent = find_agent_by_name(self.agents, agent_name)
+        agent = self._get_agent(agent_name)
 
         # Injected via a temporary system-prompt extension, see _run_sequential_workflow
         awareness_info = self._get_sequential_awareness(
@@ -1085,7 +1092,7 @@ class AgentRearrange(SerializableMixin):
 
         async def producer(name: str):
             try:
-                agent = find_agent_by_name(self.agents, name)
+                agent = self._get_agent(name)
                 prior, step_task = base_inputs[name]
                 run_kwargs = {
                     "task": step_task,
