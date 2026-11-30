@@ -573,25 +573,43 @@ class LLMManager:
 
             # First non-thinking chunk — flush accumulated thinking
             if thinking_parts and not thinking_displayed:
-                self._print_thinking("".join(thinking_parts))
+                if self.agent.print_on:
+                    formatter.print_thinking_panel(
+                        "".join(thinking_parts),
+                        title=self._thinking_title(),
+                    )
                 thinking_displayed = True
 
             yield chunk
 
         # Edge case: stream ended with only thinking and no content chunks
-        if thinking_parts and not thinking_displayed:
-            self._print_thinking("".join(thinking_parts))
+        if (
+            thinking_parts
+            and not thinking_displayed
+            and self.agent.print_on
+        ):
+            formatter.print_thinking_panel(
+                "".join(thinking_parts), title=self._thinking_title()
+            )
 
     def _print_thinking(self, thinking: str) -> None:
+        """Show reasoning text in a panel when the agent prints.
+
+        Args:
+            thinking: The reasoning text of one reply.
+        """
         if self.agent.print_on:
             formatter.print_thinking_panel(
-                thinking,
-                title=(
-                    f"{self.agent.agent_name} | Thinking"
-                    if self.agent.agent_name
-                    else "Thinking"
-                ),
+                thinking, title=self._thinking_title()
             )
+
+    def _thinking_title(self) -> str:
+        """Panel title for reasoning output."""
+        return (
+            f"{self.agent.agent_name} | Thinking"
+            if self.agent.agent_name
+            else "Thinking"
+        )
 
     # Invocation.
 
