@@ -487,7 +487,9 @@ def test_a_boss_reply_that_is_not_json_raises_a_clear_error():
         run=lambda task: "Sorry, I can't help."
     )
 
-    with pytest.raises(ValueError, match="boss-model.*Sorry, I can"):
+    with pytest.raises(
+        ValueError, match="'R'.*boss-model.*Sorry, I can"
+    ):
         router.route_task("x")
 
 
