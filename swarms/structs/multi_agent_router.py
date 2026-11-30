@@ -372,7 +372,13 @@ class MultiAgentRouter:
             # Get boss decision using function calling
             boss_response_str = self.function_caller.run(task)
 
-            boss_response_str = json.loads(boss_response_str)
+            try:
+                boss_response_str = json.loads(boss_response_str)
+            except json.JSONDecodeError as e:
+                raise ValueError(
+                    f"MultiAgentRouter {self.name!r}: boss model {self.model!r} "
+                    f"replied with something that isn't JSON: {str(boss_response_str)[:200]!r}"
+                ) from e
 
             if self.print_on:
                 formatter.print_panel(
