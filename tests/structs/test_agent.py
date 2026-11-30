@@ -1922,6 +1922,28 @@ def test_handoff_returns_each_delegates_answer_not_its_transcript(
     assert "answer 2" not in parallel
 
 
+def test_handoffs_with_a_shared_name_are_rejected():
+    researcher = Agent(model_name="gpt-4o-mini", print_on=False)
+    writer = Agent(model_name="gpt-4o-mini", print_on=False)
+
+    with pytest.raises(ValueError, match="swarm-worker-01"):
+        Agent(
+            agent_name="Lead",
+            model_name="gpt-4o-mini",
+            print_on=False,
+            handoffs=[researcher, writer],
+        )
+    lead = Agent(
+        agent_name="Lead",
+        model_name="gpt-4o-mini",
+        print_on=False,
+        handoffs=[researcher, researcher],
+    )
+    assert lead.tool_manager.get_agent_registry() == {
+        "swarm-worker-01": researcher
+    }
+
+
 class TestListTools:
     """#2426: Agent.list_tools names every tool the agent can call."""
 
