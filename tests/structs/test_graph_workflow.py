@@ -327,6 +327,28 @@ def test_graph_workflow_backend_fan_in_pattern(backend):
 
 
 @pytest.mark.parametrize("backend", ["networkx", "rustworkx"])
+def test_fan_in_turns_follow_edge_order(backend):
+    """A fan-in node sees its predecessors in the order the edges were added."""
+    if backend == "rustworkx" and not RUSTWORKX_AVAILABLE:
+        pytest.skip("rustworkx not available")
+
+    agents = [_mock_agent(n) for n in ("A", "B", "C", "Sink")]
+    workflow = GraphWorkflow(backend=backend)
+    for agent in agents:
+        workflow.add_node(agent)
+    workflow.add_edges_to_target(["C", "A", "B"], "Sink")
+
+    workflow.run("task")
+
+    turns = agents[3].run.call_args.kwargs["messages"][1:]
+    assert [t["content"] for t in turns] == [
+        "C: output-C",
+        "A: output-A",
+        "B: output-B",
+    ]
+
+
+@pytest.mark.parametrize("backend", ["networkx", "rustworkx"])
 def test_graph_workflow_backend_parallel_chain(backend):
     """Test parallel chain pattern with both backends"""
     if backend == "rustworkx" and not RUSTWORKX_AVAILABLE:
