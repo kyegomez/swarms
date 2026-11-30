@@ -222,6 +222,16 @@ class TestBasicAgent:
             run.call_args.kwargs.get("task") == "Test call"
         )
 
+        handler = basic_flow._handle_run_error
+        with patch.object(
+            basic_flow.llm, "run", side_effect=RuntimeError("boom")
+        ), patch.object(
+            basic_flow, "_handle_run_error", wraps=handler
+        ) as handled:
+            with pytest.raises(AgentLLMError, match="boom"):
+                basic_flow("Test call")
+        handled.assert_called_once()
+
 
 class TestAgentFeatures:
     """End-to-end agent behaviour against a live model."""
