@@ -29,7 +29,6 @@ from swarms.structs.heavy_swarm import HeavySwarm
 from swarms.structs.hiearchical_swarm import HierarchicalSwarm
 from swarms.structs.llm_council import LLMCouncil
 from swarms.structs.ma_utils import list_all_agents
-from swarms.utils.loguru_logger import initialize_logger
 from swarms.structs.majority_voting import MajorityVoting
 from swarms.structs.mixture_of_agents import MixtureOfAgents
 from swarms.structs.multi_agent_router import MultiAgentRouter
@@ -43,6 +42,7 @@ from swarms.telemetry.otel import (
 )
 from swarms.utils.generate_id import generate_id
 from swarms.utils.litellm_wrapper import empty_usage
+from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager
 
@@ -423,7 +423,7 @@ class SwarmRouter(SerializableMixin):
         name: str = "swarm-router",
         description: str = "Routes your task to the desired swarm",
         max_loops: int = 1,
-        agents: List[Union[Agent, Callable]] = [],
+        agents: Optional[List[Union[Agent, Callable]]] = None,
         swarm_type: SwarmType = "SequentialWorkflow",
         autosave: bool = False,
         rearrange_flow: str = None,
@@ -472,7 +472,7 @@ class SwarmRouter(SerializableMixin):
         self.name = name
         self.description = description
         self.max_loops = max_loops
-        self.agents = agents
+        self.agents = [] if agents is None else agents
         self.swarm_type = swarm_type
         self.autosave = autosave
         self.rearrange_flow = rearrange_flow

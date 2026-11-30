@@ -1,19 +1,19 @@
 import json
 from collections import Counter
 from operator import attrgetter
+from typing import get_args
 from unittest.mock import patch
 
 import pytest
-from typing import get_args
 
+from swarms.structs.agent import Agent
 from swarms.structs.swarm_router import (
     SwarmRouter,
     SwarmRouterConfig,
-    SwarmRouterRunError,
     SwarmRouterConfigError,
+    SwarmRouterRunError,
     SwarmType,
 )
-from swarms.structs.agent import Agent
 
 
 def create_sample_agents():
@@ -1798,6 +1798,17 @@ def test_model_name_reaches_every_internal_agent():
         models = [attrgetter(a)(swarm) for a in attrs.split()]
 
         assert models == ["m"] * len(models), swarm_type
+
+
+def test_default_agents_are_not_shared_across_instances():
+    """Verify default-constructed SwarmRouter instances do not share agents."""
+    r1 = SwarmRouter()
+    r2 = SwarmRouter()
+
+    assert r1.agents is not r2.agents
+
+    r1.agents.append(lambda task: task)
+    assert r2.agents == []
 
 
 if __name__ == "__main__":
