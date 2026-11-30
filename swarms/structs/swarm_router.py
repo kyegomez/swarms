@@ -302,22 +302,6 @@ class SwarmRouter(SerializableMixin):
         director_settings: Optional[Dict[str, Any]] = None,
         **kwargs,
     ):
-        """Initialize the router and validate its configuration.
-
-        See the class docstring for the full parameter list. After assigning
-        all fields this method:
-
-        1. Builds the swarm factory dispatch table (_swarm_factory) and an
-           empty swarm cache (_swarm_cache).
-        2. If autosave=True, creates the workspace dir and saves
-           config.json.
-        3. Runs reliability_check, which validates swarm_type,
-           rearrange_flow, and max_loops, then calls setup to
-           wire collaboration prompts and agent listing.
-
-        Raises:
-            SwarmRouterConfigError: If the configuration fails validation.
-        """
         if kwargs:
             logger.warning(
                 f"SwarmRouter ignored unknown arguments: {sorted(kwargs)}"
@@ -392,7 +376,8 @@ class SwarmRouter(SerializableMixin):
             )
 
     def reliability_check(self):
-        """Validate the router configuration and finish setup.
+        """
+        Validate the router configuration and finish setup.
 
         Checks performed (in order):
             * swarm_type is not None.
@@ -407,10 +392,6 @@ class SwarmRouter(SerializableMixin):
 
         On success, calls setup to apply collaboration prompts and
         agent listing.
-
-        Raises:
-            SwarmRouterConfigError: If any check above fails. The error is also
-                logged with a full traceback before being re-raised.
         """
         try:
             if self.verbose:
@@ -1124,7 +1105,8 @@ class SwarmRouter(SerializableMixin):
         max_workers: Optional[int] = None,
         **kwargs,
     ) -> List[Any]:
-        """Run every task and return the results in task order.
+        """
+        Run every task and return the results in task order.
 
         Hands the list to the swarm's own batch_run when it has one, unless
         fallback swarms or max_workers are set. Otherwise the tasks run in
@@ -1143,13 +1125,6 @@ class SwarmRouter(SerializableMixin):
 
         Returns:
             List[Any]: The results, in task order.
-
-        Raises:
-            RuntimeError: If the swarm cannot be built.
-            ValueError: If the tasks go through run and imgs is not one
-                per task.
-            Exception: Whatever the swarm's batch_run or a task's run
-                raises.
         """
         if self.verbose:
             self._log(
