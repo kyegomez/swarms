@@ -1106,7 +1106,7 @@ class BaseTool(BaseModel):
             # Submit all function calls to the executor
             future_to_index = {}
             for i, call in enumerate(function_calls):
-                tool = (self.function_map or {}).get(call["name"])
+                tool = self.function_map.get(call["name"])
                 alone = getattr(tool, "sequential", False) is True
                 if alone:
                     wait(list(future_to_index))
