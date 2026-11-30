@@ -2852,6 +2852,26 @@ class TestCommsChannel:
         assert sent.count("Discuss.") == 1
         assert "one" in sent
 
+    def test_a_repeated_task_is_posted_again_after_the_agent_answered(
+        self, tmp_path
+    ):
+        channel = FileChannel(tmp_path / "run.md")
+        agent = self._agent("Writer", channel, reply="ok")
+
+        for task in ["X", "Y", "X"]:
+            agent.run(task)
+
+        assert [m["content"] for m in channel.messages()] == [
+            "X",
+            "ok",
+            "Y",
+            "ok",
+            "X",
+            "ok",
+        ]
+        sent = [m["content"] for m in agent.requests[2]]
+        assert sent == ["X", "ok", "Y", "ok", "X"]
+
     def test_given_messages_skip_the_channel_and_only_the_answer_is_posted(
         self, tmp_path
     ):
