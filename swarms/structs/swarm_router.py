@@ -108,12 +108,6 @@ _SWARM_SPECS: Dict[str, _SwarmSpec] = {
     "ConcurrentWorkflow": _SwarmSpec(
         ConcurrentWorkflow,
         (*_BASE_SETTINGS, "channel"),
-        # A failing agent raises so a later fallback can take over.
-        extra=lambda r: (
-            {"on_error": "raise"}
-            if "ConcurrentWorkflow" in r._swarm_type_chain()[:-1]
-            else {}
-        ),
     ),
     "GroupChat": _SwarmSpec(
         GroupChat,
@@ -455,8 +449,8 @@ class SwarmRouter(SerializableMixin):
         self.director_settings = director_settings
         self.swarm_workspace_dir = None
 
-        # Per-type overrides of _build_swarm, used by tests.
-        self._swarm_factory = {}
+        # Per-type factory overrides; None builds from _SWARM_SPECS.
+        self._swarm_factory = dict.fromkeys(_SWARM_SPECS)
         self._swarm_cache = {}  # Cache for created swarms
         # Built lazily on the first run.
         self.swarm = None
@@ -708,7 +702,7 @@ class SwarmRouter(SerializableMixin):
         Args:
             swarm_type: A key of _SWARM_SPECS.
             *args: Positional arguments for the constructor.
-            **kwargs: Keyword arguments for the constructor. They win over the router's.
+            **kwargs: Keyword arguments for the constructor.
 
         Returns:
             The new swarm.
@@ -734,9 +728,17 @@ class SwarmRouter(SerializableMixin):
                     preamble is not None
                 )
 
+        # A failing agent raises so a later fallback can take over.
+        chain = self._swarm_type_chain()
+        if (
+            swarm_type == "ConcurrentWorkflow"
+            and swarm_type in chain[:-1]
+        ):
+            kwargs.setdefault("on_error", "raise")
+
         if not spec.forwards_args:
             return spec.cls(**params)
-        return spec.cls(*args, **{**params, **kwargs})
+        return spec.cls(*args, **params, **kwargs)
 
     def _compute_swarm_cache_key(
         self, swarm_type: Optional[str] = None

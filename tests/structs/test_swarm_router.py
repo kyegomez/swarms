@@ -1089,7 +1089,7 @@ def _fallback_router(primary_error=None, fallbacks=None, **outcomes):
 
     router._swarm_factory = {
         swarm_type: _factory_for(swarm_type)
-        for swarm_type in get_args(SwarmType)
+        for swarm_type in router._swarm_factory
     }
     return router, built
 
