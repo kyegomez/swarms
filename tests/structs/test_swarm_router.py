@@ -1089,7 +1089,7 @@ def _fallback_router(primary_error=None, fallbacks=None, **outcomes):
 
     router._swarm_factory = {
         swarm_type: _factory_for(swarm_type)
-        for swarm_type in router._swarm_factory
+        for swarm_type in get_args(SwarmType)
     }
     return router, built
 
@@ -1246,9 +1246,10 @@ def test_concurrent_agent_failures_reach_the_fallback(
         fallback_swarms=fallbacks,
         autosave=False,
     )
-    build = router._create_concurrent_workflow
     router._swarm_factory["ConcurrentWorkflow"] = (
-        lambda *a, **k: build(*a, **factory_kwargs, **k)
+        lambda *a, **k: router._build_swarm(
+            "ConcurrentWorkflow", *a, **factory_kwargs, **k
+        )
     )
     router._swarm_factory["SequentialWorkflow"] = lambda *a, **k: (
         _FakeSwarm("SequentialWorkflow")
@@ -1519,7 +1520,7 @@ def test_council_as_judge_judges_use_council_judge_model_name():
         agents=create_sample_agents(),
         council_judge_model_name="gpt-5.4-mini",
     )
-    council = router._create_council_as_judge()
+    council = router._create_swarm()
 
     assert {
         agent.model_name for agent in council.judge_agents.values()
