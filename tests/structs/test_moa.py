@@ -648,3 +648,55 @@ def test_default_aggregator_model_is_not_retired():
         .default
     )
     assert default == "claude-sonnet-5-5"
+
+
+def _stubbed_moa():
+    from unittest.mock import patch
+
+    with patch("swarms.agents.tool_manager.LiteLLM"):
+        worker = Agent(
+            agent_name="moa-worker",
+            max_loops=1,
+            print_on=False,
+            verbose=False,
+        )
+        aggregator = Agent(
+            agent_name="moa-aggregator",
+            max_loops=1,
+            print_on=False,
+            verbose=False,
+        )
+    return MixtureOfAgents(
+        agents=[worker],
+        aggregator_agent=aggregator,
+        layers=1,
+        max_loops=1,
+    )
+
+
+def test_batch_run_returns_one_result_per_task_in_order():
+    moa = _stubbed_moa()
+    moa.run = lambda task, *args, **kwargs: f"answer:{task}"
+
+    assert moa.batch_run(["one", "two", "three"]) == [
+        "answer:one",
+        "answer:two",
+        "answer:three",
+    ]
+
+
+def test_batch_run_forwards_kwargs_to_run():
+    moa = _stubbed_moa()
+    moa.run = lambda task, *args, suffix="", **kwargs: task + suffix
+
+    assert moa.batch_run(["a", "b"], suffix="!") == ["a!", "b!"]
+
+
+def test_run_batched_delegates_to_batch_run():
+    moa = _stubbed_moa()
+    moa.run = lambda task, *args, **kwargs: f"answer:{task}"
+
+    assert moa.run_batched(["one", "two"]) == [
+        "answer:one",
+        "answer:two",
+    ]

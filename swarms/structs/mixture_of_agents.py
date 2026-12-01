@@ -16,7 +16,6 @@ from swarms.structs.comms_channel import (
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import (
     batched_run,
-    run_concurrently,
 )
 from swarms.structs.ma_utils import list_all_agents
 from swarms.structs.multi_agent_exec import run_agents_concurrently
@@ -416,6 +415,21 @@ class MixtureOfAgents:
             conversation=self.conversation, type=self.output_type
         )
 
+    def batch_run(
+        self, tasks: List[str], *args, **kwargs
+    ) -> List[str]:
+        """Run tasks through the mixture, one after another.
+
+        Args:
+            tasks: Tasks to execute in order.
+            *args: Extra positional arguments forwarded to run.
+            **kwargs: Extra keyword arguments forwarded to run.
+
+        Returns:
+            A list of formatted responses, one per task.
+        """
+        return batched_run(self.run, tasks, *args, **kwargs)
+
     def run_batched(self, tasks: List[str]) -> List[str]:
         """Run tasks sequentially through the same mixture instance.
 
@@ -425,19 +439,7 @@ class MixtureOfAgents:
         Returns:
             A list of formatted responses, one per task.
         """
-        return batched_run(self.run, tasks)
-
-    def run_concurrently(self, tasks: List[str]) -> List[str]:
-        """Run multiple tasks concurrently through this mixture.
-
-        Args:
-            tasks: Tasks to submit to the mixture in parallel.
-
-        Returns:
-            A list of formatted responses, one per task, in the order the
-            tasks were given.
-        """
-        return run_concurrently(self.run, tasks)
+        return self.batch_run(tasks)
 
     @property
     def usage(self) -> dict:
