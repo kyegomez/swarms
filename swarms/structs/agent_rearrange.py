@@ -1,23 +1,23 @@
 import asyncio
+import contextlib
 import copy
-import os
 from concurrent.futures import as_completed
 from typing import Any, Dict, List, Optional, get_args
 
-from swarms.structs.agent import Agent
+from swarms.structs.comms_channel import (
+    CommsChannel,
+    claim_agents,
+)
 from swarms.structs.context_utils import (
     agent_answer,
     messages_for,
     split_last_turn,
 )
-from swarms.structs.comms_channel import (
-    CommsChannel,
-    claim_agents,
-)
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import run_concurrently
 from swarms.structs.ma_blocks import find_agent_by_name
 from swarms.structs.serialization import SerializableMixin
+from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
@@ -28,19 +28,15 @@ from swarms.utils.generate_id import generate_id
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
-from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager
-from swarms.structs.usage_utils import total_usage
-
-logger = initialize_logger(log_folder="rearrange")
 
 
 def _split_steps(segments: List[str]) -> List[List[str]]:
-    """Split ``->`` segments into their comma-separated agent names.
+    """Split arrow segments into their comma-separated agent names.
 
     Args:
-        segments (List[str]): Flow segments, already split on ``->``.
+        segments (List[str]): Flow segments, already split on the arrow.
 
     Returns:
         List[List[str]]: One inner list of agent names per segment.
@@ -88,7 +84,6 @@ class _SwarmMember:
         Returns:
             str: The swarm's output.
         """
-        # A swarm takes no chat history, so the turns travel as text, its own labelled by name.
         turns = [
             (
                 f"{self.name}: {m['content']}"
@@ -148,65 +143,31 @@ _VALID_OUTPUT_TYPES = set(get_args(OutputType))
 
 
 class AgentRearrange(SerializableMixin):
-    """
-    A sophisticated multi-agent system for task rearrangement and orchestration.
+    """Run agents and nested swarms in the order a flow string gives.
 
-    The AgentRearrange class enables complex workflows where multiple agents can work
-    sequentially or concurrently based on a defined flow pattern. It supports both
-    sequential execution (using '->') and concurrent execution (using ',') within
-    the same workflow.
+    In the flow, an arrow separates steps that run one after another,
+    and a comma separates names that run at the same time in one step.
 
-    Key Features:
-    - Sequential and concurrent agent execution
-    - Nested swarms as steps of the flow, referenced by name
-    - Custom flow patterns with arrow (->) and comma (,) syntax
-    - Team awareness and sequential flow information
-    - Memory system support
-    - Batch and concurrent processing capabilities
-    - Comprehensive error handling and logging
+    Args:
+        id (Optional[str]): Unique id, generated when not given.
+        name (str): Name of the swarm.
+        description (str): What the swarm is for.
+        agents (List[Any]): The agents and nested swarms the flow names.
+        flow (str): The execution order, such as "A -> B, C".
+        max_loops (int): How many times to run the whole flow.
+        verbose (bool): Log each step.
+        output_type (OutputType): Format of the returned conversation.
+        autosave (bool): Save the conversation to the workspace when
+            run finishes.
+        team_awareness (bool): Start the conversation with the flow
+            structure.
+        collab_prompt (Optional[str]): System text given to every agent.
+        channel (Optional[CommsChannel]): Channel the swarm posts to in
+            place of its agents.
 
-    Flow Syntax:
-    - Use '->' to define sequential execution: "agent1 -> agent2 -> agent3"
-    - Use ',' to define concurrent execution: "agent1, agent2 -> agent3"
-    - Combine both: "agent1 -> agent2, agent3 -> agent4"
-
-    Attributes:
-        id (str): Unique identifier for the agent rearrange system
-        name (str): Human-readable name for the system
-        description (str): Description of the system's purpose
-        agents (List[Any]): The agents and nested swarms, in flow order
-        flow (str): Flow pattern defining agent execution order
-        max_loops (int): Maximum number of execution loops
-        verbose (bool): Whether to enable verbose logging
-        output_type (OutputType): Format for output results
-        autosave (bool): Whether to save the conversation to the workspace
-            directory after each run
-        team_awareness (bool): Whether agents are aware of team structure
-        time_enabled (bool): Whether to track timestamps
-        message_id_on (bool): Whether to include message IDs
-        conversation (Conversation): Conversation history management
-
-    Example:
-        >>> from swarms import Agent, AgentRearrange
-        >>>
-        >>> # Create agents
-        >>> agent1 = Agent(name="researcher", ...)
-        >>> agent2 = Agent(name="writer", ...)
-        >>> agent3 = Agent(name="reviewer", ...)
-        >>>
-        >>> # Define flow: agent1 runs first, then agent2 and agent3 run concurrently
-        >>> flow = "researcher -> writer, reviewer"
-        >>>
-        >>> # Create rearrange system
-        >>> rearrange_system = AgentRearrange(
-        ...     agents=[agent1, agent2, agent3],
-        ...     flow=flow,
-        ...     max_loops=1,
-        ...     team_awareness=True
-        ... )
-        >>>
-        >>> # Execute task
-        >>> result = rearrange_system.run("Research and write a report")
+    Raises:
+        ValueError: The agents, flow or output_type is invalid, or two
+            different agents share a name.
     """
 
     def __init__(
@@ -221,54 +182,9 @@ class AgentRearrange(SerializableMixin):
         output_type: OutputType = "all",
         autosave: bool = False,
         team_awareness: bool = False,
-        time_enabled: bool = False,
-        message_id_on: bool = False,
         collab_prompt: Optional[str] = None,
         channel: Optional[CommsChannel] = None,
     ):
-        """
-        Initialize the AgentRearrange system.
-
-        Args:
-            id (str): Unique identifier for the agent rearrange system.
-                Defaults to a generated swarm ID.
-            name (str): Human-readable name for the system.
-                Defaults to "AgentRearrange".
-            description (str): Description of the system's purpose.
-                Defaults to "A swarm of agents for rearranging tasks.".
-            agents (List[Any], optional): The agents to include in the
-                system. A nested swarm with a name and a run method can stand
-                in for an agent and is referenced in the flow by its name.
-                Defaults to None.
-            flow (str, optional): Flow pattern defining agent execution order.
-                Uses '->' for sequential and ',' for concurrent execution.
-                Defaults to None.
-            max_loops (int): Maximum number of execution loops. Must be > 0.
-                Defaults to 1.
-            verbose (bool): Whether to enable verbose logging.
-                Defaults to True.
-            output_type (OutputType): Format for output results. Can be "all", "final",
-                "list", or "dict". Defaults to "all".
-            autosave (bool): Whether to save the conversation to the
-                workspace directory after each run. Defaults to False.
-            team_awareness (bool): Whether agents should be aware of team structure
-                and sequential flow. Defaults to False.
-            time_enabled (bool): Whether to track timestamps in conversations.
-                Defaults to False.
-            message_id_on (bool): Whether to include message IDs in conversations.
-                Defaults to False.
-            collab_prompt (str, optional): Guidance prepended as a system turn
-                for every agent. Not written to the shared conversation.
-                Defaults to None.
-
-        Raises:
-            ValueError: If agents list is None or empty, max_loops is 0,
-                flow is None or empty, or output_type is None or empty.
-
-        Note:
-            Name-based lookups use ``find_agent_by_name``, which maintains a
-            cached name → agent index over ``self.agents``.
-        """
         self.name = name
         self.description = description
         self.id = id or generate_id("agent-rearrange")
@@ -278,17 +194,16 @@ class AgentRearrange(SerializableMixin):
         self.max_loops = max_loops if max_loops > 0 else 1
         self.output_type = output_type
         self.autosave = autosave
-        self.time_enabled = time_enabled
-        self.message_id_on = message_id_on
         self.team_awareness = team_awareness
         self.collab_prompt = collab_prompt
-
-        # Seeds team awareness itself, seeding here too doubled the system message
         self.channel = channel
+
+        # Reliability check ensures the system is configured correctly before running
+        self.reliability_check()
+
+        # Claim agents ensures that the agents are registered and ready to use
         claim_agents(self.agents, channel, self.name)
         self._reset_conversation()
-
-        self.reliability_check()
 
         self.workspace = WorkspaceManager(
             self,
@@ -301,31 +216,22 @@ class AgentRearrange(SerializableMixin):
         capture_init(self)
 
     def reliability_check(self):
-        """
-        Validates the configuration parameters to ensure the system can run properly.
-
-        Performs comprehensive validation checks on critical parameters including
-        agents list, max_loops, flow pattern, and output_type to prevent runtime errors.
+        """Check the agents, flow and output_type before any run.
 
         Raises:
-            ValueError: If any of the following conditions are met:
-                - agents list is None or empty
-                - max_loops is 0
-                - flow is None or empty string
-                - output_type is None or empty string
-
-        Note:
-            This method is called automatically during initialization to ensure
-            the system is properly configured before execution.
+            ValueError: A setting is missing or invalid, or two different
+                agents share a name.
         """
         if self.agents is None or len(self.agents) == 0:
             raise ValueError("Agents list cannot be None or empty")
 
-        if self.max_loops == 0:
-            raise ValueError("max_loops cannot be 0")
+        self._require_unique_agent_names()
 
         if self.flow is None or self.flow == "":
             raise ValueError("flow cannot be None or empty")
+
+        if not all(self.steps):
+            raise ValueError(f"flow {self.flow!r} has an empty step")
 
         if self.output_type is None or self.output_type == "":
             raise ValueError("output_type cannot be None or empty")
@@ -336,27 +242,44 @@ class AgentRearrange(SerializableMixin):
                 f"{sorted(_VALID_OUTPUT_TYPES)}; got {self.output_type!r}"
             )
 
-    def set_custom_flow(self, flow: str):
-        """
-        Sets a custom flow pattern for agent execution.
+    def _require_unique_agent_names(self) -> None:
+        """Reject two different members that share a name.
 
-        Allows dynamic modification of the execution flow after initialization.
-        The flow pattern defines how agents should be executed in sequence or
-        parallel using the standard syntax ('->' for sequential, ',' for concurrent).
-
-        The new flow is validated immediately so typos surface at the call site
-        rather than at the next ``run()``.
-
-        Args:
-            flow (str): The new flow pattern to use for agent execution.
-                Examples: ``"agent1 -> agent2, agent3 -> agent4"``,
-                ``"agent1, agent2"`` (pure fan-out).
+        Steps run by name, so a repeated name would run only the first
+        member for every step that names it. The same member listed
+        twice is allowed.
 
         Raises:
-            ValueError: If the new flow is empty or references unregistered agents.
+            ValueError: Two different members have the same name.
+        """
+        owners: Dict[str, Any] = {}
 
-        Example:
-            >>> rearrange_system.set_custom_flow("researcher -> writer, editor")
+        for member in self.agents:
+            # Each nested swarm gets a new wrapper, so compare what was passed
+            source = (
+                member.swarm
+                if isinstance(member, _SwarmMember)
+                else member
+            )
+
+            if (
+                owners.setdefault(member.agent_name, source)
+                is not source
+            ):
+                raise ValueError(
+                    f"Two different agents are named '{member.agent_name}'. "
+                    "AgentRearrange runs each step by name, so only the "
+                    "first of them would run. Give each one its own name."
+                )
+
+    def set_custom_flow(self, flow: str):
+        """Set a new flow, keeping the old one if it fails validation.
+
+        Args:
+            flow (str): The new flow pattern.
+
+        Raises:
+            ValueError: The new flow is invalid.
         """
         previous_flow = self.flow
         self.flow = flow
@@ -368,30 +291,16 @@ class AgentRearrange(SerializableMixin):
         self._log("info", f"Custom flow set: {flow}")
 
     def explain(self, return_str: bool = False) -> Optional[str]:
-        """Print or return the resolved execution plan for this flow.
-
-        Walks the flow string and lists every step in order, marking each
-        step as sequential or parallel. Does NOT invoke any agents or LLMs.
-        Useful for CI smoke tests, debugging, and pre-flight verification.
-
-        Validates the flow first; raises if invalid.
+        """Print or return the execution plan without running any agent.
 
         Args:
-            return_str: When True, returns the plan as a string. When False
-                (default), prints it and returns None.
+            return_str (bool): Return the plan instead of printing it.
 
         Returns:
-            The plan string if ``return_str=True``; otherwise ``None``.
+            Optional[str]: The plan when return_str is True, else None.
 
-        Example:
-            >>> rearrange.explain()
-            Flow: Ingestor -> Tech, Business, Legal -> Synthesizer
-
-            Step 1: Ingestor                          [sequential]
-            Step 2: Tech, Business, Legal             [parallel, 3 agents]
-            Step 3: Synthesizer                       [sequential]
-
-            3 steps, 5 agent invocations across 1 loop(s).
+        Raises:
+            ValueError: The flow is invalid.
         """
         self.validate_flow()
 
@@ -428,6 +337,9 @@ class AgentRearrange(SerializableMixin):
 
         Args:
             agent (Any): The agent or swarm to be added.
+
+        Raises:
+            ValueError: A swarm has no name.
         """
         agent = _as_member(agent)
         self._log(
@@ -443,19 +355,13 @@ class AgentRearrange(SerializableMixin):
             agent_name (str): The name of the agent to be removed.
 
         Raises:
-            ValueError: If no agent in the swarm has that name.
+            ValueError: No agent has that name.
         """
-        for index, agent in enumerate(self.agents):
-            if agent.agent_name == agent_name:
-                self._log(
-                    "info",
-                    f"Removing agent {agent_name} from the swarm.",
-                )
-                del self.agents[index]
-                return
-        raise ValueError(
-            f"No agent named {agent_name!r} in the swarm."
+        agent = find_agent_by_name(self.agents, agent_name)
+        self._log(
+            "info", f"Removing agent {agent_name} from the swarm."
         )
+        self.agents.remove(agent)
 
     def add_agents(self, agents: List[Any]):
         """
@@ -463,6 +369,9 @@ class AgentRearrange(SerializableMixin):
 
         Args:
             agents (List[Any]): The agents or swarms to be added.
+
+        Raises:
+            ValueError: A swarm has no name.
         """
         self.agents.extend(_as_member(a) for a in agents)
 
@@ -470,12 +379,10 @@ class AgentRearrange(SerializableMixin):
     def steps(self) -> List[List[str]]:
         """The flow as steps, each a list of agent names that run together.
 
-        ``"a -> b, c"`` parses to ``[["a"], ["b", "c"]]``. Cached against the
-        flow string, so reassigning ``flow`` (as ``set_custom_flow`` does)
-        re-parses on next access without an explicit invalidation call.
+        Cached until flow changes.
 
         Returns:
-            List[List[str]]: One inner list per ``->`` step.
+            List[List[str]]: One list of names per arrow-separated step.
         """
         if getattr(self, "_steps_for", None) != self.flow:
             self._steps = _split_steps((self.flow or "").split("->"))
@@ -483,21 +390,14 @@ class AgentRearrange(SerializableMixin):
         return self._steps
 
     def validate_flow(self):
-        """
-        Validates the flow pattern.
-
-        A valid flow is a non-empty string built from one or more steps
-        separated by ``->`` (sequential dependence). Each step is one or
-        more comma-separated agent names that execute concurrently.
-        Pure-concurrent flows (e.g. ``"a, b, c"``) and pure-sequential
-        flows (e.g. ``"a -> b -> c"``) are both valid.
-
-        Raises:
-            ValueError: If the flow is empty or references an agent name
-                that is not registered.
+        """Check that every step of the flow names registered agents.
 
         Returns:
-            bool: True if the flow pattern is valid.
+            bool: True when the flow is valid.
+
+        Raises:
+            ValueError: The flow is empty, has an empty step or names an
+                unregistered agent.
         """
         if not self.flow or not self.flow.strip():
             raise ValueError("flow cannot be empty")
@@ -526,21 +426,18 @@ class AgentRearrange(SerializableMixin):
         steps: List[List[str]],
         task_idx: int = None,
     ) -> str:
-        """
-        Determines the sequential awareness information for an agent in a sequential flow.
+        """Describe the steps just before and after an agent's step.
 
         Args:
-            agent_name (str): The name of the current agent.
-            steps (List[List[str]]): The parsed flow, one list of agent names
-                per step. Passed in rather than read from ``self.steps`` so a
-                ``custom_tasks`` run reflects the spliced flow it executes.
-            task_idx (int, optional): The exact position index of this agent invocation
-                in the flow. When provided, uses this directly instead of searching by name.
-                This is essential for repeated agents (e.g., "writer -> reviewer -> writer")
-                so each occurrence gets correct positional awareness.
+            agent_name (str): The agent to describe.
+            steps (List[List[str]]): The parsed flow, including any
+                custom_tasks splice.
+            task_idx (int, optional): The step's index. When given, it is used
+                instead of a search by name, so a repeated agent gets the
+                right position.
 
         Returns:
-            str: A string describing the agents ahead and behind in the sequence.
+            str: The awareness line, or an empty string.
         """
         if task_idx is not None:
             position = task_idx
@@ -627,9 +524,9 @@ class AgentRearrange(SerializableMixin):
     def _reset_conversation(self) -> None:
         """Start a fresh shared conversation, re-seeding team awareness."""
         self.conversation = Conversation(
-            time_enabled=self.time_enabled,
+            time_enabled=True,
             token_count=False,
-            message_id_on=self.message_id_on,
+            message_id_on=True,
             channel=self.channel,
         )
 
@@ -651,8 +548,8 @@ class AgentRearrange(SerializableMixin):
                 the shared conversation, so other agents never see it.
 
         Returns:
-            ``(prior_messages, task)`` - the conversation prefix as chat
-            messages, and the newest turn as this run's task.
+            A tuple of prior messages and task: the conversation prefix as
+            chat messages, and the newest turn as this run's task.
         """
         prior, task = split_last_turn(
             messages_for(agent_name, self.conversation)
@@ -675,28 +572,16 @@ class AgentRearrange(SerializableMixin):
         *args,
         **kwargs,
     ) -> Dict[str, str]:
-        """
-        Executes agents concurrently when comma is detected in the flow.
-
-        This method handles the parallel execution of multiple agents when they
-        are separated by commas in the flow pattern. All specified agents run
-        simultaneously and their results are collected and returned.
+        """Run one step's agents in parallel and record their answers.
 
         Args:
-            agent_names (List[str]): List of agent names to run concurrently.
-                These agents will execute in parallel.
-            img (str, optional): Image input for agents that support it.
-                Defaults to None.
-            *args: Additional positional arguments passed to agent execution.
-            **kwargs: Additional keyword arguments passed to agent execution.
+            agent_names (List[str]): The agents in this step.
+            img (str, optional): Image input for every agent.
+            *args: Ignored.
+            **kwargs: Passed to each agent's run.
 
         Returns:
-            Dict[str, str]: Dictionary mapping agent names to their execution results.
-                Keys are agent names, values are their respective outputs.
-
-        Note:
-            This method uses the run_agents_concurrently utility function
-            to handle the actual parallel execution and result collection.
+            Dict[str, str]: Each agent's answer, keyed by name.
         """
         self._log(
             "info", f"Running agents in parallel: {agent_names}"
@@ -760,31 +645,19 @@ class AgentRearrange(SerializableMixin):
         *args,
         **kwargs,
     ) -> str:
-        """
-        Executes a single agent sequentially.
-
-        This method handles the sequential execution of a single agent in the flow.
-        It provides sequential awareness information to the agent if team_awareness
-        is enabled, allowing the agent to understand its position in the workflow.
+        """Run one agent as its own step and record its answer.
 
         Args:
-            agent_name (str): Name of the agent to run sequentially.
-            tasks (List[str]): List of all tasks in the flow for awareness context.
-                Used to determine the agent's position and provide awareness info.
-            task_idx (int, optional): The position index of this agent in the flow.
-                Essential for repeated agents so each occurrence gets correct awareness.
-            img (str, optional): Image input for agents that support it.
-                Defaults to None.
-            *args: Additional positional arguments passed to agent execution.
-            **kwargs: Additional keyword arguments passed to agent execution.
+            agent_name (str): The agent to run.
+            steps (List[List[str]]): The parsed flow, used to tell the agent
+                which steps come before and after it.
+            task_idx (int, optional): This step's index in steps.
+            img (str, optional): Image input for the agent.
+            *args: Passed to the agent's run.
+            **kwargs: Passed to the agent's run.
 
         Returns:
-            str: The result from the agent's execution, converted to string format.
-
-        Note:
-            If team_awareness is enabled, this method will add sequential awareness
-            information to the conversation before executing the agent, informing
-            the agent about its position in the workflow sequence.
+            str: The agent's answer.
         """
         self._log("info", f"Running agent sequentially: {agent_name}")
 
@@ -796,8 +669,12 @@ class AgentRearrange(SerializableMixin):
             )
 
         # The system_prompt is baked into the LLM at build time, so assigning to it here never reaches the request.
-        awareness_info = self._get_sequential_awareness(
-            agent_name, steps, task_idx=task_idx
+        awareness_info = (
+            self._get_sequential_awareness(
+                agent_name, steps, task_idx=task_idx
+            )
+            if self.team_awareness
+            else None
         )
         if awareness_info:
             self._log(
@@ -834,40 +711,18 @@ class AgentRearrange(SerializableMixin):
         *args,
         **kwargs,
     ):
-        """
-        Runs the swarm to rearrange the tasks according to the defined flow.
-
-        This is the core execution method that orchestrates the entire workflow.
-        It processes the flow pattern, executes agents sequentially or concurrently
-        as specified, and returns the results in the requested format.
+        """Run the flow on a task, max_loops times.
 
         Args:
-            task (str, optional): The initial task to be processed by the swarm.
-                This is added to the conversation history. Defaults to None.
-            img (str, optional): Image input for agents that support it.
-                Defaults to None.
-            custom_tasks (Dict[str, str], optional): Custom tasks for specific agents.
-                Allows overriding the main task for specific agents in the flow.
-                Defaults to None.
-            *args: Additional positional arguments passed to agent execution.
-            **kwargs: Additional keyword arguments passed to agent execution.
+            task (str, optional): The task that starts the conversation.
+            img (str, optional): Image input for every agent.
+            custom_tasks (Dict[str, str], optional): Its first entry maps an
+                agent in the flow to a step inserted just before it.
+            *args: Unsupported; any value raises TypeError.
+            **kwargs: Passed to each step.
 
         Returns:
-            Union[str, List[str], Dict[str, str]]: The processed output in the format
-                specified by output_type:
-                - "all": String containing all agent responses concatenated
-                - "final": Only the final agent's response
-                - "list": List of all agent responses
-                - "dict": Dict mapping agent names to their responses
-
-        Raises:
-            ValueError: If flow validation fails or configuration is invalid.
-            Exception: For any other errors during execution.
-
-        Note:
-            This method handles both sequential and concurrent execution patterns
-            based on the flow syntax. It also supports custom task injection
-            and multiple execution loops as configured.
+            Any: The conversation, in the format output_type names.
         """
         # A reused instance would otherwise carry the previous task's transcript
         self._reset_conversation()
@@ -956,7 +811,7 @@ class AgentRearrange(SerializableMixin):
 
     @trace_run(
         "AgentRearrange.run",
-        input_params=("task", "tasks", "img", "imgs"),
+        input_params=("task", "img"),
     )
     def run(
         self,
@@ -965,27 +820,24 @@ class AgentRearrange(SerializableMixin):
         *args,
         **kwargs,
     ):
-        """
-        Execute the agent rearrangement task with comprehensive logging and error handling.
-
-        This is the main public method for executing tasks through the agent rearrange
-        system. It provides telemetry logging, error handling, and delegates to the
-        internal _run method for actual execution.
+        """Run the flow on a task, saving the conversation if autosave is on.
 
         Args:
-            task (str, optional): The task to execute through the agent workflow.
-                Defaults to None.
-            img (str, optional): Path to input image if required by any agents.
-                Defaults to None.
-            *args: Additional positional arguments passed to the internal _run() method.
-            **kwargs: Additional keyword arguments passed to the internal _run() method.
+            task (str, optional): The task for the first step.
+            img (str, optional): Image input for every agent.
+            *args: Unsupported.
+            **kwargs: Passed to each step.
 
         Returns:
-            The result from executing the task through the agent rearrange system.
-            The format depends on the configured output_type.
+            Any: The conversation, in the format output_type names.
 
+        Raises:
+            ValueError: The flow is invalid. Raised before any agent runs.
+            TypeError: An extra positional argument was passed.
         """
         try:
+            self.validate_flow()
+
             out = self._run(
                 task=task,
                 img=img,
@@ -1001,37 +853,38 @@ class AgentRearrange(SerializableMixin):
             self.workspace.save_conversation(self.conversation)
 
     def __call__(self, task: str, *args, **kwargs):
-        """
-        Make the class callable by executing the run() method.
+        """Run the flow on a task, the same as run.
 
-        Enables the AgentRearrange instance to be called directly as a function,
-        providing a convenient interface for task execution.
+        Args:
+            task (str): The task for the first step.
+            *args: Unsupported.
+            **kwargs: Passed to run.
+
+        Returns:
+            Any: The output of run.
+
+        Raises:
+            ValueError: The flow is invalid.
+            TypeError: An extra positional argument was passed.
         """
         return self.run(task=task, *args, **kwargs)
 
     def _clone_for_task(self) -> "AgentRearrange":
-        """Build an isolated clone of this orchestrator for one task.
+        """Copy this swarm for one task, with a fresh conversation.
 
-        Each clone gets:
-        - A fresh ``Conversation`` so per-task history does not bleed across
-          parallel workers and the original conversation is never mutated.
-        - A per-agent ``deepcopy`` where the agent supports it (so stateful
-          agents do not race), falling back to the original instance when
-          deepcopy fails (e.g. the agent holds a ``_thread.lock``, an HTTP
-          connection pool, or other non-picklable resources).
+        Each agent is deep-copied when it can be, and reused otherwise.
 
-        This replaces a previous ``copy.deepcopy(self)`` strategy that raised
-        ``TypeError: cannot pickle '_thread.lock' object`` whenever any agent
-        contained non-picklable internals.
+        Returns:
+            AgentRearrange: The copy.
         """
         clone = self.__class__.__new__(self.__class__)
         clone.__dict__.update(self.__dict__)
         clone.workspace = WorkspaceManager(clone, enabled=False)
 
         clone.conversation = Conversation(
-            time_enabled=self.time_enabled,
+            time_enabled=True,
             token_count=False,
-            message_id_on=self.message_id_on,
+            message_id_on=True,
             channel=self.channel,
         )
 
@@ -1053,30 +906,21 @@ class AgentRearrange(SerializableMixin):
         *args,
         **kwargs,
     ) -> List[str]:
-        """
-        Process multiple tasks in batches for efficient execution.
-
-        This method allows processing multiple tasks by dividing them into
-        smaller batches and processing each batch sequentially. This is useful
-        for managing memory usage and resource allocation when dealing with
-        large numbers of tasks.
+        """Run tasks with at most batch_size executing concurrently.
 
         Args:
-            tasks (List[str]): List of tasks to process through the agent workflow.
-            img (Optional[List[str]]): Optional list of images corresponding to tasks.
-                Must be the same length as tasks list. Defaults to None.
-            batch_size (int): Number of tasks to process simultaneously in each batch.
-                Defaults to 10.
-            *args: Additional positional arguments passed to individual task execution.
-            **kwargs: Additional keyword arguments passed to individual task execution.
+            tasks: Tasks to run through the workflow.
+            img: Optional per-task images, same length as tasks.
+            batch_size: Maximum number of concurrent tasks.
+            *args: Passed to each run positionally, after the task.
+            **kwargs: Extra keyword arguments forwarded to each run.
 
         Returns:
-            List[str]: List of results corresponding to input tasks in the same order.
+            Results in the same order as tasks.
 
-        Note:
-            This method processes tasks in batches to manage resource usage.
-            Each batch is processed sequentially, but individual tasks within
-            a batch may run concurrently depending on the flow configuration.
+        Raises:
+            ValueError: batch_size is not positive, or img and tasks differ
+                in length.
         """
         if batch_size <= 0:
             raise ValueError(
@@ -1086,37 +930,14 @@ class AgentRearrange(SerializableMixin):
             raise ValueError(
                 f"img length ({len(img)}) must match tasks length ({len(tasks)})"
             )
-        results = []
-        for i in range(0, len(tasks), batch_size):
-            batch_tasks = tasks[i : i + batch_size]
-            batch_imgs = (
-                img[i : i + batch_size]
-                if img
-                else [None] * len(batch_tasks)
-            )
 
-            # Each task gets an isolated clone; _clone_for_task survives agents a full deepcopy(self) would choke on.
-            max_workers = min(len(batch_tasks), os.cpu_count() or 4)
-            futures_ordered = []
-            with ContextThreadPoolExecutor(
-                max_workers=max_workers
-            ) as executor:
-                for task_item, img_path in zip(
-                    batch_tasks, batch_imgs
-                ):
-                    clone = self._clone_for_task()
-                    future = executor.submit(
-                        clone.run,
-                        task_item,
-                        img_path,
-                        *args,
-                        **kwargs,
-                    )
-                    futures_ordered.append(future)
-                batch_results = [f.result() for f in futures_ordered]
-            results.extend(batch_results)
-
-        return results
+        return self.concurrent_run(
+            tasks,
+            img,
+            min(batch_size, len(tasks)) or 1,
+            *args,
+            **kwargs,
+        )
 
     def concurrent_run(
         self,
@@ -1126,30 +947,22 @@ class AgentRearrange(SerializableMixin):
         *args,
         **kwargs,
     ) -> List[str]:
-        """
-        Process multiple tasks concurrently using ThreadPoolExecutor.
-
-        This method enables true parallel processing of multiple tasks by using
-        Python's ThreadPoolExecutor to run tasks simultaneously across multiple
-        threads. This is ideal for I/O-bound tasks or when you want maximum
-        parallelization.
+        """Run each task on its own copy of this swarm, in parallel.
 
         Args:
-            tasks (List[str]): List of tasks to process through the agent workflow.
-            img (Optional[List[str]]): Optional list of images corresponding to tasks.
-                Must be the same length as tasks list. Defaults to None.
-            max_workers (Optional[int]): Maximum number of worker threads to use.
-                If None, uses the default ThreadPoolExecutor behavior. Defaults to None.
-            *args: Additional positional arguments passed to individual task execution.
-            **kwargs: Additional keyword arguments passed to individual task execution.
+            tasks (List[str]): The tasks to run.
+            img (Optional[List[str]]): One image per task.
+            max_workers (Optional[int]): Thread limit. None allows one
+                thread per task.
+            *args: Passed to each run positionally, after the task.
+            **kwargs: Passed to each run.
 
         Returns:
-            List[str]: List of results corresponding to input tasks in the same order.
+            List[Any]: Each task's output, in the order of tasks.
 
-        Note:
-            This method uses ThreadPoolExecutor for true parallel execution.
-            The number of concurrent executions is limited by max_workers parameter.
-            Each task runs independently through the full agent workflow.
+        Raises:
+            ValueError: img and tasks differ in length, or max_workers is
+                negative.
         """
 
         def run_isolated(task, *run_args, **run_kwargs):
@@ -1173,37 +986,25 @@ class AgentRearrange(SerializableMixin):
         *args,
         **kwargs,
     ) -> Any:
-        """
-        Asynchronously executes a task through the agent workflow.
-
-        This method enables asynchronous execution of tasks by running the
-        synchronous run method in a separate thread using asyncio.to_thread.
-        This is ideal for integrating the agent workflow into async applications
-        or when you want non-blocking execution.
+        """Run the flow on a task in a worker thread.
 
         Args:
-            task (str): The task to be executed through the agent workflow.
-            img (Optional[str]): Optional image input for the task. Defaults to None.
-            *args: Additional positional arguments passed to the run method.
-            **kwargs: Additional keyword arguments passed to the run method.
+            task (str): The task for the first step.
+            img (Optional[str]): Image input for every agent.
+            *args: Unsupported.
+            **kwargs: Passed to run.
 
         Returns:
-            Any: The result of the task execution, format depends on output_type setting.
+            Any: The output of run.
 
         Raises:
-            Exception: If an error occurs during task execution.
-
-        Note:
-            This method uses asyncio.to_thread to run the synchronous run method
-            asynchronously, allowing integration with async/await patterns.
+            ValueError: The flow is invalid.
+            TypeError: An extra positional argument was passed.
         """
 
-        try:
-            return await asyncio.to_thread(
-                self.run, task=task, img=img, *args, **kwargs
-            )
-        except Exception as e:
-            self._catch_error(e)
+        return await asyncio.to_thread(
+            self.run, task=task, img=img, *args, **kwargs
+        )
 
     async def _run_sequential_workflow_stream(
         self,
@@ -1216,8 +1017,8 @@ class AgentRearrange(SerializableMixin):
     ):
         """Stream a single sequential agent.
 
-        Yields ``(agent_name, token)`` tuples by default, or structured event
-        dicts when ``with_events=True``.
+        Yields agent name and token pairs by default, or structured event
+        dicts when with_events is True.
         """
         agent = find_agent_by_name(self.agents, agent_name)
 
@@ -1271,13 +1072,7 @@ class AgentRearrange(SerializableMixin):
         with_events: bool = False,
         **kwargs,
     ):
-        """Run agents in parallel, interleaving their tokens.
-
-        ``await asyncio.sleep(0)`` after each yielded token forces a scheduler
-        hop so concurrent producers get fair time on the event loop — this is
-        what gives you fine-grained ``A,B,A,B`` interleaving rather than
-        ``AAAA…BBBB…``.
-        """
+        """Stream one step's agents in parallel, interleaving tokens."""
         q: asyncio.Queue = asyncio.Queue()
         DONE = object()
         ERROR = object()
@@ -1359,24 +1154,26 @@ class AgentRearrange(SerializableMixin):
         with_events: bool = False,
         **kwargs,
     ):
-        """Stream tokens from each agent in flow order.
+        """Stream each agent's tokens in flow order, for one loop.
 
-        - Sequential segments (``A -> B``) stream tokens one agent at a time.
-        - Parallel segments (``A, B``) interleave tokens from concurrent
-          agents fairly via ``asyncio.sleep(0)`` between yields.
+        Agents in the same step stream at once, their tokens interleaved.
 
         Args:
-            task: Initial task fed into the first agent in the flow.
-            img: Optional image input forwarded to every agent.
-            with_events: When False (default), yield ``(agent_name, token)``
-                tuples. When True, yield structured event dicts:
-                ``{"type": "agent_start", "agent": ...}``,
-                ``{"type": "token", "agent": ..., "token": ...}``,
-                ``{"type": "agent_end", "agent": ..., "output": ...}``.
+            task (str, optional): The task for the first step.
+            img (str, optional): Image input for every agent.
+            with_events (bool): Yield event dicts for agent start, each token
+                and agent end instead of (agent name, token) pairs.
+            **kwargs: Passed to each agent's arun_stream.
 
-        Not yet supported in streaming mode: ``max_loops > 1``,
-        ``custom_tasks``. Use ``run()`` for those.
+        Yields:
+            The (agent name, token) pairs, or the event dicts.
+
+        Raises:
+            ValueError: The flow is invalid. Raised before any agent
+                streams.
         """
+        self.validate_flow()
+
         # A reused instance would otherwise carry the previous task's transcript
         self._reset_conversation()
 
@@ -1410,11 +1207,21 @@ class AgentRearrange(SerializableMixin):
         with_events: bool = False,
         **kwargs,
     ):
-        """Sync generator version of arun_stream.
+        """Stream like arun_stream, from synchronous code.
 
-        Bridges the async generator to a sync iterator using a thread + queue.
-        Use ``arun_stream`` directly when you already have a running event
-        loop (e.g. inside a FastAPI handler).
+        Use arun_stream instead inside a running event loop.
+
+        Args:
+            task (str, optional): The task for the first step.
+            img (str, optional): Image input for every agent.
+            with_events (bool): Yield event dicts instead of pairs.
+            **kwargs: Passed to arun_stream.
+
+        Yields:
+            The same items as arun_stream.
+
+        Raises:
+            ValueError: The flow is invalid.
         """
         import queue as _queue
         import threading
@@ -1422,9 +1229,11 @@ class AgentRearrange(SerializableMixin):
         q: _queue.Queue = _queue.Queue()
         DONE = object()
         exc_holder: List[Optional[Exception]] = [None]
+        consumer: List[asyncio.Task] = []
 
         def runner():
             async def consume():
+                consumer.append(asyncio.current_task())
                 async for evt in self.arun_stream(
                     task=task,
                     img=img,
@@ -1435,6 +1244,8 @@ class AgentRearrange(SerializableMixin):
 
             try:
                 asyncio.run(consume())
+            except asyncio.CancelledError:
+                pass
             except Exception as e:  # noqa: BLE001
                 exc_holder[0] = e
             finally:
@@ -1442,11 +1253,19 @@ class AgentRearrange(SerializableMixin):
 
         t = threading.Thread(target=runner, daemon=True)
         t.start()
-        while True:
-            item = q.get()
-            if item is DONE:
-                break
-            yield item
+        finished = False
+        try:
+            while True:
+                item = q.get()
+                if item is DONE:
+                    finished = True
+                    break
+                yield item
+        finally:
+            if not finished:
+                run = consumer[0]
+                with contextlib.suppress(RuntimeError):
+                    run.get_loop().call_soon_threadsafe(run.cancel)
         t.join()
         if exc_holder[0] is not None:
             raise exc_holder[0]
@@ -1461,32 +1280,3 @@ class AgentRearrange(SerializableMixin):
             reasoning_tokens and total_tokens, totalled across every run.
         """
         return total_usage(self)
-
-
-def rearrange(
-    name: str = None,
-    description: str = None,
-    agents: List[Agent] = None,
-    flow: str = None,
-    task: str = None,
-    img: str = None,
-    *args,
-    **kwargs,
-):
-    """
-    Convenience function to create and execute an AgentRearrange system in one call.
-
-    This function provides a simplified interface for creating an AgentRearrange
-    instance and immediately executing a task with it. It's useful for quick
-    prototyping or when you don't need to reuse the rearrange system.
-
-    """
-    agent_system = AgentRearrange(
-        name=name,
-        description=description,
-        agents=agents,
-        flow=flow,
-        *args,
-        **kwargs,
-    )
-    return agent_system.run(task=task, img=img)

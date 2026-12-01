@@ -1,16 +1,15 @@
-from typing import Union
+from typing import Callable, List, Union
+
+from swarms.prompts.agent_conversation_aggregator import (
+    AGGREGATOR_SYSTEM_PROMPT,
+)
 from swarms.structs.agent import Agent
-from typing import List, Callable
 from swarms.structs.context_utils import agent_answer, messages_for
 from swarms.structs.conversation import Conversation
 from swarms.structs.multi_agent_exec import run_agents_concurrently
 from swarms.utils.history_output_formatter import (
-    history_output_formatter,
     HistoryOutputType,
-)
-
-from swarms.prompts.agent_conversation_aggregator import (
-    AGGREGATOR_SYSTEM_PROMPT,
+    history_output_formatter,
 )
 
 
@@ -133,40 +132,37 @@ def run_agent(
 def find_agent_by_name(
     agents: List[Union[Agent, Callable]], agent_name: str
 ) -> Agent:
-    """
-    Find an agent by its name in a list of agents.
+    """Find an agent by its name in a list of agents.
 
     Args:
-        agents (List[Union[Agent, Callable]]): List of agents to search through
-        agent_name (str): Name of the agent to find
+        agents: List of agents to search through.
+        agent_name: Name of the agent to find.
 
     Returns:
-        Agent: The found agent
+        The found agent.
 
     Raises:
-        ValueError: If agents list is empty or agent not found
-        TypeError: If agent_name is not a string
+        ValueError: If agents list is empty, agent_name is blank,
+            or not found.
+        TypeError: If agent_name is not a string.
     """
     if not agents:
         raise ValueError("Agents list cannot be empty")
 
-    if not isinstance(agent_name, str) or not agent_name.strip():
-        raise (
-            TypeError("Agent name must be a string")
-            if not isinstance(agent_name, str)
-            else ValueError(
-                "Agent name cannot be empty or whitespace"
-            )
-        )
+    if not isinstance(agent_name, str):
+        raise TypeError("Agent name must be a string")
 
-    try:
-        return next(
-            agent
-            for agent in agents
-            if agent.agent_name == agent_name
-        )
-    except StopIteration:
-        raise ValueError(f"Agent with name '{agent_name}' not found")
+    if not agent_name or agent_name.isspace():
+        raise ValueError("Agent name cannot be empty or whitespace")
+
+    for agent in agents:
+        if (
+            getattr(agent, "agent_name", None)
+            or getattr(agent, "name", None)
+        ) == agent_name:
+            return agent
+
+    raise ValueError(f"Agent with name '{agent_name}' not found")
 
 
 def find_agent_by_id(

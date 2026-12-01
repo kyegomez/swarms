@@ -60,8 +60,8 @@ model_recommendations = {
         ],
         "provider": "anthropic",
     },
-    "gemini-2.5-pro": {
-        "description": "Google's Gemini Pro model with a 1M-token context window and strong multimodal skills",
+    "gemini-3.8-flash": {
+        "description": "Google's most capable Flash model, with a 1M-token context window and text, image, video, audio and PDF input, at Flash speed and cost",
         "best_for": [
             "Multimodal tasks",
             "Code generation",
@@ -212,7 +212,6 @@ class ModelRouter:
         max_tokens: int = 4000,
         temperature: Optional[float] = None,
         max_workers: int = 10,
-        api_key: str = None,
         max_loops: int = 1,
         model_name: str = "gpt-5.4",
         *args,

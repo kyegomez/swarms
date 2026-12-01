@@ -582,6 +582,10 @@ class TestQuestionAgentPerVariant:
 
         tool = seen["tools_list_dictionary"][0]["function"]
         assert tool["name"] == function_name
+        assert seen["tool_choice"] == {
+            "type": "function",
+            "function": {"name": function_name},
+        }
         for role in roles:
             assert (
                 f"{role}_question" in tool["parameters"]["properties"]
@@ -684,12 +688,15 @@ class TestUsage:
         from types import SimpleNamespace
 
         usage = self.QUESTION_USAGE
+        requests = []
 
         class FakeLiteLLM:
             def __init__(self, **kwargs):
                 self.usage_hook = kwargs.get("usage_hook")
+                self.prompt = kwargs.get("system_prompt", "")
 
             def run(self, task, *args, **kwargs):
+                requests.append(self.prompt + task)
                 if self.usage_hook is not None:
                     self.usage_hook(dict(usage))
                 arguments = {"thinking": "t"}
@@ -713,6 +720,7 @@ class TestUsage:
         monkeypatch.setattr(
             "swarms.structs.heavy_swarm.LiteLLM", FakeLiteLLM
         )
+        return requests
 
     @staticmethod
     def _stub_agents(swarm, input_tokens=100, output_tokens=10):
@@ -781,6 +789,24 @@ class TestUsage:
         assert swarm.usage["input_tokens"] == 2 * (30 + 100 * 5)
         assert swarm.usage["output_tokens"] == 2 * (7 + 10 * 5)
 
+    def test_each_request_sends_the_task_and_last_synthesis_once(
+        self, monkeypatch
+    ):
+        requests = self._fake_question_llm(monkeypatch)
+        swarm = self._swarm(max_loops=2)
+        self._stub_agents(swarm)
+        swarm.agents["synthesis"].run = lambda task, messages: (
+            requests.append(task + str(messages)) or "SYNTHESIS"
+        )
+
+        swarm.run("volcanoes")
+
+        question_1, _, question_2, synthesis_2 = requests
+        assert question_1.count("volcanoes") == 1
+        assert question_2.count("volcanoes") == 1
+        assert question_2.count("SYNTHESIS") == 1
+        assert synthesis_2.count("SYNTHESIS") == 1
+
     def test_usage_grows_across_runs(self, monkeypatch):
         self._fake_question_llm(monkeypatch)
         swarm = self._swarm()
@@ -834,6 +860,43 @@ class TestUsage:
         swarm.run("task")
 
         assert swarm.usage["input_tokens"] == 30 + 100 * 5
+
+
+@pytest.mark.parametrize("variant", ["default", "medium", "heavy"])
+def test_workers_get_only_loop_tools_and_their_own(variant):
+    """Workers get the loop-control tools and worker_tools, nothing else."""
+
+    def lookup(query: str) -> str:
+        """Look something up.
+
+        Args:
+            query: What to look up.
+
+        Returns:
+            The answer.
+        """
+        return query
+
+    swarm = HeavySwarm(
+        worker_model_name=MODEL,
+        question_agent_model_name=MODEL,
+        variant=variant,
+        worker_tools=[lookup],
+    )
+    allowed = {
+        "create_plan",
+        "subtask_done",
+        "complete_task",
+        "respond_to_user",
+        "lookup",
+    }
+
+    workers = [
+        a for a in swarm.agents.values() if a.max_loops == "auto"
+    ]
+    assert workers
+    for worker in workers:
+        assert set(worker.list_tools()) == allowed, worker.agent_name
 
 
 def test_the_synthesis_row_is_the_answer(monkeypatch):

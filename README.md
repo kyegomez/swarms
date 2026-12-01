@@ -169,7 +169,7 @@ Use `max_loops="auto"` for open-ended research, iterative refinement, or any tas
 
 ## MCP Integration
 
-The [Model Context Protocol (MCP)](https://modelcontextprotocol.io) lets agents easily access external tools and data by pointing to an MCP server URL, which automatically provides tools to the agent as needed. Agents become MCP-enabled by setting `mcp_url` or `mcp_urls`, and can use tools from one or many servers with no manual configuration. Free and public MCP servers like [DeepWiki](https://mcp.deepwiki.com/mcp) work out of the box, offering immediate access to useful agent tools.
+Set `mcp_url` or `mcp_urls` and an agent picks up tools from one or more [MCP](https://modelcontextprotocol.io) servers. Public servers such as [DeepWiki](https://mcp.deepwiki.com/mcp) work out of the box.
 
 ```python
 from swarms import Agent
@@ -223,17 +223,6 @@ client = Agent(
 )
 client.run("Use the researcher tool to summarise the state of solid-state batteries.")
 ```
-
-Auth can be static API keys, your own `auth` callable that reads the request headers, or an `mcp` `TokenVerifier` with required scopes. A server with no auth configured refuses to start unless you pass `allow_anonymous=True`. Transports: streamable HTTP (default), SSE, or stdio for desktop MCP hosts.
-
-| Example | What it shows |
-|---|---|
-| [single_agent_api_key.py](examples/mcp/mcp_deployer/single_agent_api_key.py) | One agent behind a static key |
-| [multiple_agents_one_server.py](examples/mcp/mcp_deployer/multiple_agents_one_server.py) | Two agents, a `SequentialWorkflow` and two functions as separate tools |
-| [custom_auth_per_tenant.py](examples/mcp/mcp_deployer/custom_auth_per_tenant.py) | Your own async auth callable reading an `x-tenant` header |
-| [token_verifier_with_scopes.py](examples/mcp/mcp_deployer/token_verifier_with_scopes.py) | `TokenVerifier` with required scopes |
-| [background_server_and_client_agent.py](examples/mcp/mcp_deployer/background_server_and_client_agent.py) | Serve, call from a second agent, and stop, all in one process |
-| [All MCPDeployer examples](examples/mcp/mcp_deployer/) | Every target kind, auth mode and transport |
 
 ### Your First Swarm: Multi-Agent Collaboration
 
@@ -768,7 +757,7 @@ Thank you for contributing to swarms. Your work is extremely appreciated and rec
 
 ## Join Swarms
 
-Our mission is to advance humanity by building the infrastructure that powers the agent economy. We’re actively recruiting talented individuals across multiple roles to accelerate this vision. Join our team to help build, maintain, and scale the Swarms Python package, Swarms Marketplace, and our growing suite of products.
+Our mission is to build and scale collective superintelligence (CSI). We believe that multi-agent collaboration at scale will be vastly more intelligent than AGI and ASI. We’re actively recruiting talented individuals across multiple roles to accelerate this vision. Join our team to help build, maintain, and scale the Swarms Python package, Swarms Marketplace, and our growing suite of products.
 
 - **Check Open roles:** [swarms.ai/hiring](https://swarms.ai/hiring)
 

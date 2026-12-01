@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any, Dict, List, Union
 
 from swarms.structs.agent import Agent
@@ -73,16 +74,18 @@ async def broadcast(
     Raises:
         ValueError: If sender, agents, or task is empty.
     """
-    return _broadcast(sender, agents, task, output_type)
+    return await asyncio.to_thread(
+        _broadcast, sender, agents, task, output_type
+    )
 
 
 class Broadcast:
     """
     Facilitates broadcasting from one agent to many agents.
 
-    A reusable wrapper around :func:`broadcast` that holds the sender, the
+    A reusable wrapper around broadcast that holds the sender, the
     receivers and the output format, so the same group can be run on many
-    tasks. ``run`` is synchronous.
+    tasks. The run method is synchronous.
     """
 
     def __init__(

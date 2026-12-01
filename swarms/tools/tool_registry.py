@@ -60,8 +60,8 @@ class ToolStorage:
             tools=[],
         )
 
-        # Pool
-        self.pool = ThreadPoolExecutor(max_workers=os.cpu_count())
+        for tool in tools or []:
+            self.add_tool(tool)
 
     def add_tool(self, func: Callable) -> None:
         """

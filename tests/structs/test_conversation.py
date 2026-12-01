@@ -392,24 +392,6 @@ def test_return_messages_as_dictionary():
         return False
 
 
-def test_add_tool_output_to_agent():
-    logger.info("Running test_add_tool_output_to_agent")
-    conv = Conversation()
-    tool_output = {"name": "test_tool", "output": "test result"}
-    try:
-        conv.add_tool_output_to_agent("tool", tool_output)
-        assert len(conv.conversation_history) == 1
-        assert conv.conversation_history[0]["role"] == "tool"
-        assert conv.conversation_history[0]["content"] == tool_output
-        logger.success("test_add_tool_output_to_agent passed")
-        return True
-    except AssertionError as e:
-        logger.error(
-            f"test_add_tool_output_to_agent failed: {str(e)}"
-        )
-        return False
-
-
 def test_get_final_message():
     logger.info("Running test_get_final_message")
     conv = Conversation()
@@ -615,6 +597,14 @@ def test_load_filepath_restores_the_saved_history(tmp_path):
         message["content"]
         for message in restored.conversation_history
     ] == ["remember Helios"]
+
+
+@pytest.mark.parametrize(
+    "method", ["load_from_json", "load_from_yaml"]
+)
+def test_loading_a_missing_file_raises(tmp_path, method):
+    with pytest.raises(FileNotFoundError):
+        getattr(Conversation(), method)(str(tmp_path / "missing"))
 
 
 # ── memory_md_path initialization ──
@@ -1083,7 +1073,6 @@ def run_all_tests():
         test_get_last_message_as_string,
         test_return_messages_as_list,
         test_return_messages_as_dictionary,
-        test_add_tool_output_to_agent,
         test_get_final_message,
         test_get_final_message_content,
         test_return_all_except_first,
@@ -1678,8 +1667,13 @@ def test_export_conversation_writes_the_named_json_file(tmp_path):
     conv.export_conversation(str(target))
 
     fresh = Conversation(conversations_dir=str(tmp_path))
-    fresh.import_conversation(str(target))
+    fresh.import_conversation(target)
     assert fresh.conversation_history == conv.conversation_history
+
+    text_export = tmp_path / "backup.txt"
+    conv.export_conversation(str(text_export))
+    with pytest.raises(ValueError, match="text export"):
+        fresh.import_conversation(str(text_export))
 
 
 class TestCommsChannelMirror:
@@ -1736,3 +1730,22 @@ if __name__ == "__main__":
     logger.success(
         "Test execution completed. Results saved to test_results.md"
     )
+
+
+def test_truncate_memory_with_tokenizer_keeps_newest(monkeypatch):
+    monkeypatch.setattr(
+        conversation_module,
+        "count_tokens",
+        lambda text, model=None: len(text.split()),
+    )
+    conv = Conversation(context_length=7, autosave=False)
+    for i in range(1, 6):
+        conv.add("user", f"message number {i}")
+
+    conv.truncate_memory_with_tokenizer()
+
+    assert [m["content"] for m in conv.conversation_history] == [
+        " 3",
+        "message number 4",
+        "message number 5",
+    ]

@@ -1,6 +1,3 @@
-import threading
-import time
-
 import pytest
 
 from swarms.structs.agent import Agent
@@ -78,14 +75,6 @@ class TestValidation:
                 agents=[FakeAgent("A")], social_algorithm="nope"
             )
 
-    def test_non_positive_max_execution_time_is_rejected(self):
-        with pytest.raises(ValueError, match="must be positive"):
-            SocialAlgorithms(
-                agents=[FakeAgent("A")],
-                social_algorithm=len,
-                max_execution_time=0,
-            )
-
     def test_run_without_an_algorithm_is_rejected(self):
         swarm = SocialAlgorithms(agents=[FakeAgent("A")])
 
@@ -100,7 +89,14 @@ class TestValidation:
             parallel_execution=True,
         )
 
-        assert swarm.run("t").total_steps == 2
+        swarm.run("t")
+
+        assert _roles(swarm) == [
+            "User",
+            "Researcher",
+            "Analyst",
+            "Demo",
+        ]
 
 
 class TestAgentRoster:
@@ -214,6 +210,38 @@ class TestConversationRecording:
 
         assert _roles(swarm).count("Researcher") == 3
 
+    def test_a_repeat_call_records_the_answer_not_the_transcript(
+        self, monkeypatch, tmp_path
+    ):
+        from swarms.utils.litellm_wrapper import LiteLLM
+
+        monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path))
+        replies = iter(["R1", "A1", "R2", "A2"])
+        monkeypatch.setattr(
+            LiteLLM, "run", lambda self, *a, **k: next(replies)
+        )
+
+        def two_rounds(agents, task, **kwargs):
+            for _ in range(2):
+                for agent in agents:
+                    task = agent.run(task)
+            return task
+
+        swarm = SocialAlgorithms(
+            agents=[
+                Agent(agent_name=name, print_on=False, max_loops=1)
+                for name in ("Researcher", "Analyst")
+            ],
+            social_algorithm=two_rounds,
+        )
+
+        swarm.run("TOPIC")
+
+        assert [
+            message["content"]
+            for message in swarm.get_communication_history()[1:5]
+        ] == ["R1", "A1", "R2", "A2"]
+
     def test_conversation_accumulates_across_runs(self):
         swarm = _swarm(_pipeline)
 
@@ -326,68 +354,31 @@ class TestAgentRestoration:
 
 
 class TestOutputFormatting:
-    def test_dict_output_wraps_a_non_dict_result(self):
-        assert _swarm(lambda a, t, **k: "plain").run(
-            "t"
-        ).final_outputs == {"result": "plain"}
-
-    def test_dict_output_passes_a_dict_through(self):
-        payload = {"a": 1}
-
-        assert (
-            _swarm(lambda a, t, **k: payload).run("t").final_outputs
-            is payload
+    @pytest.mark.parametrize(
+        "output_type,expected_type",
+        [
+            ("dict", list),
+            ("list", list),
+            ("str", str),
+            ("final", str),
+        ],
+    )
+    def test_run_returns_history_output_formatter_output(
+        self, output_type, expected_type
+    ):
+        swarm = _swarm(
+            lambda a, t, **k: "plain", output_type=output_type
         )
-
-    def test_list_output_wraps_a_non_list_result(self):
-        swarm = _swarm(lambda a, t, **k: "plain", output_type="list")
-
-        assert swarm.run("t").final_outputs == ["plain"]
-
-    def test_str_output_stringifies(self):
-        swarm = _swarm(lambda a, t, **k: 42, output_type="str")
-
-        assert swarm.run("t").final_outputs == "42"
-
-    def test_a_none_result_is_handled(self):
-        assert _swarm(lambda a, t, **k: None).run(
-            "t"
-        ).final_outputs == {"result": None}
-
-
-class TestResultAccounting:
-    def test_total_steps_counts_only_agent_messages(self):
-        result = _swarm(_pipeline).run("t")
-
-        assert result.total_steps == 2
-        assert result.successful_steps == 2
-
-    def test_step_counts_are_per_run_not_cumulative(self):
-        swarm = _swarm(_pipeline)
-        swarm.run("first")
-
-        assert swarm.run("second").total_steps == 2
-
-    def test_failed_steps_is_zero_on_success(self):
-        assert _swarm(_pipeline).run("t").failed_steps == 0
-
-    def test_execution_time_is_recorded(self):
-        assert _swarm(_pipeline).run("t").execution_time >= 0
-
-    def test_algorithm_id_is_carried_into_the_result(self):
-        swarm = _swarm(_pipeline)
-
-        assert swarm.run("t").algorithm_id == swarm.algorithm_id
-
-    def test_communication_history_matches_the_conversation(self):
-        swarm = _swarm(_pipeline)
 
         result = swarm.run("t")
 
-        assert (
-            result.communication_history
-            == swarm.conversation.conversation_history
-        )
+        assert isinstance(result, expected_type)
+        if output_type == "final":
+            assert result == "plain"
+        elif output_type == "str":
+            assert "plain" in result
+        else:
+            assert result[-1]["content"] == "plain"
 
 
 class TestErrorHandling:
@@ -456,62 +447,6 @@ class TestAlgorithmArgs:
         _swarm(algorithm).run("the actual task")
 
         assert seen["task"] == "the actual task"
-
-
-class TestTimeout:
-    """The timeout is SIGALRM-based, so it only works on the main thread."""
-
-    def test_a_generous_timeout_does_not_interfere(self):
-        swarm = _swarm(_pipeline, max_execution_time=30)
-
-        assert swarm.run("t").total_steps == 2
-
-    def test_disabling_the_timeout_still_runs(self):
-        swarm = _swarm(_pipeline)
-        swarm.max_execution_time = 0
-
-        assert swarm.run("t").total_steps == 2
-
-    @pytest.mark.xfail(
-        reason="signal.alarm truncates to int, so alarm(0) cancels the timeout",
-        strict=False,
-    )
-    def test_a_sub_second_budget_still_times_out(self):
-        def slow(agents, task, **kwargs):
-            time.sleep(2)
-            return "never"
-
-        swarm = _swarm(slow, max_execution_time=0.2)
-
-        with pytest.raises(TimeoutError):
-            swarm.run("t")
-
-    @pytest.mark.xfail(
-        reason="signal.signal cannot be called off the main thread",
-        strict=False,
-    )
-    def test_run_works_on_a_worker_thread(self):
-        swarm = _swarm(_pipeline)
-        outcome = {}
-
-        def worker():
-            try:
-                outcome["steps"] = swarm.run("t").total_steps
-            except BaseException as exc:
-                outcome["error"] = exc
-
-        thread = threading.Thread(target=worker)
-        thread.start()
-        thread.join()
-
-        assert outcome.get("steps") == 2
-
-    @pytest.mark.xfail(
-        reason="run_async runs on a worker thread, where SIGALRM is unavailable",
-        strict=False,
-    )
-    def test_run_async_works_on_the_default_configuration(self):
-        assert _swarm(_pipeline).run_async("t").total_steps == 2
 
 
 class TestAlgorithmInfo:

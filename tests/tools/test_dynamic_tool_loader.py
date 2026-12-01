@@ -267,7 +267,7 @@ def script(agent, monkeypatch, responses):
 
 def build(**kwargs):
     kwargs.setdefault("agent_name", "DynIntegration")
-    kwargs.setdefault("model_name", "gpt-4o-mini")
+    kwargs.setdefault("model_name", "gpt-5.4-mini")
     kwargs.setdefault("persistent_memory", False)
     kwargs.setdefault("context_compression", False)
     kwargs.setdefault("print_on", False)
@@ -364,6 +364,36 @@ class TestAgentIntegration:
         assert (
             "get_weather" in seen[1]
         ), "the loaded tool was not sent on the following turn"
+
+    @pytest.mark.parametrize(
+        "arguments, expected",
+        [
+            ('{"query": "weath', "ERROR: tool_search failed"),
+            ('{"q": "weather"}', "ERROR: tool_search failed"),
+            ('{"query": "weather", "max_results": "3"}', "Loaded 1"),
+            ('{"query": "weather", "max_results": 3.0}', "Loaded 1"),
+            ('{"query": 5}', "ERROR: tool_search failed"),
+        ],
+    )
+    def test_fixed_loop_answers_a_bad_tool_search_call(
+        self, monkeypatch, arguments, expected
+    ):
+        agent = build(
+            max_loops=2, tools=[get_weather], dynamic_tools=True
+        )
+        call = tool_call(SEARCH_TOOL_NAME)
+        call["function"]["arguments"] = arguments
+        script(agent, monkeypatch, [[call], "done"])
+
+        agent.run("weather?")
+
+        results = [
+            message["content"]
+            for message in agent.short_memory.to_messages()
+            if message["role"] == "tool"
+        ]
+        assert len(results) == 1
+        assert expected in results[0]
 
 
 class TestAutonomousLoopIntegration:
@@ -836,6 +866,46 @@ class TestNoDuplicateSchemas:
             set(listed)
         ), f"duplicate tool names in the request: {listed}"
         assert listed.count(SEARCH_TOOL_NAME) == 1
+
+    def test_second_run_does_not_list_loaded_tools_twice(
+        self, monkeypatch
+    ):
+        agent = build(max_loops="auto", dynamic_tools=True)
+        for _ in range(2):
+            seen = script(
+                agent,
+                monkeypatch,
+                [
+                    [
+                        tool_call(
+                            "create_plan",
+                            task_description="t",
+                            steps=[
+                                {"step_id": "s1", "description": "d"}
+                            ],
+                        )
+                    ],
+                    [
+                        tool_call(
+                            SEARCH_TOOL_NAME,
+                            query="select:read_file",
+                        )
+                    ],
+                    [
+                        tool_call(
+                            "complete_task",
+                            task_id="m",
+                            summary="d",
+                            success=True,
+                        )
+                    ],
+                ],
+            )
+            agent.run("demo")
+
+        assert "read_file" in seen[-1]
+        for listed in seen:
+            assert len(listed) == len(set(listed)), listed
 
 
 class TestNameCollision:

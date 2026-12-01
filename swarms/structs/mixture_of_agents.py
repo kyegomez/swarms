@@ -14,10 +14,7 @@ from swarms.structs.comms_channel import (
     claim_agents,
 )
 from swarms.structs.conversation import Conversation
-from swarms.structs.execution_utils import (
-    batched_run,
-    run_concurrently,
-)
+from swarms.structs.execution_utils import batched_run
 from swarms.structs.ma_utils import list_all_agents
 from swarms.structs.multi_agent_exec import run_agents_concurrently
 from swarms.telemetry.otel import (
@@ -257,7 +254,6 @@ class MixtureOfAgents:
         """
 
         self._reset_conversation()
-        reset_agents(self.agents)
 
         self.conversation.add(role="User", content=task)
 
@@ -266,6 +262,8 @@ class MixtureOfAgents:
         prev_layer_output: Optional[str] = None
 
         for i in range(self.layers):
+            reset_agents(self.agents)
+
             if prev_layer_output is not None:
                 worker_input = (
                     f"Original task: {task}\n\n"
@@ -312,7 +310,7 @@ class MixtureOfAgents:
 
     @trace_run(
         "MixtureOfAgents.run",
-        input_params=("task", "tasks", "img", "imgs"),
+        input_params=("task", "img"),
     )
     def run(
         self,
@@ -375,12 +373,13 @@ class MixtureOfAgents:
             return agent.agent_name, agent_answer(agent, output)
 
         self._reset_conversation()
-        reset_agents(self.agents)
 
         self.conversation.add(role="User", content=task)
 
         worker_input = task
         for i in range(self.layers):
+            reset_agents(self.agents)
+
             step_output = dict(
                 await asyncio.gather(
                     *(_answer(a, worker_input) for a in self.agents)
@@ -433,19 +432,22 @@ class MixtureOfAgents:
         Returns:
             A list of formatted responses, one per task.
         """
-        return batched_run(self.run, tasks)
+        return self.batch_run(tasks)
 
-    def run_concurrently(self, tasks: List[str]) -> List[str]:
-        """Run multiple tasks concurrently through this mixture.
+    def batch_run(
+        self, tasks: List[str], *args: Any, **kwargs: Any
+    ) -> List[Any]:
+        """Run tasks one after another through this mixture.
 
         Args:
-            tasks: Tasks to submit to the mixture in parallel.
+            tasks: Tasks to execute in order.
+            *args: Extra positional arguments passed to run.
+            **kwargs: Extra keyword arguments passed to run.
 
         Returns:
-            A list of formatted responses, one per task, in the order the
-            tasks were given.
+            A list of formatted responses, one per task, in task order.
         """
-        return run_concurrently(self.run, tasks)
+        return batched_run(self.run, tasks, *args, **kwargs)
 
     @property
     def usage(self) -> dict:
