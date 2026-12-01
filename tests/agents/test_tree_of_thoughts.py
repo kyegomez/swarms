@@ -387,7 +387,11 @@ def test_no_answer_at_all_raises(monkeypatch):
 def test_a_run_that_raises_still_counts_its_usage(monkeypatch):
     def refuse(self, task=None, *a, **k):
         self._add_usage(
-            {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15}
+            {
+                "input_tokens": 10,
+                "output_tokens": 5,
+                "total_tokens": 15,
+            }
         )
         return "I refuse to call functions."
 
