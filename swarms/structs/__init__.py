@@ -37,6 +37,7 @@ from swarms.structs.decision_model import (
     get_decision_model_prices,
     get_decision_models,
 )
+from swarms.structs.e2r_swarm import E2RSwarm
 from swarms.structs.file_channel import FileChannel
 from swarms.structs.graph_workflow import (
     Edge,
@@ -173,6 +174,7 @@ __all__ = [
     "SelfMoASeq",
     "SelfOrganizingSwarm",
     "DebateWithJudge",
+    "E2RSwarm",
     "DecisionModel",
     "get_decision_model_prices",
     "get_decision_models",
