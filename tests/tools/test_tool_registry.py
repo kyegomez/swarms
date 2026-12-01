@@ -20,7 +20,8 @@ def test_init_registers_tools():
 
 
 def test_decorated_tool_keeps_its_schema():
-    decorated = tool_registry(ToolStorage(name="t", description="d"))(add)
+    storage = ToolStorage(name="t", description="d")
+    decorated = tool_registry(storage)(add)
 
     assert decorated(2, 3) == 5
     assert get_openai_function_schema_from_func(
