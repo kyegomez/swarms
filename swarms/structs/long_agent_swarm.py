@@ -5,17 +5,19 @@ After LongAgent: Scaling Language Models to 128k Context through
 Multi-Agent Collaboration (arXiv:2402.11550).
 """
 
-from typing import Any, Callable, List, Literal, Optional
+from typing import Any, Callable, Dict, List, Literal, Optional, Type
 
 from pydantic import BaseModel, Field
 
 from swarms.agents.tree_of_thoughts import parse_tool_call
 from swarms.prompts.long_agent_swarm_prompts import (
-    CONFLICT_PROMPT,
+    EXPERT_PROMPTS,
+    FIRST_INSTRUCTION_PROMPT,
     LEADER_PROMPT,
     MEMBER_SYSTEM_PROMPT,
+    SELECT_PROMPT,
 )
-from swarms.structs.agent import Agent
+from swarms.structs.agent import Agent, reset_agents
 from swarms.structs.context_utils import agent_answer, messages_for
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import batched_run
@@ -31,6 +33,12 @@ from swarms.utils.litellm_wrapper import empty_usage
 from swarms.utils.output_types import OutputType
 
 
+class MemberSelection(BaseModel):
+    """The expert the leader recruits its members from."""
+
+    member: str = Field(description="Name of the chosen member.")
+
+
 class LeaderDecision(BaseModel):
     """The leader's verdict on one round of member answers."""
 
@@ -39,18 +47,15 @@ class LeaderDecision(BaseModel):
     )
     question: str = Field(
         "",
-        description="NEW_STATE: the next question for every member.",
+        description="NEW_STATE: the next instruction for every member.",
     )
     conflicting_members: List[str] = Field(
         default_factory=list,
-        description="CONFLICT: names of the members whose answers disagree.",
+        description="CONFLICT: one member name for each distinct answer.",
     )
     answer: str = Field(
         "", description="ANSWER: the final answer to the task."
     )
-
-
-LEADER_TOOL = BaseTool().base_model_to_dict(LeaderDecision)
 
 
 def _chunk_text(
@@ -69,27 +74,32 @@ def _chunk_text(
 class LongAgentSwarm:
     """Answer a task about a context too long for one agent.
 
-    The context is split into overlapping chunks, one member agent per
-    chunk. Each round the leader puts a question to every member at once,
-    then either asks a follow-up, has the members that disagree check each
-    other's quoted text, or gives the final answer.
+    Follows the four steps of LongAgent. The leader picks the expert its
+    members are built from, and the context is split into chunks, one
+    member per chunk. Each round the leader sends every member an
+    instruction, then asks a follow-up, has the members that disagree
+    share their chunks in pairs and answer again, or gives the answer.
 
     Args:
-        leader_agent: Asks the questions and decides each round's state.
-            It is given the decision tool as its only tool, forced to
+        leader_agent: Picks the expert, writes the instructions and decides
+            each round's state. It is given one tool at a time, forced to
             call it, and set to one loop.
         id: Unique identifier for this swarm instance.
         name: Human-readable name.
         description: Description of the swarm's purpose.
         member_model_name: Model for the members the swarm builds.
         member_agent_factory: Builds a member from its number, from 1, and
-            its chunk, in place of the default member.
+            its document, in place of the default member. With a factory
+            the leader picks no expert.
+        member_experts: Expert name to the prompt that opens a member's
+            system prompt. The leader picks one per run when there are
+            several. Defaults to a QA, a Retrieval and a Math expert.
         chunk_size: Characters of context in each chunk.
         chunk_overlap: Characters each chunk shares with the one before it.
-        max_rounds: Most rounds of questions before the run stops. The
+        max_rounds: Most rounds of instructions before the run stops. The
             leader is told to answer on the last one.
         max_conflict_rounds: Most times per round that disagreeing members
-            check each other.
+            share chunks.
         output_type: Format for conversation history output.
 
     Examples:
@@ -108,8 +118,9 @@ class LongAgentSwarm:
         member_agent_factory: Optional[
             Callable[[int, str], Agent]
         ] = None,
+        member_experts: Optional[Dict[str, str]] = None,
         chunk_size: int = 4000,
-        chunk_overlap: int = 200,
+        chunk_overlap: int = 0,
         max_rounds: int = 5,
         max_conflict_rounds: int = 2,
         output_type: OutputType = "str-all-except-first",
@@ -122,6 +133,7 @@ class LongAgentSwarm:
         self.member_agent_factory = (
             member_agent_factory or self._create_member
         )
+        self.member_experts = member_experts or EXPERT_PROMPTS
         self.chunk_size = chunk_size
         self.chunk_overlap = chunk_overlap
         self.max_rounds = max_rounds
@@ -130,11 +142,15 @@ class LongAgentSwarm:
 
         self.reliability_check()
 
+        self.expert = next(iter(self.member_experts))
+        self._selects_expert = (
+            member_agent_factory is None
+            and len(self.member_experts) > 1
+        )
         self.members: List[Agent] = []
+        self._chunks: List[str] = []
         self._past_member_usage = empty_usage()
         self.conversation = Conversation()
-
-        self._equip_leader()
 
     def reliability_check(self) -> None:
         """Validate the swarm's settings.
@@ -153,38 +169,86 @@ class LongAgentSwarm:
                 f"max_rounds must be >= 1, got {self.max_rounds}"
             )
 
-    def _equip_leader(self) -> None:
-        """Make the leader reply with a forced decision tool call."""
+    def _call_leader(
+        self, schema: Type[BaseModel], prompt: str
+    ) -> tuple:
+        """Have the leader answer a prompt with one forced tool call.
+
+        Args:
+            schema: The model whose tool the leader must call.
+            prompt: The leader's instruction for this call.
+
+        Returns:
+            The validated call, or None, and the leader's raw output.
+        """
         leader = self.leader_agent
+        tool = BaseTool().base_model_to_dict(schema)
 
-        leader.tools = None
-        leader.tools_list_dictionary = [LEADER_TOOL]
-        leader.llm_args = {
-            **(leader.llm_args or {}),
-            "tool_choice": forced_tool_choice(
-                LEADER_TOOL,
-                leader.reasoning_effort,
-                leader.reasoning_enabled,
+        if leader.tools_list_dictionary != [tool]:
+            leader.tools = None
+            leader.tools_list_dictionary = [tool]
+            leader.llm_args = {
+                **(leader.llm_args or {}),
+                "tool_choice": forced_tool_choice(
+                    tool,
+                    leader.reasoning_effort,
+                    leader.reasoning_enabled,
+                ),
+            }
+            leader.output_type = "final"
+            leader.max_loops = 1
+            leader.llm_handling()
+
+        output = leader.run(
+            task=prompt,
+            messages=messages_for(
+                leader.agent_name, self.conversation
             ),
-        }
-        leader.output_type = "final"
-        leader.max_loops = 1
+        )
 
-        leader.llm_handling()
+        return parse_tool_call(output, schema), output
 
-    def _create_member(self, index: int, chunk: str) -> Agent:
-        """Build the member that answers from one chunk."""
+    def _select_expert(self) -> str:
+        """Have the leader pick the expert that fits the task."""
+        experts = "\n".join(
+            f"{name} member: {prompt}"
+            for name, prompt in self.member_experts.items()
+        )
+        choice, _ = self._call_leader(
+            MemberSelection, SELECT_PROMPT.format(experts=experts)
+        )
+
+        name = self.expert
+        if (
+            choice is not None
+            and choice.member in self.member_experts
+        ):
+            name = choice.member
+        self.conversation.add(
+            role=self.leader_agent.agent_name,
+            content=f"Selected member: {name}",
+        )
+
+        return name
+
+    def _create_member(self, index: int, document: str) -> Agent:
+        """Build the member that answers from one document."""
         return Agent(
             agent_name=f"Member-{index}",
             agent_description="Answers questions from one chunk of a long document",
-            system_prompt=MEMBER_SYSTEM_PROMPT + chunk,
+            system_prompt=MEMBER_SYSTEM_PROMPT.format(
+                expert=self.member_experts[self.expert]
+            )
+            + document,
             model_name=self.member_model_name,
             max_loops=1,
             output_type="final",
         )
 
     def _ask(self, members: List[Agent], question: str) -> None:
-        """Ask the members one question at once and record each answer."""
+        """Give the members one instruction at once and record each answer."""
+        # A member sees its document and the instruction, not earlier rounds.
+        reset_agents(members)
         outputs = run_agents_concurrently(members, task=question)
 
         for member, output in zip(members, outputs):
@@ -193,19 +257,40 @@ class LongAgentSwarm:
                 content=agent_answer(member, output),
             )
 
-    def _decide(self, round_number: int) -> LeaderDecision:
+    def _share_chunks(
+        self, positions: List[int], question: str
+    ) -> None:
+        """Have disagreeing members answer again on each other's chunks.
+
+        Args:
+            positions: Positions in members of the ones that disagree.
+            question: The instruction they gave different answers to.
+        """
+        merged = []
+
+        for slot, position in enumerate(positions):
+            # Neighbours pair up; an odd one out pairs with the first.
+            partner = positions[
+                slot ^ 1 if slot ^ 1 < len(positions) else 0
+            ]
+            merged.append(
+                self.member_agent_factory(
+                    position + 1,
+                    self._chunks[position]
+                    + "\n\n"
+                    + self._chunks[partner],
+                )
+            )
+
+        self._ask(merged, question)
+        self._past_member_usage = total_usage(
+            self._past_member_usage, merged
+        )
+
+    def _decide(self, prompt: str) -> LeaderDecision:
         """Have the leader read the conversation and pick the next state."""
         leader = self.leader_agent
-
-        output = leader.run(
-            task=LEADER_PROMPT.format(
-                round=round_number, max_rounds=self.max_rounds
-            ),
-            messages=messages_for(
-                leader.agent_name, self.conversation
-            ),
-        )
-        decision = parse_tool_call(output, LeaderDecision)
+        decision, output = self._call_leader(LeaderDecision, prompt)
 
         if decision is None or (
             decision.state == "ANSWER" and not decision.answer.strip()
@@ -249,40 +334,44 @@ class LongAgentSwarm:
         self._past_member_usage = total_usage(
             self._past_member_usage, self.members
         )
-        chunks = _chunk_text(
+        self.conversation = Conversation()
+        self.conversation.add(role="User", content=task)
+
+        if self._selects_expert:
+            self.expert = self._select_expert()
+
+        self._chunks = _chunk_text(
             context, self.chunk_size, self.chunk_overlap
         )
         self.members = [
             self.member_agent_factory(index, chunk)
-            for index, chunk in enumerate(chunks, 1)
+            for index, chunk in enumerate(self._chunks, 1)
         ]
 
-        self.conversation = Conversation()
-        self.conversation.add(role="User", content=task)
-        question = task
+        first = self._decide(
+            FIRST_INSTRUCTION_PROMPT.format(members=len(self.members))
+        )
+        question = first.question or task
 
         for round_number in range(1, self.max_rounds + 1):
             self._ask(self.members, question)
-            decision = self._decide(round_number)
+            prompt = LEADER_PROMPT.format(
+                round=round_number, max_rounds=self.max_rounds
+            )
+            decision = self._decide(prompt)
 
             for _ in range(self.max_conflict_rounds):
                 disputing = [
-                    member
-                    for member in self.members
+                    position
+                    for position, member in enumerate(self.members)
                     if member.agent_name
                     in decision.conflicting_members
                 ]
                 if decision.state != "CONFLICT" or len(disputing) < 2:
                     break
 
-                answers = "\n\n".join(
-                    f"{member.agent_name}: {agent_answer(member)}"
-                    for member in disputing
-                )
-                self._ask(
-                    disputing, CONFLICT_PROMPT.format(answers=answers)
-                )
-                decision = self._decide(round_number)
+                self._share_chunks(disputing, question)
+                decision = self._decide(prompt)
 
             if decision.state == "ANSWER":
                 break

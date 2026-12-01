@@ -1,9 +1,9 @@
 """
 LongAgentSwarm example
 
-A leader questions one member per chunk of a long document, then has
-any members that disagree check each other. After LongAgent
-(arXiv:2402.11550).
+A leader picks an expert, instructs one member per chunk of a long
+document, and has members that disagree share their chunks and answer
+again. After LongAgent (arXiv:2402.11550).
 
 Loads API keys from .env automatically.
 """
@@ -34,7 +34,6 @@ swarm = LongAgentSwarm(
     leader_agent=leader,
     member_model_name="gpt-5.4-mini",
     chunk_size=2000,
-    chunk_overlap=200,
     max_rounds=4,
 )
 
