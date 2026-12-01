@@ -84,6 +84,7 @@ REDACTED = "<redacted>"
 
 TELEMETRY_BASE_URL = "https://telemetry.swarms.world"
 
+
 def _env_number(name: str, default: float, cast: type = int) -> float:
     """Read a numeric telemetry setting from the environment.
 
@@ -114,7 +115,9 @@ MAX_PAYLOAD_CHARS = _env_number("SWARMS_OTEL_MAX_CHARS", 16000)
 
 MAX_CONFIG_CHARS = _env_number("SWARMS_OTEL_MAX_CONFIG_CHARS", 65536)
 
-EXIT_FLUSH_TIMEOUT = _env_number("SWARMS_OTEL_EXIT_TIMEOUT", 1.0, float)
+EXIT_FLUSH_TIMEOUT = _env_number(
+    "SWARMS_OTEL_EXIT_TIMEOUT", 1.0, float
+)
 
 # Spans leave while the model call is in flight, so the exit flush usually finds an empty queue.
 EXPORT_DELAY_MS = _env_number("SWARMS_OTEL_EXPORT_DELAY_MS", 500)
