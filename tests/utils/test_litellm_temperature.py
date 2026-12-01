@@ -35,3 +35,24 @@ def test_none_temperature_can_be_overridden_by_runtime_kwargs():
         "hello", runtime_kwargs={"temperature": 0.9}
     )
     assert params["temperature"] == 0.9
+
+
+@pytest.mark.parametrize(
+    ("model_name", "expected_key"),
+    [
+        ("gpt-5.4", "max_completion_tokens"),
+        ("openai/gpt-4.1-mini", "max_tokens"),
+    ],
+)
+def test_runtime_max_tokens_uses_provider_token_key(
+    model_name, expected_key
+):
+    """Runtime max_tokens must use the key accepted by the provider."""
+    llm = LiteLLM(model_name=model_name, max_tokens=4000)
+    params = llm._build_completion_params(
+        "hello", runtime_kwargs={"max_tokens": 2000}
+    )
+
+    assert params[expected_key] == 2000
+    if expected_key == "max_completion_tokens":
+        assert "max_tokens" not in params
