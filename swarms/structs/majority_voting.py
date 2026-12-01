@@ -1,7 +1,6 @@
 import asyncio
-import copy
 from concurrent.futures import as_completed
-from typing import Any, Callable, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, List, Optional
 
 from swarms.structs.agent import Agent
 from swarms.structs.comms_channel import (
@@ -14,10 +13,7 @@ from swarms.structs.context_utils import (
     split_last_turn,
 )
 from swarms.structs.conversation import Conversation
-from swarms.structs.execution_utils import (
-    batched_run,
-    run_concurrently,
-)
+from swarms.structs.execution_utils import batched_run
 from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
@@ -381,39 +377,6 @@ class MajorityVoting:
             List[Any]: List of majority votes for each task.
         """
         return batched_run(self.run, tasks, *args, **kwargs)
-
-    def _clone_for_task(self) -> "MajorityVoting":
-        """Build a copy of this system for one concurrent task.
-
-        ``run`` replaces ``self.conversation`` and every voter writes into
-        it, so one instance cannot serve several threads. The copy shares
-        the agents, as the instance already did; ``run`` gives it its own
-        Conversation.
-        """
-        return copy.copy(self)
-
-    def run_concurrently(
-        self, tasks: List[str], *args, **kwargs
-    ) -> Union[List[Any], Dict[Any, Any]]:
-        """
-        Runs the majority voting system concurrently, each task on its own clone.
-
-        Args:
-            tasks (List[str]): List of tasks to be performed by the agents.
-            *args: Variable length argument list.
-            **kwargs: Arbitrary keyword arguments.
-
-        Returns:
-            List[Any]: List of majority votes for each task.
-        """
-        return run_concurrently(
-            lambda task, *a, **kw: self._clone_for_task().run(
-                task, *a, **kw
-            ),
-            tasks,
-            *args,
-            **kwargs,
-        )
 
     async def arun(
         self, task: str, max_concurrency: Optional[int] = None
