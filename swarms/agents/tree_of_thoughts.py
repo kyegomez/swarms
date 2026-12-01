@@ -729,19 +729,20 @@ class TreeOfThoughts:
             raise ValueError("task must be a non-empty string")
 
         state = _SearchState(task=task)
-        if self.search_algorithm == "bfs":
-            solution = self._bfs(state)
-        else:
-            solution = self._dfs(state, state.root)
+        try:
+            if self.search_algorithm == "bfs":
+                solution = self._bfs(state)
+            else:
+                solution = self._dfs(state, state.root)
 
-        best = solution or self._best_partial(state.root)
-        answer = self._final_answer(
-            state, best, solved=bool(solution)
-        )
-
-        with self._usage_lock:
-            for key, value in state.usage.items():
-                self._usage[key] += value
+            best = solution or self._best_partial(state.root)
+            answer = self._final_answer(
+                state, best, solved=bool(solution)
+            )
+        finally:
+            with self._usage_lock:
+                for key, value in state.usage.items():
+                    self._usage[key] += value
 
         return TreeOfThoughtsResult(
             task=task,
