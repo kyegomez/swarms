@@ -26,7 +26,6 @@ from pydantic import BaseModel, ValidationError
 from swarms.agents.agent_marketplace_handler import (
     AgentMarketplaceHandler,
 )
-from swarms.agents.ape_agent import auto_generate_prompt
 from swarms.agents.autonomous_loop import AutonomousAgentLoop
 from swarms.agents.context_compressor import ContextCompressor
 from swarms.agents.llm_manager import (
@@ -39,6 +38,9 @@ from swarms.prompts.autonomous_agent_prompt import (
     get_autonomous_agent_prompt,
 )
 from swarms.prompts.max_loop_prompt import generate_reasoning_prompt
+from swarms.prompts.prompt_generator_optimizer import (
+    OPENAI_PROMPT_GENERATOR_SYS_PROMPT,
+)
 from swarms.prompts.react_base_prompt import REACT_SYS_PROMPT
 from swarms.prompts.safety_prompt import SAFETY_PROMPT
 from swarms.schemas.agent_errors import (
@@ -950,49 +952,30 @@ class Agent:
             img=img
         )
 
-    def check_if_no_prompt_then_autogenerate(self, task: str = None):
-        """
-        Checks if auto_generate_prompt is enabled and generates a prompt by combining agent name, description and system prompt if available.
-        Falls back to task if all other fields are missing.
+    def check_if_no_prompt_then_autogenerate(
+        self, task: Optional[str] = None
+    ) -> None:
+        """Auto-generate a system prompt when auto_generate_prompt is enabled.
 
         Args:
-            task (str, optional): The task to use as a fallback if name, description and system prompt are missing. Defaults to None.
+            task: Fallback text used when agent details are missing.
         """
-        if self.auto_generate_prompt is True:
-            # Collect all available prompt components
-            components = []
+        if not self.auto_generate_prompt:
+            return
 
-            if self.agent_name:
-                components.append(self.agent_name)
+        parts = (
+            self.agent_name,
+            self.agent_description,
+            self.system_prompt,
+        )
+        prompt_source = " ".join(p for p in parts if p) or task or ""
 
-            if self.agent_description:
-                components.append(self.agent_description)
-
-            if self.system_prompt:
-                components.append(self.system_prompt)
-
-            # If no components available, fall back to task
-            if not components and task:
-                logger.warning(
-                    "No agent details found. Using task as fallback for prompt generation."
-                )
-                self.system_prompt = auto_generate_prompt(
-                    task=task, model=self.llm
-                )
-            else:
-                # Combine all available components
-                combined_prompt = " ".join(components)
-                logger.info(
-                    f"Auto-generating prompt from: {', '.join(components)}"
-                )
-                self.system_prompt = auto_generate_prompt(
-                    combined_prompt, self.llm
-                )
-                self.short_memory.add(
-                    role="System", content=self.system_prompt
-                )
-
-            logger.info("Auto-generated prompt successfully.")
+        self.system_prompt = self.llm.run(
+            task=f"{OPENAI_PROMPT_GENERATOR_SYS_PROMPT} \n\n Task: {prompt_source}"
+        )
+        self.short_memory.add(
+            role="System", content=self.system_prompt
+        )
 
     def _check_stopping_condition(self, response: str) -> bool:
         """Check if the stopping condition is met."""
