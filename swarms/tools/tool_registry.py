@@ -60,6 +60,9 @@ class ToolStorage:
             tools=[],
         )
 
+        for tool in tools or []:
+            self.add_tool(tool)
+
     def add_tool(self, func: Callable) -> None:
         """
         Adds a tool to the storage.
