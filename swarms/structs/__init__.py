@@ -54,6 +54,7 @@ from swarms.structs.hybrid_hierarchical_peer_swarm import (
     HybridHierarchicalClusterSwarm,
 )
 from swarms.structs.llm_council import LLMCouncil
+from swarms.structs.long_agent_swarm import LongAgentSwarm
 from swarms.structs.ma_blocks import (
     aggregate,
     find_agent_by_name,
@@ -148,6 +149,7 @@ __all__ = [
     "HttpChannel",
     "HybridHierarchicalClusterSwarm",
     "LLMCouncil",
+    "LongAgentSwarm",
     "MCPDeployer",
     "MajorityVoting",
     "MessageBoard",
