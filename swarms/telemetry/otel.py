@@ -844,9 +844,7 @@ class SwarmTelemetry:
                 shutdown_on_exit=False,
             )
             # Bound worst-case so a dead network can't stall exit.
-            export_timeout = int(
-                os.getenv("SWARMS_OTEL_TIMEOUT", "8")
-            )
+            export_timeout = _env_number("SWARMS_OTEL_TIMEOUT", 8)
             session = CompressingSession()
             provider.add_span_processor(
                 BatchSpanProcessor(
