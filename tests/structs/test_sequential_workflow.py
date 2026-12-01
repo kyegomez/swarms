@@ -669,6 +669,51 @@ def test_drift_judge_scores_every_attempt_through_a_real_agent():
     assert pipeline.call_count == 3
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "entrypoint",
+    ["run_batched", "run_async", "run_concurrent"],
+)
+async def test_alternate_entrypoints_apply_drift_and_autosave(
+    entrypoint,
+):
+    """All nonstandard entry points apply drift detection and autosave."""
+    from unittest.mock import MagicMock
+
+    workflow = _make_workflow(drift_detection=True)
+    clones = [
+        MagicMock(conversation=f"conversation-{index}")
+        for index in range(2)
+    ]
+    for clone in clones:
+        clone.run.return_value = "pipeline output"
+
+    workflow.agent_rearrange._clone_for_task = MagicMock(
+        side_effect=clones
+    )
+    workflow.drift_agent.run = MagicMock(
+        return_value=_tool_call_response(0.95)
+    )
+    workflow._autosave_conversation = MagicMock()
+
+    if entrypoint == "run_batched":
+        result = workflow.run_batched(["task"])
+        expected_results = ["pipeline output"]
+    elif entrypoint == "run_async":
+        result = [await workflow.run_async("task")]
+        expected_results = ["pipeline output"]
+    else:
+        result = await workflow.run_concurrent(["task", "other task"])
+        expected_results = ["pipeline output", "pipeline output"]
+
+    assert result == expected_results
+    assert workflow.drift_agent.run.call_count == len(expected_results)
+    assert (
+        workflow._autosave_conversation.call_count
+        == len(expected_results)
+    )
+
+
 def test_negative_drift_max_retries_is_rejected():
     with pytest.raises(ValueError, match="drift_max_retries"):
         _make_workflow(drift_detection=True, drift_max_retries=-1)
