@@ -729,10 +729,9 @@ class SwarmRouter(SerializableMixin):
                 )
 
         # A failing agent raises so a later fallback can take over.
-        chain = self._swarm_type_chain()
         if (
             swarm_type == "ConcurrentWorkflow"
-            and swarm_type in chain[:-1]
+            and swarm_type in self._swarm_type_chain()[:-1]
         ):
             kwargs.setdefault("on_error", "raise")
 
