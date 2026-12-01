@@ -588,6 +588,17 @@ def test_run_raises_when_the_aggregator_fails():
         moa.run("Question?")
 
 
+def test_batch_run_returns_one_result_per_task_in_order():
+    agents, _ = _recording_agents(["W1", "Agg"])
+    moa = MixtureOfAgents(
+        agents=agents[:1], aggregator_agent=agents[1]
+    )
+    moa.run = lambda task, *args, **kwargs: f"answer to {task}"
+
+    assert moa.batch_run(["a", "b"]) == ["answer to a", "answer to b"]
+    assert moa.run_batched(["c"]) == ["answer to c"]
+
+
 @pytest.mark.parametrize(
     "max_workers, limit, peak", [(None, 2, 2), (1, None, 1)]
 )
