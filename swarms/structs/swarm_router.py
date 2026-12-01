@@ -700,7 +700,9 @@ class SwarmRouter(SerializableMixin):
 
         return "\n\n".join(part for part in parts if part) or None
 
-    def _build_swarm(self, swarm_type: str, *args, **kwargs) -> Any:
+    def _build_swarm(
+        self, swarm_type: str, *args: Any, **kwargs: Any
+    ) -> Any:
         """Build a new swarm of the given type from its registry entry.
 
         Args:
