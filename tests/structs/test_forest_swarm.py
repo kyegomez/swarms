@@ -639,6 +639,38 @@ def test_a_tree_agent_built_with_name_can_run_a_task(monkeypatch):
     assert agent.agent_description == "Analyses stocks"
 
 
+def test_each_batched_task_starts_the_agent_on_a_fresh_conversation(
+    monkeypatch,
+):
+    def offline(**kwargs):
+        raise ConnectionError("offline")
+
+    monkeypatch.setattr(tree_swarm, "embedding", offline)
+    tax = TreeAgent(
+        agent_name="tax",
+        system_prompt="You are a tax expert who files corporate taxes.",
+        max_loops=1,
+        print_on=False,
+    )
+    sent = []
+
+    def fake_llm(task=None, *args, **kwargs):
+        sent.append(str(kwargs.get("messages")))
+        return f"answer {len(sent)}"
+
+    tax.call_llm = fake_llm
+    forest = ForestSwarm(trees=[Tree("Experts", [tax])])
+
+    results = forest.batched_run(
+        ["File my corporate taxes", "Estimate my quarterly taxes"]
+    )
+
+    assert "corporate" not in sent[1]
+    assert "corporate" not in results[1]
+    assert "answer 1" not in results[1]
+    assert "answer 2" in results[1]
+
+
 def run_all_tests():
     """Run all unit tests and display results."""
     print("🚀 Starting ForestSwarm Unit Tests...")
