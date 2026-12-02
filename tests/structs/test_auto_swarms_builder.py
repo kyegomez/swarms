@@ -538,7 +538,7 @@ def test_markdown_fenced_json_is_parsed(monkeypatch):
     )
     patch_scripted_llm(monkeypatch, [fenced])
 
-    builder = AutoSwarmBuilder(max_json_repair_attempts=0)
+    builder = AutoSwarmBuilder()
     result = builder.create_agents("some task")
 
     assert result["agents"][0]["agent_name"] == "Researcher"
@@ -554,7 +554,7 @@ def test_malformed_json_triggers_repair_retry(monkeypatch):
         ],
     )
 
-    builder = AutoSwarmBuilder(max_json_repair_attempts=1)
+    builder = AutoSwarmBuilder()
     result = builder.create_agents("some task")
 
     assert result["agents"][0]["agent_name"] == "Fixed"
@@ -566,7 +566,7 @@ def test_exhausted_repair_attempts_raises(monkeypatch):
         monkeypatch, ["still not json", "still not json"]
     )
 
-    builder = AutoSwarmBuilder(max_json_repair_attempts=1)
+    builder = AutoSwarmBuilder()
     with pytest.raises(ValueError):
         builder.create_agents("some task")
 
@@ -589,7 +589,7 @@ def test_duplicate_agent_names_rejected_in_create_agents(
         ],
     )
 
-    builder = AutoSwarmBuilder(max_json_repair_attempts=0)
+    builder = AutoSwarmBuilder()
     with pytest.raises(ValueError, match="Duplicate agent_name"):
         builder.create_agents("some task")
 
@@ -626,9 +626,8 @@ def test_max_agents_cap_enforced(monkeypatch):
         ],
     )
 
-    builder = AutoSwarmBuilder(
-        max_agents=2, max_json_repair_attempts=0
-    )
+    builder = AutoSwarmBuilder()
+    builder.max_agents = 2
     with pytest.raises(ValueError, match="max_agents"):
         builder.create_agents("some task")
 
@@ -647,8 +646,9 @@ def test_swarm_type_rejects_auto_swarm_builder_recursion(
         ],
     )
 
-    builder = AutoSwarmBuilder(max_json_repair_attempts=0)
-    with pytest.raises(ValueError, match="not usable here"):
+    builder = AutoSwarmBuilder()
+    builder.max_json_repair_attempts = 0
+    with pytest.raises(ValueError, match="swarm_type"):
         builder.create_router_config("some task")
 
 
@@ -666,7 +666,8 @@ def test_swarm_type_rejects_unrecognized_value(monkeypatch):
         ],
     )
 
-    builder = AutoSwarmBuilder(max_json_repair_attempts=0)
+    builder = AutoSwarmBuilder()
+    builder.max_json_repair_attempts = 0
     with pytest.raises(ValueError, match="swarm_type"):
         builder.create_router_config("some task")
 
@@ -685,7 +686,7 @@ def test_create_router_config_task_matches_caller(monkeypatch):
         ],
     )
 
-    builder = AutoSwarmBuilder(max_json_repair_attempts=0)
+    builder = AutoSwarmBuilder()
     config = builder.create_router_config("the real task")
 
     assert config["task"] == "the real task"
@@ -728,7 +729,7 @@ def test_build_and_run_swarm_uses_single_consistent_spec(
         FakeSwarmRouter,
     )
 
-    builder = AutoSwarmBuilder(max_json_repair_attempts=0)
+    builder = AutoSwarmBuilder()
     result = builder.build_and_run_swarm("Research quantum computing")
 
     assert result["agents"] == ["Researcher", "Writer"]
@@ -759,7 +760,7 @@ def test_run_execute_true_routes_to_build_and_run_swarm(
         )(),
     )
 
-    builder = AutoSwarmBuilder(max_json_repair_attempts=0)
+    builder = AutoSwarmBuilder()
     result = builder.run("some task", execute=True)
 
     assert isinstance(result, dict)
@@ -781,9 +782,7 @@ def test_auto_execute_default_used_when_execute_not_passed(
         )(),
     )
 
-    builder = AutoSwarmBuilder(
-        max_json_repair_attempts=0, auto_execute=True
-    )
+    builder = AutoSwarmBuilder(auto_execute=True)
     result = builder.run("some task")
 
     assert isinstance(result, dict)
@@ -809,13 +808,17 @@ def test_dict_to_agent_handles_non_dict_input():
 
 
 def test_reliability_check_rejects_non_positive_max_agents():
+    builder = AutoSwarmBuilder()
+    builder.max_agents = 0
     with pytest.raises(ValueError, match="max_agents"):
-        AutoSwarmBuilder(max_agents=0)
+        builder.reliability_check()
 
 
 def test_reliability_check_rejects_negative_repair_attempts():
+    builder = AutoSwarmBuilder()
+    builder.max_json_repair_attempts = -1
     with pytest.raises(ValueError, match="max_json_repair_attempts"):
-        AutoSwarmBuilder(max_json_repair_attempts=-1)
+        builder.reliability_check()
 
 
 def test_additional_llm_args_default_is_not_shared():
