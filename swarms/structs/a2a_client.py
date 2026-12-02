@@ -1,7 +1,8 @@
 import uuid
-from typing import Dict, Optional
+from typing import TYPE_CHECKING, Dict, Optional
 
-import httpx
+if TYPE_CHECKING:
+    import httpx
 
 VERSION = "1.0"
 BINDING = "JSONRPC"
@@ -38,7 +39,7 @@ class A2AClient:
         self,
         url: str,
         api_key: Optional[str] = None,
-        transport: Optional[httpx.BaseTransport] = None,
+        transport: Optional["httpx.BaseTransport"] = None,
         timeout: float = TIMEOUT,
         headers: Optional[Dict[str, str]] = None,
         card_path: str = CARD_PATH,
@@ -59,6 +60,8 @@ class A2AClient:
             agent_name (Optional[str]): Name to use instead of the one on the card.
             agent_description (Optional[str]): Description to use instead of the one on the card.
         """
+        import httpx
+
         self.version = version
         self.client = httpx.Client(
             headers={**self._headers(api_key), **(headers or {})},

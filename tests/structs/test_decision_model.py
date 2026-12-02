@@ -1562,7 +1562,7 @@ def test_gemini_listing_keeps_only_decision_models(
             ],
         )
 
-    monkeypatch.setattr(decision_model.httpx, "get", fake_get)
+    monkeypatch.setattr(httpx, "get", fake_get)
 
     assert get_decision_models() == BUILTIN_MODELS + [
         "gemini-decision-2"
