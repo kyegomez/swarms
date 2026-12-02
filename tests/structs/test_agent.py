@@ -1800,6 +1800,23 @@ def test_failed_worker_keeps_its_error_instead_of_its_prompt():
     )
 
 
+def test_blank_reply_on_a_reused_agent_is_not_its_previous_answer():
+    from swarms import Conversation
+    from swarms.structs.context_utils import run_on_conversation
+
+    replies = iter(["Paris.", ""])
+    agent = _patched_agent("Researcher")
+    agent.call_llm = lambda task=None, *a, **k: next(replies)
+
+    answers = []
+    for task in ["Capital of France?", "Capital of Japan?"]:
+        conversation = Conversation()
+        conversation.add("User", task)
+        answers.append(run_on_conversation(agent, conversation))
+
+    assert answers == ["Paris.", ""]
+
+
 class TestTextReplyFromAToolAgent:
     """A tool-carrying agent that answers in plain text made no tool call,
     yet execute_tools recorded "[] (empty list)" after the answer and, with

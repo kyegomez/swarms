@@ -224,7 +224,7 @@ def agent_answer(agent: Any, fallback: Any = None) -> Optional[str]:
     except Exception:
         return fallback
 
-    if isinstance(answer, str) and answer.strip():
+    if isinstance(answer, str):
         return answer
     return fallback
 
