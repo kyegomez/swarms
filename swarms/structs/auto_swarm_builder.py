@@ -547,7 +547,6 @@ class AutoSwarmBuilder:
         except Exception as e:
             logger.error(
                 f"Error creating agents: {str(e)} Traceback: {traceback.format_exc()}",
-                exc_info=True,
             )
             raise
 
@@ -606,7 +605,6 @@ class AutoSwarmBuilder:
         except Exception as e:
             logger.error(
                 f"Error creating swarm router config: {str(e)} Traceback: {traceback.format_exc()}",
-                exc_info=True,
             )
             raise
 
@@ -737,7 +735,6 @@ class AutoSwarmBuilder:
         except Exception as e:
             logger.error(
                 f"Error in swarm router initialization/execution: {str(e)}",
-                exc_info=True,
             )
             raise
 
@@ -879,6 +876,5 @@ class AutoSwarmBuilder:
         except Exception as e:
             logger.error(
                 f"AutoSwarmBuilder: Error in swarm execution: {str(e)} Traceback: {traceback.format_exc()}",
-                exc_info=True,
             )
             raise e

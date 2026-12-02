@@ -827,6 +827,24 @@ def test_additional_llm_args_default_is_not_shared():
     assert builder_b.additional_llm_args == {}
 
 
+@pytest.mark.parametrize(
+    "method, args",
+    [
+        ("run", ["some task"]),
+        ("create_router_config", ["some task"]),
+        ("initialize_swarm_router", [[], "some task"]),
+    ],
+)
+def test_invalid_reply_raises_validation_error(
+    monkeypatch, method, args
+):
+    """A reply that fails validation raises the builder's ValueError,
+    not an error from formatting the log message."""
+    patch_scripted_llm(monkeypatch, ["{}", "{}"])
+    with pytest.raises(ValueError, match="Failed to obtain"):
+        getattr(AutoSwarmBuilder(), method)(*args)
+
+
 def test_usage_sums_builder_calls_and_executed_agents(monkeypatch):
     """builder.usage adds the boss LLM's calls to the calls made by the agents it runs."""
     from types import SimpleNamespace
