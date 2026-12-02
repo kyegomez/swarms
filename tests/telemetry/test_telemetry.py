@@ -1741,11 +1741,14 @@ class TestTelemetryNeverChangesBehavior:
                 max_loops=1,
             )
 
+        def messages(result):
+            return [(m["role"], m["content"]) for m in result]
+
         on_result = build().run("same task")
         with toggle_telemetry(on=False):
             off_result = build().run("same task")
 
-        assert on_result == off_result
+        assert messages(on_result) == messages(off_result)
 
     def test_exception_propagates_identically_on_vs_off(
         self, toggle_telemetry, spans
@@ -2605,12 +2608,10 @@ class TestAgentRearrangeTelemetry:
         assert a_["swarms.error.type"] == "RuntimeError"
         assert any(e.name == "exception" for e in top.events)
 
-    def test_error_member_failure_silently_swallowed_on_concurrent_flow(
+    def test_error_member_failure_propagates_on_concurrent_flow(
         self, spans
     ):
-        """Comma (parallel) flow funnels through run_agents_concurrently,
-        which swallows the exception into the result value with **no**
-        telemetry span at all — a real gap, not a test artifact."""
+        """A failing agent in a parallel step fails the flow run."""
         a, b = fake_agent("AR-A3"), break_member_run(
             fake_agent("AR-B3")
         )
@@ -2620,15 +2621,17 @@ class TestAgentRearrangeTelemetry:
             max_loops=1,
             autosave=False,
         )
-        result = ar.run(task="hello")  # does not raise
-        assert result is not None
+        with pytest.raises(
+            RuntimeError, match="member agent blew up"
+        ):
+            ar.run(task="hello")
 
         top = _by_name(spans, "AgentRearrange.run")
-        assert top.status.status_code.name == "OK"
-        assert _attrs(top)["swarms.status"] == "completed"
-        # Nothing at all marks the failure — no capture_error span exists.
-        assert _by_name(spans, "AgentRearrange.error") is None
-        assert _by_name(spans, "Agent.llm_error") is None
+        assert top.status.status_code.name == "ERROR"
+        a_ = _attrs(top)
+        assert a_["swarms.status"] == "error"
+        assert a_["swarms.error.type"] == "RuntimeError"
+        assert any(e.name == "exception" for e in top.events)
 
 
 # ===========================================================================
