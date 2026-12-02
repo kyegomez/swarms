@@ -280,11 +280,11 @@ def build(**kwargs):
 class TestAgentIntegration:
     """`Agent(dynamic_tools=True)` defers instead of registering eagerly."""
 
-    def test_on_by_default(self):
-        """Deferring is the default; every tool goes into the catalog."""
+    def test_off_by_default(self):
         agent = build(max_loops=1, tools=[get_weather])
-        assert agent.dynamic_tools is True
-        assert exposed(agent) == [SEARCH_TOOL_NAME]
+        assert agent.dynamic_tools is False
+        assert agent.tool_loader is None
+        assert "get_weather" in exposed(agent)
 
     def test_can_be_turned_off(self):
         """dynamic_tools=False keeps the classic eager registration."""
