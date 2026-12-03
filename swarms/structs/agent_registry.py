@@ -86,7 +86,6 @@ class AgentRegistry:
             name=self.name,
             description=self.description,
             agents=[],
-            number_of_agents=len(agents) if agents else 0,
         )
 
         if agents:
@@ -105,8 +104,6 @@ class AgentRegistry:
         """
         name = agent.agent_name
 
-        self.agent_to_py_model(agent)
-
         with self.lock:
             if name in self.agents:
                 logger.error(
@@ -115,8 +112,12 @@ class AgentRegistry:
                 raise ValueError(
                     f"Agent with name {name} already exists."
                 )
+            self.agent_to_py_model(agent)
             try:
                 self.agents[name] = agent
+                self.agent_registry.number_of_agents = len(
+                    self.agents
+                )
                 logger.info(f"Agent {name} added successfully.")
             except ValidationError as e:
                 logger.error(f"Validation error: {e}")
@@ -158,6 +159,14 @@ class AgentRegistry:
         with self.lock:
             try:
                 del self.agents[agent_name]
+                self.agent_registry.agents = [
+                    row
+                    for row in self.agent_registry.agents
+                    if row.name != agent_name
+                ]
+                self.agent_registry.number_of_agents = len(
+                    self.agents
+                )
                 logger.info(
                     f"Agent {agent_name} deleted successfully."
                 )
