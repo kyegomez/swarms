@@ -621,7 +621,7 @@ class HeavySwarm(SerializableMixin):
         """
         self._log(
             "ERROR",
-            f"❌ Error in {agent.agent_name}: {str(error)} Traceback: {traceback.format_exc()}",
+            f"Error in {agent.agent_name}: {str(error)} Traceback: {traceback.format_exc()}",
         )
         failures.append(f"{agent.agent_name}: {error}")
         self.conversation.add(
@@ -787,7 +787,7 @@ class HeavySwarm(SerializableMixin):
                 except Exception as e:
                     self._log(
                         "ERROR",
-                        f"❌ Exception in {agent_type} Agent: {str(e)}",
+                        f"Exception in {agent_type} Agent: {str(e)}",
                     )
                     results[agent_type.lower()] = (
                         f"Exception: {str(e)}"
