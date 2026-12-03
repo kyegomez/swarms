@@ -759,36 +759,20 @@ class AutonomousAgentLoop:
                         # The rebuilt transcript holds only the summary, restore the subtask
                         self._say_user(execution_prompt)
 
-                    acm = getattr(
-                        self.agent, "_auto_context_manager", None
-                    )
-                    if acm is not None:
-                        acm.before_llm_call(self._transcript)
+                    acm = self.agent._auto_context_manager
+                    if acm:
+                        acm.before_turn(self._transcript)
 
                     try:
-                        try:
-                            response = self.agent.call_llm(
-                                task=None,
-                                img=img,
-                                current_loop=subtask_iterations,
-                                streaming_callback=streaming_callback,
-                                messages=self._transcript.to_messages(),
-                                *args,
-                                **kwargs,
-                            )
-                        except AgentLLMError as llm_error:
-                            if (
-                                acm is not None
-                                and acm.is_overflow_error(llm_error)
-                                and acm.rollback_last_turn(
-                                    self._transcript,
-                                    reason=str(llm_error),
-                                )
-                            ):
-                                subtask_iterations -= 1
-                                total_iterations -= 1
-                                continue
-                            raise
+                        response = self.agent.call_llm(
+                            task=None,
+                            img=img,
+                            current_loop=subtask_iterations,
+                            streaming_callback=streaming_callback,
+                            messages=self._transcript.to_messages(),
+                            *args,
+                            **kwargs,
+                        )
 
                         response = (
                             self.agent.tool_manager.parse_llm_output(
@@ -1107,8 +1091,8 @@ class AutonomousAgentLoop:
                             self._flush_tool_results(
                                 turn_calls, turn_results
                             )
-                            if acm is not None:
-                                acm.after_tool_calls(
+                            if acm:
+                                acm.after_turn(
                                     self._transcript,
                                     turn_calls,
                                     turn_results,
@@ -1219,8 +1203,8 @@ class AutonomousAgentLoop:
                             self._flush_tool_results(
                                 turn_calls, turn_results
                             )
-                            if acm is not None:
-                                acm.after_tool_calls(
+                            if acm:
+                                acm.after_turn(
                                     self._transcript,
                                     turn_calls,
                                     turn_results,
@@ -1264,7 +1248,13 @@ class AutonomousAgentLoop:
                             # Give the nudge a chance before refiring.
                             self.agent.think_call_count = 0
 
-                    except AgentLLMError:
+                    except AgentLLMError as llm_error:
+                        if acm and acm.recover(
+                            llm_error, self._transcript
+                        ):
+                            subtask_iterations -= 1
+                            total_iterations -= 1
+                            continue
                         raise
 
                     except Exception as e:

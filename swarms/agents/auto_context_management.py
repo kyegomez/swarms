@@ -24,9 +24,8 @@ Reference:
     DOI: https://doi.org/10.48550/arXiv.2609.37725
 """
 
-import copy
+import contextlib
 import datetime
-import hashlib
 import json
 import os
 import re
@@ -59,33 +58,20 @@ CONTEXT_OVERFLOW_MARKERS = (
     "exceeds the context",
 )
 
-_DANGEROUS_SHELL_PATTERNS: Tuple[Tuple[str, ...], ...] = (
-    ("rm", "-rf", "/"),
-    ("rm", "-fr", "/"),
-    ("mkfs",),
-    ("dd ", "of=/dev/"),
-    (":(){", ":|:&"),
-    ("shutdown",),
-    ("reboot",),
-    ("halt",),
-    ("poweroff",),
-    ("chmod 777 /",),
-    ("chown", "/etc"),
-    ("chown", "/bin"),
-    ("sudo",),
-    ("su -",),
-    ("pkexec",),
-    ("/etc/passwd",),
-    ("/etc/shadow",),
-    ("/etc/sudoers",),
-)
-
-_DANGEROUS_SHELL_REGEX = tuple(
-    re.compile(p)
-    for p in (r">\s*/etc/", r">\s*/bin/", r">\s*/usr/", r">\s*/root/")
+_DANGEROUS_SHELL = re.compile(
+    r"rm\b.*-(?:rf|fr)\b.*/|mkfs|dd .*of=/dev/|:\(\)\{.*:\|:&"
+    r"|shutdown|reboot|halt|poweroff|chmod 777 /|chown.*/(?:etc|bin)"
+    r"|sudo|su -|pkexec|/etc/(?:passwd|shadow|sudoers)"
+    r"|>\s*/(?:etc|bin|usr|root)/",
+    re.IGNORECASE | re.DOTALL,
 )
 _STANDARD_CHAT_ROLES = frozenset(
     {"system", "user", "assistant", "tool"}
+)
+_PARALLEL_READ_NOTE = (
+    "[AutoContextManagement note: read_context ran before the other "
+    "tool calls in this batch were appended to the context file; the "
+    "file now includes those new outputs.]"
 )
 
 
@@ -135,10 +121,6 @@ def _safe_slug(name: str) -> str:
     return cleaned or "agent"
 
 
-def _hash_text(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
 def _read_text(path: str) -> str:
     with open(path, "r", encoding="utf-8") as fh:
         return fh.read()
@@ -161,22 +143,9 @@ def _check_shell_command(command: str) -> Optional[str]:
             f"Command blocked: {len(command)} characters exceeds the "
             f"{DEFAULT_SHELL_MAX_COMMAND_CHARS} character limit."
         )
-    lowered = command.lower()
-    for tokens in _DANGEROUS_SHELL_PATTERNS:
-        if all(tok in lowered for tok in tokens):
-            return f"Command blocked: matches dangerous pattern {tokens!r}."
-    if any(pat.search(command) for pat in _DANGEROUS_SHELL_REGEX):
-        return "Command blocked: matches dangerous path write."
+    if _DANGEROUS_SHELL.search(command):
+        return "Command blocked: matches a dangerous pattern."
     return None
-
-
-def _estimate_tokens(text: str, model_name: str = "gpt-5.4") -> int:
-    if not text or not text.strip():
-        return 0
-    try:
-        return count_tokens(text, model=model_name)
-    except Exception:
-        return max(1, len(text) // 4)
 
 
 def _format_tool_calls(tool_calls: List[Dict[str, Any]]) -> str:
@@ -381,7 +350,6 @@ class AutoContextManagement:
         allow_shell: Expose context_exec when True, offload tools when False.
         shell_timeout: Default timeout in seconds for context_exec.
         include_token_gauge: Append token-usage gauge to tool outputs.
-        cleanup_on_exit: Remove temporary files on cleanup.
     """
 
     def __init__(
@@ -394,20 +362,16 @@ class AutoContextManagement:
         allow_shell: bool = True,
         shell_timeout: int = DEFAULT_SHELL_TIMEOUT,
         include_token_gauge: bool = True,
-        cleanup_on_exit: bool = False,
     ):
-        if reminder_reserve_tokens < 0:
-            raise ValueError(
-                f"reminder_reserve_tokens must be non-negative, got {reminder_reserve_tokens}"
-            )
-        if max_rollbacks < 0:
-            raise ValueError(
-                f"max_rollbacks must be non-negative, got {max_rollbacks}"
-            )
-        if shell_timeout < 1:
-            raise ValueError(
-                f"shell_timeout must be at least 1, got {shell_timeout}"
-            )
+        for name, value, minimum in (
+            ("reminder_reserve_tokens", reminder_reserve_tokens, 0),
+            ("max_rollbacks", max_rollbacks, 0),
+            ("shell_timeout", shell_timeout, 1),
+        ):
+            if value < minimum:
+                raise ValueError(
+                    f"{name} must be at least {minimum}, got {value}"
+                )
 
         self._custom_context_dir = context_dir
         self._custom_context_filename = context_filename
@@ -417,24 +381,91 @@ class AutoContextManagement:
         self.allow_shell = allow_shell
         self.shell_timeout = shell_timeout
         self.include_token_gauge = include_token_gauge
-        self.cleanup_on_exit = cleanup_on_exit
 
         self.agent: Any = None
-        self._context_dir: Optional[str] = None
-        self._context_file_path: Optional[str] = None
-        self._offload_dir: Optional[str] = None
-        self._backup_dir: Optional[str] = None
-        self._last_synced_hash: Optional[str] = None
-        self._last_synced_turns: List[ContextTurn] = []
-        self._last_prompt_messages: List[Dict[str, Any]] = []
+        self._last_text: Optional[str] = None
+        self._last_messages: List[Dict[str, Any]] = []
+        self._last_prompt: List[str] = []
+        self._last_prompt_sizes: List[int] = []
         self._last_token_count: int = 0
-        self._snapshot_history: Optional[List[Dict[str, Any]]] = None
+        self._snapshot: Optional[List[Dict[str, Any]]] = None
         self._snapshot_start: int = 0
         self._overflow_counter: int = 0
         self.stats = PrefixReuseStats()
+        self._set_paths("standalone", "LIVE_CTX_MAIN.txt")
+
+    @classmethod
+    def attach(
+        cls, agent: Any, setting: Any
+    ) -> Optional["AutoContextManagement"]:
+        """Resolve an agent's auto_context_management setting and bind it.
+
+        Registers the manager's prompt and tools on the agent and, when
+        context_compression is unset, turns compression off.
+
+        Args:
+            agent: Owning Agent instance.
+            setting: False or None to disable, True for defaults, a steering
+                prompt string, or a configured AutoContextManagement.
+
+        Returns:
+            The bound manager, or None when disabled.
+
+        Raises:
+            TypeError: If setting is not a bool, str, or AutoContextManagement.
+        """
+        if setting is None or setting is False:
+            return None
+        if setting is True:
+            manager = cls()
+        elif isinstance(setting, str):
+            manager = cls(steering_prompt=setting)
+        elif isinstance(setting, cls):
+            manager = setting
+        else:
+            raise TypeError(
+                "auto_context_management must be a bool, str, or "
+                f"AutoContextManagement, got {type(setting).__name__}"
+            )
+
+        manager.bind_agent(agent)
+        prompt = manager.build_system_prompt()
+        agent.system_prompt = (
+            f"{agent.system_prompt}\n\n{prompt}"
+            if agent.system_prompt
+            else prompt
+        )
+        tools = list(agent.tools or [])
+        known = {getattr(tool, "__name__", None) for tool in tools}
+        agent.tools = tools + [
+            tool
+            for tool in manager.get_tools()
+            if tool.__name__ not in known
+        ]
+        if agent.context_compression is None:
+            agent.context_compression = False
+        return manager
+
+    def _set_paths(self, folder: str, filename: str) -> None:
+        self.context_dir = os.path.abspath(
+            self._custom_context_dir
+            or os.path.join(
+                tempfile.gettempdir(), "swarms_live_ctx", folder
+            )
+        )
+        self.context_file_path = os.path.join(
+            self.context_dir,
+            self._custom_context_filename or filename,
+        )
+        self.offload_dir = os.path.join(
+            self.context_dir, "ctx_offload"
+        )
+        self.backup_dir = os.path.join(
+            self.context_dir, "compaction_backup"
+        )
 
     def bind_agent(self, agent: Any) -> None:
-        """Bind this manager to an Agent and compute lazy workspace paths.
+        """Bind this manager to an Agent and compute its workspace paths.
 
         Args:
             agent: Owning Agent instance.
@@ -444,68 +475,9 @@ class AutoContextManagement:
         short_id = _safe_slug(str(getattr(agent, "id", "default")))[
             -12:
         ]
-
-        base = self._custom_context_dir or os.path.join(
-            tempfile.gettempdir(),
-            "swarms_live_ctx",
-            f"{slug}_{short_id}",
+        self._set_paths(
+            f"{slug}_{short_id}", f"LIVE_CTX_{slug}_{short_id}.txt"
         )
-        self._context_dir = os.path.abspath(base)
-        filename = (
-            self._custom_context_filename
-            or f"LIVE_CTX_{slug}_{short_id}.txt"
-        )
-        self._context_file_path = os.path.join(
-            self._context_dir, filename
-        )
-        self._offload_dir = os.path.join(
-            self._context_dir, "ctx_offload"
-        )
-        self._backup_dir = os.path.join(
-            self._context_dir, "compaction_backup"
-        )
-
-    @property
-    def context_dir(self) -> str:
-        """Directory holding the live context file and offload folder."""
-        if self._context_dir is None:
-            default = os.path.join(
-                tempfile.gettempdir(), "swarms_live_ctx", "standalone"
-            )
-            self._context_dir = os.path.abspath(
-                self._custom_context_dir or default
-            )
-        return self._context_dir
-
-    @property
-    def context_file_path(self) -> str:
-        """Absolute path to this agent's editable live context file."""
-        if self._context_file_path is None:
-            name = (
-                self._custom_context_filename or "LIVE_CTX_MAIN.txt"
-            )
-            self._context_file_path = os.path.join(
-                self.context_dir, name
-            )
-        return self._context_file_path
-
-    @property
-    def offload_dir(self) -> str:
-        """Absolute path to the offload directory for large blocks."""
-        if self._offload_dir is None:
-            self._offload_dir = os.path.join(
-                self.context_dir, "ctx_offload"
-            )
-        return self._offload_dir
-
-    @property
-    def backup_dir(self) -> str:
-        """Absolute path to the backup directory used before compactions."""
-        if self._backup_dir is None:
-            self._backup_dir = os.path.join(
-                self.context_dir, "compaction_backup"
-            )
-        return self._backup_dir
 
     @property
     def context_length(self) -> int:
@@ -529,7 +501,6 @@ class AutoContextManagement:
         return getattr(self.agent, "user_name", None) or "Human"
 
     def _ensure_dirs(self) -> None:
-        os.makedirs(self.context_dir, exist_ok=True)
         os.makedirs(self.offload_dir, exist_ok=True)
 
     def _write_atomic(self, path: str, content: str) -> None:
@@ -544,11 +515,8 @@ class AutoContextManagement:
                 fh.write(content)
             os.replace(tmp_path, path)
         except Exception:
-            if os.path.exists(tmp_path):
-                try:
-                    os.remove(tmp_path)
-                except OSError:
-                    pass
+            with contextlib.suppress(OSError):
+                os.remove(tmp_path)
             raise
 
     def _effective_reminder_reserve(self) -> int:
@@ -558,7 +526,12 @@ class AutoContextManagement:
         )
 
     def _tokens(self, text: str) -> int:
-        return _estimate_tokens(text, self.model_name)
+        if not text or not text.strip():
+            return 0
+        try:
+            return count_tokens(text, model=self.model_name)
+        except Exception:
+            return max(1, len(text) // 4)
 
     def build_system_prompt(self) -> str:
         """Build the CLM instructions describing the live context file.
@@ -566,26 +539,31 @@ class AutoContextManagement:
         Returns:
             System prompt block explaining how to inspect and edit context.
         """
-        tool_guidance = (
-            "You can inspect or edit this file with read_context, "
-            "edit_context, write_context, or run arbitrary Python and "
-            "shell scripts via context_exec (where LIVE_CTX_PATH and "
-            "CTX_OFFLOAD_DIR are set in the environment)."
+        tools = (
+            "Use read_context, edit_context and write_context, or "
+            "context_exec to run shell or Python (LIVE_CTX_PATH and "
+            "CTX_OFFLOAD_DIR are set)."
             if self.allow_shell
-            else "You can inspect or edit this file with read_context, "
-            "edit_context, and write_context, and move large payloads "
-            "to disk with offload_to_file and read_offloaded_file."
+            else "Use read_context, edit_context and write_context, and "
+            "offload_to_file and read_offloaded_file for large payloads."
         )
-
         lines = [
             "## Auto Context Management (Context as a File)",
-            f"Your live conversation context is mirrored to the editable file: {self.context_file_path}",
-            f"Your context budget is {self.context_length:,} tokens. Use {self.offload_dir} to offload large outputs you may need later.",
-            "Format: turns are separated by headers like [[CTX_TURN 1 role=user]], [[CTX_TURN 2 role=assistant]], or custom roles such as [[CTX_TURN 3 role=notes]].",
-            "Synchronization: any edit you save to the live context file is immediately synchronized into your live context for the next turn. After editing, continue from your updated context without repeating already-completed tool calls. When you do not edit the file, new turns append normally and preserve prefix cache.",
-            tool_guidance,
-            "Timing: tool outputs are appended to the live context file after a tool batch finishes, so call read_context on a separate turn after other tools complete rather than in the same parallel batch.",
-            "You have full freedom over how to manage your context: remove stale or verbose tool output, keep verbatim key facts, maintain compact progress trackers or ledgers, perform surgical in-place edits, or offload large blocks to disk and retrieve them on demand. Tool outputs report your current token usage as [context: ~used/budget tokens].",
+            f"Your live context is mirrored to the editable file "
+            f"{self.context_file_path} ({self.context_length:,} token "
+            f"budget). Offload large outputs to {self.offload_dir}.",
+            "Turns are delimited by headers like [[CTX_TURN 1 role=user]]; "
+            "custom roles such as [[CTX_TURN 3 role=notes]] are allowed.",
+            "Edits you save to the file replace your live context on the "
+            "next turn: continue from the updated context and do not "
+            "repeat completed tool calls. Unedited turns append normally.",
+            tools,
+            "Tool outputs reach the file only after a tool batch "
+            "finishes, so call read_context in a separate turn.",
+            "Keep context lean: drop stale or verbose output, keep key "
+            "facts verbatim, track progress compactly, or offload blocks "
+            "to disk. Tool outputs show usage as [context: ~used/budget "
+            "tokens].",
         ]
         if self.steering_prompt and self.steering_prompt.strip():
             lines.append(
@@ -658,24 +636,6 @@ class AutoContextManagement:
 
         return messages
 
-    def count_active_tokens(
-        self, conversation: Any, start: int = 0
-    ) -> int:
-        """Count tokens in the active conversation slice.
-
-        Args:
-            conversation: Conversation holding the active turns.
-            start: First row index to include.
-
-        Returns:
-            Estimated token count of the active context.
-        """
-        text = serialize_messages_to_context(
-            self._extract_active_messages(conversation, start=start)
-        )
-        self._last_token_count = self._tokens(text)
-        return self._last_token_count
-
     def sync_to_file(self, conversation: Any, start: int = 0) -> str:
         """Mirror the active conversation context to the live context file.
 
@@ -687,48 +647,31 @@ class AutoContextManagement:
             Serialized file text written to disk.
         """
         self._ensure_dirs()
-        text = serialize_messages_to_context(
-            self._extract_active_messages(conversation, start=start)
+        self._last_messages = self._extract_active_messages(
+            conversation, start=start
         )
+        text = serialize_messages_to_context(self._last_messages)
         self._write_atomic(self.context_file_path, text)
-        self._last_synced_hash = _hash_text(text)
-        self._last_synced_turns = parse_context_file(text)
+        self._last_text = text
         self._last_token_count = self._tokens(text)
         return text
 
     def _read_changed_text(self) -> Optional[str]:
-        path = self.context_file_path
-        last = self._last_synced_hash
-        if last is None or not os.path.exists(path):
+        if self._last_text is None:
             return None
         try:
-            text = _read_text(path)
+            text = _read_text(self.context_file_path)
         except OSError:
             return None
-        return text if _hash_text(text) != last else None
+        return text if text != self._last_text else None
 
     def has_file_changed(self) -> bool:
         """Return True if the live context file differs from the last sync.
 
         Returns:
-            True when the file exists on disk and its hash changed.
+            True when the file exists on disk and its text changed.
         """
         return self._read_changed_text() is not None
-
-    @staticmethod
-    def _count_preserved_prefix(
-        old_turns: List[ContextTurn], new_turns: List[ContextTurn]
-    ) -> int:
-        preserved = 0
-        for old_t, new_t in zip(old_turns, new_turns):
-            if (
-                old_t.role == new_t.role
-                and old_t.content == new_t.content
-            ):
-                preserved += 1
-            else:
-                break
-        return preserved
 
     def sync_from_file(
         self,
@@ -751,45 +694,43 @@ class AutoContextManagement:
             return None
 
         tokens_before = self._last_token_count
-        old_turns = list(self._last_synced_turns)
+        old_turns = parse_context_file(self._last_text or "")
         new_turns = parse_context_file(edited_text) or [
             ContextTurn("1", "user", "[Context cleared by agent.]")
         ]
-        preserved = self._count_preserved_prefix(old_turns, new_turns)
+        preserved = 0
+        for old_t, new_t in zip(old_turns, new_turns):
+            if (old_t.role, old_t.content) != (
+                new_t.role,
+                new_t.content,
+            ):
+                break
+            preserved += 1
         new_rows = turns_to_conversation_rows(
             new_turns, self.agent_name, self.user_name
         )
 
         tokens_after = self._tokens(edited_text)
         budget = self.context_length
-        pct = (
-            (tokens_after / float(budget) * 100.0) if budget else 0.0
-        )
         note = (
             f"[AutoContextManagement] Context synced: {tokens_before:,} -> "
-            f"{tokens_after:,} / {budget:,} tokens ({pct:.1f}%). Continue "
-            f"from your updated context without repeating already-completed "
-            f"tool calls."
+            f"{tokens_after:,} / {budget:,} tokens "
+            f"({tokens_after / budget * 100:.1f}%). Continue from your "
+            f"updated context without repeating completed tool calls."
         )
         if (
             budget - tokens_after
             <= self._effective_reminder_reserve()
         ):
             note += (
-                f" Still near budget ({tokens_after:,}/{budget:,}): "
-                f"compact or offload more from {self.context_file_path}."
+                f" Still near budget: compact or offload more from "
+                f"{self.context_file_path}."
             )
-
         if tool_observation is not None:
-            obs = (
-                f"{note}\n{tool_observation}"
-                if tool_observation.strip()
-                else note
-            )
             new_rows.append(
                 {
                     "role": "user",
-                    "content": obs,
+                    "content": f"{note}\n{tool_observation}".strip(),
                     "timestamp": _now_iso(),
                 }
             )
@@ -820,7 +761,7 @@ class AutoContextManagement:
         )
         self.stats.edit_history.append(record)
 
-        # Re-mirror so disk state and hash match the synced conversation.
+        # Re-mirror so disk state matches the synced conversation.
         self.sync_to_file(conversation, start=start)
         logger.info(
             f"[AutoContextManagement] Synced edit #{record.step} for "
@@ -828,22 +769,20 @@ class AutoContextManagement:
         )
         return record
 
-    def format_context_gauge(
-        self, conversation: Any, start: int = 0
-    ) -> str:
+    def format_context_gauge(self, used: int) -> str:
         """Format the token-usage readout and optional near-budget reminder.
 
         Args:
-            conversation: Conversation to measure.
-            start: Starting row index of the active slice.
+            used: Tokens currently used by the active context.
 
         Returns:
             Compact gauge string for appending to tool outputs.
         """
-        used = self.count_active_tokens(conversation, start=start)
         budget = self.context_length
-        pct = (used / float(budget) * 100.0) if budget else 0.0
-        gauge = f"[context: ~{used:,}/{budget:,} tokens ({pct:.1f}%)]"
+        gauge = (
+            f"[context: ~{used:,}/{budget:,} tokens "
+            f"({used / budget * 100:.1f}%)]"
+        )
         remaining = budget - used
         if remaining <= self._effective_reminder_reserve():
             gauge += (
@@ -853,35 +792,6 @@ class AutoContextManagement:
                 f"context to {self.offload_dir} before continuing.]"
             )
         return gauge
-
-    def snapshot(self, conversation: Any, start: int = 0) -> None:
-        """Capture a pre-turn snapshot so an overflowing turn can roll back.
-
-        Args:
-            conversation: Conversation to snapshot.
-            start: Active slice start index.
-        """
-        self._snapshot_history = copy.deepcopy(
-            conversation.conversation_history
-        )
-        self._snapshot_start = start
-
-    def is_over_budget(
-        self, conversation: Any, start: int = 0
-    ) -> bool:
-        """Return True when active context tokens exceed context_length.
-
-        Args:
-            conversation: Conversation to measure.
-            start: Active slice start index.
-
-        Returns:
-            True if active tokens exceed the configured budget.
-        """
-        return (
-            self.count_active_tokens(conversation, start=start)
-            > self.context_length
-        )
 
     @staticmethod
     def is_overflow_error(error: BaseException) -> bool:
@@ -921,62 +831,71 @@ class AutoContextManagement:
             True if the rollback succeeded, False if blocked by budget.
         """
         if (
-            self._snapshot_history is None
+            self._snapshot is None
             or self.stats.rollbacks_count >= self.max_rollbacks
         ):
             return False
 
         self._ensure_dirs()
         dropped = conversation.conversation_history[
-            len(self._snapshot_history) :
+            len(self._snapshot) :
         ]
         self._overflow_counter += 1
-        offload_path = os.path.join(
-            self.offload_dir,
-            f"overflow_turn_{self._overflow_counter}.txt",
-        )
+        saved = ""
         if dropped:
+            offload_path = os.path.join(
+                self.offload_dir,
+                f"overflow_turn_{self._overflow_counter}.txt",
+            )
             self._write_atomic(
                 offload_path,
                 json.dumps(dropped, indent=2, default=str),
             )
-
-        conversation.conversation_history = copy.deepcopy(
-            self._snapshot_history
-        )
-        _invalidate_cache(conversation)
-        self.stats.rollbacks_count += 1
-        # Prevent repeated rollbacks to the exact same state without progress.
-        self._snapshot_history = None
-
-        parts = [
-            f"[AutoContextManagement] The previous turn exceeded the "
-            f"{self.context_length:,}-token context budget and was rolled "
-            f"back (rollback {self.stats.rollbacks_count}/{self.max_rollbacks})."
-        ]
-        if dropped:
-            parts.append(
-                f"The dropped output was saved to {offload_path}."
+            saved = (
+                f" The dropped output was saved to {offload_path}."
             )
-        if reason:
-            parts.append(f"Details: {reason[:200]}")
-        parts.append(
-            f"Compact your live context file at {self.context_file_path} before continuing."
-        )
 
+        conversation.conversation_history = list(self._snapshot)
+        self._snapshot = None
+        self.stats.rollbacks_count += 1
+        details = f" Details: {reason[:200]}" if reason else ""
         conversation.conversation_history.append(
             {
                 "role": "user",
-                "content": " ".join(parts),
+                "content": (
+                    f"[AutoContextManagement] The previous turn exceeded "
+                    f"the {self.context_length:,}-token context budget "
+                    f"and was rolled back (rollback "
+                    f"{self.stats.rollbacks_count}/{self.max_rollbacks})."
+                    f"{saved}{details} Compact your live context file at "
+                    f"{self.context_file_path} before continuing."
+                ),
                 "timestamp": _now_iso(),
             }
         )
+        _invalidate_cache(conversation)
         self.sync_to_file(conversation, start=self._snapshot_start)
         logger.warning(
             f"[AutoContextManagement] Rolled back overflowing turn for "
             f"'{self.agent_name}' ({self.stats.rollbacks_count}/{self.max_rollbacks})"
         )
         return True
+
+    def recover(
+        self, error: BaseException, conversation: Any
+    ) -> bool:
+        """Roll back the last turn when an error signals context overflow.
+
+        Args:
+            error: Exception raised by a model call.
+            conversation: Conversation to roll back in place.
+
+        Returns:
+            True if the turn was rolled back and the call can be retried.
+        """
+        return self.is_overflow_error(
+            error
+        ) and self.rollback_last_turn(conversation, reason=str(error))
 
     def record_turn_metrics(
         self, messages: List[Dict[str, Any]]
@@ -986,36 +905,27 @@ class AutoContextManagement:
         Args:
             messages: Exact message list about to be sent to the model.
         """
-        cur_ser = [
+        current = [
             json.dumps(m, sort_keys=True, default=str)
             for m in messages
         ]
-        prev_ser = [
-            json.dumps(m, sort_keys=True, default=str)
-            for m in self._last_prompt_messages
-        ]
         matched = 0
-        for cur, prev in zip(cur_ser, prev_ser):
-            if cur == prev:
-                matched += 1
-            else:
+        for now, before in zip(current, self._last_prompt):
+            if now != before:
                 break
+            matched += 1
 
-        prompt_tok = sum(self._tokens(item) for item in cur_ser)
-        reused_tok = sum(
-            self._tokens(item) for item in cur_ser[:matched]
-        )
+        sizes = self._last_prompt_sizes[:matched] + [
+            self._tokens(item) for item in current[matched:]
+        ]
+        prompt_tok, reused_tok = sum(sizes), sum(sizes[:matched])
         self.stats.total_turns += 1
         self.stats.total_prompt_tokens += prompt_tok
         self.stats.total_reused_prefix_tokens += reused_tok
-        self.stats.total_reprefilled_tokens += max(
-            0, prompt_tok - reused_tok
-        )
-        self._last_prompt_messages = copy.deepcopy(messages)
+        self.stats.total_reprefilled_tokens += prompt_tok - reused_tok
+        self._last_prompt, self._last_prompt_sizes = current, sizes
 
-    def before_llm_call(
-        self, conversation: Any, start: int = 0
-    ) -> bool:
+    def before_turn(self, conversation: Any, start: int = 0) -> bool:
         """Sync file state, guard against overflow, and snapshot before a call.
 
         Args:
@@ -1025,37 +935,34 @@ class AutoContextManagement:
         Returns:
             True if the conversation was modified by an edit or rollback.
         """
-        modified = False
-        if self.has_file_changed():
-            modified = (
-                self.sync_from_file(conversation, start=start)
-                is not None
-            )
-        else:
+        modified = (
+            self.sync_from_file(conversation, start=start) is not None
+        )
+        if not modified:
             self.sync_to_file(conversation, start=start)
 
-        if self.is_over_budget(
-            conversation, start=start
-        ) and self.rollback_last_turn(
-            conversation,
-            reason=f"active context exceeded {self.context_length} tokens",
+        if (
+            self._last_token_count > self.context_length
+            and self.rollback_last_turn(
+                conversation,
+                reason=f"active context exceeded {self.context_length} tokens",
+            )
         ):
             modified = True
 
-        self.record_turn_metrics(
-            self._extract_active_messages(conversation, start=start)
-        )
-        self.snapshot(conversation, start=start)
+        self.record_turn_metrics(self._last_messages)
+        self._snapshot = list(conversation.conversation_history)
+        self._snapshot_start = start
         return modified
 
-    def after_tool_calls(
+    def after_turn(
         self,
         conversation: Any,
         turn_calls: List[Dict[str, Any]],
         turn_results: Dict[str, Any],
         start: int = 0,
     ) -> bool:
-        """Synchronize any model edits made during tool execution.
+        """Sync model edits and annotate tool results after a model turn.
 
         Args:
             conversation: Conversation holding the live history.
@@ -1066,54 +973,44 @@ class AutoContextManagement:
         Returns:
             True if an edit was synced from the live context file.
         """
+        names = [call.get("name", "tool") for call in turn_calls]
+        observation = "\n".join(
+            f"[{name}] {turn_results[call.get('id', '')]}"
+            for name, call in zip(names, turn_calls)
+            if call.get("id", "") in turn_results
+        )
         if self.has_file_changed():
-            obs = "\n".join(
-                f"[{call.get('name', 'tool')}] {turn_results[call.get('id', '')]}"
-                for call in turn_calls
-                if call.get("id", "") in turn_results
-            )
             self.sync_from_file(
-                conversation, start=start, tool_observation=obs
+                conversation,
+                start=start,
+                tool_observation=observation,
             )
             return True
 
-        if turn_calls:
-            names = [call.get("name", "") for call in turn_calls]
-            notes: List[str] = []
-            if (
-                len(names) > 1
-                and "read_context" in names
-                and any(n not in self.tool_names() for n in names)
-            ):
-                notes.append(
-                    "[AutoContextManagement note: read_context ran "
-                    "before the other tool calls in this batch were "
-                    "appended to the context file; the file now "
-                    "includes those new outputs.]"
-                )
-            if self.include_token_gauge:
-                notes.append(
-                    self.format_context_gauge(
-                        conversation, start=start
-                    )
-                )
-            if notes:
-                suffix = "\n".join(notes)
-                last_id = turn_calls[-1].get("id")
-                for row in reversed(
-                    conversation.conversation_history
-                ):
-                    if (
-                        "tool_results" in row
-                        and last_id in row["tool_results"]
-                    ):
-                        row["tool_results"][
-                            last_id
-                        ] = f"{row['tool_results'][last_id]}\n{suffix}"
-                        _invalidate_cache(conversation)
-                        break
-
         self.sync_to_file(conversation, start=start)
+        notes = []
+        if (
+            len(names) > 1
+            and "read_context" in names
+            and not self.tool_names().issuperset(names)
+        ):
+            notes.append(_PARALLEL_READ_NOTE)
+        if self.include_token_gauge and turn_calls:
+            notes.append(
+                self.format_context_gauge(self._last_token_count)
+            )
+
+        if not notes:
+            return False
+
+        last_id = turn_calls[-1].get("id")
+        for row in reversed(conversation.conversation_history):
+            if last_id in row.get("tool_results", ()):
+                row["tool_results"][last_id] += "\n" + "\n".join(
+                    notes
+                )
+                _invalidate_cache(conversation)
+                break
         return False
 
     def read_context(
@@ -1153,10 +1050,9 @@ class AutoContextManagement:
             for idx in range(first, last + 1)
             if 1 <= idx <= total
         ]
-        tokens = self._tokens(text)
         header = (
             f"File: {path} (lines {first}-{last} of {total}, "
-            f"~{tokens:,}/{self.context_length:,} tokens)"
+            f"~{self._tokens(text):,}/{self.context_length:,} tokens)"
         )
         return header + "\n" + "\n".join(selected)
 
@@ -1191,10 +1087,10 @@ class AutoContextManagement:
                 backup_note = f" Backup saved to {backup_path}."
 
         self._write_atomic(path, content)
-        new_tokens = self._tokens(content)
         return (
-            f"Updated {path}: ~{old_tokens:,} -> ~{new_tokens:,} / "
-            f"{self.context_length:,} tokens.{backup_note}"
+            f"Updated {path}: ~{old_tokens:,} -> "
+            f"~{self._tokens(content):,} / {self.context_length:,} "
+            f"tokens.{backup_note}"
         )
 
     def edit_context(
@@ -1232,18 +1128,14 @@ class AutoContextManagement:
                 "more surrounding context or set replace_all=True."
             )
 
-        updated = (
-            current.replace(old_text, new_text)
-            if replace_all
-            else current.replace(old_text, new_text, 1)
+        updated = current.replace(
+            old_text, new_text, -1 if replace_all else 1
         )
-        old_tok = self._tokens(current)
-        new_tok = self._tokens(updated)
         self._write_atomic(path, updated)
-        replaced = count if replace_all else 1
         return (
-            f"Replaced {replaced} occurrence(s) in {path}: "
-            f"~{old_tok:,} -> ~{new_tok:,} / {self.context_length:,} tokens."
+            f"Replaced {count if replace_all else 1} occurrence(s) in "
+            f"{path}: ~{self._tokens(current):,} -> "
+            f"~{self._tokens(updated):,} / {self.context_length:,} tokens."
         )
 
     def context_exec(
@@ -1425,19 +1317,16 @@ class AutoContextManagement:
             Dictionary of paths, token usage, edit counts, and prefix reuse.
         """
         budget = self.context_length
-        used = self._last_token_count
+        prompt_total = self.stats.total_prompt_tokens
         return {
             "context_file_path": self.context_file_path,
             "offload_dir": self.offload_dir,
             "context_length": budget,
-            "current_tokens": used,
-            "usage_ratio": (
-                used / float(budget) if budget > 0 else 0.0
-            ),
+            "current_tokens": self._last_token_count,
+            "usage_ratio": self._last_token_count / budget,
             "prefix_reuse_rate": (
-                self.stats.total_reused_prefix_tokens
-                / float(self.stats.total_prompt_tokens)
-                if self.stats.total_prompt_tokens > 0
+                self.stats.total_reused_prefix_tokens / prompt_total
+                if prompt_total
                 else 0.0
             ),
             **asdict(self.stats),
@@ -1464,24 +1353,11 @@ class AutoContextManagement:
 
     def cleanup(self) -> None:
         """Remove this agent's live context file and temporary workspace."""
-        if self._context_file_path and os.path.exists(
-            self._context_file_path
-        ):
-            try:
-                os.remove(self._context_file_path)
-            except OSError:
-                pass
+        with contextlib.suppress(OSError):
+            os.remove(self.context_file_path)
 
         # Only delete the whole directory when we created the default temp dir.
-        if (
-            self._custom_context_dir is None
-            and self._context_dir
-            and os.path.isdir(self._context_dir)
-        ):
-            try:
-                shutil.rmtree(self._context_dir)
-            except OSError:
-                pass
+        if self._custom_context_dir is None:
+            shutil.rmtree(self.context_dir, ignore_errors=True)
 
-        self._last_synced_hash = None
-        self._last_synced_turns = []
+        self._last_text = None

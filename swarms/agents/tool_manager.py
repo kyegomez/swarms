@@ -274,19 +274,9 @@ class ToolManager:
         """
         agent = self.agent
         acm = getattr(agent, "_auto_context_manager", None)
-        acm_names = (
-            acm.tool_names() if acm is not None else frozenset()
-        )
-        deferred_tools = [
-            tool
-            for tool in (agent.tools or [])
-            if getattr(tool, "__name__", None) not in acm_names
-        ]
-        acm_tools = [
-            tool
-            for tool in (agent.tools or [])
-            if getattr(tool, "__name__", None) in acm_names
-        ]
+        acm_names = acm.tool_names() if acm else frozenset()
+        tools = agent.tools or []
+        acm_tools = [t for t in tools if t.__name__ in acm_names]
         acm_schemas = (
             convert_multiple_functions_to_openai_function_schema(
                 acm_tools
@@ -294,6 +284,7 @@ class ToolManager:
             if acm_tools
             else []
         )
+        deferred_tools = [t for t in tools if t not in acm_tools]
         loader = DynamicToolLoader(tools=deferred_tools)
 
         # Keep registered handoff and MCP schemas; drop deferred user tools and tool_search, which schemas() re-adds.

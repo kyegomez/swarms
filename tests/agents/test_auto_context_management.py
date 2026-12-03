@@ -547,13 +547,13 @@ class TestOverflowRollbackAndMultiAgent:
         assert acm_a.context_file_path in listed
         assert acm_b.context_file_path in listed
 
-        # External edit by peer agent is synced on next before_llm_call.
+        # External edit by peer agent is synced on next before_turn.
         with open(
             acm_a.context_file_path, "w", encoding="utf-8"
         ) as fh:
             fh.write("[[CTX_TURN 1 role=notes]]\nPEER_SIGNAL_OK\n")
 
-        assert acm_a.before_llm_call(agent_a.short_memory) is True
+        assert acm_a.before_turn(agent_a.short_memory) is True
         msgs = agent_a.short_memory.to_messages(agent_a.agent_name)
         assert any(
             "PEER_SIGNAL_OK" in str(m.get("content")) for m in msgs
