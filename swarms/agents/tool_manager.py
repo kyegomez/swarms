@@ -574,7 +574,10 @@ class ToolManager:
                 )
             else:
                 self.mcp_tool_handling(
-                    response=response, current_loop=loop_count
+                    response=response,
+                    current_loop=loop_count,
+                    turn_calls=turn_calls,
+                    turn_results=turn_results,
                 )
 
         agent.short_memory.flush_tool_results(
@@ -642,7 +645,10 @@ class ToolManager:
                 )
             else:
                 await self.amcp_tool_handling(
-                    response=response, current_loop=loop_count
+                    response=response,
+                    current_loop=loop_count,
+                    turn_calls=turn_calls,
+                    turn_results=turn_results,
                 )
 
         agent.short_memory.flush_tool_results(
@@ -1013,7 +1019,11 @@ class ToolManager:
         ) from last_error
 
     def mcp_tool_handling(
-        self, response: Any, current_loop: Optional[int] = 0
+        self,
+        response: Any,
+        current_loop: Optional[int] = 0,
+        turn_calls: Optional[list] = None,
+        turn_results: Optional[dict] = None,
     ) -> None:
         """
         Execute the MCP tool calls in a response and record a summary.
@@ -1021,6 +1031,8 @@ class ToolManager:
         Args:
             response: The model response holding MCP tool calls.
             current_loop: The current loop number, used when printing.
+            turn_calls: Tool calls recorded this turn.
+            turn_results: Results keyed by tool call id, updated in place.
 
         Raises:
             AgentMCPConnectionError: If no MCP server could be reached.
@@ -1031,7 +1043,9 @@ class ToolManager:
             tool_response = agent.mcp_manager.execute_tool_calls(
                 response, output_type="dict"
             )
-            if not self._record_mcp_response(tool_response):
+            if not self._record_mcp_response(
+                tool_response, turn_calls, turn_results
+            ):
                 return
 
             try:
@@ -1103,7 +1117,11 @@ class ToolManager:
         ) from last_error
 
     async def amcp_tool_handling(
-        self, response: Any, current_loop: Optional[int] = 0
+        self,
+        response: Any,
+        current_loop: Optional[int] = 0,
+        turn_calls: Optional[list] = None,
+        turn_results: Optional[dict] = None,
     ) -> None:
         """
         Await the MCP tool calls in a response and record a summary.
@@ -1111,6 +1129,8 @@ class ToolManager:
         Args:
             response: The model response holding MCP tool calls.
             current_loop: The current loop number, used when printing.
+            turn_calls: Tool calls recorded this turn.
+            turn_results: Results keyed by tool call id, updated in place.
 
         Raises:
             AgentMCPConnectionError: If no MCP server could be reached.
@@ -1123,7 +1143,9 @@ class ToolManager:
                     response, output_type="dict"
                 )
             )
-            if not self._record_mcp_response(tool_response):
+            if not self._record_mcp_response(
+                tool_response, turn_calls, turn_results
+            ):
                 return
 
             try:
@@ -1149,11 +1171,18 @@ class ToolManager:
             )
             raise
 
-    def _record_mcp_response(self, tool_response: Any) -> bool:
-        """Add an MCP tool response to memory and print it.
+    def _record_mcp_response(
+        self,
+        tool_response: Any,
+        turn_calls: Optional[list] = None,
+        turn_results: Optional[dict] = None,
+    ) -> bool:
+        """Add an MCP tool response to memory and record each result by call id.
 
         Args:
             tool_response: What the MCP servers returned.
+            turn_calls: Tool calls recorded this turn.
+            turn_results: Results keyed by tool call id, updated in place.
 
         Returns:
             bool: False when the response held no MCP tool calls.
@@ -1174,6 +1203,18 @@ class ToolManager:
                 style="green",
             )
         agent.short_memory.add(role="Tool Executor", content=text)
+
+        # Results come back in call order; a local tool's result for the same id wins.
+        pending = (
+            [] if turn_results is None else list(turn_calls or [])
+        )
+        for result in tool_response:
+            names = [call["name"] for call in pending]
+            if result.get("tool") in names:
+                call = pending.pop(names.index(result.get("tool")))
+                turn_results.setdefault(
+                    call["id"], format_data_structure(result)
+                )
         return True
 
     def temp_llm_instance_for_tool_summary(self) -> LiteLLM:

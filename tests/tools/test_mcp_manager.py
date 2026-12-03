@@ -1377,6 +1377,35 @@ class TestAgentIntegration:
         )
         assert results[0]["result"] == "42"
 
+        async def done(*args, **kwargs):
+            return "done"
+
+        agent.llm_manager.run_side_call = lambda *a, **k: "done"
+        agent.llm_manager.arun_side_call = done
+        manager = agent.tool_manager
+        add = {"name": "add", "arguments": '{"a": 2, "b": 3}'}
+        local = {"id": "local", "function": {"name": "local"}}
+        for call_id in ("call_1", "call_2"):
+            response = [local, {"id": call_id, "function": add}]
+            calls = agent.short_memory.record_assistant(response, "A")
+            done_local = {
+                "turn_calls": calls,
+                "turn_results": {"local": "kept"},
+            }
+            if call_id == "call_1":
+                manager.handle_tool_calls(response, 1, **done_local)
+            else:
+                handle = manager.ahandle_tool_calls
+                asyncio.run(handle(response, 2, **done_local))
+        messages = agent.short_memory.to_messages("A")
+        tools = [m for m in messages if m["role"] == "tool"]
+        assert [m["content"] for m in tools[::2]] == ["kept", "kept"]
+        ids = [m["tool_call_id"] for m in tools[1::2]]
+        assert ids == ["call_1", "call_2"]
+        assert all(
+            m["content"].endswith("result: 5") for m in tools[1::2]
+        )
+
 
 ########################################################
 # Real remote MCP server (network)
