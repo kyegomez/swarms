@@ -1123,6 +1123,40 @@ class TestOAuthPlumbing:
         assert code == "the-code"
         assert state == "the-state"
 
+    def test_callback_server_ignores_non_callback_paths(self):
+        import urllib.error
+        import urllib.request
+
+        port = _free_port()
+        server = _OAuthCallbackServer(
+            f"http://127.0.0.1:{port}/callback"
+        )
+        server.start()
+
+        try:
+            with pytest.raises(urllib.error.HTTPError) as excinfo:
+                urllib.request.urlopen(
+                    f"http://127.0.0.1:{port}/favicon.ico"
+                )
+
+            assert excinfo.value.code == 404
+            assert not server._server.callback_received.is_set()
+            assert server._server.auth_code is None
+            assert server._server.auth_error is None
+
+            urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/callback"
+                "?code=the-code&state=the-state"
+            ).read()
+
+            code, state = server.wait(timeout=5)
+
+            assert code == "the-code"
+            assert state == "the-state"
+
+        finally:
+            server.stop()
+
     def test_callback_server_surfaces_provider_error(self):
         import threading
         import urllib.error
@@ -1156,6 +1190,73 @@ class TestOAuthPlumbing:
         server.start()
         with pytest.raises(AgentMCPConnectionError):
             server.wait(timeout=0.5)
+
+    def test_oauth_redirect_handler_stops_server_on_early_failure(
+        self, monkeypatch
+    ):
+        import swarms.tools.mcp_manager as module
+
+        started = []
+        stopped = []
+
+        original_start = _OAuthCallbackServer.start
+        original_stop = _OAuthCallbackServer.stop
+
+        def tracking_start(server):
+            original_start(server)
+            started.append(server)
+
+        def tracking_stop(server):
+            stopped.append(server)
+            original_stop(server)
+
+        monkeypatch.setattr(
+            _OAuthCallbackServer, "start", tracking_start
+        )
+        monkeypatch.setattr(
+            _OAuthCallbackServer, "stop", tracking_stop
+        )
+
+        class FailingLogger:
+            def info(self, *args, **kwargs):
+                raise RuntimeError("simulated redirect failure")
+
+            def warning(self, *args, **kwargs):
+                pass
+
+        monkeypatch.setattr(module, "logger", FailingLogger())
+
+        port = _free_port()
+        manager = MCPManager()
+
+        connection = MCPConnection(
+            url="https://x/mcp",
+            oauth=MCPOAuthConfig(
+                grant_type="authorization_code",
+                redirect_uri=f"http://127.0.0.1:{port}/callback",
+                open_browser=False,
+            ),
+        )
+
+        provider = manager._build_oauth_provider(connection)
+
+        try:
+            with pytest.raises(
+                RuntimeError, match="simulated redirect failure"
+            ):
+                run_async(
+                    provider.context.redirect_handler(
+                        "https://auth.example/authorize"
+                    )
+                )
+
+            assert len(started) == 1
+            assert started[0] in stopped
+
+        finally:
+            for server in started:
+                if server not in stopped:
+                    original_stop(server)
 
     def test_oauth_accepts_a_resource_served_at_a_path(self):
         import threading
