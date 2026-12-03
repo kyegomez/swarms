@@ -3,6 +3,7 @@ import inspect
 import json
 import traceback
 from concurrent.futures import as_completed
+from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional, Union
 
 from loguru import logger
@@ -11,6 +12,7 @@ from swarms.prompts.hierarchical_swarm_prompts import (
     AGENT_TASK_TEMPLATE,
     DIRECTOR_FEEDBACK_PROMPT,
     DIRECTOR_PLANNING_PROMPT,
+    FIRST_LOOP_PROMPT,
     HIEARCHICAL_SWARM_SYSTEM_PROMPT,
     HIERARCHICAL_SWARM_JUDGE_PROMPT,
     LOOP_CONTINUATION_PROMPT,
@@ -23,25 +25,29 @@ from swarms.schemas.hs_schemas import (
     HierarchicalOrder,
     JudgeReport,
     OrderBatch,
+)
+from swarms.schemas.hs_schemas import (
     SwarmSpec as SwarmSpec,
 )
 from swarms.structs.agent import Agent, reset_agents
+from swarms.structs.comms_channel import (
+    CommsChannel,
+    claim_agents,
+)
 from swarms.structs.context_utils import (
     messages_for,
     new_context_for,
     split_last_turn,
-)
-from swarms.structs.comms_channel import (
-    CommsChannel,
-    claim_agents,
 )
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import batched_run
 from swarms.structs.hierarchical_order_parser import (
     parse_orders as _parse_orders,
 )
+from swarms.structs.ma_blocks import find_agent_by_name
 from swarms.structs.ma_utils import list_all_agents
 from swarms.structs.omni_agent_types import AgentListType
+from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
@@ -56,7 +62,6 @@ from swarms.utils.history_output_formatter import (
 )
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager
-from swarms.structs.usage_utils import total_usage
 
 _ORDER_BATCH_SCHEMA = BaseTool().base_model_to_dict(OrderBatch)
 _JUDGE_REPORT_SCHEMA = BaseTool().base_model_to_dict(JudgeReport)
@@ -423,12 +428,17 @@ class HierarchicalSwarm:
     def _worker_run_payload(
         self, agent: Any, agent_name: str, task: str
     ) -> tuple:
-        """Build a worker payload without duplicating conversation history."""
+        """Build a worker payload, leaving out the director's orders to every worker."""
         if not self._agent_run_accepts(agent, "messages"):
             return task, {}
-        return task, {
-            "messages": messages_for(agent_name, self.conversation)
-        }
+        history = SimpleNamespace(
+            conversation_history=[
+                message
+                for message in self.conversation.conversation_history
+                if message.get("role") != "Director"
+            ]
+        )
+        return task, {"messages": messages_for(agent_name, history)}
 
     def _format_worker_responses(self, outputs: list) -> str:
         """Current-step worker results, not the full conversation log."""
@@ -443,10 +453,16 @@ class HierarchicalSwarm:
             )
             if message.get("role") in names
         ]
-        if named:
-            if outputs:
-                named = named[-len(outputs) :]
-            return "\n\n".join(named)
+        succeeded = [
+            output
+            for output in outputs
+            if not (
+                isinstance(output, dict)
+                and output.get("status") == "failed"
+            )
+        ]
+        if named and succeeded:
+            return "\n\n".join(named[-len(succeeded) :])
         if not outputs:
             return "(no worker outputs)"
         return any_to_str(outputs)
@@ -603,7 +619,7 @@ class HierarchicalSwarm:
 
     @trace_run(
         "HierarchicalSwarm.run",
-        input_params=("task", "tasks", "img", "imgs"),
+        input_params=("task", "img"),
     )
     def run(
         self,
@@ -649,21 +665,20 @@ class HierarchicalSwarm:
                 self.conversation.add(role="User", content=task)
 
             current_loop = 0
-            last_output = None
             last_error = None
             any_loop_succeeded = False
 
             while current_loop < self.max_loops:
-                if current_loop == 0:
-                    loop_task = task
-                else:
-                    loop_task = LOOP_CONTINUATION_PROMPT.format(
-                        last_output=last_output, task=task
-                    )
+                # The task and earlier results are already in the director's history
+                loop_task = (
+                    FIRST_LOOP_PROMPT
+                    if current_loop == 0
+                    else LOOP_CONTINUATION_PROMPT
+                )
 
                 # Execute one step of the swarm
                 try:
-                    last_output = self.step(
+                    self.step(
                         task=loop_task,
                         img=img,
                         *args,
@@ -676,9 +691,15 @@ class HierarchicalSwarm:
 
                 except Exception as e:
                     last_error = e
-                    last_output = None
                     logger.error(
                         f"[ERROR] Loop execution failed: {e} | Traceback: {traceback.format_exc()} | If this issue persists, please report it at: https://github.com/kyegomez/swarms/issues"
+                    )
+                    self.conversation.add(
+                        role="System",
+                        content=(
+                            f"[LOOP FAILED] Loop {current_loop + 1} of "
+                            f"{self.max_loops} did not finish. Error: {e}."
+                        ),
                     )
 
                 current_loop += 1
@@ -790,7 +811,7 @@ class HierarchicalSwarm:
             Exception: If agent execution fails.
         """
         try:
-            agent = self._find_worker(agent_name)
+            agent = find_agent_by_name(self.agents, agent_name)
             worker_task, worker_extra = self._worker_run_payload(
                 agent, agent_name, task
             )
@@ -900,7 +921,7 @@ class HierarchicalSwarm:
             The output and None, or the failure twice.
         """
         try:
-            self._find_worker(order.agent_name)
+            find_agent_by_name(self.agents, order.agent_name)
         except ValueError:
             # Retrying cannot help; the director is asked to reassign instead.
             failure = self._record_unknown_agent(order)
@@ -961,13 +982,6 @@ class HierarchicalSwarm:
             if parameter.kind is inspect.Parameter.VAR_KEYWORD:
                 return True
         return False
-
-    def _find_worker(self, agent_name: str) -> Any:
-        """Find a worker by display name, leaf agent or nested swarm."""
-        for agent in self.agents or []:
-            if self._agent_display_name(agent) == agent_name:
-                return agent
-        raise ValueError(f"Agent with name '{agent_name}' not found")
 
     def _execute_orders_once(
         self,

@@ -263,13 +263,16 @@ class AutoSwarmBuilder:
             "return-agents-objects". Defaults to "return-agents".
         system_prompt (str): System prompt for the boss agent. Defaults to BOSS_SYSTEM_PROMPT.
         additional_llm_args (dict, optional): Extra kwargs forwarded to the boss LLM.
-        max_agents (int, optional): Upper bound on how many agents the boss agent may
-            generate; exceeding it raises ``ValueError``. Unbounded when ``None``.
-        max_json_repair_attempts (int): Number of repair retries when the boss agent's
-            output is malformed JSON or fails schema validation. Defaults to 1.
         auto_execute (bool): Default value for ``run()``'s ``execute`` parameter — when
             True, ``run()`` builds real agents and a ``SwarmRouter`` from the generated
             spec and executes it, instead of returning a spec-only result. Defaults to False.
+
+    Attributes:
+        Set these after construction, then call reliability_check to validate them.
+        max_agents (int, optional): Upper bound on how many agents the boss agent may
+            generate; exceeding it raises ValueError. Unbounded when None, the default.
+        max_json_repair_attempts (int): Number of repair retries when the boss agent's
+            output is malformed JSON or fails schema validation. Defaults to 1.
     """
 
     def __init__(
@@ -547,7 +550,6 @@ class AutoSwarmBuilder:
         except Exception as e:
             logger.error(
                 f"Error creating agents: {str(e)} Traceback: {traceback.format_exc()}",
-                exc_info=True,
             )
             raise
 
@@ -606,7 +608,6 @@ class AutoSwarmBuilder:
         except Exception as e:
             logger.error(
                 f"Error creating swarm router config: {str(e)} Traceback: {traceback.format_exc()}",
-                exc_info=True,
             )
             raise
 
@@ -737,7 +738,6 @@ class AutoSwarmBuilder:
         except Exception as e:
             logger.error(
                 f"Error in swarm router initialization/execution: {str(e)}",
-                exc_info=True,
             )
             raise
 
@@ -879,6 +879,5 @@ class AutoSwarmBuilder:
         except Exception as e:
             logger.error(
                 f"AutoSwarmBuilder: Error in swarm execution: {str(e)} Traceback: {traceback.format_exc()}",
-                exc_info=True,
             )
             raise e

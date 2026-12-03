@@ -222,6 +222,16 @@ class TestBasicAgent:
             run.call_args.kwargs.get("task") == "Test call"
         )
 
+        handler = basic_flow._handle_run_error
+        with patch.object(
+            basic_flow.llm, "run", side_effect=RuntimeError("boom")
+        ), patch.object(
+            basic_flow, "_handle_run_error", wraps=handler
+        ) as handled:
+            with pytest.raises(AgentLLMError, match="boom"):
+                basic_flow("Test call")
+        handled.assert_called_once()
+
 
 class TestAgentFeatures:
     """End-to-end agent behaviour against a live model."""
@@ -680,7 +690,7 @@ class TestLLMArgsAndHandling:
     }
 
     @pytest.mark.parametrize(
-        "model_name", ["gpt-5.4", "azure/gpt-4o"]
+        "model_name", ["gpt-5.4", "azure/gpt-5.4"]
     )
     def test_llm_args_and_tools_survive_together(self, model_name):
         """llm_args — including the api_version an Azure deployment needs —
@@ -775,7 +785,7 @@ class TestLLMArgsAndHandling:
 
         agent = Agent(
             agent_name="credential-forwarding-probe",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             llm_base_url=base_url,
             llm_api_key=api_key,
             max_loops=1,
@@ -801,7 +811,7 @@ class TestLLMArgsAndHandling:
         """
         agent = Agent(
             agent_name="credential-default-probe",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             max_loops=1,
             persistent_memory=False,
             print_on=False,
@@ -816,17 +826,17 @@ class TestLLMArgsAndHandling:
     ):
         monkeypatch.setattr(
             "swarms.structs.agent.set_random_models_for_agents",
-            lambda: "gpt-4.1-nano",
+            lambda: "gpt-5.4",
         )
         agent = Agent(
             agent_name="random-models-agent",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             random_models_on=True,
             max_tokens=None,
         )
 
-        assert agent.model_name == "gpt-4.1-nano"
-        assert agent.llm.model_name == "gpt-4.1-nano"
+        assert agent.model_name == "gpt-5.4"
+        assert agent.llm.model_name == "gpt-5.4"
         assert agent.max_tokens == agent._default_max_tokens()
 
 
@@ -841,7 +851,7 @@ class TestConstructorWindows:
     def test_context_length_explicit_value_is_honoured(self):
         """The constructor argument used to be overwritten with 16000."""
         agent = self._agent(
-            model_name="gpt-4.1", context_length=200000
+            model_name="gpt-5.4", context_length=200000
         )
 
         assert agent.context_length == 200000
@@ -868,7 +878,7 @@ class TestConstructorWindows:
 
     def test_max_tokens_explicit_value_is_honoured(self):
         """A caller capping output was overwritten with the model's limit."""
-        agent = self._agent(model_name="gpt-4o-mini", max_tokens=500)
+        agent = self._agent(model_name="gpt-5.4-mini", max_tokens=500)
 
         assert agent.max_tokens == 500
 
@@ -950,14 +960,20 @@ class TestFunctionCallingWarning:
 
     @staticmethod
     def _warnings_for(**kwargs):
+        agent = _patched_agent(
+            "warn_agent", model_name="gpt-5.4", **kwargs
+        )
         with patch(
-            "swarms.utils.llm_backend.supports_function_calling",
+            "swarms.agents.llm_manager._model_supports_function_calling",
             return_value=False,
-        ), patch("swarms.structs.agent.logger") as log:
-            _patched_agent(
-                "warn_agent", model_name="gpt-5.4", **kwargs
-            )
-        return " ".join(str(c) for c in log.warning.call_args_list)
+        ), patch(
+            "swarms.agents.llm_manager._logged_capability_messages",
+            set(),
+        ), patch(
+            "swarms.agents.llm_manager.logger"
+        ) as log:
+            agent.check_model_supports_utilities()
+        return " ".join(str(c) for c in log.log.call_args_list)
 
     def test_no_tools_no_function_calling_warning(self):
         assert (
@@ -1472,6 +1488,49 @@ class TestArunNative:
             agent._handle_run_error(err)
 
 
+def test_run_stream_close_stops_the_run():
+    calls = []
+
+    def completion(**params):
+        calls.append(params)
+        # 300 chunks 10 ms apart, so the test closes it mid-response.
+        for _ in range(300):
+            yield _stream_chunk("a")
+            time.sleep(0.01)
+
+    with patch.object(litellm_wrapper, "completion", completion):
+        agent = Agent(agent_name="close", max_loops=3, print_on=False)
+        stream = agent.run_stream("hi")
+        assert next(stream) == "a"
+        stream.close()
+    assert len(calls) == 1
+    assert agent.streaming_on is False
+    assert agent.llm.stream is False
+
+
+def test_run_stream_close_returns_while_the_run_is_silent():
+    """Closing the stream does not wait for a run that sends no further token."""
+    release = threading.Event()
+
+    def completion(**params):
+        yield _stream_chunk("a")
+        release.wait(10)
+
+    with patch.object(litellm_wrapper, "completion", completion):
+        agent = Agent(
+            agent_name="silent", max_loops=1, print_on=False
+        )
+        stream = agent.run_stream("hi")
+        assert next(stream) == "a"
+
+        started = time.perf_counter()
+        stream.close()
+        waited = time.perf_counter() - started
+        release.set()
+
+    assert waited < 3
+
+
 class TestEmptyTaskGuard:
     """run() must not read stdin for an empty task when interactive=False."""
 
@@ -1741,6 +1800,23 @@ def test_failed_worker_keeps_its_error_instead_of_its_prompt():
     )
 
 
+def test_blank_reply_on_a_reused_agent_is_not_its_previous_answer():
+    from swarms import Conversation
+    from swarms.structs.context_utils import run_on_conversation
+
+    replies = iter(["Paris.", ""])
+    agent = _patched_agent("Researcher")
+    agent.call_llm = lambda task=None, *a, **k: next(replies)
+
+    answers = []
+    for task in ["Capital of France?", "Capital of Japan?"]:
+        conversation = Conversation()
+        conversation.add("User", task)
+        answers.append(run_on_conversation(agent, conversation))
+
+    assert answers == ["Paris.", ""]
+
+
 class TestTextReplyFromAToolAgent:
     """A tool-carrying agent that answers in plain text made no tool call,
     yet execute_tools recorded "[] (empty list)" after the answer and, with
@@ -1877,6 +1953,28 @@ def test_handoff_returns_each_delegates_answer_not_its_transcript(
     assert "answer 2" in single
     assert "answer 1" not in single
     assert "answer 2" not in parallel
+
+
+def test_handoffs_with_a_shared_name_are_rejected():
+    researcher = Agent(model_name="gpt-4o-mini", print_on=False)
+    writer = Agent(model_name="gpt-4o-mini", print_on=False)
+
+    with pytest.raises(ValueError, match="swarm-worker-01"):
+        Agent(
+            agent_name="Lead",
+            model_name="gpt-4o-mini",
+            print_on=False,
+            handoffs=[researcher, writer],
+        )
+    lead = Agent(
+        agent_name="Lead",
+        model_name="gpt-4o-mini",
+        print_on=False,
+        handoffs=[researcher, researcher],
+    )
+    assert lead.tool_manager.get_agent_registry() == {
+        "swarm-worker-01": researcher
+    }
 
 
 class TestListTools:
@@ -2167,7 +2265,7 @@ class TestEmptyToolsList:
     def _agent(**kwargs):
         return Agent(
             agent_name="empty_tools_agent",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             max_loops=1,
             **kwargs,
         )
@@ -2194,7 +2292,7 @@ class TestEmptyToolsList:
             """
             return x
 
-        agent = self._agent(tools=[sample])
+        agent = self._agent(tools=[sample], dynamic_tools=True)
         assert agent.tools_list_dictionary
         assert "tool_search" in agent.system_prompt
 
@@ -2820,7 +2918,7 @@ class TestCommsChannel:
 class TestIntegerLoopRequest:
     """The integer max_loops path sends typed messages, not a flattened string."""
 
-    def _agent(self, model_name="gpt-4o-mini", **kwargs):
+    def _agent(self, model_name="gpt-5.4-mini", **kwargs):
         return Agent(
             agent_name="IntPathTest",
             model_name=model_name,
@@ -2944,7 +3042,7 @@ class TestIntegerLoopRequest:
                 "gemini/gemini-3.5-flash-lite",
                 ["user", "user", "user"],
             ),
-            ("gpt-4o-mini", ["user", "assistant", "assistant"]),
+            ("gpt-5.4-mini", ["user", "assistant", "assistant"]),
         ],
     )
     def test_later_loops_end_on_a_user_turn_only_for_gemini(

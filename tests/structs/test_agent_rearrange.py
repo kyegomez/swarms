@@ -1,3 +1,4 @@
+import asyncio
 import threading
 import time
 from typing import List, Optional
@@ -100,6 +101,8 @@ def test_initialization():
     )
     assert agent_rearrange.max_loops == 1
     assert agent_rearrange.verbose is True
+    assert agent_rearrange.conversation.time_enabled is True
+    assert agent_rearrange.conversation.message_id_on is True
 
 
 def test_initialization_with_team_awareness():
@@ -722,6 +725,29 @@ def test_error_logged_once():
     ), f"_catch_error called {call_count} times, expected 1"
 
 
+def test_run_async_error_logged_once():
+    """_catch_error should fire exactly once per failure in run_async."""
+    r = _make_pipeline("ResearchAgent", "WriterAgent")
+    r.remove_agent("WriterAgent")
+
+    call_count = 0
+    original_catch = r._catch_error
+
+    def counting_catch(e):
+        nonlocal call_count
+        call_count += 1
+        original_catch(e)
+
+    r._catch_error = counting_catch
+
+    with pytest.raises(ValueError):
+        asyncio.run(r.run_async("test"))
+
+    assert (
+        call_count == 1
+    ), f"_catch_error called {call_count} times, expected 1"
+
+
 def test_successful_run_returns_result():
     """A successful run must return a non-None result."""
     agents = create_sample_agents()
@@ -754,7 +780,7 @@ def create_repeated_flow_agents():
             agent_name="Writer",
             agent_description="Expert in writing content",
             system_prompt="You are a writer. Write one concise sentence.",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             max_loops=1,
             verbose=False,
         ),
@@ -762,7 +788,7 @@ def create_repeated_flow_agents():
             agent_name="Reviewer",
             agent_description="Expert in reviewing content",
             system_prompt="You are a reviewer. Give one critique.",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             max_loops=1,
             verbose=False,
         ),
@@ -937,6 +963,28 @@ def test_awareness_not_in_shared_conversation():
     ), f"Sequential awareness leaked into the shared conversation: {leaked}"
 
 
+def test_sequential_awareness_sent_only_with_team_awareness():
+    for team_awareness in (False, True):
+        agents, calls = _recording_agents(["A", "B"])
+        AgentRearrange(
+            agents=agents,
+            flow="A -> B",
+            max_loops=1,
+            team_awareness=team_awareness,
+        ).run("go")
+
+        assert len(calls) == 2
+        for call in calls:
+            system_text = " ".join(
+                m["content"]
+                for m in call["messages"]
+                if m["role"] == "system"
+            )
+            assert (
+                "Sequential awareness" in system_text
+            ) is team_awareness
+
+
 def test_awareness_delivered_per_agent_as_system_message():
     """Awareness rides in the message list, not the agent's system_prompt.
 
@@ -965,6 +1013,7 @@ def test_awareness_delivered_per_agent_as_system_message():
         agents=agents,
         flow="Writer -> Reviewer -> Writer",
         max_loops=1,
+        team_awareness=True,
     )
     rearrange.run("Write about thunder.")
 
@@ -1078,31 +1127,52 @@ class TestBatchRunConcurrency:
         ), "Expected at least two batch_run tasks to overlap in execution"
 
     def test_threadpoolexecutor_is_used(self):
-        """Patch the executor to confirm it is invoked for each batch."""
+        """Patch the executor to confirm batch_run uses a single pool."""
         pipeline = _make_pipeline("AgentA", "AgentB")
         tasks = ["t1", "t2", "t3"]
 
         with patch(
-            "swarms.structs.agent_rearrange.ContextThreadPoolExecutor",
+            "swarms.structs.execution_utils.ContextThreadPoolExecutor",
             wraps=ContextThreadPoolExecutor,
         ) as mock_tpe:
             pipeline.batch_run(tasks=tasks, batch_size=10)
             assert mock_tpe.call_count == 1
+            assert mock_tpe.call_args.kwargs == {"max_workers": 3}
 
-    def test_multiple_batches_uses_executor_per_batch(self):
-        """One executor context-manager per batch."""
+    def test_multiple_tasks_reuse_single_executor_bounded_by_batch_size(
+        self,
+    ):
+        """One executor pool bounded by batch_size, not os.cpu_count."""
         pipeline = _make_pipeline("AgentA", "AgentB")
         tasks = [f"t{i}" for i in range(6)]
 
         with patch("os.cpu_count", return_value=1), patch(
-            "swarms.structs.agent_rearrange.ContextThreadPoolExecutor",
+            "swarms.structs.execution_utils.ContextThreadPoolExecutor",
             wraps=ContextThreadPoolExecutor,
         ) as mock_tpe:
             pipeline.batch_run(tasks=tasks, batch_size=2)
-            # 6 tasks / batch_size=2 -> 3 batches -> 3 executor instances
-            assert mock_tpe.call_count == 3
-            # batch_size, not the CPU count, sizes each batch's pool.
+            assert mock_tpe.call_count == 1
+            # batch_size, not the CPU count, sizes the pool.
             assert mock_tpe.call_args.kwargs == {"max_workers": 2}
+
+    def test_slow_task_does_not_stall_later_tasks(self):
+        """A freed worker starts the next task without waiting for a straggler."""
+        pipeline = _make_pipeline("AgentA", "AgentB")
+        third_started = threading.Event()
+
+        def _mock_run(self_inner, task=None, img=None, *a, **kw):
+            if task == "slow":
+                assert third_started.wait(timeout=1.0)
+            elif task == "fast2":
+                third_started.set()
+            return f"done:{task}"
+
+        with patch.object(AgentRearrange, "_run", _mock_run):
+            results = pipeline.batch_run(
+                tasks=["slow", "fast1", "fast2"], batch_size=2
+            )
+
+        assert results == ["done:slow", "done:fast1", "done:fast2"]
 
 
 # ============================================================================
@@ -1142,6 +1212,10 @@ class TestConversationIsolation:
             pipeline.batch_run(tasks=tasks, batch_size=10)
 
         assert len(seen_conversations) == len(tasks)
+        assert all(
+            c.time_enabled and c.message_id_on
+            for c in seen_conversations
+        )
         for i in range(len(seen_conversations)):
             for j in range(i + 1, len(seen_conversations)):
                 assert (
@@ -1265,7 +1339,7 @@ class TestBatchSizeBoundaries:
         """Even batch_size=1 should go through the executor."""
         pipeline = _make_pipeline("AgentA", "AgentB")
         with patch(
-            "swarms.structs.agent_rearrange.ContextThreadPoolExecutor",
+            "swarms.structs.execution_utils.ContextThreadPoolExecutor",
             wraps=ContextThreadPoolExecutor,
         ) as mock_tpe:
             pipeline.batch_run(tasks=["only"], batch_size=1)
@@ -1302,7 +1376,7 @@ def _scripted_agent(name, seen):
     """
     agent = Agent(
         agent_name=name,
-        model_name="gpt-4o-mini",
+        model_name="gpt-5.4-mini",
         max_loops=1,
         persistent_memory=False,
         print_on=False,
@@ -1744,7 +1818,67 @@ def test_nested_swarm_streams_its_output_as_one_chunk():
     ]
 
 
+@pytest.mark.parametrize(
+    "start",
+    [lambda r: r.run("go"), lambda r: list(r.run_stream("go"))],
+    ids=["run", "run_stream"],
+)
+def test_unknown_name_in_flow_raises_before_any_step_runs(start):
+    """A misspelled name fails the run before an earlier step is paid for."""
+    swarm = _RecordingSwarm("Team")
+    rearrange = AgentRearrange(
+        agents=[swarm], flow="Team -> Reviewr", max_loops=1
+    )
+
+    with pytest.raises(ValueError, match="Reviewr"):
+        start(rearrange)
+
+    assert swarm.tasks == []
+
+
 def test_nested_swarm_without_a_name_is_rejected():
     """A swarm needs a name for the flow to reference it."""
     with pytest.raises(ValueError, match="needs a name"):
         AgentRearrange(agents=[_RecordingSwarm("")], flow="x")
+
+
+def test_two_different_members_with_one_name_are_rejected():
+    """Two members sharing a name raise; one member listed twice is fine."""
+    writer, team = _make_agent("Writer"), _RecordingSwarm("Team")
+    with pytest.raises(ValueError, match="'Writer'"):
+        AgentRearrange(
+            agents=[writer, _make_agent("Writer")],
+            flow="Writer -> Writer",
+            channel=MagicMock(),
+        )
+    assert writer.channel is not None
+    AgentRearrange(
+        agents=[writer, writer, team, team], flow="Writer -> Team"
+    )
+
+
+class _HangingStreamer:
+    def __init__(self, name):
+        self.agent_name = name
+        self.cancelled = threading.Event()
+
+    async def arun_stream(self, task=None, messages=None, **kwargs):
+        yield f"{self.agent_name}-token"
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            self.cancelled.set()
+            raise
+
+
+def test_closing_run_stream_cancels_the_agent_still_streaming():
+    """A consumer that stops reading stops the agent it no longer reads."""
+    first, second = _HangingStreamer("A"), _HangingStreamer("B")
+    stream = AgentRearrange(
+        agents=[first, second], flow="A -> B"
+    ).run_stream("go")
+
+    next(stream)
+    stream.close()
+
+    assert first.cancelled.wait(5)

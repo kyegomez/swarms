@@ -26,7 +26,6 @@ from pydantic import BaseModel, ValidationError
 from swarms.agents.agent_marketplace_handler import (
     AgentMarketplaceHandler,
 )
-from swarms.agents.ape_agent import auto_generate_prompt
 from swarms.agents.autonomous_loop import AutonomousAgentLoop
 from swarms.agents.context_compressor import ContextCompressor
 from swarms.agents.llm_manager import (
@@ -39,6 +38,9 @@ from swarms.prompts.autonomous_agent_prompt import (
     get_autonomous_agent_prompt,
 )
 from swarms.prompts.max_loop_prompt import generate_reasoning_prompt
+from swarms.prompts.prompt_generator_optimizer import (
+    OPENAI_PROMPT_GENERATOR_SYS_PROMPT,
+)
 from swarms.prompts.react_base_prompt import REACT_SYS_PROMPT
 from swarms.prompts.safety_prompt import SAFETY_PROMPT
 from swarms.schemas.agent_errors import (
@@ -154,6 +156,13 @@ def _threadsafe_callback(
             ).result()
 
     return call
+
+
+class _StreamClosed(BaseException):
+    """Stops a run_stream run once its reader has closed the stream.
+
+    A BaseException, so the run's error handling and fallback models let it pass.
+    """
 
 
 class Agent:
@@ -943,49 +952,30 @@ class Agent:
             img=img
         )
 
-    def check_if_no_prompt_then_autogenerate(self, task: str = None):
-        """
-        Checks if auto_generate_prompt is enabled and generates a prompt by combining agent name, description and system prompt if available.
-        Falls back to task if all other fields are missing.
+    def check_if_no_prompt_then_autogenerate(
+        self, task: Optional[str] = None
+    ) -> None:
+        """Auto-generate a system prompt when auto_generate_prompt is enabled.
 
         Args:
-            task (str, optional): The task to use as a fallback if name, description and system prompt are missing. Defaults to None.
+            task: Fallback text used when agent details are missing.
         """
-        if self.auto_generate_prompt is True:
-            # Collect all available prompt components
-            components = []
+        if not self.auto_generate_prompt:
+            return
 
-            if self.agent_name:
-                components.append(self.agent_name)
+        parts = (
+            self.agent_name,
+            self.agent_description,
+            self.system_prompt,
+        )
+        prompt_source = " ".join(p for p in parts if p) or task or ""
 
-            if self.agent_description:
-                components.append(self.agent_description)
-
-            if self.system_prompt:
-                components.append(self.system_prompt)
-
-            # If no components available, fall back to task
-            if not components and task:
-                logger.warning(
-                    "No agent details found. Using task as fallback for prompt generation."
-                )
-                self.system_prompt = auto_generate_prompt(
-                    task=task, model=self.llm
-                )
-            else:
-                # Combine all available components
-                combined_prompt = " ".join(components)
-                logger.info(
-                    f"Auto-generating prompt from: {', '.join(components)}"
-                )
-                self.system_prompt = auto_generate_prompt(
-                    combined_prompt, self.llm
-                )
-                self.short_memory.add(
-                    role="System", content=self.system_prompt
-                )
-
-            logger.info("Auto-generated prompt successfully.")
+        self.system_prompt = self.llm.run(
+            task=f"{OPENAI_PROMPT_GENERATOR_SYS_PROMPT} \n\n Task: {prompt_source}"
+        )
+        self.short_memory.add(
+            role="System", content=self.system_prompt
+        )
 
     def _check_stopping_condition(self, response: str) -> bool:
         """Check if the stopping condition is met."""
@@ -1983,15 +1973,12 @@ Subtask Breakdown:
             task (Optional[str]): The task to be performed. Defaults to None.
             img (Optional[str]): The image to be processed. Defaults to None.
         """
-        try:
-            return self.run(
-                task=task,
-                img=img,
-                *args,
-                **kwargs,
-            )
-        except Exception as error:
-            self._handle_run_error(error)
+        return self.run(
+            task=task,
+            img=img,
+            *args,
+            **kwargs,
+        )
 
     def receive_message(
         self, agent_name: str, task: str, *args, **kwargs
@@ -2683,11 +2670,6 @@ Subtask Breakdown:
             self.to_dict(), indent=indent, *args, **kwargs
         )
 
-    def to_toml(self, *args, **kwargs):
-        import toml
-
-        return toml.dumps(self.to_dict(), *args, **kwargs)
-
     def model_dump_json(self):
         """
         Save the agent model configuration to JSON in the agent-specific workspace directory.
@@ -3232,6 +3214,8 @@ Subtask Breakdown:
         Tool-call results are fed back into the loop automatically (same as a normal
         run); the tokens from each subsequent LLM turn are also streamed through.
 
+        Closing the generator early stops the run at its next token.
+
         Args:
             task: The prompt / task string.
             img:  Optional image path or base64 string for vision models.
@@ -3250,8 +3234,11 @@ Subtask Breakdown:
         token_queue: queue.Queue = queue.Queue()
         _DONE = object()
         _exc: list = [None]
+        closed = threading.Event()
 
         def _on_token(token):
+            if closed.is_set():
+                raise _StreamClosed
             if isinstance(token, str) and token:
                 token_queue.put(token)
             elif isinstance(token, dict):
@@ -3260,6 +3247,7 @@ Subtask Breakdown:
                     token_queue.put(t)
 
         original_streaming_on = self.streaming_on
+        original_llm_stream = getattr(self.llm, "stream", None)
         self.streaming_on = True
 
         def _run_thread():
@@ -3270,6 +3258,10 @@ Subtask Breakdown:
                     streaming_callback=_on_token,
                     **kwargs,
                 )
+            except _StreamClosed:
+                # Cut off mid-response, the model call left llm.stream on.
+                if original_llm_stream is not None:
+                    self.llm.stream = original_llm_stream
             except Exception as exc:
                 _exc[0] = exc
             finally:
@@ -3279,13 +3271,16 @@ Subtask Breakdown:
         thread = threading.Thread(target=_run_thread, daemon=True)
         thread.start()
 
-        while True:
-            item = token_queue.get()
-            if item is _DONE:
-                break
-            yield item
-
-        thread.join()
+        try:
+            while True:
+                item = token_queue.get()
+                if item is _DONE:
+                    break
+                yield item
+        finally:
+            # Bounded, so a run that sends no further token cannot hang the reader.
+            closed.set()
+            thread.join(timeout=0.5)
 
         if _exc[0] is not None:
             raise _exc[0]
@@ -3383,29 +3378,6 @@ Subtask Breakdown:
             self.run(task=task, img=img, *args, **kwargs)
             for task, img in zip(tasks, imgs)
         ]
-
-    def showcase_config(self):
-
-        # Convert all values in config_dict to concise string representations
-        config_dict = self.to_dict()
-        for key, value in config_dict.items():
-            if isinstance(value, list):
-                # Format list as a comma-separated string
-                config_dict[key] = ", ".join(
-                    str(item) for item in value
-                )
-            elif isinstance(value, dict):
-                # Format dict as key-value pairs in a single string
-                config_dict[key] = ", ".join(
-                    f"{k}: {v}" for k, v in value.items()
-                )
-            else:
-                # Ensure any non-iterable value is a string
-                config_dict[key] = str(value)
-
-        return formatter.print_table(
-            f"Agent: {self.agent_name} Configuration", config_dict
-        )
 
     def talk_to(
         self, agent: Any, task: str, img: str = None, *args, **kwargs

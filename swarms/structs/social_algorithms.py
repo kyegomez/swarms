@@ -1,33 +1,22 @@
 import time
 import uuid
 from contextlib import contextmanager
-from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
 from swarms.structs.agent import Agent
+from swarms.structs.context_utils import agent_answer
 from swarms.structs.conversation import Conversation
+from swarms.structs.ma_blocks import find_agent_by_name
 from swarms.structs.omni_agent_types import AgentType
+from swarms.structs.usage_utils import total_usage
+from swarms.telemetry.otel import capture_init, trace_run
+from swarms.utils.history_output_formatter import (
+    history_output_formatter,
+)
 from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.output_types import OutputType
-from swarms.telemetry.otel import capture_init, trace_run
-from swarms.structs.usage_utils import total_usage
-
 
 logger = initialize_logger(log_folder="social_algorithms")
-
-
-@dataclass
-class SocialAlgorithmResult:
-    """Result of executing a social algorithm."""
-
-    algorithm_id: str
-    execution_time: float
-    total_steps: int
-    successful_steps: int
-    failed_steps: int
-    communication_history: List[Dict[str, Any]]
-    final_outputs: Any
-    metadata: Dict[str, Any] = field(default_factory=dict)
 
 
 class SocialAlgorithmError(Exception):
@@ -52,9 +41,9 @@ class SocialAlgorithms:
     """
     Run an arbitrary callable that decides how a group of agents talk to each other.
 
-    The algorithm receives ``(agents, task, **kwargs)`` and may call the agents in
+    The algorithm receives (agents, task, **kwargs) and may call the agents in
     any order. Every agent call made while it runs is recorded into
-    ``self.conversation``, so the transcript is available without the algorithm
+    self.conversation, so the transcript is available without the algorithm
     having to report anything itself.
 
     Args:
@@ -63,9 +52,8 @@ class SocialAlgorithms:
         description (str): Description of what the algorithm does.
         agents (List[AgentType]): Agents that participate in the algorithm.
         social_algorithm (Callable): Callable defining the communication
-            sequence. Must accept ``(agents, task, **kwargs)``.
-        max_execution_time (float): Seconds allowed for execution.
-        output_type (OutputType): Format of ``final_outputs``.
+            sequence. Must accept (agents, task, **kwargs).
+        output_type (OutputType): Format of the returned conversation output.
         verbose (bool): Whether to log progress.
 
     Attributes:
@@ -73,8 +61,8 @@ class SocialAlgorithms:
             across runs.
 
     Raises:
-        InvalidAlgorithmError: If ``social_algorithm`` is not callable.
-        ValueError: If no agents are given, or ``max_execution_time`` is not positive.
+        InvalidAlgorithmError: If social_algorithm is not callable.
+        ValueError: If no agents are given.
 
     Example:
         >>> def pipeline(agents, task, **kwargs):
@@ -96,7 +84,6 @@ class SocialAlgorithms:
         description: str = "A custom social algorithm for agent communication",
         agents: List[AgentType] = None,
         social_algorithm: Callable = None,
-        max_execution_time: float = 300.0,
         output_type: OutputType = "dict",
         verbose: bool = False,
         *args,
@@ -107,11 +94,9 @@ class SocialAlgorithms:
         self.description = description
         self.agents = agents or []
         self.social_algorithm = social_algorithm
-        self.max_execution_time = max_execution_time
         self.output_type = output_type
         self.verbose = verbose
 
-        self.execution_metadata: Dict[str, Any] = {}
         self.conversation = Conversation(
             name=f"{name}-Conversation", time_enabled=True
         )
@@ -148,14 +133,7 @@ class SocialAlgorithms:
                 "social_algorithm must be callable"
             )
 
-        if self.max_execution_time <= 0:
-            raise ValueError("max_execution_time must be positive")
-
     def add_agent(self, agent: Agent) -> None:
-        if not isinstance(agent, Agent):
-            raise ValueError(
-                "Agent must be an instance of the Agent class"
-            )
 
         self.agents.append(agent)
 
@@ -165,14 +143,11 @@ class SocialAlgorithms:
             )
 
     def remove_agent(self, agent_name: str) -> None:
-        for index, agent in enumerate(self.agents):
-            if agent.agent_name == agent_name:
-                del self.agents[index]
-                break
-        else:
-            raise AgentNotFoundError(
-                f"No agent found with name: {agent_name}"
-            )
+        try:
+            agent = find_agent_by_name(self.agents, agent_name)
+        except ValueError as e:
+            raise AgentNotFoundError(str(e)) from e
+        self.agents.remove(agent)
 
         if self.verbose:
             logger.info(f"Removed agent: {agent_name}")
@@ -223,9 +198,9 @@ class SocialAlgorithms:
     @contextmanager
     def _recording_agents(self):
         """
-        Route every agent's ``run`` and ``talk_to`` through the conversation log.
+        Route every agent's run and talk_to through the conversation log.
 
-        Patches the agent instances rather than the ``Agent`` class, so agents
+        Patches the agent instances rather than the Agent class, so agents
         outside this swarm and concurrent runs elsewhere are unaffected.
 
         Yields:
@@ -269,33 +244,35 @@ class SocialAlgorithms:
 
     def _recorded_run(self, agent: Agent) -> Callable:
         """
-        Build a ``run`` replacement that logs the agent's output.
+        Build a run replacement that logs the agent's final answer.
 
         Args:
             agent (Agent): The agent being wrapped, before it is patched.
 
         Returns:
-            Callable: A drop-in replacement for ``agent.run``.
+            Callable: A drop-in replacement for agent.run.
         """
         # Whatever is bound now, so an instance override still runs
         original = agent.run
 
         def run(task, *args, **kwargs):
             result = original(task, *args, **kwargs)
-            self._log_communication(agent.agent_name, result)
+            self._log_communication(
+                agent.agent_name, agent_answer(agent, result)
+            )
             return result
 
         return run
 
     def _recorded_talk_to(self, agent: Agent) -> Callable:
         """
-        Build a ``talk_to`` replacement that logs the outgoing message.
+        Build a talk_to replacement that logs the outgoing message.
 
         Args:
             agent (Agent): The agent being wrapped, before it is patched.
 
         Returns:
-            Callable: A drop-in replacement for ``agent.talk_to``.
+            Callable: A drop-in replacement for agent.talk_to.
         """
         original = agent.talk_to
 
@@ -307,74 +284,13 @@ class SocialAlgorithms:
 
         return talk_to
 
-    def _execute_with_timeout(
-        self, func: Callable, *args, **kwargs
-    ) -> Any:
-        """
-        Execute a function with a timeout.
-
-        Args:
-            func (Callable): The function to execute.
-            *args: Positional arguments for the function.
-            **kwargs: Keyword arguments for the function.
-
-        Returns:
-            Any: The result of the function execution.
-
-        Raises:
-            TimeoutError: If the function execution exceeds max_execution_time.
-        """
-        import signal
-
-        def timeout_handler(signum, frame):
-            raise TimeoutError(
-                f"Algorithm execution exceeded {self.max_execution_time} seconds"
-            )
-
-        # Set up timeout
-        old_handler = signal.signal(signal.SIGALRM, timeout_handler)
-        signal.alarm(int(self.max_execution_time))
-
-        try:
-            result = func(*args, **kwargs)
-            return result
-        finally:
-            # Restore original handler
-            signal.alarm(0)
-            signal.signal(signal.SIGALRM, old_handler)
-
-    def _format_output(self, result: Any) -> Any:
-        """
-        Format the output according to the specified output_type.
-
-        Args:
-            result (Any): The raw result from the algorithm.
-
-        Returns:
-            Any: The formatted result.
-        """
-        if self.output_type == "dict" and not isinstance(
-            result, dict
-        ):
-            return {"result": result}
-        elif self.output_type == "list" and not isinstance(
-            result, list
-        ):
-            return [result]
-        elif self.output_type == "str" and not isinstance(
-            result, str
-        ):
-            return str(result)
-
-        return result
-
     @trace_run("SocialAlgorithms.run")
     def run(
         self,
         task: str,
         algorithm_args: Optional[Dict[str, Any]] = None,
         **kwargs,
-    ) -> SocialAlgorithmResult:
+    ) -> Any:
         """
         Execute the social algorithm with the given task.
 
@@ -385,11 +301,10 @@ class SocialAlgorithms:
             **kwargs: Additional keyword arguments, which win on conflict.
 
         Returns:
-            SocialAlgorithmResult: The result of executing the social algorithm.
+            Any: The conversation history formatted according to output_type.
 
         Raises:
             InvalidAlgorithmError: If no social algorithm is defined.
-            TimeoutError: If execution exceeds max_execution_time.
             Exception: Whatever the algorithm raises.
         """
         if self.social_algorithm is None:
@@ -407,31 +322,16 @@ class SocialAlgorithms:
         algorithm_kwargs = {**(algorithm_args or {}), **kwargs}
 
         start_time = time.time()
-        failed_steps = 0
 
         try:
             with self._recording_agents():
-                if self.max_execution_time > 0:
-                    result = self._execute_with_timeout(
-                        self.social_algorithm,
-                        self.agents,
-                        task,
-                        **algorithm_kwargs,
-                    )
-                else:
-                    result = self.social_algorithm(
-                        self.agents, task, **algorithm_kwargs
-                    )
-        except TimeoutError:
-            logger.warning(
-                f"[{self.name}] Timed out after {self.max_execution_time}s"
-            )
-            raise
+                result = self.social_algorithm(
+                    self.agents, task, **algorithm_kwargs
+                )
         except Exception as e:
             logger.error(
                 f"[{self.name}] Failed: {type(e).__name__}: {e}"
             )
-            failed_steps = 1
             raise
         finally:
             execution_time = time.time() - start_time
@@ -441,22 +341,15 @@ class SocialAlgorithms:
             - opening_steps
         )
         self.conversation.add(role=self.name, content=result)
-        history = self.get_communication_history()
 
         if self.verbose:
             logger.info(
                 f"[{self.name}] Completed in {execution_time:.2f}s over {successful_steps} messages"
             )
 
-        return SocialAlgorithmResult(
-            algorithm_id=self.algorithm_id,
-            execution_time=execution_time,
-            total_steps=successful_steps,
-            successful_steps=successful_steps,
-            failed_steps=failed_steps,
-            communication_history=history,
-            final_outputs=self._format_output(result),
-            metadata=self.execution_metadata,
+        return history_output_formatter(
+            conversation=self.conversation,
+            type=self.output_type,
         )
 
     def get_algorithm_info(self) -> Dict[str, Any]:
@@ -475,7 +368,6 @@ class SocialAlgorithms:
                 agent.agent_name for agent in self.agents
             ],
             "has_algorithm": self.social_algorithm is not None,
-            "max_execution_time": self.max_execution_time,
             "output_type": self.output_type,
             "verbose": self.verbose,
         }

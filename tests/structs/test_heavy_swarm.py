@@ -688,12 +688,15 @@ class TestUsage:
         from types import SimpleNamespace
 
         usage = self.QUESTION_USAGE
+        requests = []
 
         class FakeLiteLLM:
             def __init__(self, **kwargs):
                 self.usage_hook = kwargs.get("usage_hook")
+                self.prompt = kwargs.get("system_prompt", "")
 
             def run(self, task, *args, **kwargs):
+                requests.append(self.prompt + task)
                 if self.usage_hook is not None:
                     self.usage_hook(dict(usage))
                 arguments = {"thinking": "t"}
@@ -717,6 +720,7 @@ class TestUsage:
         monkeypatch.setattr(
             "swarms.structs.heavy_swarm.LiteLLM", FakeLiteLLM
         )
+        return requests
 
     @staticmethod
     def _stub_agents(swarm, input_tokens=100, output_tokens=10):
@@ -784,6 +788,24 @@ class TestUsage:
 
         assert swarm.usage["input_tokens"] == 2 * (30 + 100 * 5)
         assert swarm.usage["output_tokens"] == 2 * (7 + 10 * 5)
+
+    def test_each_request_sends_the_task_and_last_synthesis_once(
+        self, monkeypatch
+    ):
+        requests = self._fake_question_llm(monkeypatch)
+        swarm = self._swarm(max_loops=2)
+        self._stub_agents(swarm)
+        swarm.agents["synthesis"].run = lambda task, messages: (
+            requests.append(task + str(messages)) or "SYNTHESIS"
+        )
+
+        swarm.run("volcanoes")
+
+        question_1, _, question_2, synthesis_2 = requests
+        assert question_1.count("volcanoes") == 1
+        assert question_2.count("volcanoes") == 1
+        assert question_2.count("SYNTHESIS") == 1
+        assert synthesis_2.count("SYNTHESIS") == 1
 
     def test_usage_grows_across_runs(self, monkeypatch):
         self._fake_question_llm(monkeypatch)

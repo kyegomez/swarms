@@ -38,6 +38,22 @@ Tool Output:
 """
 
 
+def bind_tool_to_agent(tool: Any, agent_name: str) -> Any:
+    """Give a tool that acts as its agent, such as a MessageBoard tool, the agent's name.
+
+    Args:
+        tool: A tool callable. One with a bind_agent hook is bound.
+        agent_name: The name of the agent that holds the tool.
+
+    Returns:
+        Any: The bound tool, or the tool unchanged when it has no hook.
+    """
+    bind_agent = getattr(tool, "bind_agent", None)
+    if callable(bind_agent):
+        return bind_agent(agent_name)
+    return tool
+
+
 def _name(tool_call: Any) -> Optional[str]:
     """Function name of a tool call dict, else None."""
     if isinstance(tool_call, dict):
@@ -78,6 +94,11 @@ class ToolManager:
             BaseTool: The executor, also stored on agent.tool_struct.
         """
         agent = self.agent
+        if agent.tools:
+            agent.tools = [
+                bind_tool_to_agent(tool, agent.agent_name)
+                for tool in agent.tools
+            ]
         agent.tool_struct = BaseTool(
             tools=agent.tools, verbose=agent.verbose
         )
@@ -176,16 +197,25 @@ class ToolManager:
 
         Returns:
             Dict[str, Any]: The registry built from agent.handoffs.
+
+        Raises:
+            ValueError: If two different handoff agents share a name.
         """
         handoffs = self.agent.handoffs
         if isinstance(handoffs, dict):
             return handoffs
+        registry = {}
         if isinstance(handoffs, (list, tuple)):
-            return {
-                getattr(target, "agent_name", str(target)): target
-                for target in handoffs
-            }
-        return {}
+            for target in handoffs:
+                name = getattr(target, "agent_name", str(target))
+                if registry.get(name, target) is not target:
+                    raise ValueError(
+                        f"Two handoff agents are named {name!r}. "
+                        "Handoffs are matched by name, so give each "
+                        "agent a unique agent_name."
+                    )
+                registry[name] = target
+        return registry
 
     def handoff_task_tool(
         self, handoffs: List[Dict[str, str]]
@@ -247,6 +277,10 @@ class ToolManager:
 
         # Keep registered handoff and MCP schemas; drop deferred user tools and tool_search, which schemas() re-adds.
         dropped = set(loader.deferred_names) | {SEARCH_TOOL_NAME}
+        previous = agent.tool_loader
+        if previous is not None:
+            dropped |= set(previous.deferred_names)
+            dropped |= set(previous.loaded_names)
         preserved = [
             schema
             for schema in agent.tools_list_dictionary or []

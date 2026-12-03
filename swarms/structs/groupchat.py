@@ -65,6 +65,7 @@ from swarms.structs.comms_channel import (
 )
 from swarms.structs.conversation import Conversation
 from swarms.structs.serialization import SerializableMixin
+from swarms.utils.finite_float import finite_float
 from swarms.utils.formatter import formatter
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
@@ -186,10 +187,7 @@ def _extract_args(tool_output: Any) -> Tuple[float, str]:
     if not isinstance(args, dict):
         return 0.0, ""
 
-    try:
-        score = float(args.get("score", 0.0))
-    except (TypeError, ValueError):
-        score = 0.0
+    score = finite_float(args.get("score", 0.0)) or 0.0
     message = str(args.get("message", "")).strip()
     return max(0.0, min(1.0, score)), message
 
@@ -615,9 +613,7 @@ class GroupChat(SerializableMixin):
             conversation=self.conversation, type=self.output_type
         )
 
-    @trace_run(
-        "GroupChat.run", input_params=("task", "tasks", "img", "imgs")
-    )
+    @trace_run("GroupChat.run", input_params=("task",))
     def run(
         self,
         task: str,

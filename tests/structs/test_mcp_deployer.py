@@ -1,4 +1,5 @@
 import asyncio
+import json
 import socket
 import subprocess
 import sys
@@ -261,6 +262,36 @@ def test_invoke_forwards_img_and_renders_non_string_output():
 
     deployer = MCPDeployer(lambda task: {"a": 1}, api_keys=["k"])
     assert deployer._invoke("lambda", "x") == '{\n  "a": 1\n}'
+
+
+def test_invoke_renders_an_output_schema_agent_as_json(monkeypatch):
+    from pydantic import BaseModel
+
+    from swarms import Agent
+    from swarms.utils.litellm_wrapper import LiteLLM
+
+    class Weather(BaseModel):
+        city: str
+        temp: int
+
+    monkeypatch.setattr(
+        LiteLLM,
+        "run",
+        lambda self, *args, **kwargs: '{"city": "Paris", "temp": 20}',
+    )
+    agent = Agent(
+        agent_name="weather",
+        model_name="gpt-4o-mini",
+        max_loops=1,
+        output_schema=Weather,
+        print_on=False,
+    )
+    deployer = MCPDeployer(agent, api_keys=["k"])
+
+    assert json.loads(deployer._invoke("weather", "Paris?")) == {
+        "city": "Paris",
+        "temp": 20,
+    }
 
 
 def test_call_times_out_while_a_blocking_target_is_still_running():

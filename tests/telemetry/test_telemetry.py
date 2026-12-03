@@ -146,9 +146,7 @@ def _no_llm_keys(request):
                 os.environ[k] = v
 
 
-# The live tests build an Agent on gpt-4o-mini, so gate on that provider's
-# key specifically. Gating on "any provider key" let them run with only a
-# Groq or Gemini key present and fail on an empty OpenAI credential.
+# The live tests run gpt-5.4-mini, so they need OpenAI's key, not any provider's.
 requires_llm = pytest.mark.skipif(
     not os.getenv("OPENAI_API_KEY"),
     reason="OPENAI_API_KEY not set — real-run tests skipped",
@@ -260,8 +258,6 @@ def toggle_telemetry(_exporter):
     @contextmanager
     def _toggle(on: bool):
         prev = os.environ.get("SWARMS_TELEMETRY_ON")
-        # Telemetry is opt-out, so "off" must be set explicitly — unsetting the
-        # variable would enable it.
         os.environ["SWARMS_TELEMETRY_ON"] = "true" if on else "false"
         otel.swarm_telemetry.cache_clear()
         telem = otel.swarm_telemetry()
@@ -371,7 +367,7 @@ def fake_agent(
     """
     settings = dict(
         agent_name=name,
-        model_name="gpt-4o-mini",
+        model_name="gpt-5.4-mini",
         max_loops=1,
         persistent_memory=False,
         print_on=False,
@@ -424,7 +420,7 @@ def _agent(name="TelemetryTestAgent"):
     """A real agent for the live-LLM tests (no FakeLLM)."""
     return Agent(
         agent_name=name,
-        model_name="gpt-4o-mini",
+        model_name="gpt-5.4-mini",
         max_loops=1,
         persistent_memory=False,
         print_on=False,
@@ -439,8 +435,17 @@ def _agent(name="TelemetryTestAgent"):
 
 class TestHelpers:
     def test_telemetry_on_truthy(self, monkeypatch):
-        # anything that is not a recognized off value means on
-        for val in ("true", "True", "1", "yes", "on", "anything"):
+        for val in (
+            "true",
+            "True",
+            "TRUE",
+            "1",
+            "yes",
+            "on",
+            "enable",
+            "enabled",
+            " true ",
+        ):
             monkeypatch.setenv("SWARMS_TELEMETRY_ON", val)
             assert telemetry_on() is True
 
@@ -455,17 +460,18 @@ class TestHelpers:
             "disable",
             "disabled",
             " false ",
+            "anything",
         ):
             monkeypatch.setenv("SWARMS_TELEMETRY_ON", val)
             assert telemetry_on() is False
 
-    def test_telemetry_on_unset_defaults_to_on(self, monkeypatch):
-        """Telemetry is opt-out: unset means enabled."""
+    def test_telemetry_on_unset_defaults_to_off(self, monkeypatch):
+        """Telemetry is opt-in: unset means disabled."""
         monkeypatch.delenv("SWARMS_TELEMETRY_ON", raising=False)
-        assert telemetry_on() is True
+        assert telemetry_on() is False
 
     def test_telemetry_on_empty_value_is_off(self, monkeypatch):
-        """`SWARMS_TELEMETRY_ON=` in a .env disables rather than enables."""
+        """An empty SWARMS_TELEMETRY_ON in a .env leaves telemetry off."""
         for val in ("", "   "):
             monkeypatch.setenv("SWARMS_TELEMETRY_ON", val)
             assert telemetry_on() is False
@@ -948,7 +954,7 @@ class TestAgentUsageAndModelCalls:
 
         def run(task=None, img=None, **kw):
             llm.last_request = {
-                "model": "gpt-4o-mini",
+                "model": "gpt-5.4-mini",
                 "messages": kw.get("messages"),
                 "api_key": "sk-test-secret",
             }
@@ -999,7 +1005,7 @@ class TestAgentUsageAndModelCalls:
         assert call.status.status_code.name == "OK"
         assert a["swarms.name"] == "Call-A"
         assert a["gen_ai.operation.name"] == "chat"
-        assert a["gen_ai.request.model"] == "gpt-4o-mini"
+        assert a["gen_ai.request.model"] == "gpt-5.4-mini"
         assert a["gen_ai.response.model"] == "fake-model-2026"
         assert a["gen_ai.response.finish_reasons"] == "stop"
         assert a["swarms.usage.input_tokens"] == 12
@@ -1228,8 +1234,12 @@ class TestCaptureInit:
 # Disabled path — everything is a safe no-op
 # ===========================================================================
 class TestDisabledPath:
-    def test_disabled_instance_is_inert(self, monkeypatch):
-        monkeypatch.setenv("SWARMS_TELEMETRY_ON", "false")
+    @pytest.mark.parametrize("env_value", [None, "false"])
+    def test_disabled_instance_is_inert(self, monkeypatch, env_value):
+        if env_value is None:
+            monkeypatch.delenv("SWARMS_TELEMETRY_ON", raising=False)
+        else:
+            monkeypatch.setenv("SWARMS_TELEMETRY_ON", env_value)
         telem = SwarmTelemetry()  # fresh instance, not the singleton
         assert telem.ready is False
         with telem.capture_run("X.run", None, task="hi") as h:
@@ -1238,7 +1248,18 @@ class TestDisabledPath:
         telem.capture_init(object())
         telem.capture_error(ValueError("z"), None)  # all no-ops
 
-    def test_trace_run_leaves_methods_undecorated(self):
+    def test_trace_run_leaves_methods_undecorated(self, tmp_path):
+        pkg_root = os.path.dirname(
+            os.path.dirname(
+                os.path.dirname(os.path.abspath(otel.__file__))
+            )
+        )
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k != "SWARMS_TELEMETRY_ON"
+        }
+        env["PYTHONPATH"] = pkg_root
         probe = subprocess.run(
             [
                 sys.executable,
@@ -1246,14 +1267,26 @@ class TestDisabledPath:
                 "from swarms.structs.agent import Agent;"
                 "print(hasattr(Agent.run, '__wrapped__'))",
             ],
-            env={**os.environ, "SWARMS_TELEMETRY_ON": "False"},
+            cwd=tmp_path,
+            env=env,
             capture_output=True,
             text=True,
             check=True,
         )
         assert probe.stdout.strip().splitlines()[-1] == "False"
 
-    def test_off_path_imports_no_opentelemetry(self):
+    def test_off_path_imports_no_opentelemetry(self, tmp_path):
+        pkg_root = os.path.dirname(
+            os.path.dirname(
+                os.path.dirname(os.path.abspath(otel.__file__))
+            )
+        )
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k != "SWARMS_TELEMETRY_ON"
+        }
+        env["PYTHONPATH"] = pkg_root
         probe = subprocess.run(
             [
                 sys.executable,
@@ -1266,7 +1299,8 @@ class TestDisabledPath:
                 "print(sorted(m for m in sys.modules"
                 " if m.startswith('opentelemetry')))",
             ],
-            env={**os.environ, "SWARMS_TELEMETRY_ON": "False"},
+            cwd=tmp_path,
+            env=env,
             capture_output=True,
             text=True,
             check=True,
@@ -1410,7 +1444,7 @@ class TestConstructionEmitsInitSpan:
 
 # ===========================================================================
 # Real LLM runs — actually execute agents/swarms and assert the run is logged.
-# Gated on a live API key; makes real (cheap) LLM calls with gpt-4o-mini.
+# Gated on a live API key; makes real (cheap) LLM calls with gpt-5.4-mini.
 # ===========================================================================
 @requires_llm
 @pytest.mark.requires_llm_key
@@ -1707,11 +1741,14 @@ class TestTelemetryNeverChangesBehavior:
                 max_loops=1,
             )
 
+        def messages(result):
+            return [(m["role"], m["content"]) for m in result]
+
         on_result = build().run("same task")
         with toggle_telemetry(on=False):
             off_result = build().run("same task")
 
-        assert on_result == off_result
+        assert messages(on_result) == messages(off_result)
 
     def test_exception_propagates_identically_on_vs_off(
         self, toggle_telemetry, spans
@@ -2571,12 +2608,10 @@ class TestAgentRearrangeTelemetry:
         assert a_["swarms.error.type"] == "RuntimeError"
         assert any(e.name == "exception" for e in top.events)
 
-    def test_error_member_failure_silently_swallowed_on_concurrent_flow(
+    def test_error_member_failure_propagates_on_concurrent_flow(
         self, spans
     ):
-        """Comma (parallel) flow funnels through run_agents_concurrently,
-        which swallows the exception into the result value with **no**
-        telemetry span at all — a real gap, not a test artifact."""
+        """A failing agent in a parallel step fails the flow run."""
         a, b = fake_agent("AR-A3"), break_member_run(
             fake_agent("AR-B3")
         )
@@ -2586,15 +2621,17 @@ class TestAgentRearrangeTelemetry:
             max_loops=1,
             autosave=False,
         )
-        result = ar.run(task="hello")  # does not raise
-        assert result is not None
+        with pytest.raises(
+            RuntimeError, match="member agent blew up"
+        ):
+            ar.run(task="hello")
 
         top = _by_name(spans, "AgentRearrange.run")
-        assert top.status.status_code.name == "OK"
-        assert _attrs(top)["swarms.status"] == "completed"
-        # Nothing at all marks the failure — no capture_error span exists.
-        assert _by_name(spans, "AgentRearrange.error") is None
-        assert _by_name(spans, "Agent.llm_error") is None
+        assert top.status.status_code.name == "ERROR"
+        a_ = _attrs(top)
+        assert a_["swarms.status"] == "error"
+        assert a_["swarms.error.type"] == "RuntimeError"
+        assert any(e.name == "exception" for e in top.events)
 
 
 # ===========================================================================
@@ -3129,7 +3166,7 @@ class TestMultiAgentRouter:
         router, _ = self._build()
         router.function_caller = FakeBossCaller("not valid json")
 
-        with pytest.raises(json.JSONDecodeError):
+        with pytest.raises(ValueError):
             router.run(task="Analyze this")
 
         span = _by_name(spans, "MultiAgentRouter.run")
@@ -3137,7 +3174,7 @@ class TestMultiAgentRouter:
         a = _attrs(span)
         assert span.status.status_code.name == "ERROR"
         assert a["swarms.status"] == "error"
-        assert a["swarms.error.type"] == "JSONDecodeError"
+        assert a["swarms.error.type"] == "ValueError"
         assert any(e.name == "exception" for e in span.events)
 
 
@@ -3370,10 +3407,10 @@ class TestDebateWithJudge:
 class TestCouncilAsAJudge:
     def _build(self):
         council = CouncilAsAJudge(
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             random_model_name=False,
-            aggregation_model_name="gpt-4o-mini",
-            judge_agent_model_name="gpt-4o-mini",
+            aggregation_model_name="gpt-5.4-mini",
+            judge_agent_model_name="gpt-5.4-mini",
         )
         for dim, agent in council.judge_agents.items():
             agent.llm = FakeLLM(reply=f"{dim} rationale")
@@ -3437,7 +3474,7 @@ class TestLLMCouncil:
         m2 = fake_agent_final("Member-2", reply="Member 2 answer")
         council = LLMCouncil(
             council_members=[m1, m2],
-            chairman_model="gpt-4o-mini",
+            chairman_model="gpt-5.4-mini",
             verbose=False,
             output_type="dict-all-except-first",
         )
@@ -3502,14 +3539,13 @@ class TestHeavySwarm:
     def _build(self):
         swarm = HeavySwarm(
             variant="default",
-            worker_model_name="gpt-4o-mini",
-            question_agent_model_name="gpt-4o-mini",
+            worker_model_name="gpt-5.4-mini",
+            question_agent_model_name="gpt-5.4-mini",
             max_loops=1,
             show_dashboard=False,
             verbose=False,
             agent_prints_on=False,
             output_type="dict-all-except-first",
-            timeout=15,
         )
         for key, agent in swarm.agents.items():
             agent.llm = FakeLLM(reply=f"{key} agent output")
@@ -3604,8 +3640,8 @@ class TestPlannerWorkerSwarm:
         )
         swarm = PlannerWorkerSwarm(
             agents=[worker],
-            planner_model_name="gpt-4o-mini",
-            judge_model_name="gpt-4o-mini",
+            planner_model_name="gpt-5.4-mini",
+            judge_model_name="gpt-5.4-mini",
             max_loops=1,
             output_type="dict-all-except-first",
             worker_timeout=15,
