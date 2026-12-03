@@ -343,6 +343,28 @@ def test_run_from_config_records_each_agents_task(temp_workspace):
     ]
 
 
+def test_run_from_config_rejects_rows_that_share_an_agent_name(
+    tmp_path, temp_workspace
+):
+    csv_path = tmp_path / "agents.csv"
+    csv_path.write_text(
+        "agent_name,system_prompt,task\n"
+        "Analyst,p,Analyse AAPL\n"
+        "Analyst,p,Analyse MSFT\n"
+        "Writer,p,Write a summary\n"
+    )
+    swarm = SpreadSheetSwarm(load_path=str(csv_path))
+    swarm.load_from_csv()
+
+    with patch(
+        "swarms.structs.spreadsheet_swarm.run_agents_with_different_tasks"
+    ) as run_pairs:
+        with pytest.raises(ValueError, match="Analyst"):
+            swarm.run()
+
+    run_pairs.assert_not_called()
+
+
 def test_load_from_csv_basic(sample_csv_file, temp_workspace):
     """Test loading agents from a CSV file."""
     # Initialize with empty agents list, will be populated from CSV
