@@ -5,7 +5,12 @@ from typing import Any, List, Optional, Type, get_args
 
 from dotenv import load_dotenv
 from loguru import logger
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import (
+    BaseModel,
+    Field,
+    ValidationError,
+    model_validator,
+)
 
 from swarms.structs.execution_utils import batched_run
 from swarms.structs.agent import Agent
@@ -230,6 +235,24 @@ class SwarmRouterConfig(BaseModel):
     task: str = Field(
         description="The task to be executed by the swarm",
     )
+
+    @model_validator(mode="after")
+    def require_rearrange_flow(self) -> "SwarmRouterConfig":
+        """Reject an AgentRearrange spec with no flow, so the boss can repair it.
+
+        Raises:
+            ValueError: swarm_type is AgentRearrange and rearrange_flow
+                is empty.
+        """
+        if (
+            self.swarm_type == "AgentRearrange"
+            and not self.rearrange_flow
+        ):
+            raise ValueError(
+                "AgentRearrange needs a rearrange_flow that orders "
+                "the agents by name."
+            )
+        return self
 
     class Config:
         arbitrary_types_allowed = True
