@@ -54,6 +54,19 @@ def test_one_to_one_rejects_empty_task():
         one_to_one(EchoAgent("A"), EchoAgent("B"), "")
 
 
+def test_one_to_one_rejects_two_agents_with_one_name():
+    sender = EchoAgent("swarm-worker-01")
+    receiver = EchoAgent("swarm-worker-01")
+
+    with pytest.raises(ValueError, match="swarm-worker-01"):
+        one_to_one(sender, receiver, "task")
+
+    with pytest.raises(ValueError, match="swarm-worker-01"):
+        OneToOne(sender, receiver)
+
+    assert sender.calls == [] and receiver.calls == []
+
+
 def test_one_to_one_class_matches_function():
     pair = OneToOne(
         EchoAgent("Sender"), EchoAgent("Receiver"), output_type="dict"
