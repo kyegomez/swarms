@@ -13,11 +13,8 @@ Runchu Tian, Hyunji Lee, Elias Stengel-Eskin and Mohit Bansal (2026).
 Blog: https://dinobby.github.io/blogs/multi-agent-prediction-market
 """
 
-import math
 import random
-import re
 from collections import Counter
-from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from loguru import logger
@@ -32,13 +29,24 @@ from swarms.prompts.prediction_market_prompts import (
     UNSOLVED_ANSWER_TEXT,
 )
 from swarms.schemas.prediction_market_schemas import (
+    Attempt,
+    MarketResult,
     SolverOutput,
+    Trade,
     TraderOutput,
 )
-from swarms.structs.agent import Agent, reset_agents
+from swarms.structs.agent import Agent
 from swarms.structs.context_utils import agent_answer
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import batched_run
+from swarms.structs.prediction_market_utils import (
+    LMSRMarketMaker,
+    clamp_trades,
+    extract_final_answer,
+    normalize_answer,
+    parse_beliefs,
+    parse_trades,
+)
 from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
@@ -52,275 +60,31 @@ from swarms.utils.history_output_formatter import (
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager
 
-
-@dataclass
-class Attempt:
-    """One independent solution produced by an agent.
-
-    Attributes:
-        agent_name: Name of the agent that wrote the solution.
-        solution: The full text the agent returned.
-        answer: The answer exactly as the agent wrote it.
-        key: The normalized answer used to group equal answers.
-    """
-
-    agent_name: str
-    solution: str
-    answer: str
-    key: str
-
-
-@dataclass
-class Trade:
-    """One purchase of shares in the market.
-
-    Attributes:
-        agent_name: Name of the trading agent.
-        round_number: The trading round, starting at 1.
-        answer: The answer the shares are for.
-        chips: Chips spent.
-        shares: Shares received for the chips.
-    """
-
-    agent_name: str
-    round_number: int
-    answer: str
-    chips: float
-    shares: float
-
-
-@dataclass
-class MarketResult:
-    """The outcome of one prediction market run.
-
-    Attributes:
-        winner: The answer with the highest closing price.
-        market_opened: False when a single answer was returned directly.
-        attempt_counts: Attempts behind each listed answer.
-        opening_prices: Each listed answer's price when trading opened.
-        closing_prices: Each listed answer's price when trading closed.
-        trades: Every trade, in the order it was executed.
-        beliefs: Each trader's last stated belief per answer, 0 to 100.
-    """
-
-    winner: str
-    market_opened: bool
-    attempt_counts: Dict[str, int]
-    opening_prices: Dict[str, float]
-    closing_prices: Dict[str, float]
-    trades: List[Trade] = field(default_factory=list)
-    beliefs: Dict[str, Dict[str, float]] = field(default_factory=dict)
-
-
-class LMSRMarketMaker:
-    """A logarithmic market scoring rule market maker over several answers.
-
-    The maker tracks the shares q sold for each answer and quotes the
-    price of answer j as exp(q_j / b) divided by the sum of exp(q_k / b)
-    over all answers. Buying an answer raises its price and lowers the
-    prices of the others.
-    """
-
-    def __init__(
-        self, priors: List[float], liquidity: float = 10.0
-    ) -> None:
-        """Open a market whose first prices equal the priors.
-
-        Args:
-            priors: Positive starting probability for each answer.
-            liquidity: The liquidity parameter b. A larger value makes
-                prices move less per chip.
-
-        Raises:
-            ValueError: If priors is empty or holds a non-positive value,
-                or if liquidity is not positive.
-        """
-        if not priors or min(priors) <= 0:
-            raise ValueError("priors must be positive and non-empty")
-
-        if liquidity <= 0:
-            raise ValueError("liquidity must be greater than 0")
-
-        total = sum(priors)
-        self.liquidity = liquidity
-        self.shares: List[float] = [
-            liquidity * math.log(prior / total) for prior in priors
-        ]
-
-    def prices(self) -> List[float]:
-        """Return the current price of every answer.
-
-        Returns:
-            Prices between 0 and 1 that sum to 1.
-        """
-        scaled = [share / self.liquidity for share in self.shares]
-        top = max(scaled)
-        weights = [math.exp(value - top) for value in scaled]
-        total = sum(weights)
-
-        return [weight / total for weight in weights]
-
-    def quote(self, index: int, chips: float) -> float:
-        """Return how many shares the chips would buy right now.
-
-        Args:
-            index: Position of the answer.
-            chips: Chips to spend.
-
-        Returns:
-            The number of shares, without changing the market.
-        """
-        price = self.prices()[index]
-        growth = math.expm1(chips / self.liquidity) / price
-
-        return self.liquidity * math.log1p(growth)
-
-    def buy(self, index: int, chips: float) -> float:
-        """Spend chips on an answer and move the market.
-
-        Args:
-            index: Position of the answer.
-            chips: Chips to spend.
-
-        Returns:
-            The number of shares received.
-        """
-        shares = self.quote(index, chips)
-        self.shares[index] += shares
-
-        return shares
-
-
-def extract_final_answer(text: str) -> Optional[str]:
-    """Read the answer from the last FINAL ANSWER line of a solution.
-
-    Args:
-        text: The solution text.
-
-    Returns:
-        The answer as written, or None when there is no such line.
-    """
-    matches = re.findall(
-        r"final\s+answer\s*[:：]\s*(.+)", text or "", re.IGNORECASE
-    )
-
-    if not matches:
-        return None
-
-    answer = matches[-1].strip().strip("*`").strip()
-
-    return answer or None
-
-
-def normalize_answer(answer: str) -> str:
-    """Reduce an answer to a form that equal answers share.
-
-    Unwraps boxed answers, drops surrounding markup and a trailing
-    period, collapses whitespace and lowercases.
-
-    Args:
-        answer: The answer as written.
-
-    Returns:
-        The normalized answer.
-    """
-    cleaned = re.sub(r"\\boxed\{(.*)\}", r"\1", answer.strip())
-    cleaned = cleaned.strip("*`$ ").rstrip(".").strip()
-
-    return re.sub(r"\s+", " ", cleaned).lower()
-
-
-def parse_trades(
-    text: str, num_answers: int, budget: float
-) -> List[Tuple[int, float]]:
-    """Read the BUY lines of a trader reply.
-
-    Args:
-        text: The trader's reply.
-        num_answers: How many answers are listed, numbered from 1.
-        budget: The most chips the trader may spend in total.
-
-    Returns:
-        Pairs of zero-based answer index and chips, with the last pair
-        cut down so the total stays within the budget.
-    """
-    trades: List[Tuple[int, float]] = []
-    remaining = budget
-
-    for number, chips in re.findall(
-        r"^\s*BUY\s+(?:answer\s+)?(\d+)\s+(\d+(?:\.\d+)?)",
-        text or "",
-        re.IGNORECASE | re.MULTILINE,
-    ):
-        index = int(number) - 1
-        amount = min(float(chips), remaining)
-
-        if not 0 <= index < num_answers or amount <= 0:
-            continue
-
-        trades.append((index, amount))
-        remaining -= amount
-
-    return trades
-
-
-def parse_beliefs(text: str, num_answers: int) -> Dict[int, float]:
-    """Read the BELIEF lines of a trader reply.
-
-    Args:
-        text: The trader's reply.
-        num_answers: How many answers are listed, numbered from 1.
-
-    Returns:
-        Zero-based answer index mapped to a belief from 0 to 100.
-    """
-    beliefs: Dict[int, float] = {}
-
-    for number, value in re.findall(
-        r"^\s*BELIEF\s+(?:answer\s+)?(\d+)\s*[:=]\s*(\d+(?:\.\d+)?)",
-        text or "",
-        re.IGNORECASE | re.MULTILINE,
-    ):
-        index = int(number) - 1
-
-        if 0 <= index < num_answers:
-            beliefs[index] = min(float(value), 100.0)
-
-    return beliefs
+__all__ = [
+    "Attempt",
+    "LMSRMarketMaker",
+    "MarketResult",
+    "PredictionMarket",
+    "Trade",
+    "extract_final_answer",
+    "normalize_answer",
+    "parse_beliefs",
+    "parse_trades",
+]
 
 
 class PredictionMarket:
     """A multi-agent prediction market that bets on answers instead of voting.
 
-    Every agent first writes independent solutions. Equal answers are
-    grouped and those reached by at least min_attempts attempts are listed
-    as tradable assets whose opening prices follow how many attempts
-    reached them. Each agent then reads one solution per answer, written
-    by someone else and shown in shuffled order, and bets chips without
-    seeing the other agents. When their first choices differ, they see
-    the updated prices, and only the prices, and may trade once more. The
-    answer with the highest closing price wins.
+    Every agent writes independent solutions, equal answers are grouped,
+    and answers with at least min_attempts attempts become tradable assets
+    priced by a logarithmic market scoring rule. Traders check one
+    solution per answer in shuffled order, place sealed bets, and may
+    trade once more after seeing updated prices. The highest closing price
+    wins.
 
-    Pass possible_answers to run to trade on a known list instead. The
-    market still solves and uses how many attempts reached each option,
-    and set solve_attempts to False to skip solving and trade on the
-    list directly.
-
-    Agents answer through structured outputs by default. The solving
-    phase expects SolverOutput through response_format and the trading
-    phase expects TraderOutput, so the market never parses model text
-    when the model supports schemas. Set use_structured_outputs to False
-    to read the formatted lines instead. Either way the agents original
-    schemas come back when the run ends.
-
-    Structured outputs rest on numbers: max_loops must be a number, not
-    the autonomous loop. Agents should also carry no tools, since some
-    providers reject tools and response_format together.
-
-    Prices come from a logarithmic market scoring rule, so an answer few
-    attempts reached is cheap and pays the most when it is right. Chips are
-    reset for every run. Every agent is reset before each call, so it
-    must carry the system prompt and settings it should always use.
+    Pass possible_answers to run to trade on a known list instead, and set
+    solve_attempts to False to skip solving and trade directly.
 
     Based on Betting Against the Majority: Multi-Agent Prediction Market
     Reduces Conformity (Chen et al., 2026).
@@ -402,7 +166,6 @@ class PredictionMarket:
         self.swarm_workspace_dir = self.workspace.dir
 
         self.reliability_check()
-
         capture_init(self)
 
     def reliability_check(self) -> None:
@@ -499,32 +262,38 @@ class PredictionMarket:
         }
 
         try:
-            attempts, groups = self._solve_if_asked(
-                task, img, solve_attempts, candidates is not None
-            )
-            for attempt in attempts:
-                self.conversation.add(
-                    role=attempt.agent_name, content=attempt.solution
+            with ContextThreadPoolExecutor(
+                max_workers=len(self.agents)
+            ) as executor:
+                attempts, groups = self._solve_if_asked(
+                    task,
+                    img,
+                    solve_attempts,
+                    candidates is not None,
+                    executor,
+                )
+                for attempt in attempts:
+                    self.conversation.add(
+                        role=attempt.agent_name,
+                        content=attempt.solution,
+                    )
+
+                answers, members = self._resolve_listings(
+                    candidates, groups
                 )
 
-            if candidates is not None:
-                listed = [
-                    self.answer_normalizer(answer)
-                    for answer in candidates
-                ]
-                displays: Optional[List[str]] = list(candidates)
-            else:
-                listed = self._listed_answers(groups)
-                displays = None
-
-            if len(listed) == 1:
-                self.result = self._direct_result(
-                    listed[0], groups, displays
-                )
-            else:
-                self.result = self._open_market(
-                    task, listed, groups, rng, img, displays
-                )
+                if len(answers) == 1:
+                    self.result = MarketResult(
+                        winner=answers[0],
+                        market_opened=False,
+                        attempt_counts={answers[0]: len(members[0])},
+                        opening_prices={answers[0]: 1.0},
+                        closing_prices={answers[0]: 1.0},
+                    )
+                else:
+                    self.result = self._open_market(
+                        task, answers, members, rng, img, executor
+                    )
 
             self.conversation.add(
                 role=self.name, content=self._summary(self.result)
@@ -578,56 +347,33 @@ class PredictionMarket:
         return total_usage(self)
 
     def _set_output_schema(self, agent: Any, schema: Any) -> None:
-        """Point an agent at a schema and rebuild its model.
-
-        The provider reads response_format when the model is built, so
-        changing the schema alone does not change what the model is
-        asked for. Agents without a rebuild step keep the new schema
-        for anything that reads it later.
-
-        Args:
-            agent: The agent to point at the schema.
-            schema: The output schema the agent should return.
-        """
+        """Point an agent at a schema without rebuilding its LLM when possible."""
         if not self.use_structured_outputs:
+            return
+
+        if getattr(agent, "output_schema", None) is schema:
             return
 
         agent.output_schema = schema
+        llm = getattr(agent, "llm", None)
 
-        if callable(getattr(agent, "llm_handling", None)):
+        if llm is not None and hasattr(llm, "response_format"):
+            llm.response_format = schema
+        elif callable(getattr(agent, "llm_handling", None)):
             agent.llm_handling()
 
     def _restore_output_schemas(self, saved: Dict[int, Any]) -> None:
-        """Put every agent back on the schema it had before the run.
-
-        Args:
-            saved: Agent identity mapped to its earlier schema.
-        """
-        if not self.use_structured_outputs:
-            return
-
+        """Put every agent back on the schema it had before the run."""
         for agent in self.agents:
-            agent.output_schema = saved.get(id(agent))
-
-            if callable(getattr(agent, "llm_handling", None)):
-                agent.llm_handling()
+            self._set_output_schema(agent, saved.get(id(agent)))
 
     def _call_agent(
         self, agent: Agent, prompt: str, img: Optional[str]
     ) -> Any:
-        """Run an agent on a fresh conversation and return what it gave.
+        """Run an agent on a fresh conversation and return its reply."""
+        if isinstance(agent, Agent):
+            agent.reset()
 
-        Args:
-            agent: The agent to run.
-            prompt: The full task text.
-            img: Optional image.
-
-        Returns:
-            The validated model when a schema is set, else the final
-                message. Text results keep working, so agents that
-                ignore the schema still trade.
-        """
-        reset_agents([agent])
         output = agent.run(task=prompt, img=img)
 
         if isinstance(output, BaseModel):
@@ -638,18 +384,7 @@ class PredictionMarket:
     def _validate_candidates(
         self, possible_answers: Optional[List[str]]
     ) -> Optional[List[str]]:
-        """Check the options to trade on.
-
-        Args:
-            possible_answers: Options given to run, if any.
-
-        Returns:
-            The options as written, or None when none were given.
-
-        Raises:
-            ValueError: If the list is empty or two options count as
-                the same answer.
-        """
+        """Validate caller-supplied candidate answers."""
         if possible_answers is None:
             return None
 
@@ -676,24 +411,14 @@ class PredictionMarket:
         img: Optional[str],
         solve: bool,
         has_fallback: bool,
+        executor: ContextThreadPoolExecutor,
     ) -> Tuple[List[Attempt], Dict[str, List[Attempt]]]:
-        """Solve unless the caller asked to trade on the list directly.
-
-        Args:
-            task: The question to answer.
-            img: Optional image.
-            solve: Whether to collect attempts.
-            has_fallback: Whether options were given, so an empty pool
-                can trade on the list instead of raising.
-
-        Returns:
-            The attempts and the same attempts grouped by answer.
-        """
+        """Collect and group attempts unless solving is skipped."""
         if not solve:
             return [], {}
 
         try:
-            attempts = self._collect_attempts(task, img)
+            attempts = self._collect_attempts(task, img, executor)
         except RuntimeError as error:
             if has_fallback:
                 logger.warning(
@@ -703,26 +428,48 @@ class PredictionMarket:
 
             raise
 
-        return attempts, self._group_attempts(attempts)
+        groups: Dict[str, List[Attempt]] = {}
+        for attempt in attempts:
+            groups.setdefault(attempt.key, []).append(attempt)
+
+        ordered = dict(
+            sorted(groups.items(), key=lambda item: -len(item[1]))
+        )
+
+        return attempts, ordered
+
+    def _resolve_listings(
+        self,
+        candidates: Optional[List[str]],
+        groups: Dict[str, List[Attempt]],
+    ) -> Tuple[List[str], List[List[Attempt]]]:
+        """Resolve display answers and their matching attempt pools."""
+        if candidates is not None:
+            members = [
+                groups.get(self.answer_normalizer(answer), [])
+                for answer in candidates
+            ]
+            return list(candidates), members
+
+        listed = [
+            key
+            for key, pool in groups.items()
+            if len(pool) >= self.min_attempts
+        ] or list(groups)
+        answers = [
+            Counter(a.answer for a in groups[k]).most_common(1)[0][0]
+            for k in listed
+        ]
+
+        return answers, [groups[key] for key in listed]
 
     def _collect_attempts(
-        self, task: str, img: Optional[str]
+        self,
+        task: str,
+        img: Optional[str],
+        executor: ContextThreadPoolExecutor,
     ) -> List[Attempt]:
-        """Have every agent write its independent solutions.
-
-        Agents run concurrently and each agent's attempts run in turn,
-        because one agent holds a single conversation.
-
-        Args:
-            task: The question to answer.
-            img: Optional image.
-
-        Returns:
-            Every attempt with a final answer.
-
-        Raises:
-            RuntimeError: If no attempt did.
-        """
+        """Have every agent write its independent solutions concurrently."""
         prompt = task + SOLVER_INSTRUCTIONS
 
         for agent in self.agents:
@@ -750,28 +497,26 @@ class PredictionMarket:
                 if answer is None or not str(answer).strip():
                     continue
 
+                text = str(answer)
                 written.append(
                     Attempt(
                         agent_name=agent.agent_name,
                         solution=solution,
-                        answer=str(answer),
-                        key=self.answer_normalizer(str(answer)),
+                        answer=text,
+                        key=self.answer_normalizer(text),
                     )
                 )
 
             return written
 
-        with ContextThreadPoolExecutor(
-            max_workers=len(self.agents)
-        ) as executor:
-            futures = [
-                executor.submit(solve, agent) for agent in self.agents
-            ]
-            attempts = [
-                attempt
-                for future in futures
-                for attempt in future.result()
-            ]
+        futures = [
+            executor.submit(solve, agent) for agent in self.agents
+        ]
+        attempts = [
+            attempt
+            for future in futures
+            for attempt in future.result()
+        ]
 
         if not attempts:
             raise RuntimeError(
@@ -781,121 +526,17 @@ class PredictionMarket:
 
         return attempts
 
-    @staticmethod
-    def _group_attempts(
-        attempts: List[Attempt],
-    ) -> Dict[str, List[Attempt]]:
-        """Group attempts that reached the same answer.
-
-        Args:
-            attempts: Every attempt.
-
-        Returns:
-            Normalized answer mapped to its attempts, most attempts first.
-        """
-        groups: Dict[str, List[Attempt]] = {}
-
-        for attempt in attempts:
-            groups.setdefault(attempt.key, []).append(attempt)
-
-        return dict(
-            sorted(groups.items(), key=lambda item: -len(item[1]))
-        )
-
-    def _listed_answers(
-        self, groups: Dict[str, List[Attempt]]
-    ) -> List[str]:
-        """Choose the answers that become tradable assets.
-
-        Args:
-            groups: Attempts grouped by normalized answer.
-
-        Returns:
-            Keys reached by at least min_attempts attempts, or every key
-            when none is.
-        """
-        listed = [
-            key
-            for key, members in groups.items()
-            if len(members) >= self.min_attempts
-        ]
-
-        return listed or list(groups)
-
-    @staticmethod
-    def _display(members: List[Attempt]) -> str:
-        """Pick the most common written form of a group's answer.
-
-        Args:
-            members: Attempts that reached the same answer.
-
-        Returns:
-            The written form used most often.
-        """
-        written = Counter(attempt.answer for attempt in members)
-
-        return written.most_common(1)[0][0]
-
-    def _direct_result(
-        self,
-        key: str,
-        groups: Dict[str, List[Attempt]],
-        displays: Optional[List[str]] = None,
-    ) -> MarketResult:
-        """Build the result when one answer needs no market.
-
-        Args:
-            key: The only listed answer.
-            groups: Attempts grouped by normalized answer.
-            displays: Wording to show when the answer came from the
-                caller list, or None to use the most common attempt.
-
-        Returns:
-            A result whose winner is that answer.
-        """
-        answer = (
-            displays[0]
-            if displays is not None
-            else self._display(groups[key])
-        )
-
-        return MarketResult(
-            winner=answer,
-            market_opened=False,
-            attempt_counts={answer: len(groups.get(key, []))},
-            opening_prices={answer: 1.0},
-            closing_prices={answer: 1.0},
-        )
-
     def _open_market(
         self,
         task: str,
-        listed: List[str],
-        groups: Dict[str, List[Attempt]],
+        answers: List[str],
+        members: List[List[Attempt]],
         rng: random.Random,
         img: Optional[str],
-        displays: Optional[List[str]] = None,
+        executor: ContextThreadPoolExecutor,
     ) -> MarketResult:
-        """Run the trading rounds and close the market.
-
-        Args:
-            task: The question being answered.
-            listed: Keys of the listed answers.
-            groups: Attempts grouped by normalized answer.
-            rng: Source of the shuffling.
-            img: Optional image.
-            displays: Wording to show when answers came from the
-                caller list, or None to use the most common attempt.
-
-        Returns:
-            The result, with the highest closing price as the winner.
-        """
-        answers = (
-            list(displays)
-            if displays is not None
-            else [self._display(groups[key]) for key in listed]
-        )
-        counts = [len(groups.get(key, [])) for key in listed]
+        """Run the trading rounds and close the market."""
+        counts = [len(pool) for pool in members]
         total = sum(counts) + len(counts)
         # Add-one smoothing keeps a rare answer from opening at zero
         market = LMSRMarketMaker(
@@ -904,6 +545,9 @@ class PredictionMarket:
         )
         opening = market.prices()
 
+        for agent in self.agents:
+            self._set_output_schema(agent, TraderOutput)
+
         trades: List[Trade] = []
         beliefs: Dict[str, Dict[int, float]] = {}
         position: Dict[str, Dict[int, float]] = {}
@@ -911,21 +555,27 @@ class PredictionMarket:
         for round_number in range(1, self.trading_rounds + 1):
             if round_number == 2:
                 choices = {
-                    self._first_choice(position[name], beliefs[name])
-                    for name in position
-                } - {None}
+                    (
+                        max(pos, key=pos.get)
+                        if pos
+                        else max(beliefs[name], key=beliefs[name].get)
+                    )
+                    for name, pos in position.items()
+                    if pos or beliefs.get(name)
+                }
                 if len(choices) < 2:
                     break
 
             round_trades, round_beliefs, spent = self._trade_round(
                 task,
                 answers,
-                [groups.get(key, []) for key in listed],
+                members,
                 market,
                 round_number,
                 position,
                 rng,
                 img,
+                executor,
             )
             trades.extend(round_trades)
             beliefs.update(round_beliefs)
@@ -947,28 +597,6 @@ class PredictionMarket:
             },
         )
 
-    @staticmethod
-    def _first_choice(
-        chips: Dict[int, float], belief: Dict[int, float]
-    ) -> Optional[int]:
-        """Find the answer a trader backs most.
-
-        Args:
-            chips: Chips the trader put on each answer index.
-            belief: The trader's belief in each answer index.
-
-        Returns:
-            The index with the most chips, else the strongest belief,
-            else None.
-        """
-        if chips:
-            return max(chips, key=chips.get)
-
-        if belief:
-            return max(belief, key=belief.get)
-
-        return None
-
     def _trade_round(
         self,
         task: str,
@@ -979,32 +607,21 @@ class PredictionMarket:
         position: Dict[str, Dict[int, float]],
         rng: random.Random,
         img: Optional[str],
+        executor: ContextThreadPoolExecutor,
     ) -> Tuple[
         List[Trade],
         Dict[str, Dict[int, float]],
         Dict[str, Dict[int, float]],
     ]:
-        """Ask every trader for bets, then execute them in random order.
-
-        All traders see the prices as they were when the round began,
-        so the round is sealed; the trades then move the market one by
-        one.
-
-        Args:
-            task: The question being answered.
-            answers: The written form of each listed answer.
-            members: Attempts behind each listed answer.
-            market: The market maker, moved by the trades.
-            round_number: The round, starting at 1.
-            position: Chips each trader put on each answer so far.
-            rng: Source of the shuffling.
-            img: Optional image.
-
-        Returns:
-            The trades, each trader's beliefs by answer index, and
-            each trader's chips by answer index in this round.
-        """
+        """Ask every trader for sealed bets, then execute in random order."""
         prices = market.prices()
+        quotes = [
+            (
+                market.quote(i, 1, price=prices[i]),
+                market.quote(i, 5, price=prices[i]),
+            )
+            for i in range(len(answers))
+        ]
         prompts: Dict[str, Tuple[str, List[int]]] = {}
 
         for agent in self.agents:
@@ -1016,8 +633,8 @@ class PredictionMarket:
                     agent.agent_name,
                     answers,
                     members,
-                    market,
                     prices,
+                    quotes,
                     order,
                     round_number,
                     position.get(agent.agent_name, {}),
@@ -1025,9 +642,6 @@ class PredictionMarket:
                 ),
                 order,
             )
-
-        for agent in self.agents:
-            self._set_output_schema(agent, TraderOutput)
 
         def trade(agent: Agent) -> Any:
             prompt, _ = prompts[agent.agent_name]
@@ -1039,11 +653,7 @@ class PredictionMarket:
                 )
                 return ""
 
-        with ContextThreadPoolExecutor(
-            max_workers=len(self.agents)
-        ) as executor:
-            replies = list(executor.map(trade, self.agents))
-
+        replies = list(executor.map(trade, self.agents))
         beliefs: Dict[str, Dict[int, float]] = {}
         orders: List[Tuple[str, int, float]] = []
         spent: Dict[str, Dict[int, float]] = {}
@@ -1059,10 +669,14 @@ class PredictionMarket:
                     for item in reply.beliefs
                     if 1 <= item.answer_number <= len(answers)
                 }
-                labels = [
-                    (item.answer_number - 1, item.chips)
-                    for item in reply.buys
-                ]
+                labels = clamp_trades(
+                    (
+                        (item.answer_number - 1, item.chips)
+                        for item in reply.buys
+                    ),
+                    len(answers),
+                    self.chips_per_agent,
+                )
             else:
                 text = reply if isinstance(reply, str) else ""
                 beliefs[name] = {
@@ -1074,21 +688,6 @@ class PredictionMarket:
                 labels = parse_trades(
                     text, len(answers), self.chips_per_agent
                 )
-
-            if isinstance(reply, TraderOutput):
-                remaining = self.chips_per_agent
-                clamped = []
-
-                for label, chips in labels:
-                    amount = min(chips, remaining)
-
-                    if amount <= 0:
-                        continue
-
-                    clamped.append((label, amount))
-                    remaining -= amount
-
-                labels = clamped
 
             for label, chips in labels:
                 index = order[label]
@@ -1115,46 +714,26 @@ class PredictionMarket:
         trader: str,
         answers: List[str],
         members: List[List[Attempt]],
-        market: LMSRMarketMaker,
         prices: List[float],
+        quotes: List[Tuple[float, float]],
         order: List[int],
         round_number: int,
         previous: Dict[int, float],
         rng: random.Random,
     ) -> str:
-        """Write one trader's prompt for a round.
-
-        Args:
-            task: The question being answered.
-            trader: Name of the trader.
-            answers: The written form of each listed answer.
-            members: Attempts behind each listed answer.
-            market: The market maker, used to quote shares.
-            prices: Prices at the start of the round.
-            order: Listed answer indexes in the order shown.
-            round_number: The round, starting at 1.
-            previous: Chips this trader put on each answer so far.
-            rng: Source of the choice of solution to show.
-
-        Returns:
-            The prompt text.
-        """
+        """Write one trader's prompt for a round."""
         blocks = []
 
         for label, index in enumerate(order, start=1):
             pool = members[index]
-            others = [
-                attempt
-                for attempt in pool
-                if attempt.agent_name != trader
-            ]
             if pool:
+                others = [a for a in pool if a.agent_name != trader]
                 shown = rng.choice(others or pool)
                 solution = shown.solution[: self.max_solution_chars]
             else:
                 solution = UNSOLVED_ANSWER_TEXT
-            one = market.quote(index, 1)
-            five = market.quote(index, 5)
+
+            one, five = quotes[index]
             blocks.append(
                 ANSWER_BLOCK_TEMPLATE.format(
                     label=label,
@@ -1168,8 +747,11 @@ class PredictionMarket:
 
         notes = ""
         if round_number > 1:
+            label_of = {
+                index: label for label, index in enumerate(order, 1)
+            }
             held = [
-                f"{chips:g} chips on Answer {order.index(index) + 1}"
+                f"{chips:g} chips on Answer {label_of[index]}"
                 for index, chips in previous.items()
             ]
             position = POSITION_TEMPLATE.format(
@@ -1179,7 +761,6 @@ class PredictionMarket:
 
         return TRADER_INSTRUCTIONS.format(
             num_traders=len(self.agents),
-            min_attempts=self.min_attempts,
             task=task,
             answers_block="\n\n".join(blocks),
             round_notes=notes,
@@ -1188,14 +769,7 @@ class PredictionMarket:
 
     @staticmethod
     def _summary(result: MarketResult) -> str:
-        """Describe the outcome as the last conversation message.
-
-        Args:
-            result: The market outcome.
-
-        Returns:
-            The winning answer followed by the closing prices.
-        """
+        """Describe the outcome as the last conversation message."""
         if not result.market_opened:
             return (
                 f"Final answer: {result.winner}\n"

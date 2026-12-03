@@ -299,3 +299,55 @@ def test_autonomous_agents_need_structured_outputs_off():
         PredictionMarket(agents=[agent])
 
     PredictionMarket(agents=[agent], use_structured_outputs=False)
+
+
+def test_out_of_range_structured_buys_are_ignored():
+    class BadBuyAgent(StubAgent):
+        def run(self, task: str, img: Optional[str] = None):
+            if "prediction market" not in task:
+                return super().run(task, img)
+            return TraderOutput(
+                beliefs=[Belief(answer_number=1, belief=80)],
+                buys=[
+                    Buy(answer_number=99, chips=5),
+                    Buy(answer_number=1, chips=15),
+                ],
+            )
+
+    agents = [
+        BadBuyAgent(f"Trader-{i}", ["11", "14"], "14")
+        for i in range(2)
+    ]
+    market = PredictionMarket(
+        agents=agents,
+        attempts_per_agent=2,
+        chips_per_agent=10,
+        trading_rounds=1,
+        seed=0,
+    )
+    market.run("Count.", possible_answers=["11", "14"])
+
+    assert all(trade.chips == 10 for trade in market.result.trades)
+
+
+def test_response_format_updated_in_place_without_rebuilding_llm():
+    rebuilds = []
+
+    class LLMAgent(StubAgent):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.llm = SimpleNamespace(response_format=None)
+
+        def llm_handling(self):
+            rebuilds.append(self.agent_name)
+
+    agents = [
+        LLMAgent(f"Trader-{i}", ["11", "14"], "14") for i in range(2)
+    ]
+    market = PredictionMarket(
+        agents=agents, attempts_per_agent=2, seed=0
+    )
+    market.run("Count.", possible_answers=["11", "14"])
+
+    assert rebuilds == []
+    assert all(agent.llm.response_format is None for agent in agents)
