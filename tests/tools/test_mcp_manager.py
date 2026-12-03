@@ -1388,23 +1388,22 @@ class TestAgentIntegration:
         for call_id in ("call_1", "call_2"):
             response = [local, {"id": call_id, "function": add}]
             calls = agent.short_memory.record_assistant(response, "A")
-            done_local = {
+            turn = {
                 "turn_calls": calls,
                 "turn_results": {"local": "kept"},
             }
             if call_id == "call_1":
-                manager.handle_tool_calls(response, 1, **done_local)
+                manager.handle_tool_calls(response, 1, **turn)
             else:
                 handle = manager.ahandle_tool_calls
-                asyncio.run(handle(response, 2, **done_local))
+                asyncio.run(handle(response, 2, **turn))
         messages = agent.short_memory.to_messages("A")
         tools = [m for m in messages if m["role"] == "tool"]
         assert [m["content"] for m in tools[::2]] == ["kept", "kept"]
         ids = [m["tool_call_id"] for m in tools[1::2]]
         assert ids == ["call_1", "call_2"]
-        assert all(
-            m["content"].endswith("result: 5") for m in tools[1::2]
-        )
+        results = [m["content"].splitlines()[-1] for m in tools[1::2]]
+        assert results == ["result: 5", "result: 5"]
 
 
 ########################################################
