@@ -2820,10 +2820,10 @@ class TestCommsChannel:
 class TestIntegerLoopRequest:
     """The integer max_loops path sends typed messages, not a flattened string."""
 
-    def _agent(self, **kwargs):
+    def _agent(self, model_name="gpt-4o-mini", **kwargs):
         return Agent(
             agent_name="IntPathTest",
-            model_name="gpt-4o-mini",
+            model_name=model_name,
             persistent_memory=False,
             print_on=False,
             verbose=False,
@@ -2937,17 +2937,32 @@ class TestIntegerLoopRequest:
             for m in messages
         )
 
-    def test_a_later_loop_never_ends_on_the_models_own_turn(self):
+    @pytest.mark.parametrize(
+        "model_name, roles",
+        [
+            (
+                "gemini/gemini-3.5-flash-lite",
+                ["user", "user", "user"],
+            ),
+            ("gpt-4o-mini", ["user", "assistant", "assistant"]),
+        ],
+    )
+    def test_later_loops_end_on_a_user_turn_only_for_gemini(
+        self, model_name, roles
+    ):
         # Gemini 3.5+ rejects "Requests ending with a model turn".
         reply = TestAgentUsage._response(1, 1)
         with patch.object(
             litellm_wrapper, "completion", return_value=reply
         ) as completion:
-            output = self._agent(max_loops=3).run("Plan a trip")
+            output = self._agent(
+                model_name=model_name, max_loops=3
+            ).run("Plan a trip")
 
         calls = completion.call_args_list
-        roles = [c.kwargs["messages"][-1]["role"] for c in calls]
-        assert roles == ["user"] * 3
+        assert [
+            c.kwargs["messages"][-1]["role"] for c in calls
+        ] == roles
         assert "Continue" not in output
 
     def test_a_compressed_history_is_sent_as_its_summary(

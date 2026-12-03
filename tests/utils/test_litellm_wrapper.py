@@ -621,7 +621,7 @@ def test_prepare_messages_attaches_images_to_prebuilt_body():
             {"role": "assistant", "content": "ok"},
         ],
     )
-    assert messages[-1] == {"role": "user", "content": "Continue."}
+    assert messages[-1] == {"role": "assistant", "content": "ok"}
     assert messages[1]["content"][-1] == {
         "type": "text",
         "text": SIMPLE_TASK,
@@ -700,9 +700,28 @@ def test_images_go_on_the_marked_turn_ahead_of_its_text(
     )
 
 
-def test_prepare_messages_adds_the_continue_turn_after_caching():
-    llm = LiteLLM(model_name="claude-sonnet-4-6", prompt_caching=True)
-    body = [{"role": "assistant", "content": "ok"}]
+@pytest.mark.parametrize(
+    "model_name, last",
+    [
+        (
+            "gemini/gemini-3.5-flash-lite",
+            {"role": "user", "content": "Continue."},
+        ),
+        (
+            "vertex_ai/gemini-3.6-flash",
+            {"role": "user", "content": "Continue."},
+        ),
+        ("gpt-5.4", {"role": "assistant", "content": "ok"}),
+        ("claude-sonnet-4-6", {"role": "assistant", "content": "ok"}),
+    ],
+)
+def test_prepare_messages_adds_the_continue_turn_only_for_gemini(
+    model_name, last
+):
+    llm = LiteLLM(model_name=model_name)
+    body = [
+        {"role": "user", "content": SIMPLE_TASK},
+        {"role": "assistant", "content": "ok"},
+    ]
     messages = llm._prepare_messages(messages=body)
-    assert "cache_control" in str(messages[-2])
-    assert messages[-1] == {"role": "user", "content": "Continue."}
+    assert messages[-1] == last

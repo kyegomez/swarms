@@ -721,8 +721,12 @@ class LiteLLM:
                 self._attach_images(prepared, images, task_turn)
             if self.prompt_caching and prepared:
                 self._apply_prompt_caching(prepared)
-            # Gemini 3.5+ rejects a final model turn; added after caching so the next loop reuses the cache.
-            if prepared and prepared[-1].get("role") == "assistant":
+            # Gemini 3.5+ rejects a request that ends on a model turn; other providers accept it.
+            if (
+                prepared
+                and prepared[-1].get("role") == "assistant"
+                and self._is_gemini_model()
+            ):
                 prepared.append(
                     {"role": "user", "content": "Continue."}
                 )
@@ -834,6 +838,16 @@ class LiteLLM:
         """
         name = (self.model_name or "").lower()
         return "claude" in name or "anthropic" in name
+
+    def _is_gemini_model(self) -> bool:
+        """
+        Whether the configured model is a Google Gemini model, on any route,
+        such as "gemini/...", "vertex_ai/gemini-..." or "openrouter/google/gemini-...".
+
+        Returns:
+            bool: True for a Gemini model name.
+        """
+        return "gemini" in (self.model_name or "").lower()
 
     def _cache_control_value(self) -> dict:
         """
