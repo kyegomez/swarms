@@ -277,6 +277,10 @@ def test_agent_registry_delete_agent():
         assert (
             "Agent-To-Keep" in registry.agents
         ), "Other agent should still be in registry"
+        assert [
+            row.name for row in registry.agent_registry.agents
+        ] == ["Agent-To-Keep"]
+        assert registry.agent_registry.number_of_agents == 1
 
         logger.info("✓ Delete agent test passed")
 
@@ -772,6 +776,8 @@ def test_agent_registry_error_duplicate_agent():
             assert (
                 len(registry.agents) == 1
             ), "Registry should still have only one agent"
+            assert len(registry.agent_registry.agents) == 1
+            assert registry.agent_registry.number_of_agents == 1
 
         logger.info(
             "✓ Error handling for duplicate agent test passed"
