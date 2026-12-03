@@ -115,6 +115,9 @@ class AgentRegistry:
             self.agent_to_py_model(agent)
             try:
                 self.agents[name] = agent
+                self.agent_registry.number_of_agents = len(
+                    self.agents
+                )
                 logger.info(f"Agent {name} added successfully.")
             except ValidationError as e:
                 logger.error(f"Validation error: {e}")
@@ -162,7 +165,7 @@ class AgentRegistry:
                     if row.name != agent_name
                 ]
                 self.agent_registry.number_of_agents = len(
-                    self.agent_registry.agents
+                    self.agents
                 )
                 logger.info(
                     f"Agent {agent_name} deleted successfully."
@@ -354,6 +357,3 @@ class AgentRegistry:
         )
 
         self.agent_registry.agents.append(schema)
-        self.agent_registry.number_of_agents = len(
-            self.agent_registry.agents
-        )
