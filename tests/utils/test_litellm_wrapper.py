@@ -23,6 +23,10 @@ Still uncovered by any assertion, from the dropped script: streaming via
 image handling, and image message preparation.
 """
 
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
 import pytest
 from dotenv import load_dotenv
 
@@ -698,3 +702,39 @@ def test_images_go_on_the_marked_turn_ahead_of_its_text(
     assert ("cache_control" in task_turn["content"][0]) is (
         prompt_caching
     )
+
+
+@pytest.mark.parametrize(
+    "image_field",
+    [
+        {"image": {"url": "data:image/png;base64,iVBORw0KGgo="}},
+        {
+            "images": [
+                {
+                    "type": "image_url",
+                    "image_url": {
+                        "url": "data:image/png;base64,iVBORw0KGgo="
+                    },
+                }
+            ]
+        },
+    ],
+)
+def test_gemini_image_reply_is_saved_and_its_path_returned(
+    image_field, tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    message = SimpleNamespace(content="A city.", **image_field)
+    response = SimpleNamespace(
+        choices=[SimpleNamespace(message=message)], usage=None
+    )
+    llm = LiteLLM(model_name="gemini/gemini-2.5-flash-image")
+
+    with patch(
+        "swarms.utils.litellm_wrapper.completion",
+        return_value=response,
+    ):
+        text, path = llm.run("Draw a city").split("\n")
+
+    assert text == "A city."
+    assert Path(path).read_bytes() == b"\x89PNG\r\n\x1a\n"

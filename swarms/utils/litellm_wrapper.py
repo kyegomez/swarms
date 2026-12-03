@@ -80,19 +80,21 @@ class NetworkConnectionError(Exception):
 
 def gemini_output_img_handler(response: any):
     """
-    Handle Gemini model output that may contain a base64-encoded image string.
+    Save the images in a Gemini response and return their file paths.
 
-    If the response content is a base64-encoded image (i.e., a string starting with a known image data URI prefix),
-    this function saves the image to disk and returns the file path. Otherwise, it returns the content as is.
+    LiteLLM returns a generated image in message.image or in the
+    message.images list; older versions put it in the content as a
+    data URI. Every one of them is saved to disk.
 
     Args:
-        response (any): The response object from the Gemini model. It is expected to have
-            a structure such that `response.choices[0].message.content` contains the output.
+        response (any): The completion response from a Gemini model.
 
     Returns:
-        str: The file path to the saved image if the content is a base64 image, or the original content otherwise.
+        str: The reply text followed by the path of each saved image,
+            one per line, or the content as is when there is no image.
     """
-    response_content = response.choices[0].message.content
+    message = response.choices[0].message
+    response_content = message.content
 
     base64_prefixes = [
         "data:image/jpeg;base64,",
@@ -110,8 +112,20 @@ def gemini_output_img_handler(response: any):
         for prefix in base64_prefixes
     ):
         return save_base64_as_image(base64_data=response_content)
-    else:
+
+    images = list(getattr(message, "images", None) or [])
+    if getattr(message, "image", None):
+        images.append({"image_url": message.image})
+    paths = [
+        save_base64_as_image(
+            base64_data=_field(_field(image, "image_url"), "url")
+        )
+        for image in images
+    ]
+
+    if not paths:
         return response_content
+    return "\n".join(filter(None, [response_content, *paths]))
 
 
 def empty_usage() -> dict:
