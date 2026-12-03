@@ -672,6 +672,26 @@ def test_swarm_type_rejects_unrecognized_value(monkeypatch):
         builder.create_router_config("some task")
 
 
+def test_agent_rearrange_spec_without_flow_is_repaired(monkeypatch):
+    """An AgentRearrange spec with no flow goes back to the boss for repair."""
+    patch_scripted_llm(
+        monkeypatch,
+        [
+            json.dumps(
+                minimal_router_config(
+                    swarm_type="AgentRearrange",
+                    agents=[{"agent_name": "A"}, {"agent_name": "B"}],
+                )
+            ),
+            json.dumps(minimal_router_config()),
+        ],
+    )
+
+    config = AutoSwarmBuilder().create_router_config("some task")
+
+    assert config["swarm_type"] == "SequentialWorkflow"
+
+
 def test_create_router_config_task_matches_caller(monkeypatch):
     """The returned 'task' must be the caller's exact task string, not
     whatever the LLM echoed back."""
