@@ -26,6 +26,9 @@ from pydantic import BaseModel, ValidationError
 from swarms.agents.agent_marketplace_handler import (
     AgentMarketplaceHandler,
 )
+from swarms.agents.auto_context_management import (
+    AutoContextManagement,
+)
 from swarms.agents.autonomous_loop import AutonomousAgentLoop
 from swarms.agents.context_compressor import ContextCompressor
 from swarms.agents.llm_manager import (
@@ -190,6 +193,7 @@ class Agent:
         autosave (bool): Autosave the state
         context_length (Optional[int]): The model's input window in tokens. Defaults to 128000. None looks it up from the model.
         context_compression (Optional[bool]): Summarise the history once it reaches 90 percent of context_length. Defaults to None, which turns it on only when max_loops is "auto".
+        auto_context_management (Union[bool, str, AutoContextManagement]): Enable Context Language Model (CLM) self-managed context as an editable file. Pass True for defaults, a string to inject natural-language steering guidance, or an AutoContextManagement instance for custom configuration. Defaults to False.
         transforms (Optional[Union[TransformConfig, dict]]): Message transformation configuration for handling context limits
         user_name (str): The user name
         long_term_memory (BaseVectorDatabase): The long term memory
@@ -438,6 +442,9 @@ class Agent:
         skills_dir: Optional[str] = None,
         selected_tools: Optional[Union[str, List[str]]] = "all",
         context_compression: Optional[bool] = None,
+        auto_context_management: Union[
+            bool, str, AutoContextManagement
+        ] = False,
         persistent_memory: bool = False,
         messages: Optional[List[Dict[str, Any]]] = None,
         description: Optional[str] = None,
@@ -609,6 +616,7 @@ class Agent:
         self.messages = messages
 
         self.context_compression = context_compression
+        self.auto_context_management = auto_context_management
 
         # Initialize autonomous loop tracking structures
         self.autonomous_subtasks = []  # List of subtasks from plan
@@ -659,6 +667,10 @@ class Agent:
         self._autonomous_loop: Optional[AutonomousAgentLoop] = None
 
         self.setup_config()
+
+        self._auto_context_manager = AutoContextManagement.attach(
+            self, self.auto_context_management
+        )
 
         # Resolved after setup_config, which can switch max_loops to "auto"
         if self.context_compression is None:
@@ -832,6 +844,17 @@ class Agent:
         if self._autonomous_loop is None:
             self._autonomous_loop = AutonomousAgentLoop(agent=self)
         return self._autonomous_loop
+
+    @property
+    def auto_context_manager(
+        self,
+    ) -> Optional[AutoContextManagement]:
+        """This agent's AutoContextManagement instance, or None when disabled.
+
+        Returns:
+            Optional[AutoContextManagement]: Active CLM context manager.
+        """
+        return self._auto_context_manager
 
     def _get_agent_workspace_dir(self) -> str:
         """
@@ -1214,6 +1237,9 @@ class Agent:
                 # Outside the try: except must answer tool calls.
                 turn_calls = []
                 turn_results = {}
+                acm = self._auto_context_manager
+                if acm:
+                    acm.before_turn(self.short_memory, request_start)
                 try:
                     show_loading = (
                         self.interactive
@@ -1295,6 +1321,21 @@ class Agent:
                             f"Tool execution failed after "
                             f"{self.tool_retry_attempts} attempts: {e}"
                         ),
+                    )
+                except AgentLLMError as llm_error:
+                    if acm and acm.recover(
+                        llm_error, self.short_memory
+                    ):
+                        loop_count -= 1
+                        continue
+                    raise
+
+                if acm:
+                    acm.after_turn(
+                        self.short_memory,
+                        turn_calls,
+                        turn_results,
+                        request_start,
                     )
 
                 if self.autosave:
@@ -1803,6 +1844,9 @@ Subtask Breakdown:
                 # Outside the try: except must answer tool calls.
                 turn_calls = []
                 turn_results = {}
+                acm = self._auto_context_manager
+                if acm:
+                    acm.before_turn(self.short_memory, request_start)
                 try:
                     show_loading = (
                         self.interactive
@@ -1884,6 +1928,21 @@ Subtask Breakdown:
                             f"Tool execution failed after "
                             f"{self.tool_retry_attempts} attempts: {e}"
                         ),
+                    )
+                except AgentLLMError as llm_error:
+                    if acm and acm.recover(
+                        llm_error, self.short_memory
+                    ):
+                        loop_count -= 1
+                        continue
+                    raise
+
+                if acm:
+                    acm.after_turn(
+                        self.short_memory,
+                        turn_calls,
+                        turn_results,
+                        request_start,
                     )
 
                 if self.autosave:

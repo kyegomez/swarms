@@ -759,6 +759,10 @@ class AutonomousAgentLoop:
                         # The rebuilt transcript holds only the summary, restore the subtask
                         self._say_user(execution_prompt)
 
+                    acm = self.agent._auto_context_manager
+                    if acm:
+                        acm.before_turn(self._transcript)
+
                     try:
                         response = self.agent.call_llm(
                             task=None,
@@ -1087,6 +1091,12 @@ class AutonomousAgentLoop:
                             self._flush_tool_results(
                                 turn_calls, turn_results
                             )
+                            if acm:
+                                acm.after_turn(
+                                    self._transcript,
+                                    turn_calls,
+                                    turn_results,
+                                )
 
                             if task_complete:
                                 return self.agent._generate_final_summary(
@@ -1193,6 +1203,12 @@ class AutonomousAgentLoop:
                             self._flush_tool_results(
                                 turn_calls, turn_results
                             )
+                            if acm:
+                                acm.after_turn(
+                                    self._transcript,
+                                    turn_calls,
+                                    turn_results,
+                                )
 
                         # Check if subtask status changed
                         if (
@@ -1232,7 +1248,13 @@ class AutonomousAgentLoop:
                             # Give the nudge a chance before refiring.
                             self.agent.think_call_count = 0
 
-                    except AgentLLMError:
+                    except AgentLLMError as llm_error:
+                        if acm and acm.recover(
+                            llm_error, self._transcript
+                        ):
+                            subtask_iterations -= 1
+                            total_iterations -= 1
+                            continue
                         raise
 
                     except Exception as e:
