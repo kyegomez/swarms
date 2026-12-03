@@ -979,6 +979,7 @@ def test_run_stream_delivers_awareness_as_system_message():
         agents=agents,
         flow="Writer -> Reviewer -> Writer",
         max_loops=1,
+        team_awareness=True,
     )
     list(rearrange.run_stream("Write about thunder."))
 
@@ -990,6 +991,37 @@ def test_run_stream_delivers_awareness_as_system_message():
             for m in messages
         )
         assert prompt_during_run in originals
+
+
+def test_run_stream_sends_no_awareness_without_team_awareness():
+    agents = create_repeated_flow_agents()
+    observed = []
+
+    def _make_tracker(agent):
+        def _track(
+            task=None, messages=None, streaming_callback=None, **kw
+        ):
+            observed.append(messages or [])
+            streaming_callback(f"{agent.agent_name} acknowledged")
+
+        return _track
+
+    for agent in agents:
+        agent.run = _make_tracker(agent)
+
+    rearrange = AgentRearrange(
+        agents=agents,
+        flow="Writer -> Reviewer -> Writer",
+        max_loops=1,
+    )
+    list(rearrange.run_stream("Write about thunder."))
+
+    assert len(observed) == 3
+    for messages in observed:
+        assert not any(
+            "Sequential awareness" in str(m.get("content"))
+            for m in messages
+        )
 
 
 # ============================================================================

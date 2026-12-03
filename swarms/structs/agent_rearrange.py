@@ -1206,8 +1206,12 @@ class AgentRearrange(SerializableMixin):
         """
         agent = find_agent_by_name(self.agents, agent_name)
 
-        awareness_info = self._get_sequential_awareness(
-            agent_name, steps, task_idx=task_idx
+        awareness_info = (
+            self._get_sequential_awareness(
+                agent_name, steps, task_idx=task_idx
+            )
+            if self.team_awareness
+            else None
         )
 
         if with_events:
