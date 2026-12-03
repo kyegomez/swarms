@@ -2918,10 +2918,10 @@ class TestCommsChannel:
 class TestIntegerLoopRequest:
     """The integer max_loops path sends typed messages, not a flattened string."""
 
-    def _agent(self, **kwargs):
+    def _agent(self, model_name="gpt-5.4-mini", **kwargs):
         return Agent(
             agent_name="IntPathTest",
-            model_name="gpt-5.4-mini",
+            model_name=model_name,
             persistent_memory=False,
             print_on=False,
             verbose=False,
@@ -3034,6 +3034,34 @@ class TestIntegerLoopRequest:
             for _, messages in sent
             for m in messages
         )
+
+    @pytest.mark.parametrize(
+        "model_name, roles",
+        [
+            (
+                "gemini/gemini-3.5-flash-lite",
+                ["user", "user", "user"],
+            ),
+            ("gpt-5.4-mini", ["user", "assistant", "assistant"]),
+        ],
+    )
+    def test_later_loops_end_on_a_user_turn_only_for_gemini(
+        self, model_name, roles
+    ):
+        # Gemini 3.5+ rejects "Requests ending with a model turn".
+        reply = TestAgentUsage._response(1, 1)
+        with patch.object(
+            litellm_wrapper, "completion", return_value=reply
+        ) as completion:
+            output = self._agent(
+                model_name=model_name, max_loops=3
+            ).run("Plan a trip")
+
+        calls = completion.call_args_list
+        assert [
+            c.kwargs["messages"][-1]["role"] for c in calls
+        ] == roles
+        assert "Continue" not in output
 
     def test_a_compressed_history_is_sent_as_its_summary(
         self, monkeypatch

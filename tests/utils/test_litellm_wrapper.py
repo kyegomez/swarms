@@ -698,3 +698,30 @@ def test_images_go_on_the_marked_turn_ahead_of_its_text(
     assert ("cache_control" in task_turn["content"][0]) is (
         prompt_caching
     )
+
+
+@pytest.mark.parametrize(
+    "model_name, last",
+    [
+        (
+            "gemini/gemini-3.5-flash-lite",
+            {"role": "user", "content": "Continue."},
+        ),
+        (
+            "vertex_ai/gemini-3.6-flash",
+            {"role": "user", "content": "Continue."},
+        ),
+        ("gpt-5.4", {"role": "assistant", "content": "ok"}),
+        ("claude-sonnet-4-6", {"role": "assistant", "content": "ok"}),
+    ],
+)
+def test_prepare_messages_adds_the_continue_turn_only_for_gemini(
+    model_name, last
+):
+    llm = LiteLLM(model_name=model_name)
+    body = [
+        {"role": "user", "content": SIMPLE_TASK},
+        {"role": "assistant", "content": "ok"},
+    ]
+    messages = llm._prepare_messages(messages=body)
+    assert messages[-1] == last
