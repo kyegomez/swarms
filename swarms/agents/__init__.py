@@ -2,6 +2,12 @@ from swarms.agents.agent_judge import AgentJudge
 from swarms.agents.agent_marketplace_handler import (
     AgentMarketplaceHandler,
 )
+from swarms.agents.auto_context_management import (
+    AutoContextManagement,
+    ContextEditRecord,
+    ContextTurn,
+    PrefixReuseStats,
+)
 from swarms.agents.consistency_agent import SelfConsistencyAgent
 from swarms.agents.context_compressor import ContextCompressor
 from swarms.agents.flexion_agent import ReflexionAgent
@@ -29,6 +35,10 @@ __all__ = [
     "ReflexionAgent",
     "GKPAgent",
     "AgentJudge",
+    "AutoContextManagement",
+    "ContextEditRecord",
+    "ContextTurn",
+    "PrefixReuseStats",
     "ContextCompressor",
     "SkillsManager",
     "LLMManager",

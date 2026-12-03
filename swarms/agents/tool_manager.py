@@ -273,7 +273,28 @@ class ToolManager:
             DynamicToolLoader: The loader, also stored on agent.tool_loader.
         """
         agent = self.agent
-        loader = DynamicToolLoader(tools=agent.tools or [])
+        acm = getattr(agent, "_auto_context_manager", None)
+        acm_names = (
+            acm.tool_names() if acm is not None else frozenset()
+        )
+        deferred_tools = [
+            tool
+            for tool in (agent.tools or [])
+            if getattr(tool, "__name__", None) not in acm_names
+        ]
+        acm_tools = [
+            tool
+            for tool in (agent.tools or [])
+            if getattr(tool, "__name__", None) in acm_names
+        ]
+        acm_schemas = (
+            convert_multiple_functions_to_openai_function_schema(
+                acm_tools
+            )
+            if acm_tools
+            else []
+        )
+        loader = DynamicToolLoader(tools=deferred_tools)
 
         # Keep registered handoff and MCP schemas; drop deferred user tools and tool_search, which schemas() re-adds.
         dropped = set(loader.deferred_names) | {SEARCH_TOOL_NAME}
@@ -287,7 +308,9 @@ class ToolManager:
             if _name(schema) not in dropped
         ]
         keep, seen = [], set()
-        for schema in list(always_loaded or []) + preserved:
+        for schema in (
+            list(always_loaded or []) + acm_schemas + preserved
+        ):
             name = _name(schema)
             if name and name not in seen:
                 seen.add(name)

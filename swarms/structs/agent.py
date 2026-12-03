@@ -26,6 +26,9 @@ from pydantic import BaseModel, ValidationError
 from swarms.agents.agent_marketplace_handler import (
     AgentMarketplaceHandler,
 )
+from swarms.agents.auto_context_management import (
+    AutoContextManagement,
+)
 from swarms.agents.autonomous_loop import AutonomousAgentLoop
 from swarms.agents.context_compressor import ContextCompressor
 from swarms.agents.llm_manager import (
@@ -190,6 +193,7 @@ class Agent:
         autosave (bool): Autosave the state
         context_length (Optional[int]): The model's input window in tokens. Defaults to 128000. None looks it up from the model.
         context_compression (Optional[bool]): Summarise the history once it reaches 90 percent of context_length. Defaults to None, which turns it on only when max_loops is "auto".
+        auto_context_management (Union[bool, str, AutoContextManagement]): Enable Context Language Model (CLM) self-managed context as an editable file. Pass True for defaults, a string to inject natural-language steering guidance, or an AutoContextManagement instance for custom configuration. Defaults to False.
         transforms (Optional[Union[TransformConfig, dict]]): Message transformation configuration for handling context limits
         user_name (str): The user name
         long_term_memory (BaseVectorDatabase): The long term memory
@@ -438,6 +442,9 @@ class Agent:
         skills_dir: Optional[str] = None,
         selected_tools: Optional[Union[str, List[str]]] = "all",
         context_compression: Optional[bool] = None,
+        auto_context_management: Union[
+            bool, str, AutoContextManagement
+        ] = False,
         persistent_memory: bool = False,
         messages: Optional[List[Dict[str, Any]]] = None,
         description: Optional[str] = None,
@@ -609,6 +616,7 @@ class Agent:
         self.messages = messages
 
         self.context_compression = context_compression
+        self.auto_context_management = auto_context_management
 
         # Initialize autonomous loop tracking structures
         self.autonomous_subtasks = []  # List of subtasks from plan
@@ -660,9 +668,18 @@ class Agent:
 
         self.setup_config()
 
+        self._auto_context_manager: Optional[
+            AutoContextManagement
+        ] = self._init_auto_context_management(
+            self.auto_context_management
+        )
+
         # Resolved after setup_config, which can switch max_loops to "auto"
         if self.context_compression is None:
-            self.context_compression = self.max_loops == "auto"
+            self.context_compression = (
+                self.max_loops == "auto"
+                and self._auto_context_manager is None
+            )
         self._context_compressor = (
             ContextCompressor(threshold=0.9)
             if self.context_compression
@@ -832,6 +849,68 @@ class Agent:
         if self._autonomous_loop is None:
             self._autonomous_loop = AutonomousAgentLoop(agent=self)
         return self._autonomous_loop
+
+    @property
+    def auto_context_manager(
+        self,
+    ) -> Optional[AutoContextManagement]:
+        """This agent's AutoContextManagement instance, or None when disabled.
+
+        Returns:
+            Optional[AutoContextManagement]: Active CLM context manager.
+        """
+        return self._auto_context_manager
+
+    def _init_auto_context_management(
+        self,
+        setting: Union[bool, str, AutoContextManagement],
+    ) -> Optional[AutoContextManagement]:
+        """Resolve auto_context_management, bind it, and register its prompt and tools.
+
+        Args:
+            setting: False to disable, True for defaults, a steering prompt
+                string, or a configured AutoContextManagement instance.
+
+        Returns:
+            Optional[AutoContextManagement]: Bound manager, or None.
+
+        Raises:
+            TypeError: If setting is not a bool, str, or AutoContextManagement.
+        """
+        if setting is False or setting is None:
+            return None
+        if setting is True:
+            manager = AutoContextManagement()
+        elif isinstance(setting, str):
+            manager = AutoContextManagement(steering_prompt=setting)
+        elif isinstance(setting, AutoContextManagement):
+            manager = setting
+        else:
+            raise TypeError(
+                "auto_context_management must be a bool, str, or "
+                f"AutoContextManagement, got {type(setting).__name__}"
+            )
+
+        manager.bind_agent(self)
+
+        acm_prompt = manager.build_system_prompt()
+        self.system_prompt = (
+            f"{self.system_prompt}\n\n{acm_prompt}"
+            if self.system_prompt
+            else acm_prompt
+        )
+
+        # Copy caller's list before appending so shared tool lists are not mutated.
+        existing_tools = list(self.tools) if self.tools else []
+        existing_names = {
+            getattr(tool, "__name__", None) for tool in existing_tools
+        }
+        for tool in manager.get_tools():
+            if getattr(tool, "__name__", None) not in existing_names:
+                existing_tools.append(tool)
+                existing_names.add(getattr(tool, "__name__", None))
+        self.tools = existing_tools
+        return manager
 
     def _get_agent_workspace_dir(self) -> str:
         """
@@ -1192,6 +1271,10 @@ class Agent:
                 ):
                     # The history is now the compressed summary, so the request starts over.
                     request_start = 0
+                    if self._auto_context_manager is not None:
+                        self._auto_context_manager.sync_to_file(
+                            self.short_memory, start=request_start
+                        )
 
                 # Autosave config at the start of each loop step
                 if self.autosave:
@@ -1214,6 +1297,11 @@ class Agent:
                 # Outside the try: except must answer tool calls.
                 turn_calls = []
                 turn_results = {}
+                acm = self._auto_context_manager
+                if acm is not None:
+                    acm.before_llm_call(
+                        self.short_memory, start=request_start
+                    )
                 try:
                     show_loading = (
                         self.interactive
@@ -1242,15 +1330,28 @@ class Agent:
                                 )
                             )
 
-                        response = self.call_llm(
-                            task=task_prompt,
-                            img=img,
-                            imgs=imgs,
-                            current_loop=loop_count,
-                            streaming_callback=streaming_callback,
-                            *args,
-                            **llm_kwargs,
-                        )
+                        try:
+                            response = self.call_llm(
+                                task=task_prompt,
+                                img=img,
+                                imgs=imgs,
+                                current_loop=loop_count,
+                                streaming_callback=streaming_callback,
+                                *args,
+                                **llm_kwargs,
+                            )
+                        except AgentLLMError as llm_error:
+                            if (
+                                acm is not None
+                                and acm.is_overflow_error(llm_error)
+                                and acm.rollback_last_turn(
+                                    self.short_memory,
+                                    reason=str(llm_error),
+                                )
+                            ):
+                                loop_count -= 1
+                                continue
+                            raise
 
                     response = self.tool_manager.parse_response(
                         response
@@ -1276,6 +1377,14 @@ class Agent:
                         turn_results=turn_results,
                     )
 
+                    if acm is not None:
+                        acm.after_tool_calls(
+                            self.short_memory,
+                            turn_calls,
+                            turn_results,
+                            start=request_start,
+                        )
+
                 except AgentToolExecutionError as e:
                     # A tool failure is not a provider failure, re-running the model cannot fix it
                     self.short_memory.flush_tool_results(
@@ -1296,6 +1405,10 @@ class Agent:
                             f"{self.tool_retry_attempts} attempts: {e}"
                         ),
                     )
+                    if acm is not None:
+                        acm.sync_to_file(
+                            self.short_memory, start=request_start
+                        )
 
                 if self.autosave:
                     self._autosave_config_step(loop_count=loop_count)
@@ -1785,6 +1898,10 @@ Subtask Breakdown:
                 ):
                     # The history is now the compressed summary, so the request starts over.
                     request_start = 0
+                    if self._auto_context_manager is not None:
+                        self._auto_context_manager.sync_to_file(
+                            self.short_memory, start=request_start
+                        )
 
                 if self.autosave:
                     self._autosave_config_step(loop_count=loop_count)
@@ -1803,6 +1920,11 @@ Subtask Breakdown:
                 # Outside the try: except must answer tool calls.
                 turn_calls = []
                 turn_results = {}
+                acm = self._auto_context_manager
+                if acm is not None:
+                    acm.before_llm_call(
+                        self.short_memory, start=request_start
+                    )
                 try:
                     show_loading = (
                         self.interactive
@@ -1831,15 +1953,28 @@ Subtask Breakdown:
                                 )
                             )
 
-                        response = await self.acall_llm(
-                            task=task_prompt,
-                            img=img,
-                            imgs=imgs,
-                            current_loop=loop_count,
-                            streaming_callback=streaming_callback,
-                            *args,
-                            **llm_kwargs,
-                        )
+                        try:
+                            response = await self.acall_llm(
+                                task=task_prompt,
+                                img=img,
+                                imgs=imgs,
+                                current_loop=loop_count,
+                                streaming_callback=streaming_callback,
+                                *args,
+                                **llm_kwargs,
+                            )
+                        except AgentLLMError as llm_error:
+                            if (
+                                acm is not None
+                                and acm.is_overflow_error(llm_error)
+                                and acm.rollback_last_turn(
+                                    self.short_memory,
+                                    reason=str(llm_error),
+                                )
+                            ):
+                                loop_count -= 1
+                                continue
+                            raise
 
                     response = self.tool_manager.parse_response(
                         response
@@ -1865,6 +2000,14 @@ Subtask Breakdown:
                         turn_results=turn_results,
                     )
 
+                    if acm is not None:
+                        acm.after_tool_calls(
+                            self.short_memory,
+                            turn_calls,
+                            turn_results,
+                            start=request_start,
+                        )
+
                 except AgentToolExecutionError as e:
                     # A tool failure is not a provider failure, re-running the model cannot fix it
                     self.short_memory.flush_tool_results(
@@ -1885,6 +2028,10 @@ Subtask Breakdown:
                             f"{self.tool_retry_attempts} attempts: {e}"
                         ),
                     )
+                    if acm is not None:
+                        acm.sync_to_file(
+                            self.short_memory, start=request_start
+                        )
 
                 if self.autosave:
                     self._autosave_config_step(loop_count=loop_count)

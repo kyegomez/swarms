@@ -759,16 +759,36 @@ class AutonomousAgentLoop:
                         # The rebuilt transcript holds only the summary, restore the subtask
                         self._say_user(execution_prompt)
 
+                    acm = getattr(
+                        self.agent, "_auto_context_manager", None
+                    )
+                    if acm is not None:
+                        acm.before_llm_call(self._transcript)
+
                     try:
-                        response = self.agent.call_llm(
-                            task=None,
-                            img=img,
-                            current_loop=subtask_iterations,
-                            streaming_callback=streaming_callback,
-                            messages=self._transcript.to_messages(),
-                            *args,
-                            **kwargs,
-                        )
+                        try:
+                            response = self.agent.call_llm(
+                                task=None,
+                                img=img,
+                                current_loop=subtask_iterations,
+                                streaming_callback=streaming_callback,
+                                messages=self._transcript.to_messages(),
+                                *args,
+                                **kwargs,
+                            )
+                        except AgentLLMError as llm_error:
+                            if (
+                                acm is not None
+                                and acm.is_overflow_error(llm_error)
+                                and acm.rollback_last_turn(
+                                    self._transcript,
+                                    reason=str(llm_error),
+                                )
+                            ):
+                                subtask_iterations -= 1
+                                total_iterations -= 1
+                                continue
+                            raise
 
                         response = (
                             self.agent.tool_manager.parse_llm_output(
@@ -1087,6 +1107,12 @@ class AutonomousAgentLoop:
                             self._flush_tool_results(
                                 turn_calls, turn_results
                             )
+                            if acm is not None:
+                                acm.after_tool_calls(
+                                    self._transcript,
+                                    turn_calls,
+                                    turn_results,
+                                )
 
                             if task_complete:
                                 return self.agent._generate_final_summary(
@@ -1193,6 +1219,12 @@ class AutonomousAgentLoop:
                             self._flush_tool_results(
                                 turn_calls, turn_results
                             )
+                            if acm is not None:
+                                acm.after_tool_calls(
+                                    self._transcript,
+                                    turn_calls,
+                                    turn_results,
+                                )
 
                         # Check if subtask status changed
                         if (
