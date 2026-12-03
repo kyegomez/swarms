@@ -88,6 +88,7 @@ from swarms.structs.planner_generator_evaluator import (
     StepContract,
 )
 from swarms.structs.planner_worker_swarm import PlannerWorkerSwarm
+from swarms.structs.prediction_market import PredictionMarket
 from swarms.structs.queue_channel import QueueChannel
 from swarms.structs.round_robin import RoundRobinSwarm
 from swarms.structs.self_moa_seq import SelfMoASeq
@@ -125,6 +126,7 @@ __all__ = [
     "MajorityVoting",
     "AgentRearrange",
     "PlannerWorkerSwarm",
+    "PredictionMarket",
     "RoundRobinSwarm",
     "SequentialWorkflow",
     "MixtureOfAgents",
