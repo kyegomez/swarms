@@ -122,9 +122,19 @@ class TestOptionsPerCall:
         sent = self._sent()
         assert {name: sent[name] for name in BACKEND_OPTIONS} == {
             "set_verbose": False,
-            "ssl_verify": False,
+            "ssl_verify": True,
             "drop_params": True,
         }
+
+    def test_tls_verification_is_on_by_default(self, monkeypatch):
+        """A client built without ssl_verify must not switch certificate verification off."""
+        _use_backend(monkeypatch, "litellm")
+        litellm = importlib.import_module("litellm")
+
+        llm = LiteLLM(model_name="gpt-5.4-mini")
+
+        assert llm.ssl_verify is True
+        assert litellm.ssl_verify is True
 
     def test_litellm_keeps_them_as_module_settings(self, monkeypatch):
         _use_backend(monkeypatch, "litellm")
