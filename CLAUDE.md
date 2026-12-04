@@ -1106,17 +1106,17 @@ These markers are also what labels a PR or issue `ai-generated`, so never strip 
 
 ---
 
-## Contributing: Tag and categorize every PR (required)
+## Contributing: Label every PR (required, all contributors)
 
-Every PR must carry labels that say what kind of change it is and which part of the framework it touches. An unlabelled PR cannot be filtered or triaged, so label it when you open it, not later.
+Every PR must carry labels that say what kind of change it is and which part of the framework it touches. This applies to every contributor: maintainers and fork contributors, people and AI agents alike. An unlabelled PR cannot be filtered or triaged, so add the labels yourself when you open the PR. Do not leave them to a workflow: the labelling workflows do not always run.
 
-A PR needs one label from each of these three groups:
+A PR needs a label from each of these groups:
 
-| Group | Labels | Who applies it |
+| Group | Labels | How to pick it |
 |---|---|---|
-| Category | `bug`, `enhancement`, `performance`, `tech-debt`, `documentation`, `tests` | You, when you open the PR |
-| Area | `structs`, `agents`, `tools`, `utils`, `prompts`, `telemetry`, `memory`, `models`, `artifacts` | The Labeler workflow, from the changed paths in `.github/labeler.yml` |
-| Authorship | `ai-generated` | The Label AI-generated workflow, from the disclosure line in the body |
+| Category | `bug`, `enhancement`, `performance`, `tech-debt`, `documentation`, `tests` | One, from the WARP `TYPE` in the title (table below) |
+| Area | `structs`, `agents`, `tools`, `utils`, `prompts`, `telemetry`, `memory`, `models`, `artifacts` | One for each `swarms/` subpackage the PR changes, as mapped in `.github/labeler.yml`. A PR that changes nothing under `swarms/` has none |
+| Authorship | `ai-generated` | Required when an AI agent wrote any part of the PR |
 
 Pick the category from the WARP `TYPE` in the title:
 
@@ -1129,13 +1129,14 @@ Pick the category from the WARP `TYPE` in the title:
 | `DOCS` | `documentation` |
 | `TEST` | `tests` |
 
-Pass the category when you create the PR:
+Pass every label when you create the PR:
 
 ```bash
-gh pr create --title '[FIX][Agent._run][Raise AgentLLMError after retry exhaustion]' --label bug
+gh pr create --title '[FIX][Agent._run][Raise AgentLLMError after retry exhaustion]' \
+  --label bug --label structs --label ai-generated
 ```
 
-After the PR is open, check that all three groups are present and add any that are missing:
+After the PR is open, check that every group is present and add any label that is missing:
 
 ```bash
 gh pr view <number> --json labels --jq '.labels[].name'
@@ -1144,8 +1145,8 @@ gh pr edit <number> --add-label structs
 
 - **Use existing labels only.** Do not create a new label for one PR; list them with `gh label list`.
 - **One category per PR.** A PR that needs two is doing two things and should be split.
-- **Never remove a label a workflow added**, and never remove `ai-generated`.
-- **No permission to label:** a fork contributor without triage rights cannot set labels. Put `Category: <label>` as the first line of the PR body so a maintainer can apply it.
+- **Never remove a label someone else or a workflow added**, and never remove `ai-generated`.
+- **No permission to label:** a fork contributor without triage rights cannot set labels. Put every label on the first line of the PR body instead, for example `Labels: bug, structs, ai-generated`, so a maintainer can apply them. A PR with neither labels nor this line is triaged last.
 
 ---
 
