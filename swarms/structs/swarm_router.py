@@ -277,7 +277,7 @@ class SwarmRouter(SerializableMixin):
         name: str = "swarm-router",
         description: str = "Routes your task to the desired swarm",
         max_loops: int = 1,
-        agents: List[Union[Agent, Callable]] = [],
+        agents: Optional[List[Union[Agent, Callable]]] = None,
         swarm_type: SwarmType = "SequentialWorkflow",
         autosave: bool = False,
         rearrange_flow: str = None,
@@ -310,7 +310,7 @@ class SwarmRouter(SerializableMixin):
         self.name = name
         self.description = description
         self.max_loops = max_loops
-        self.agents = agents
+        self.agents = [] if agents is None else agents
         self.swarm_type = swarm_type
         self.autosave = autosave
         self.rearrange_flow = rearrange_flow
