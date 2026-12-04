@@ -243,7 +243,7 @@ class GroupChat(SerializableMixin):
                 spoke within the last ``recency_window`` turns. Discourages a
                 single agent from monologuing. Set to ``0.0`` to disable.
             recency_window: How many of the most recent speakers are subject to
-                ``recency_penalty``.
+                the recency penalty. Set to 0 to disable.
             output_type: Format passed to ``history_output_formatter``.
             verbose: Whether to emit internal log messages and print each
                 posted message as a panel to stdout.
@@ -256,7 +256,8 @@ class GroupChat(SerializableMixin):
                 the winner writes a reply, at one extra call per turn.
 
         Raises:
-            ValueError: If fewer than two agents are provided.
+            ValueError: If fewer than two agents are provided, or if
+                recency_window is negative.
         """
         self.name = name
         self.description = description
@@ -279,6 +280,9 @@ class GroupChat(SerializableMixin):
         # agents may be None, the documented error is ValueError not TypeError
         if self.agents is None or len(self.agents) < 2:
             raise ValueError("GroupChat requires at least 2 agents.")
+
+        if self.recency_window < 0:
+            raise ValueError("recency_window must be 0 or more.")
 
         if self.auto_equip:
             self._ensure_respond_tool()
@@ -555,9 +559,7 @@ class GroupChat(SerializableMixin):
         )
         last_sender, last_message = "User", task
 
-        recent: "deque[str]" = deque(
-            maxlen=max(1, self.recency_window)
-        )
+        recent: "deque[str]" = deque(maxlen=self.recency_window)
         message_count = 1  # the user task counts as the first message
 
         while message_count < self.max_loops:
