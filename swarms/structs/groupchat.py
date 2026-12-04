@@ -340,8 +340,10 @@ class GroupChat(SerializableMixin):
             sender=sender,
             message=message,
         )
-        if self.score_only_bids:
-            prompt += FLOOR_NOTE if floor else BID_ONLY_NOTE
+        if floor:
+            prompt += FLOOR_NOTE
+        elif self.score_only_bids:
+            prompt += BID_ONLY_NOTE
         previous_output_type = getattr(agent, "output_type", None)
         agent.output_type = "final"
         llm = getattr(agent, "llm", None)
