@@ -1,7 +1,9 @@
 import ast
+import asyncio
 import json
 import os
 from concurrent.futures import as_completed
+from threading import Lock
 from typing import Any, Callable, Dict, List, Optional, Union
 
 from swarms.prompts.agent_acknowledgement_prompt import (
@@ -144,6 +146,7 @@ class SequentialWorkflow:
         self.verbose = verbose
         self.drift_threshold = drift_threshold
         self.drift_max_retries = drift_max_retries
+        self._drift_lock = Lock()
         self.drift_agent = (
             Agent(
                 agent_name="DriftDetector",
@@ -266,7 +269,11 @@ class SequentialWorkflow:
         return flow
 
     def _run_drift_detection(
-        self, task: str, result: str, run_kwargs: dict
+        self,
+        task: str,
+        result: str,
+        run_kwargs: dict,
+        agent_rearrange: Optional[AgentRearrange] = None,
     ) -> str:
         """Score the final output and rerun the pipeline while it drifts.
 
@@ -276,6 +283,7 @@ class SequentialWorkflow:
         forever, so the last attempt is returned with a warning once the retry
         budget is spent.
         """
+        pipeline = agent_rearrange or self.agent_rearrange
         for attempt in range(self.drift_max_retries + 1):
             self.drift_agent.reset()
             try:
@@ -307,14 +315,63 @@ class SequentialWorkflow:
             logger.warning(
                 f"Drift detected: score={score:.2f} below threshold={self.drift_threshold}, rerunning pipeline"
             )
-            result = self.agent_rearrange.run(**run_kwargs)
+            result = pipeline.run(**run_kwargs)
         return result
 
-    def _autosave_conversation(self) -> None:
-        """Persist history; SequentialWorkflow keeps it on AgentRearrange."""
-        self.workspace.save_conversation(
-            getattr(self.agent_rearrange, "conversation", None)
-        )
+    def _autosave_conversation(self, conversation: Any = None) -> None:
+        """Persist a workflow conversation when autosave is enabled.
+
+        Args:
+            conversation: Conversation to persist. Defaults to the workflow
+                conversation.
+
+        Returns:
+            None.
+        """
+        if conversation is None:
+            conversation = getattr(self.agent_rearrange, "conversation", None)
+        self.workspace.save_conversation(conversation)
+
+    def _run_isolated_task(
+        self,
+        task: str,
+        img: Optional[str] = None,
+        *args,
+        **kwargs,
+    ) -> Any:
+        """Run one task with workflow-level post-processing.
+
+        Args:
+            task: Task for the first workflow agent.
+            img: Optional image forwarded to every workflow agent.
+            *args: Additional positional arguments accepted for compatibility.
+            **kwargs: Additional keyword arguments accepted for compatibility.
+
+        Returns:
+            Any: The task result after drift detection and autosave.
+        """
+        run_kwargs: Dict[str, Any] = {"task": task}
+        if img is not None:
+            run_kwargs["img"] = img
+
+        agent_rearrange = self.agent_rearrange._clone_for_task()
+        try:
+            result = agent_rearrange.run(**run_kwargs)
+
+            if self.drift_agent is not None:
+                with self._drift_lock:
+                    result = self._run_drift_detection(
+                        task, result, run_kwargs, agent_rearrange
+                    )
+
+            self._autosave_conversation(agent_rearrange.conversation)
+            return result
+        except Exception as error:
+            logger.error(
+                f"An error occurred while executing an isolated task: {error}"
+            )
+            self._autosave_conversation(agent_rearrange.conversation)
+            raise
 
     @trace_run(
         "SequentialWorkflow.run",
@@ -367,9 +424,10 @@ class SequentialWorkflow:
 
             # Run drift detection if configured
             if self.drift_agent is not None:
-                result = self._run_drift_detection(
-                    task, result, run_kwargs
-                )
+                with self._drift_lock:
+                    result = self._run_drift_detection(
+                        task, result, run_kwargs
+                    )
 
             self._autosave_conversation()
 
@@ -497,7 +555,7 @@ class SequentialWorkflow:
         try:
             # One clone per task, a reused instance carries every earlier transcript
             return [
-                self.agent_rearrange._clone_for_task().run(task)
+                self._run_isolated_task(task)
                 for task in tasks
             ]
         except Exception as e:
@@ -524,7 +582,9 @@ class SequentialWorkflow:
             raise ValueError("Task must be a non-empty string")
 
         try:
-            return await self.agent_rearrange.run_async(task)
+            return await asyncio.to_thread(
+                self._run_isolated_task, task=task
+            )
         except Exception as e:
             logger.error(
                 f"An error occurred while executing the task asynchronously: {e}"
@@ -558,7 +618,7 @@ class SequentialWorkflow:
             ) as executor:
                 results = [
                     executor.submit(
-                        self.agent_rearrange._clone_for_task().run,
+                        self._run_isolated_task,
                         task,
                     )
                     for task in tasks
