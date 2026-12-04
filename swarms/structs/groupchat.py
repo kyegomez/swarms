@@ -525,9 +525,9 @@ class GroupChat(SerializableMixin):
         let the single highest (recency-adjusted) bidder speak, and post only
         that reply. The loop stops at the first lull — a turn where no agent
         clears ``threshold`` — or once ``max_loops`` messages have been posted.
-        The first turn is never a lull: when no bid clears threshold, the
-        highest bid with a written reply is posted, or the highest bidder is
-        asked for one.
+        On the first turn, when no bid clears threshold, the highest bid
+        with a written reply is posted, or the highest bidder is asked for
+        one, so the user's task is not left unanswered.
 
         Args:
             task: Initial user message that seeds the conversation.
