@@ -271,6 +271,9 @@ class GroupChat(SerializableMixin):
         self.auto_equip = auto_equip
         self.score_only_bids = score_only_bids
 
+        if self.recency_window < 0:
+            raise ValueError("recency_window must be 0 or more.")
+
         self.channel = channel
         claim_agents(self.agents, channel, self.name)
         self.conversation = Conversation(
@@ -280,9 +283,6 @@ class GroupChat(SerializableMixin):
         # agents may be None, the documented error is ValueError not TypeError
         if self.agents is None or len(self.agents) < 2:
             raise ValueError("GroupChat requires at least 2 agents.")
-
-        if self.recency_window < 0:
-            raise ValueError("recency_window must be 0 or more.")
 
         if self.auto_equip:
             self._ensure_respond_tool()
