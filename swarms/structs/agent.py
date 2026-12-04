@@ -3144,13 +3144,27 @@ Subtask Breakdown:
         if self.channel is not None and messages is None:
             posted = self.channel.messages()
             task_row = {"agent_name": self.user_name, "content": task}
+            asks = [
+                index
+                for index, m in enumerate(posted)
+                if m["agent_name"] == self.user_name
+            ]
+            last_ask = asks[-1] if asks else None
             # Posted once, so agents sharing the channel see one copy.
-            if task_row not in posted:
+            if (
+                last_ask is not None
+                and posted[last_ask] == task_row
+                and all(
+                    m["agent_name"] != self.agent_name
+                    for m in posted[last_ask + 1 :]
+                )
+            ):
+                del posted[last_ask]
+            else:
                 self.channel.post(self.user_name, task)
             messages = [
                 {"role": m["agent_name"], "content": m["content"]}
                 for m in posted
-                if m != task_row
             ]
         return task, streaming_callback, messages
 
