@@ -259,7 +259,7 @@ agent = Agent(
 
 ### Conversation.compact()
 
-Manually collapse history to a single summary; creates a timestamped archive before rewriting:
+Manually collapse history to a single summary. When `memory_md_path` is set, it archives MEMORY.md with a timestamp before rewriting it:
 
 ```python
 from swarms.structs.conversation import Conversation
@@ -268,7 +268,7 @@ conv = Conversation(system_prompt="You are helpful.")
 conv.add("user", "Tell me about X")
 conv.add("assistant", "X is ...")
 
-# Collapse history, archive the full log
+# Collapse history to one summary
 conv.compact(summary="User asked about X. Assistant explained X.")
 ```
 
@@ -489,16 +489,7 @@ results = wf.run(
 )
 ```
 
-**Diamond / fan-out fan-in pattern:**
-
-```python
-# analyst feeds both writer AND researcher concurrently,
-# then editor combines both outputs
-wf.add_edge(analyst, writer)
-wf.add_edge(analyst, researcher)
-wf.add_edge(writer, editor)
-wf.add_edge(researcher, editor)
-```
+For a diamond (fan-out, then fan-in), see "Pattern: GraphWorkflow with fan-out / fan-in" below.
 
 **When to use:** Complex dependency graphs, fan-out/fan-in patterns, when you need precise control over which agents depend on which.
 
@@ -919,15 +910,8 @@ conv.add("assistant", "4.")
 # Get history as string (includes timestamps in v12)
 history_str = conv.return_history_as_string()
 
-# Compact + archive
+# Collapse history to one summary
 conv.compact(summary="User asked basic arithmetic. Answer: 4.")
-
-# Pass to an agent
-agent = Agent(
-    agent_name="MyAgent",
-    model_name="gpt-5.4",
-    # agent reads MEMORY.md automatically when persistent_memory=True
-)
 ```
 
 ---
