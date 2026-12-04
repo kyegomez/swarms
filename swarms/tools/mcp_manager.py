@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import (
     TYPE_CHECKING,
     Any,
+    AsyncIterator,
     Dict,
     List,
     Literal,
@@ -858,21 +859,21 @@ class MCPManager:
 
     def open(self) -> None:
         """
-        Keep one initialized session per server until :meth:`close`.
+        Keep one initialized session per server until close.
 
         Until then every call, sync or async from any event loop, runs on
         a background loop that holds the sessions. Calls are nested and
         counted, so concurrent agent runs share the sessions and the last
-        :meth:`close` shuts them.
+        close shuts them.
         """
         with _POOL_LOCK:
             self._holds += 1
 
     def close(self) -> None:
         """
-        Release one :meth:`open`; the last release closes every session.
+        Release one open; the last release closes every session.
 
-        Closing waits up to the manager's ``timeout``, or 30s when unset,
+        Closing waits up to the manager's timeout, or 30s when unset,
         then abandons sessions that have not shut.
         """
         with _POOL_LOCK:
@@ -913,13 +914,13 @@ class MCPManager:
         )
 
     async def _on_pool(self, coro: Any) -> Any:
-        """Await ``coro`` on the session loop from another loop."""
+        """Await the coroutine on the session loop from another loop."""
         return await asyncio.wrap_future(
             asyncio.run_coroutine_threadsafe(coro, self._pool_loop())
         )
 
     def _submit(self, coro: Any) -> Any:
-        """Run ``coro`` on the session loop while open, else on a fresh loop."""
+        """Run the coroutine on the session loop while open, else alone."""
         if not self._holds:
             return run_async(coro)
         return asyncio.run_coroutine_threadsafe(
@@ -1706,7 +1707,12 @@ class MCPManager:
             ):
                 await self._aclose_sessions({key: entry})
 
-    async def _hold_session(self, connection, ready, stop) -> None:
+    async def _hold_session(
+        self,
+        connection: MCPConnection,
+        ready: asyncio.Future,
+        stop: asyncio.Event,
+    ) -> None:
         # One task enters and exits the session, as anyio requires.
         try:
             async with self._open_session(connection) as session:
@@ -1728,7 +1734,9 @@ class MCPManager:
         )
 
     @asynccontextmanager
-    async def _open_session(self, connection: MCPConnection):
+    async def _open_session(
+        self, connection: MCPConnection
+    ) -> AsyncIterator["ClientSession"]:
         """
         Open an authenticated, initialized MCP session for one server.
 
