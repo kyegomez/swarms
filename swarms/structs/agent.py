@@ -1247,10 +1247,12 @@ class Agent:
                             )
                         )
                         if self.transforms is not None:
-                            llm_kwargs["messages"] = handle_transforms(
-                                transforms=self.transforms,
-                                messages=llm_kwargs["messages"],
-                                model_name=self.model_name,
+                            llm_kwargs["messages"] = (
+                                handle_transforms(
+                                    transforms=self.transforms,
+                                    messages=llm_kwargs["messages"],
+                                    model_name=self.model_name,
+                                )
                             )
 
                         response = self.call_llm(
@@ -1835,10 +1837,12 @@ Subtask Breakdown:
                             )
                         )
                         if self.transforms is not None:
-                            llm_kwargs["messages"] = handle_transforms(
-                                transforms=self.transforms,
-                                messages=llm_kwargs["messages"],
-                                model_name=self.model_name,
+                            llm_kwargs["messages"] = (
+                                handle_transforms(
+                                    transforms=self.transforms,
+                                    messages=llm_kwargs["messages"],
+                                    model_name=self.model_name,
+                                )
                             )
 
                         response = await self.acall_llm(
