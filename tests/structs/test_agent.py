@@ -3035,7 +3035,7 @@ class TestIntegerLoopRequest:
         sent = self._capture(monkeypatch, agent, ["done"])
         monkeypatch.setattr(
             "swarms.structs.agent.handle_transforms",
-            lambda **kw: kw["messages"],
+            lambda **kw: [*kw["messages"], "TRANSFORMED"],
         )
 
         if use_arun:
@@ -3045,10 +3045,9 @@ class TestIntegerLoopRequest:
 
         task, messages = sent[0]
         assert task is None
-        assert any(
-            m["role"] == "user" and "find the bug" in m["content"]
-            for m in messages
-        )
+        assert messages[-1] == "TRANSFORMED"
+        assert messages[-2]["role"] == "user"
+        assert "find the bug" in messages[-2]["content"]
 
     def test_caller_messages_pass_through_as_given(self, monkeypatch):
         agent = self._agent(max_loops=1)
