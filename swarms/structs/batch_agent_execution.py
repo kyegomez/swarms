@@ -28,7 +28,7 @@ def batch_agent_execution(
         max_workers (int, optional): Thread pool size; None for one thread per agent.
 
     Returns:
-        List[Any]: Results (aligned to agents, None if exception).
+        List[Any]: Results (aligned to agents; failed agents store their exception instance).
 
     Raises:
         BatchAgentExecutionError: On batch setup/run errors.
@@ -91,6 +91,7 @@ def batch_agent_execution(
                     logger.error(
                         f"Task failed for agent {names[index]}: {e}"
                     )
+                    results[index] = e
 
         return results
     except Exception as e:

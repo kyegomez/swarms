@@ -91,14 +91,17 @@ def test_results_follow_input_order_not_completion_order():
     ]
 
 
-def test_a_failing_agent_leaves_none_in_its_own_slot():
+def test_a_failing_agent_stores_the_exception_in_its_own_slot():
     agents = [StubAgent("a"), BoomAgent("b"), StubAgent("c")]
 
     results = batch_agent_execution(
         agents, ["task a", "task b", "task c"]
     )
 
-    assert results == ["a:task a", None, "c:task c"]
+    assert results[0] == "a:task a"
+    assert isinstance(results[1], RuntimeError)
+    assert "kaboom: task b" in str(results[1])
+    assert results[2] == "c:task c"
 
 
 def test_mismatched_task_count_is_rejected():
