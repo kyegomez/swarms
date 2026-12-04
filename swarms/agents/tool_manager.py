@@ -573,8 +573,11 @@ class ToolManager:
                     f"LLM returned None response in loop {loop_count}, skipping MCP tool handling"
                 )
             else:
-                self.mcp_tool_handling(
+                results = self.mcp_tool_handling(
                     response=response, current_loop=loop_count
+                )
+                self._map_mcp_results(
+                    turn_calls, results, turn_results
                 )
 
         agent.short_memory.flush_tool_results(
@@ -641,8 +644,11 @@ class ToolManager:
                     f"LLM returned None response in loop {loop_count}, skipping MCP tool handling"
                 )
             else:
-                await self.amcp_tool_handling(
+                results = await self.amcp_tool_handling(
                     response=response, current_loop=loop_count
+                )
+                self._map_mcp_results(
+                    turn_calls, results, turn_results
                 )
 
         agent.short_memory.flush_tool_results(
@@ -1014,13 +1020,16 @@ class ToolManager:
 
     def mcp_tool_handling(
         self, response: Any, current_loop: Optional[int] = 0
-    ) -> None:
+    ) -> Optional[list]:
         """
         Execute the MCP tool calls in a response and record a summary.
 
         Args:
             response: The model response holding MCP tool calls.
             current_loop: The current loop number, used when printing.
+
+        Returns:
+            Optional[list]: One result per tool call, in call order, or None when there were none.
 
         Raises:
             AgentMCPConnectionError: If no MCP server could be reached.
@@ -1051,6 +1060,7 @@ class ToolManager:
             agent.short_memory.add(
                 role=agent.agent_name, content=summary
             )
+            return tool_response
         except Exception as e:
             logger.error(
                 f"Error in MCP tool handling for {agent.agent_name}: {e} Traceback: {traceback.format_exc()}"
@@ -1104,13 +1114,16 @@ class ToolManager:
 
     async def amcp_tool_handling(
         self, response: Any, current_loop: Optional[int] = 0
-    ) -> None:
+    ) -> Optional[list]:
         """
         Await the MCP tool calls in a response and record a summary.
 
         Args:
             response: The model response holding MCP tool calls.
             current_loop: The current loop number, used when printing.
+
+        Returns:
+            Optional[list]: One result per tool call, in call order, or None when there were none.
 
         Raises:
             AgentMCPConnectionError: If no MCP server could be reached.
@@ -1143,11 +1156,32 @@ class ToolManager:
             agent.short_memory.add(
                 role=agent.agent_name, content=summary
             )
+            return tool_response
         except Exception as e:
             logger.error(
                 f"Error in MCP tool handling for {agent.agent_name}: {e} Traceback: {traceback.format_exc()}"
             )
             raise
+
+    @staticmethod
+    def _map_mcp_results(
+        turn_calls: list, results: Optional[list], turn_results: dict
+    ) -> None:
+        """Record each MCP result under the id of the call it answers.
+
+        Args:
+            turn_calls: Tool calls recorded this turn.
+            results: The MCP results, one per call MCP ran, in call order.
+            turn_results: Results keyed by tool call id, updated in place.
+        """
+        # MCP ran every call except tool_search ones; a result already recorded wins.
+        calls = [
+            c for c in turn_calls if c["name"] != SEARCH_TOOL_NAME
+        ]
+        for call, result in zip(calls, results or []):
+            turn_results.setdefault(
+                call["id"], format_data_structure(result)
+            )
 
     def _record_mcp_response(self, tool_response: Any) -> bool:
         """Add an MCP tool response to memory and print it.
