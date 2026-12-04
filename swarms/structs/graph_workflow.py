@@ -323,12 +323,10 @@ class NetworkXBackend(GraphBackend):
             predecessors)`` keyed by node ID.
         """
         graph = self.graph
-        succ: Dict[str, List[str]] = {n: [] for n in graph}
-        pred: Dict[str, List[str]] = {n: [] for n in graph}
-        for source, target in graph.edges():
-            succ[source].append(target)
-            pred[target].append(source)
-        return succ, pred
+        return (
+            {n: list(targets) for n, targets in graph.succ.items()},
+            {n: list(sources) for n, sources in graph.pred.items()},
+        )
 
 
 class RustworkxBackend(GraphBackend):
