@@ -59,12 +59,21 @@ class LMSRMarketMaker:
         Returns:
             Prices between 0 and 1 that sum to 1.
         """
+        return [math.exp(value) for value in self._log_prices()]
+
+    def _log_prices(self) -> List[float]:
+        """Return the natural log of every answer's current price.
+
+        Stays finite when a price is too small to hold as a float.
+
+        Returns:
+            Log prices, each at most 0.
+        """
         scaled = [share / self.liquidity for share in self.shares]
         top = max(scaled)
-        weights = [math.exp(value - top) for value in scaled]
-        total = sum(weights)
+        total = sum(math.exp(value - top) for value in scaled)
 
-        return [weight / total for weight in weights]
+        return [value - top - math.log(total) for value in scaled]
 
     def quote(
         self,
@@ -82,10 +91,13 @@ class LMSRMarketMaker:
         Returns:
             The number of shares, without changing the market.
         """
-        current = self.prices()[index] if price is None else price
-        growth = math.expm1(chips / self.liquidity) / current
+        log_price = (
+            math.log(price) if price else self._log_prices()[index]
+        )
+        scaled = chips / self.liquidity
+        growth = math.log1p(math.expm1(log_price) * math.exp(-scaled))
 
-        return self.liquidity * math.log1p(growth)
+        return self.liquidity * (scaled - log_price + growth)
 
     def buy(self, index: int, chips: float) -> float:
         """Spend chips on an answer and move the market.
