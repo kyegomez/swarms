@@ -3092,10 +3092,7 @@ class TestIntegerLoopRequest:
 
         agent.run("task", messages=[{"role": "user", "content": "x"}])
 
-        assert sent[1][1] == [
-            {"role": "user", "content": "x"},
-            {"role": "user", "content": "SUMMARY"},
-        ]
+        assert sent[1][1] == [{"role": "user", "content": "SUMMARY"}]
 
     def test_compression_is_on_by_default_only_for_auto_loops(self):
         cases = [

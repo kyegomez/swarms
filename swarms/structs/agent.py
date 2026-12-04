@@ -1153,8 +1153,13 @@ class Agent:
         """
         history_start = len(self.short_memory.conversation_history)
         try:
-            # Transforms build the prompt from short_memory alone.
-            if messages and self.transforms is not None:
+            # Transforms, planning and compression read short_memory alone.
+            copied = bool(messages) and (
+                self.transforms is not None
+                or self.plan_enabled
+                or self._context_compressor is not None
+            )
+            if copied:
                 self.short_memory.add_messages(messages)
 
             self.check_if_no_prompt_then_autogenerate(task)
@@ -1236,7 +1241,7 @@ class Agent:
                                 self.short_memory.to_messages(
                                     self.agent_name,
                                     request_start,
-                                    messages or (),
+                                    () if copied else messages or (),
                                     # Only this run's rows, so an earlier run's task never takes the images.
                                     task_turn=request_start
                                     == history_start
@@ -1746,8 +1751,13 @@ Subtask Breakdown:
         """
         history_start = len(self.short_memory.conversation_history)
         try:
-            # Transforms build the prompt from short_memory alone.
-            if messages and self.transforms is not None:
+            # Transforms, planning and compression read short_memory alone.
+            copied = bool(messages) and (
+                self.transforms is not None
+                or self.plan_enabled
+                or self._context_compressor is not None
+            )
+            if copied:
                 self.short_memory.add_messages(messages)
 
             if self.auto_generate_prompt is True:
@@ -1827,7 +1837,7 @@ Subtask Breakdown:
                                 self.short_memory.to_messages(
                                     self.agent_name,
                                     request_start,
-                                    messages or (),
+                                    () if copied else messages or (),
                                     # Only this run's rows, so an earlier run's task never takes the images.
                                     task_turn=request_start
                                     == history_start
@@ -2954,8 +2964,9 @@ Subtask Breakdown:
             streaming_callback (Optional[Callable[[str], None]]): Function to receive streamed tokens as output is generated (real-time). If not given, uses self.streaming_callback if available. Defaults to None.
             messages (Optional[List[Dict[str, Any]]]): Prior turns in chat format,
                 e.g. ``[{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]``.
-                They are sent ahead of the task as the context it continues from,
-                and only the task and the answer are kept in the agent's conversation.
+                They are sent ahead of the task as the context it continues from.
+                They are kept in the agent's conversation only with transforms,
+                plan_enabled, context compression or max_loops="auto".
                 Defaults to the agent's own messages, or to the channel when one is set.
             *args: Additional positional arguments for extensibility.
             **kwargs: Additional keyword arguments passed to LLM/tool execution.
