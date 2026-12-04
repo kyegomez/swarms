@@ -1346,6 +1346,25 @@ def test_workers_receive_the_image_and_keyword_arguments():
     assert worker.received[0]["correlation_id"] == "abc"
 
 
+def test_a_nested_swarm_worker_runs_its_own_agents():
+    from swarms import RoundRobinSwarm
+
+    seen = []
+    team = RoundRobinSwarm(
+        name="Team", agents=[_scripted_hs_agent("Writer", seen)]
+    )
+    swarm = make_recovery_swarm(
+        StubAgent("Director", [_orders(("Team", "draft it"))]),
+        [team],
+        max_agent_retries=0,
+        max_reassignment_attempts=0,
+    )
+
+    swarm.run("task")
+
+    assert [name for name, _ in seen] == ["Writer"]
+
+
 def test_unknown_agent_order_is_reassigned_without_retries():
     director = StubAgent("Director", [_orders(("Worker", "job"))])
     worker = StubAgent("Worker", ["done"])

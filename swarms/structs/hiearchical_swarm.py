@@ -967,7 +967,12 @@ class HierarchicalSwarm:
 
     @staticmethod
     def _agent_run_accepts(agent: Any, parameter_name: str) -> bool:
-        """Report whether ``agent.run`` accepts ``parameter_name``."""
+        """Report whether agent.run accepts parameter_name.
+
+        A run that only takes **kwargs counts, except for messages: that
+        history is built for one agent, and a nested swarm passes **kwargs
+        on to its own agents, which already get their own messages.
+        """
         run_method = getattr(agent, "run", None)
         if run_method is None:
             return False
@@ -979,7 +984,10 @@ class HierarchicalSwarm:
         for parameter in signature.parameters.values():
             if parameter.name == parameter_name:
                 return True
-            if parameter.kind is inspect.Parameter.VAR_KEYWORD:
+            if (
+                parameter.kind is inspect.Parameter.VAR_KEYWORD
+                and parameter_name != "messages"
+            ):
                 return True
         return False
 
