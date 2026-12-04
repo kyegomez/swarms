@@ -1514,6 +1514,37 @@ class TestFinalSummaryShape:
 
         assert isinstance(result, list)
 
+    def test_fallback_summary_names_the_task_not_the_system_prompt(
+        self, monkeypatch
+    ):
+        agent = build_agent(
+            system_prompt="You are a careful analyst."
+        )
+        script_llm(
+            agent,
+            monkeypatch,
+            [
+                plan(("step1", [])),
+                [
+                    tool_call(
+                        "subtask_done",
+                        task_id="step1",
+                        summary="done",
+                        success=True,
+                    )
+                ],
+                "plain summary without complete_task",
+            ],
+        )
+
+        agent.run("count the open invoices")
+
+        summary = agent.short_memory.conversation_history[-1][
+            "content"
+        ]
+        assert "Original Task: count the open invoices\n" in summary
+        assert "careful analyst" not in summary
+
 
 class TestIterationLimitsAreConfigurable:
     """The three budgets bound a run's cost, so they must be settable per agent."""
