@@ -12,6 +12,16 @@ from swarms.utils.output_types import OutputType
 logger = initialize_logger(log_folder="one_to_one")
 
 
+def _check_names(sender: Agent, receiver: Agent) -> None:
+    name = getattr(sender, "agent_name", None)
+    if (
+        name
+        and receiver is not sender
+        and getattr(receiver, "agent_name", None) == name
+    ):
+        raise ValueError(f"Duplicate agent name: {name!r}.")
+
+
 def one_to_one(
     sender: Agent,
     receiver: Agent,
@@ -41,12 +51,14 @@ def one_to_one(
             the requested format.
 
     Raises:
-        ValueError: If sender, receiver, or task is empty.
+        ValueError: If sender, receiver, or task is empty, or two
+            different agents share an agent_name.
     """
     if not sender or not receiver or not task:
         raise ValueError(
             "Sender, receiver, and task cannot be empty."
         )
+    _check_names(sender, receiver)
 
     conversation = Conversation()
     conversation.add(role="User", content=task)
@@ -89,7 +101,12 @@ class OneToOne:
             name: Name of the communication pattern
             description: Description of the communication pattern's purpose
             output_type: Type of output format, one of 'dict', 'list', 'string', 'json', 'yaml', etc.
+
+        Raises:
+            ValueError: If two different agents share an agent_name.
         """
+        _check_names(sender, receiver)
+
         self.sender = sender
         self.receiver = receiver
         self.name = name
