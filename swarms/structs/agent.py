@@ -1476,6 +1476,7 @@ class Agent:
         self,
         streaming_callback: Optional[Callable[[str], None]] = None,
         messages: Optional[List[dict]] = None,
+        task: Optional[Union[str, Any]] = None,
     ) -> Any:
         """
         Generate a comprehensive final summary of the autonomous task execution.
@@ -1486,6 +1487,8 @@ class Agent:
                 the summary is requested against the real conversation - with
                 its tool calls and tool results intact - rather than against a
                 flattened string rendering of it.
+            task: The task this run was given, shown as the original task
+                in the fallback summary.
 
         Returns:
             Any: The conversation shaped by output_type.
@@ -1534,7 +1537,7 @@ class Agent:
             # If complete_task wasn't called, generate summary manually
             comprehensive_summary = f"""Task Execution Summary
 
-Original Task: {self.short_memory.conversation_history[0].get('content', 'N/A') if self.short_memory.conversation_history else 'N/A'}
+Original Task: {task if task is not None else 'N/A'}
 
 Subtask Breakdown:
 """
