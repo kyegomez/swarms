@@ -165,6 +165,16 @@ class _StreamClosed(BaseException):
     """
 
 
+# Credentials the agent keeps in memory but never saves or returns from to_dict.
+CREDENTIAL_ATTRIBUTES = (
+    "llm_api_key",
+    "mcp_api_key",
+    "mcp_authorization_token",
+    "mcp_headers",
+    "mcp_oauth",
+)
+
+
 class Agent:
     """
     Agent is the backbone to connect LLMs with tools and long term memory. Agent also provides the ability to
@@ -2264,6 +2274,8 @@ Subtask Breakdown:
             state["short_memory"] = (
                 self.short_memory.conversation_history
             )
+            for name in CREDENTIAL_ATTRIBUTES:
+                state.pop(name, None)
 
             with open(temp_path, "w") as f:
                 json.dump(state, f, indent=4, default=str)
@@ -2649,9 +2661,10 @@ Subtask Breakdown:
             Dict[str, Any]: A dictionary representation of the class attributes.
         """
 
-        # The llm object is not serializable
+        # The llm object is not serializable, and credentials stay private.
         dict_copy = self.__dict__.copy()
-        dict_copy.pop("llm", None)
+        for name in ("llm", *CREDENTIAL_ATTRIBUTES):
+            dict_copy.pop(name, None)
 
         return {
             attr_name: self._serialize_attr(attr_name, attr_value)
