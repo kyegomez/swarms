@@ -200,7 +200,7 @@ class Agent:
         autosave (bool): Autosave the state
         context_length (Optional[int]): The model's input window in tokens. Defaults to 128000. None looks it up from the model.
         context_compression (Optional[bool]): Summarise the history once it reaches 90 percent of context_length. Defaults to None, which turns it on only when max_loops is "auto".
-        transforms (Optional[Union[TransformConfig, dict]]): Message transformation configuration for handling context limits
+        transforms (Optional[Union[TransformConfig, dict, MessageTransforms]]): Message transformation configuration for handling context limits
         user_name (str): The user name
         long_term_memory (BaseVectorDatabase): The long term memory
         fallback_model_name (str): A single fallback model, folded into fallback_models
@@ -372,7 +372,9 @@ class Agent:
         saved_state_path: Optional[str] = None,
         autosave: Optional[bool] = False,
         context_length: Optional[int] = 128000,
-        transforms: Optional[Union[TransformConfig, dict]] = None,
+        transforms: Optional[
+            Union[TransformConfig, dict, MessageTransforms]
+        ] = None,
         user_name: Optional[str] = "Human",
         long_term_memory: Optional[Union[Callable, Any]] = None,
         fallback_model_name: Optional[str] = None,
@@ -646,8 +648,13 @@ class Agent:
         elif isinstance(transforms, dict):
             config = TransformConfig(**transforms)
             self.transforms = MessageTransforms(config)
+        elif isinstance(transforms, MessageTransforms):
+            self.transforms = transforms
         else:
-            pass
+            raise TypeError(
+                "transforms must be a TransformConfig, dict or "
+                f"MessageTransforms, not {type(transforms).__name__}"
+            )
 
         self.fallback_models = list(fallback_models or [])
         if not self.fallback_models and fallback_model_name:

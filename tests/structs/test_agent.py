@@ -20,6 +20,10 @@ from swarms import Agent
 from swarms.agents.tool_manager import ToolManager
 from swarms.agents.autonomous_loop import AutonomousAgentLoop
 from swarms.structs.agent import DEFAULT_AGENT_DESCRIPTION
+from swarms.structs.transforms import (
+    MessageTransforms,
+    TransformConfig,
+)
 from swarms.schemas.agent_errors import (
     AgentInitializationError,
     AgentLLMError,
@@ -3018,8 +3022,13 @@ class TestIntegerLoopRequest:
         assert expected in messages[turn + 1]["content"]
 
     def test_transforms_keep_the_flattened_prompt(self, monkeypatch):
-        agent = self._agent(max_loops=1)
-        agent.transforms = object()
+        transforms = MessageTransforms(TransformConfig())
+        agent = self._agent(max_loops=1, transforms=transforms)
+        assert agent.transforms is transforms
+        with pytest.raises(
+            TypeError, match="MessageTransforms, not int"
+        ):
+            self._agent(transforms=5)
         sent = self._capture(monkeypatch, agent, ["done"])
         monkeypatch.setattr(
             "swarms.structs.agent.handle_transforms",
