@@ -1,7 +1,6 @@
 import pytest
 
 from swarms.structs import transforms
-from swarms.structs.conversation import Conversation
 from swarms.structs.transforms import (
     MessageTransforms,
     TransformConfig,
@@ -48,6 +47,12 @@ turns = [
     for i in range(3)
     for role in ("User", "Agent")
 ]
+call = {
+    "role": "assistant",
+    "content": None,
+    "tool_calls": [{"id": "c1"}],
+}
+result = {"role": "tool", "tool_call_id": "c1", "content": "pong"}
 
 
 @pytest.mark.parametrize(
@@ -66,6 +71,16 @@ turns = [
             TransformConfig(enabled=True, max_tokens=10),
             [system, memory, summary, *turns[:2]],
             [system, memory, summary, turns[1]],
+        ),
+        (
+            TransformConfig(enabled=True, max_messages=5),
+            [system, turns[0], turns[1], call, result, *turns[-2:]],
+            [system, turns[0], *turns[-2:]],
+        ),
+        (
+            TransformConfig(enabled=True, max_tokens=5),
+            [system, call, result, turns[0]],
+            [system, turns[0]],
         ),
     ],
 )
@@ -137,21 +152,16 @@ def test_compression_drops_system_rows_when_not_preserved(
     assert result.messages == expected
 
 
-def test_handle_transforms_names_the_missing_short_memory():
+def test_handle_transforms_names_the_missing_messages():
     disabled = MessageTransforms(TransformConfig(enabled=False))
 
-    with pytest.raises(TypeError, match="short_memory"):
+    with pytest.raises(TypeError, match="messages"):
         handle_transforms(transforms=disabled)
 
 
-def test_handle_transforms_formats_the_conversation():
-    conversation = Conversation(time_enabled=False)
-    conversation.add("User", "hi")
-    conversation.add("Agent", "hello")
+def test_handle_transforms_returns_the_messages():
+    disabled = MessageTransforms(TransformConfig(enabled=False))
 
-    prompt = handle_transforms(
-        transforms=MessageTransforms(TransformConfig(enabled=False)),
-        short_memory=conversation,
-    )
+    sent = handle_transforms(disabled, [*turns, call, result])
 
-    assert prompt == "User: hi\n\nAgent: hello"
+    assert sent == [*turns, call, result]
