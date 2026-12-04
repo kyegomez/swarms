@@ -1218,8 +1218,17 @@ class Agent:
                 if self.dynamic_temperature_enabled is True:
                     self.dynamic_temperature()
 
-                # Task prompt with optional transforms.
-                task_prompt = None
+                if self.transforms is not None:
+                    transformed = handle_transforms(
+                        transforms=self.transforms,
+                        messages=self.short_memory.to_messages(
+                            self.agent_name,
+                            request_start,
+                            task_turn=request_start == history_start
+                            and isinstance(self.llm, LiteLLM),
+                        ),
+                        model_name=self.model_name,
+                    )
 
                 # Outside the try: except must answer tool calls.
                 turn_calls = []
@@ -1240,23 +1249,7 @@ class Agent:
 
                     with loading_ctx:
                         llm_kwargs = dict(kwargs)
-                        if self.transforms is not None:
-                            llm_kwargs["messages"] = (
-                                handle_transforms(
-                                    transforms=self.transforms,
-                                    messages=self.short_memory.to_messages(
-                                        self.agent_name,
-                                        request_start,
-                                        task_turn=request_start
-                                        == history_start
-                                        and isinstance(
-                                            self.llm, LiteLLM
-                                        ),
-                                    ),
-                                    model_name=self.model_name,
-                                )
-                            )
-                        else:
+                        if self.transforms is None:
                             llm_kwargs["messages"] = (
                                 self.short_memory.to_messages(
                                     self.agent_name,
@@ -1267,9 +1260,11 @@ class Agent:
                                     and isinstance(self.llm, LiteLLM),
                                 )
                             )
+                        else:
+                            llm_kwargs["messages"] = transformed
 
                         response = self.call_llm(
-                            task=task_prompt,
+                            task=None,
                             img=img,
                             imgs=imgs,
                             current_loop=loop_count,
@@ -1821,7 +1816,17 @@ Subtask Breakdown:
                 if self.dynamic_temperature_enabled is True:
                     self.dynamic_temperature()
 
-                task_prompt = None
+                if self.transforms is not None:
+                    transformed = handle_transforms(
+                        transforms=self.transforms,
+                        messages=self.short_memory.to_messages(
+                            self.agent_name,
+                            request_start,
+                            task_turn=request_start == history_start
+                            and isinstance(self.llm, LiteLLM),
+                        ),
+                        model_name=self.model_name,
+                    )
 
                 # Outside the try: except must answer tool calls.
                 turn_calls = []
@@ -1842,23 +1847,7 @@ Subtask Breakdown:
 
                     with loading_ctx:
                         llm_kwargs = dict(kwargs)
-                        if self.transforms is not None:
-                            llm_kwargs["messages"] = (
-                                handle_transforms(
-                                    transforms=self.transforms,
-                                    messages=self.short_memory.to_messages(
-                                        self.agent_name,
-                                        request_start,
-                                        task_turn=request_start
-                                        == history_start
-                                        and isinstance(
-                                            self.llm, LiteLLM
-                                        ),
-                                    ),
-                                    model_name=self.model_name,
-                                )
-                            )
-                        else:
+                        if self.transforms is None:
                             llm_kwargs["messages"] = (
                                 self.short_memory.to_messages(
                                     self.agent_name,
@@ -1869,9 +1858,11 @@ Subtask Breakdown:
                                     and isinstance(self.llm, LiteLLM),
                                 )
                             )
+                        else:
+                            llm_kwargs["messages"] = transformed
 
                         response = await self.acall_llm(
-                            task=task_prompt,
+                            task=None,
                             img=img,
                             imgs=imgs,
                             current_loop=loop_count,
