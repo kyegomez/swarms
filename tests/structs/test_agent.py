@@ -2561,7 +2561,8 @@ class TestSeededMessages:
         assert "My project is called Helios." in contents
         assert "What is my project called?" in contents
 
-    def test_run_messages_are_recorded_and_sent(self):
+    @pytest.mark.parametrize("use_async", [False, True])
+    def test_run_messages_are_sent_not_recorded(self, use_async):
         agent = _patched_agent("SeedAgent")
         sent = {}
 
@@ -2569,8 +2570,16 @@ class TestSeededMessages:
             sent["messages"] = kwargs.get("messages")
             return "Helios"
 
+        async def fake_acall_llm(*args, **kwargs):
+            return fake_call_llm(*args, **kwargs)
+
         agent.call_llm = fake_call_llm
-        agent.run("What is my project called?", messages=self.PRIOR)
+        agent.acall_llm = fake_acall_llm
+        task = "What is my project called?"
+        if use_async:
+            asyncio.run(agent.arun(task, messages=self.PRIOR))
+        else:
+            agent.run(task, messages=self.PRIOR)
 
         assert [m["role"] for m in sent["messages"]] == [
             "user",
@@ -2582,8 +2591,9 @@ class TestSeededMessages:
             m["content"]
             for m in agent.short_memory.conversation_history
         ]
-        assert "My project is called Helios." in recorded
-        assert "Noted: Helios." in recorded
+        assert "My project is called Helios." not in recorded
+        assert "Noted: Helios." not in recorded
+        assert task in recorded
 
 
 class TestLLMFailureRaises:
