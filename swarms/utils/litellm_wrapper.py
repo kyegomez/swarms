@@ -292,6 +292,7 @@ class LiteLLM:
         response_format: any = None,
         agent_name: str = None,
         usage_hook: Optional[Callable[[dict], None]] = None,
+        thinking_hook: Optional[Callable[[str], None]] = None,
         *args,
         **kwargs,
     ):
@@ -377,6 +378,9 @@ class LiteLLM:
                 (``input_tokens``, ``output_tokens``, ``cached_tokens``,
                 ``total_tokens``). The running total is also kept on
                 ``self.usage``. Defaults to None.
+            thinking_hook (Callable[[str], None], optional): Called with a
+                non-streaming reply's reasoning text in place of printing it.
+                Defaults to None.
             *args: Additional positional arguments that will be stored and used in run method.
                 If a single dictionary is passed, it will be merged into completion parameters.
             **kwargs: Additional keyword arguments that will be stored and used in run method.
@@ -417,6 +421,7 @@ class LiteLLM:
         self.response_format = response_format
         self.agent_name = agent_name
         self.usage_hook = usage_hook
+        self.thinking_hook = thinking_hook
         self.usage = empty_usage()
         self.last_finish_reason: Optional[str] = None
         self.last_response_model: Optional[str] = None
@@ -610,7 +615,9 @@ class LiteLLM:
             thinking_parts.append(message.reasoning_content)
 
         # Display all thinking content in a dedicated panel
-        if thinking_parts:
+        if thinking_parts and self.thinking_hook is not None:
+            self.thinking_hook("\n\n".join(thinking_parts))
+        elif thinking_parts:
             title = (
                 f"{self.agent_name} | Thinking"
                 if self.agent_name
