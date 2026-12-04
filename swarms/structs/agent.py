@@ -987,6 +987,36 @@ class Agent:
             role="System", content=self.system_prompt
         )
 
+    def _record_tool_failure(
+        self,
+        error: AgentToolExecutionError,
+        turn_calls: List[Dict[str, Any]],
+        turn_results: Dict[str, Any],
+        loop_count: int,
+    ) -> None:
+        """Answer each unanswered tool call with the error and log the failure.
+
+        Args:
+            error: The error raised after the last retry.
+            turn_calls: The tool calls from this turn.
+            turn_results: Results keyed by tool call id, updated in place.
+            loop_count: The current loop number.
+        """
+        for call in turn_calls:
+            turn_results.setdefault(call["id"], f"Error: {error}")
+
+        self.short_memory.flush_tool_results(turn_calls, turn_results)
+        capture_error(
+            error, self, name="Agent.tool_error", loop=loop_count
+        )
+        self.short_memory.add(
+            role="Tool Executor",
+            content=(
+                f"Tool execution failed after "
+                f"{self.tool_retry_attempts} attempts: {error}"
+            ),
+        )
+
     def _check_stopping_condition(self, response: str) -> bool:
         """Check if the stopping condition is met."""
         try:
@@ -1288,23 +1318,8 @@ class Agent:
 
                 except AgentToolExecutionError as e:
                     # A tool failure is not a provider failure, re-running the model cannot fix it
-                    self.short_memory.flush_tool_results(
-                        turn_calls, turn_results
-                    )
-
-                    capture_error(
-                        e,
-                        self,
-                        name="Agent.tool_error",
-                        loop=loop_count,
-                    )
-
-                    self.short_memory.add(
-                        role="Tool Executor",
-                        content=(
-                            f"Tool execution failed after "
-                            f"{self.tool_retry_attempts} attempts: {e}"
-                        ),
+                    self._record_tool_failure(
+                        e, turn_calls, turn_results, loop_count
                     )
 
                 if self.autosave:
@@ -1877,23 +1892,8 @@ Subtask Breakdown:
 
                 except AgentToolExecutionError as e:
                     # A tool failure is not a provider failure, re-running the model cannot fix it
-                    self.short_memory.flush_tool_results(
-                        turn_calls, turn_results
-                    )
-
-                    capture_error(
-                        e,
-                        self,
-                        name="Agent.tool_error",
-                        loop=loop_count,
-                    )
-
-                    self.short_memory.add(
-                        role="Tool Executor",
-                        content=(
-                            f"Tool execution failed after "
-                            f"{self.tool_retry_attempts} attempts: {e}"
-                        ),
+                    self._record_tool_failure(
+                        e, turn_calls, turn_results, loop_count
                     )
 
                 if self.autosave:

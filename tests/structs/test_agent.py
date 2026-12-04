@@ -2953,13 +2953,20 @@ class TestIntegerLoopRequest:
             for m in messages
         )
 
-    def test_tool_results_are_paired_across_loops(self, monkeypatch):
+    @pytest.mark.parametrize(
+        "fails, expected", [(False, "sunny"), (True, "Error: ")]
+    )
+    def test_tool_results_are_paired_across_loops(
+        self, monkeypatch, fails, expected
+    ):
         def get_weather(city: str) -> str:
             """Return the weather for a city.
 
             Args:
                 city: The city name.
             """
+            if fails:
+                raise RuntimeError("weather API down")
             return f"{city}: sunny"
 
         agent = self._agent(max_loops=2, tools=[get_weather])
@@ -2983,7 +2990,7 @@ class TestIntegerLoopRequest:
         )
         assert messages[turn + 1]["role"] == "tool"
         assert messages[turn + 1]["tool_call_id"] == "w1"
-        assert "sunny" in messages[turn + 1]["content"]
+        assert expected in messages[turn + 1]["content"]
 
     def test_transforms_keep_the_flattened_prompt(self, monkeypatch):
         agent = self._agent(max_loops=1)
