@@ -3021,7 +3021,10 @@ class TestIntegerLoopRequest:
         assert messages[turn + 1]["tool_call_id"] == "w1"
         assert expected in messages[turn + 1]["content"]
 
-    def test_transforms_keep_the_flattened_prompt(self, monkeypatch):
+    @pytest.mark.parametrize("use_arun", [False, True])
+    def test_transforms_send_typed_messages(
+        self, monkeypatch, use_arun
+    ):
         transforms = MessageTransforms(TransformConfig())
         agent = self._agent(max_loops=1, transforms=transforms)
         assert agent.transforms is transforms
@@ -3032,12 +3035,20 @@ class TestIntegerLoopRequest:
         sent = self._capture(monkeypatch, agent, ["done"])
         monkeypatch.setattr(
             "swarms.structs.agent.handle_transforms",
-            lambda **kw: "FLATTENED",
+            lambda **kw: kw["messages"],
         )
 
-        agent.run("hello")
+        if use_arun:
+            asyncio.run(agent.arun("find the bug"))
+        else:
+            agent.run("find the bug")
 
-        assert sent[0] == ("FLATTENED", None)
+        task, messages = sent[0]
+        assert task is None
+        assert any(
+            m["role"] == "user" and "find the bug" in m["content"]
+            for m in messages
+        )
 
     def test_caller_messages_pass_through_as_given(self, monkeypatch):
         agent = self._agent(max_loops=1)
