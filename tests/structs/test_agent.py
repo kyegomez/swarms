@@ -3029,33 +3029,34 @@ class TestIntegerLoopRequest:
             """Return pong."""
             return "pong"
 
-        transforms = MessageTransforms(TransformConfig(enabled=True))
+        transforms = MessageTransforms(
+            TransformConfig(enabled=True, max_messages=4)
+        )
         agent = self._agent(
-            max_loops=2, tools=[ping], transforms=transforms
+            max_loops=3, tools=[ping], transforms=transforms
         )
         assert agent.transforms is transforms
         with pytest.raises(
             TypeError, match="MessageTransforms, not int"
         ):
             self._agent(transforms=5)
-        call = {
-            "id": "p1",
-            "type": "function",
-            "function": {"name": "ping", "arguments": "{}"},
-        }
-        sent = self._capture(monkeypatch, agent, [[call], "done"])
+        ping_call = {"name": "ping", "arguments": "{}"}
+        calls = [
+            [{"id": i, "type": "function", "function": ping_call}]
+            for i in ("p1", "p2")
+        ]
+        sent = self._capture(monkeypatch, agent, [*calls, "done"])
 
         if use_arun:
             asyncio.run(agent.arun("ping it"))
         else:
             agent.run("ping it")
 
-        task, messages = sent[1]
+        task, messages = sent[2]
         assert task is None
-        turn = next(
-            i for i, m in enumerate(messages) if m.get("tool_calls")
-        )
-        assert messages[turn + 1]["tool_call_id"] == "p1"
+        roles = [m["role"] for m in messages]
+        assert roles == ["assistant", "assistant", "tool"]
+        assert messages[2]["tool_call_id"] == "p2"
 
     def test_caller_messages_pass_through_as_given(self, monkeypatch):
         agent = self._agent(max_loops=1)
