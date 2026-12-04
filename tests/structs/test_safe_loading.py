@@ -94,6 +94,7 @@ def test_credentials_stay_off_disk_and_load_keeps_the_callers(
     creds = dict.fromkeys(keys, secret)
     agent = _agent(tmp_path, "saver", autosave=True, **creds)
     agent.mcp_headers = {"Authorization": secret}
+    agent.mcp_oauth = {"client_secret": secret}
     agent.run("hi")
     agent.save(path)
 
