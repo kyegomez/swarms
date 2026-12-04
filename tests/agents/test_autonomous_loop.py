@@ -31,6 +31,7 @@ Run:
 
 import json
 import os
+from types import SimpleNamespace
 
 import pytest
 
@@ -490,27 +491,29 @@ class TestToolErrorFeedback:
         # reported as completed on the strength of the call alone.
         assert status_of(agent, "step1") != "completed"
 
-    def test_mcp_output_is_the_tool_result(self, monkeypatch):
-        agent = build_agent()
+    @pytest.mark.parametrize("summary_on", [False, True])
+    def test_mcp_output_is_the_tool_result(
+        self, monkeypatch, summary_on
+    ):
+        agent = build_agent(tool_call_summary=summary_on)
         side_calls = []
         monkeypatch.setattr(
             agent.llm_manager,
             "run_side_call",
-            lambda *args, **kwargs: side_calls.append(args),
+            lambda *a, **k: side_calls.append(a) or "summary",
         )
         output = [{"tool": "get_weather", "result": "SUNNY"}]
-        agent.__dict__["mcp_manager"] = type(
-            "FakeMCP",
-            (),
-            {"execute_tool_calls": lambda *a, **k: output},
-        )()
-        call = dict(tool_call("get_weather"), id="call_1")
+        agent.__dict__["mcp_manager"] = SimpleNamespace(
+            execute_tool_calls=lambda *a, **k: output
+        )
         results = {}
 
-        agent.autonomous_loop._execute_mcp_calls([call], results, 1)
+        agent.autonomous_loop._execute_mcp_calls(
+            [dict(tool_call("get_weather"), id="c1")], results, 1
+        )
 
-        assert "SUNNY" in results["call_1"]
-        assert side_calls == []
+        assert "SUNNY" in results["c1"]
+        assert len(side_calls) == summary_on
 
 
 # --------------------------------------------------------------------------

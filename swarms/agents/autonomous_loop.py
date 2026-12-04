@@ -1560,10 +1560,19 @@ class AutonomousAgentLoop:
                 output = self.agent.mcp_manager.execute_tool_calls(
                     [call], output_type="dict"
                 )
-                outcome = format_data_structure(output)
+                outcome = json.dumps(output, indent=2, default=str)
                 if self.agent.print_on:
                     formatter.print_panel(
                         outcome, title="MCP Tool Response: 🛠️"
+                    )
+                if output and self.agent.tool_call_summary is True:
+                    summary = self.agent.llm_manager.run_side_call(
+                        self.agent.tool_manager.temp_llm_instance_for_tool_summary(),
+                        f"{self.agent.short_memory.get_str()}\n\n{name}: {outcome}",
+                        current_loop=current_loop,
+                    )
+                    self.agent.short_memory.add(
+                        role=self.agent.agent_name, content=summary
                     )
             except Exception as error:
                 outcome = _format_tool_error(name, error)
