@@ -326,8 +326,7 @@ class TestScheduling:
         assert len(roles(chat)) == 4
 
     def test_recency_penalty_passes_the_floor_around(self):
-        # A window of 1 drops A to 0.5 after it speaks, so B's 0.7 wins
-        # turn 2; a window of 0 applies no penalty and A keeps the floor.
+        # Window 1 hands turn 2 to B; window 0 adds no penalty, so A keeps it.
         for window, expected in [(1, "ABA"), (0, "AAA")]:
             agent_a = ScriptedAgent(
                 "A", [(0.8, f"a{i}") for i in range(3)]
