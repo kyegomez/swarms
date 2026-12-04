@@ -312,7 +312,7 @@ class TestScheduling:
             ScriptedAgent("A", [(0.3, ""), (0.0, "Paris.")]),
             ScriptedAgent("B"),
         ]
-        chat = make_chat(agents, threshold=0.5)
+        chat = make_chat(agents, threshold=0.5, max_loops=2)
         chat.run("capital of France?")
 
         assert roles(chat) == ["User", "A"]
