@@ -2737,24 +2737,6 @@ Subtask Breakdown:
             f"Model saved to {agent_workspace}/{self.agent_name}.yaml"
         )
 
-    def _stream_with_tool_collection(
-        self, stream, tool_calls_out: list
-    ):
-        """Yield every chunk unchanged while assembling delta.tool_calls fragments.
-
-        See :meth:`swarms.agents.llm_manager.LLMManager.stream_with_tool_collection`.
-        """
-        return self.llm_manager.stream_with_tool_collection(
-            stream, tool_calls_out
-        )
-
-    def _extract_thinking_from_stream(self, stream):
-        """Yield content chunks, flushing any reasoning chunks to a panel first.
-
-        See :meth:`swarms.agents.llm_manager.LLMManager.extract_thinking_from_stream`.
-        """
-        return self.llm_manager.extract_thinking_from_stream(stream)
-
     def call_llm(
         self,
         task: str,
