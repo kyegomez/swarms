@@ -491,11 +491,9 @@ class TestToolErrorFeedback:
         # reported as completed on the strength of the call alone.
         assert status_of(agent, "step1") != "completed"
 
-    @pytest.mark.parametrize("summary_on", [False, True])
-    def test_mcp_output_is_the_tool_result(
-        self, monkeypatch, summary_on
-    ):
-        agent = build_agent(tool_call_summary=summary_on)
+    @pytest.mark.parametrize("summarize", [False, True])
+    def test_mcp_output_is_the_result(self, monkeypatch, summarize):
+        agent = build_agent(tool_call_summary=summarize)
         side_calls = []
         monkeypatch.setattr(
             agent.llm_manager,
@@ -513,7 +511,7 @@ class TestToolErrorFeedback:
         )
 
         assert "SUNNY" in results["c1"]
-        assert len(side_calls) == summary_on
+        assert len(side_calls) == summarize
 
 
 # --------------------------------------------------------------------------
