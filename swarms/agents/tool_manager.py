@@ -559,7 +559,17 @@ class ToolManager:
             )
 
         if exists(agent.tools):
-            output = self.tool_execution_retry(response, loop_count)
+            try:
+                output = self.tool_execution_retry(
+                    response, loop_count
+                )
+            except AgentToolExecutionError as error:
+                # Answer each unanswered call with the error, so the model sees why it failed.
+                for call in turn_calls:
+                    turn_results.setdefault(
+                        call["id"], f"Error: {error}"
+                    )
+                raise
             agent.short_memory.map_batch_results(
                 turn_calls,
                 output,
@@ -628,9 +638,17 @@ class ToolManager:
                 )
 
         if exists(agent.tools):
-            output = await self.atool_execution_retry(
-                response, loop_count
-            )
+            try:
+                output = await self.atool_execution_retry(
+                    response, loop_count
+                )
+            except AgentToolExecutionError as error:
+                # Answer each unanswered call with the error, so the model sees why it failed.
+                for call in turn_calls:
+                    turn_results.setdefault(
+                        call["id"], f"Error: {error}"
+                    )
+                raise
             agent.short_memory.map_batch_results(
                 turn_calls,
                 output,
