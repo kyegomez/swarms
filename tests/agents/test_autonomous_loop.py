@@ -495,10 +495,11 @@ class TestToolErrorFeedback:
     def test_mcp_output_is_the_result(self, monkeypatch, summarize):
         agent = build_agent(tool_call_summary=summarize)
         side_calls = []
+        # The summary model fails, which must not hide the tool's output.
         monkeypatch.setattr(
             agent.llm_manager,
             "run_side_call",
-            lambda *a, **k: side_calls.append(a) or "summary",
+            lambda *a, **k: side_calls.append(a) or 1 / 0,
         )
         output = [{"tool": "get_weather", "result": "SUNNY"}]
         agent.__dict__["mcp_manager"] = SimpleNamespace(
