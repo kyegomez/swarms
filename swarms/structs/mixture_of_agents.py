@@ -216,6 +216,10 @@ class MixtureOfAgents:
 
         Returns:
             A mapping of agent names to their outputs.
+
+        Raises:
+            Exception: The first worker's error, so it never reaches the
+                aggregator as an answer.
         """
         agent_outputs = run_agents_concurrently(
             agents=self.agents,
@@ -224,6 +228,10 @@ class MixtureOfAgents:
             return_agent_output_dict=True,
             max_workers=self.max_workers,
         )
+
+        for output in agent_outputs.values():
+            if isinstance(output, Exception):
+                raise output
 
         # Only the agent's latest message (the answer) is recorded to avoid duplicating history.
         return get_final_agent_answer(
@@ -319,9 +327,8 @@ class MixtureOfAgents:
             The formatted mixture output.
 
         Raises:
-            Exception: Whatever the aggregator raised, so a failed run is
-                not mistaken for an answer. A failing worker does not
-                raise; its error is recorded as that worker's answer.
+            Exception: Whatever a worker or the aggregator raised, so a
+                failed run is not mistaken for an answer.
         """
         return self._run(task=task, img=img)
 
@@ -344,7 +351,8 @@ class MixtureOfAgents:
 
         Raises:
             ValueError: If max_concurrency is less than 1.
-            Exception: Whatever the aggregator raised, as ``run`` does.
+            Exception: Whatever a worker or the aggregator raised, as
+                run does.
         """
         if max_concurrency is None:
             max_concurrency = self.max_workers
@@ -356,10 +364,7 @@ class MixtureOfAgents:
 
         async def _answer(agent: Agent, prompt: str) -> tuple:
             async with semaphore:
-                try:
-                    output = await agent.arun(task=prompt, img=img)
-                except Exception as error:
-                    output = error
+                output = await agent.arun(task=prompt, img=img)
             return agent.agent_name, agent_answer(agent, output)
 
         self._reset_conversation()

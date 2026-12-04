@@ -602,12 +602,11 @@ def test_batch_run_returns_one_result_per_task_in_order():
 @pytest.mark.parametrize(
     "max_workers, limit, peak", [(None, 2, 2), (1, None, 1)]
 )
-def test_arun_matches_run_under_max_concurrency_keeping_failed_workers(
+def test_arun_matches_run_under_max_concurrency_raising_failed_workers(
     max_workers, limit, peak
 ):
     def mixture():
         agents, calls = _recording_agents(["W1", "W2", "W3", "Agg"])
-        agents[1].run = lambda **kwargs: 1 / 0
         return (
             MixtureOfAgents(
                 agents=agents[:3],
@@ -647,7 +646,13 @@ def test_arun_matches_run_under_max_concurrency_keeping_failed_workers(
     assert max(peaks) == peak
     assert imgs.count("chart.png") == 6
     assert sorted(calls, key=str) == sorted(sync_calls, key=str)
-    assert "W2 (layer 1/2): Error: division by zero" in str(calls)
+
+    sync_moa.agents[1].run = lambda **kwargs: 1 / 0
+    moa.agents[1].arun = awaitable(sync_moa.agents[1].run)
+    with pytest.raises(ZeroDivisionError):
+        sync_moa.run("Question?")
+    with pytest.raises(ZeroDivisionError):
+        asyncio.run(moa.arun("Question?"))
 
 
 def test_default_aggregator_model_is_not_retired():
