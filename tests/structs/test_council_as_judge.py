@@ -147,7 +147,7 @@ def test_every_request_carries_the_task_once(monkeypatch, entry):
 
 
 def test_construction_leaves_the_prompt_builders_intact():
-    CouncilAsAJudge(cache_size=4)
+    CouncilAsAJudge()
 
     for builder in (
         judge_system_prompt,
