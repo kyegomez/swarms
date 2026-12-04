@@ -2682,8 +2682,8 @@ class Agent:
             messages (Optional[List[Dict[str, Any]]]): Prior turns in chat format,
                 e.g. ``[{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]``.
                 They are sent ahead of the task as the context it continues from,
-                and only the task and the answer are kept in the agent's conversation. Defaults to the agent's own ``messages``,
-                or to the ``channel`` when one is set.
+                and only the task and the answer are kept in the agent's conversation.
+                Defaults to the agent's own messages, or to the channel when one is set.
             *args: Additional positional arguments for extensibility.
             **kwargs: Additional keyword arguments passed to LLM/tool execution.
 
