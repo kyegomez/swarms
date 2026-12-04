@@ -501,9 +501,8 @@ class TestToolErrorFeedback:
             "run_side_call",
             lambda *a, **k: side_calls.append(a) or 1 / 0,
         )
-        output = [{"tool": "get_weather", "result": "SUNNY"}]
         agent.__dict__["mcp_manager"] = SimpleNamespace(
-            execute_tool_calls=lambda *a, **k: output
+            execute_tool_calls=lambda *a, **k: [{"result": "SUNNY"}]
         )
         results = {}
 
