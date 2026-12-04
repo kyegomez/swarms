@@ -380,7 +380,7 @@ class MixtureOfAgents:
                 return_exceptions=True,
             )
             for result in results:
-                if isinstance(result, Exception):
+                if isinstance(result, BaseException):
                     raise result
             step_output = dict(results)
 
