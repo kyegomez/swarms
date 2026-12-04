@@ -3,7 +3,6 @@ from typing import Any, Dict, List, Optional
 
 from loguru import logger
 
-from swarms.structs.conversation import Conversation
 from swarms.utils import llm_backend
 from swarms.utils.litellm_tokenizer import count_tokens
 
@@ -36,6 +35,51 @@ class TransformResult:
 
 def _is_system(message: Dict[str, Any]) -> bool:
     return str(message.get("role", "")).lower() == "system"
+
+
+def _keep_tool_pairs(
+    messages: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Drop tool results whose call is gone, and tool calls whose result is gone.
+
+    Args:
+        messages: Chat messages after compression.
+
+    Returns:
+        The messages with every tool call answered by a tool result.
+    """
+    call_ids = {
+        call["id"]
+        for message in messages
+        for call in message.get("tool_calls") or ()
+    }
+    result_ids = {
+        message.get("tool_call_id")
+        for message in messages
+        if message.get("role") == "tool"
+    }
+
+    kept = []
+    for message in messages:
+        if message.get("role") == "tool":
+            if message.get("tool_call_id") not in call_ids:
+                continue
+        elif message.get("tool_calls"):
+            message = {
+                **message,
+                "tool_calls": [
+                    call
+                    for call in message["tool_calls"]
+                    if call["id"] in result_ids
+                ],
+            }
+            if not message["tool_calls"]:
+                del message["tool_calls"]
+                if not message.get("content"):
+                    continue
+        kept.append(message)
+
+    return kept
 
 
 class MessageTransforms:
@@ -117,6 +161,11 @@ class MessageTransforms:
         ):
             transformed_messages = self._compress_tokens(
                 transformed_messages, max_tokens
+            )
+
+        if len(transformed_messages) < original_messages:
+            transformed_messages = _keep_tool_pairs(
+                transformed_messages
             )
 
         compressed_tokens = self._count_total_tokens(
@@ -481,32 +530,22 @@ def apply_transforms_to_messages(
 
 def handle_transforms(
     transforms: MessageTransforms,
-    short_memory: Conversation = None,
+    messages: List[Dict[str, Any]],
     model_name: Optional[str] = "gpt-5.4",
-) -> str:
+) -> List[Dict[str, Any]]:
     """
-    Handle message transforms and return a formatted task prompt.
-
-    Applies message transforms to the provided messages using the given
-    MessageTransforms instance. If compression occurs, logs the results.
-    Returns the formatted string of messages after transforms, or the
-    original message history as a string if no transforms are enabled.
+    Apply message transforms to a chat request and log any compression.
 
     Args:
-        messages: List of message dictionaries to process.
         transforms: MessageTransforms instance to apply.
-        short_memory: Object with methods to return messages as dictionary or string.
+        messages: Chat messages for the request.
         model_name: Name of the model for context.
 
     Returns:
-        Formatted string of messages for the task prompt.
+        The transformed chat messages.
     """
-    # Get messages as dictionary format for transforms
-    messages_dict = short_memory.return_messages_as_dictionary()
-
-    # Apply transforms
     transform_result = transforms.transform_messages(
-        messages_dict, model_name
+        messages, model_name
     )
 
     # Log transform results if compression occurred
@@ -518,11 +557,4 @@ def handle_transforms(
             f"(ratio: {transform_result.compression_ratio:.2f})"
         )
 
-    # Convert transformed messages back to string format
-    formatted_messages = [
-        f"{message['role']}: {message['content']}"
-        for message in transform_result.messages
-    ]
-    task_prompt = "\n\n".join(formatted_messages)
-
-    return task_prompt
+    return transform_result.messages
