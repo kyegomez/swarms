@@ -1557,10 +1557,14 @@ class AutonomousAgentLoop:
                 )
 
             try:
-                self.agent.tool_manager.mcp_tool_handling(
-                    response=[call], current_loop=current_loop
+                output = self.agent.mcp_manager.execute_tool_calls(
+                    [call], output_type="dict"
                 )
-                outcome = f"{name} executed via MCP. See the tool output above."
+                outcome = format_data_structure(output)
+                if self.agent.print_on:
+                    formatter.print_panel(
+                        outcome, title="MCP Tool Response: 🛠️"
+                    )
             except Exception as error:
                 outcome = _format_tool_error(name, error)
                 if self.agent.verbose:

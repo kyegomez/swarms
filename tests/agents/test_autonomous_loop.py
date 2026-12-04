@@ -490,6 +490,28 @@ class TestToolErrorFeedback:
         # reported as completed on the strength of the call alone.
         assert status_of(agent, "step1") != "completed"
 
+    def test_mcp_output_is_the_tool_result(self, monkeypatch):
+        agent = build_agent()
+        side_calls = []
+        monkeypatch.setattr(
+            agent.llm_manager,
+            "run_side_call",
+            lambda *args, **kwargs: side_calls.append(args),
+        )
+        output = [{"tool": "get_weather", "result": "SUNNY"}]
+        agent.__dict__["mcp_manager"] = type(
+            "FakeMCP",
+            (),
+            {"execute_tool_calls": lambda *a, **k: output},
+        )()
+        call = dict(tool_call("get_weather"), id="call_1")
+        results = {}
+
+        agent.autonomous_loop._execute_mcp_calls([call], results, 1)
+
+        assert "SUNNY" in results["call_1"]
+        assert side_calls == []
+
 
 # --------------------------------------------------------------------------
 # #1977 - structured transcript
