@@ -1465,6 +1465,16 @@ def test_usage_includes_agents_a_swarm_holds_in_a_dict(
     assert router.usage["input_tokens"] == 10 * len(held)
 
 
+def test_to_dict_leaves_out_runtime_state():
+    router = _usage_router([_agent_with_usage("A", 0, 0)])
+    router.swarm = router._create_swarm()
+
+    runtime = {"_swarm_factory", "_swarm_cache", "workspace", "swarm"}
+    state = router.to_dict()
+    assert runtime.isdisjoint(state)
+    assert state["swarm_type"] == "SequentialWorkflow"
+
+
 def _stub_council_run(agent, reply, calls):
     def _run(task=None, messages=None, **kwargs):
         calls.append(

@@ -4,6 +4,7 @@ from typing import (
     Any,
     Callable,
     Dict,
+    Iterator,
     List,
     Literal,
     Optional,
@@ -270,6 +271,13 @@ class SwarmRouter(SerializableMixin):
     See:
         https://docs.swarms.world/api/swarm-router
     """
+
+    _to_dict_exclude = (
+        "_swarm_factory",
+        "_swarm_cache",
+        "workspace",
+        "swarm",
+    )
 
     def __init__(
         self,
@@ -541,21 +549,26 @@ class SwarmRouter(SerializableMixin):
 
     def _usage_agents(self) -> List[Agent]:
         """Every distinct Agent the router or its built swarms hold."""
-        candidates = list(self.agents or [])
-        for swarm in self._swarm_cache.values():
-            for value in vars(swarm).values():
-                if isinstance(value, dict):
-                    candidates.extend(value.values())
-                elif isinstance(value, (list, tuple)):
-                    candidates.extend(value)
-                else:
-                    candidates.append(value)
-
-        seen = {}
-        for candidate in candidates:
+        seen: Dict[int, Agent] = {}
+        for candidate in self._held_values():
             if isinstance(candidate, Agent):
                 seen.setdefault(id(candidate), candidate)
         return list(seen.values())
+
+    def _held_values(self) -> Iterator[Any]:
+        """Yield the router's agents, then each built swarm's attributes.
+
+        A dict, list or tuple attribute yields its items instead.
+        """
+        yield from self.agents or []
+        for swarm in self._swarm_cache.values():
+            for value in vars(swarm).values():
+                if isinstance(value, dict):
+                    yield from value.values()
+                elif isinstance(value, (list, tuple)):
+                    yield from value
+                else:
+                    yield value
 
     def _initialize_swarm_factory(self) -> Dict[str, Callable]:
         """Build the dispatch table used to instantiate swarm types.
@@ -995,6 +1008,9 @@ class SwarmRouter(SerializableMixin):
             ) from self.fallback_attempts[-1]["error"]
 
         self.list_agents_to_eachother()
+
+        if not self.swarm_workspace_dir:
+            return result
 
         # Config is written at init; overwriting it here would lose it.
         self.workspace.save_state()
