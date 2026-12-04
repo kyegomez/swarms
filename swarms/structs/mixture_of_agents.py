@@ -216,10 +216,6 @@ class MixtureOfAgents:
 
         Returns:
             A mapping of agent names to their outputs.
-
-        Raises:
-            Exception: The first worker's error, so it never reaches the
-                aggregator as an answer.
         """
         agent_outputs = run_agents_concurrently(
             agents=self.agents,
@@ -364,7 +360,10 @@ class MixtureOfAgents:
 
         async def _answer(agent: Agent, prompt: str) -> tuple:
             async with semaphore:
-                output = await agent.arun(task=prompt, img=img)
+                try:
+                    output = await agent.arun(task=prompt, img=img)
+                except Exception as error:
+                    return agent.agent_name, error
             return agent.agent_name, agent_answer(agent, output)
 
         self._reset_conversation()
@@ -375,14 +374,14 @@ class MixtureOfAgents:
         for i in range(self.layers):
             reset_agents(self.agents)
 
-            results = await asyncio.gather(
-                *(_answer(a, worker_input) for a in self.agents),
-                return_exceptions=True,
+            step_output = dict(
+                await asyncio.gather(
+                    *(_answer(a, worker_input) for a in self.agents)
+                )
             )
-            for result in results:
-                if isinstance(result, BaseException):
-                    raise result
-            step_output = dict(results)
+            for output in step_output.values():
+                if isinstance(output, Exception):
+                    raise output
 
             for agent_name, agent_output in step_output.items():
                 self.conversation.add(
