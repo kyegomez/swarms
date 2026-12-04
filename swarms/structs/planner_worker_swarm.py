@@ -653,7 +653,7 @@ class PlannerWorkerSwarm:
     def _parse_structured_output(self, output: Any, model_class):
         """Parse structured output from an agent, handling various output formats.
 
-        Follows the same pattern as HierarchicalSwarm.parse_orders().
+        Follows the same pattern as hierarchical_order_parser.parse_orders.
         """
         try:
             if isinstance(output, model_class):

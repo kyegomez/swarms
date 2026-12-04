@@ -1,3 +1,4 @@
+import json
 import os
 import threading
 from typing import Any
@@ -470,6 +471,7 @@ class StubAgent:
         outputs: list[Any],
     ):
         self.agent_name = agent_name
+        self.name = agent_name
         self.description = f"{agent_name} test agent"
         self.system_prompt = self.description
         self.outputs = iter(outputs)
@@ -540,17 +542,10 @@ def test_custom_director_and_workers_are_forced_to_final_output():
     director = StubAgent("Director", [])
     worker = StubAgent("Worker", ["done"])
 
-    swarm = make_recovery_swarm(director, [worker])
+    make_recovery_swarm(director, [worker])
 
     assert director.output_type == "final"
     assert worker.output_type == "final"
-
-    plan, orders = swarm.parse_orders(
-        '{"plan": "Use the worker", "orders": '
-        '[{"agent_name": "Worker", "task": "Do the work"}]}'
-    )
-    assert plan == "Use the worker"
-    assert orders[0].agent_name == "Worker"
 
 
 def test_step_skips_feedback_on_final_loop(monkeypatch):
@@ -835,9 +830,17 @@ def test_orders_run_at_once_unless_max_workers_caps_them(monkeypatch):
             workers,
             max_workers=max_workers,
             max_agent_retries=0,
+            max_reassignment_attempts=0,
         )
-        _, failures = swarm._execute_orders_once(orders)
-        assert len(failures) == failed
+        outputs = swarm.execute_orders(orders)
+        assert (
+            sum(
+                isinstance(output, dict)
+                and output.get("status") == "failed"
+                for output in outputs
+            )
+            == failed
+        )
 
 
 def test_max_workers_override_is_used():
@@ -867,7 +870,7 @@ def test_nested_swarm_worker_is_called():
         parallel_execution=False,
     )
 
-    output = swarm.call_single_agent(
+    output = swarm._run_worker(
         "SubTeam",
         "handle part A",
     )
@@ -885,7 +888,7 @@ def test_orchestrator_with_strict_run_signature_completes():
         parallel_execution=False,
     )
 
-    output = swarm.call_single_agent(
+    output = swarm._run_worker(
         "FlatOrchestrator",
         "handle part B",
     )
@@ -1298,7 +1301,7 @@ def test_planning_gives_the_director_the_roster_and_the_plan():
         director, [StubAgent("Worker", ["done"])]
     )
     swarm.planning_enabled = True
-    swarm._planning_director = StubAgent("Director", ["THE PLAN"])
+    swarm._helpers["planning"] = StubAgent("Director", ["THE PLAN"])
 
     swarm.run("task")
 
@@ -1579,7 +1582,7 @@ def test_director_sends_temperature_and_top_p_only_when_set(
         sent.clear()
         for director in (
             swarm.director,
-            swarm._get_planning_director(),
+            swarm._helper("planning"),
         ):
             with pytest.raises(RuntimeError):
                 director.llm.run(task="plan")
@@ -1613,5 +1616,61 @@ def test_director_sends_temperature_and_top_p_only_when_set(
     )
     sent.clear()
     with pytest.raises(RuntimeError):
-        swarm._get_judge_agent().llm.run(task="score")
+        swarm._helper("judge").llm.run(task="score")
     assert sent[0]["tool_choice"]["function"]["name"] == "JudgeReport"
+
+
+def test_parallel_order_naming_another_agent_runs_after_it():
+    class Reader(StubAgent):
+        def run(self, task=None, messages=None, **kwargs):
+            self.messages = messages
+            return super().run()
+
+    writer = Reader("Writer", ["summary"])
+    director = StubAgent(
+        "Director",
+        [
+            _orders(
+                ("Researcher", "List the facts."),
+                (
+                    "Writer",
+                    "Summarise the facts from the Researcher.",
+                ),
+            )
+        ],
+    )
+    swarm = make_recovery_swarm(
+        director, [StubAgent("Researcher", ["FACT-123"]), writer]
+    )
+
+    swarm.run("task")
+
+    assert "FACT-123" in str(writer.messages)
+
+
+def test_director_turn_is_recorded_as_its_orders():
+    orders = {"orders": [{"agent_name": "Worker", "task": "go"}]}
+    tool_call = [
+        {
+            "id": "c1",
+            "type": "function",
+            "function": {
+                "name": "OrderBatch",
+                "arguments": json.dumps(orders),
+            },
+            "extra_content": {"thought_signature": "OPAQUE"},
+        }
+    ]
+    swarm = make_recovery_swarm(
+        StubAgent("Director", [tool_call]),
+        [StubAgent("Worker", ["done"])],
+    )
+
+    swarm.run("task")
+
+    director_turn = next(
+        message["content"]
+        for message in swarm.conversation.conversation_history
+        if message["role"] == "Director"
+    )
+    assert json.loads(director_turn) == orders
