@@ -384,6 +384,27 @@ def test_no_answer_at_all_raises(monkeypatch):
         _agent().run("task")
 
 
+def test_a_run_that_raises_still_counts_its_usage(monkeypatch):
+    def refuse(self, task=None, *a, **k):
+        self._add_usage(
+            {
+                "input_tokens": 10,
+                "output_tokens": 5,
+                "total_tokens": 15,
+            }
+        )
+        return "I refuse to call functions."
+
+    monkeypatch.setattr(Agent, "call_llm", refuse)
+    agent = _agent()
+
+    with pytest.raises(RuntimeError, match="produced no answer"):
+        agent.run("task")
+
+    assert agent.usage["input_tokens"] == 20
+    assert agent.usage["total_tokens"] == 30
+
+
 def test_run_returns_the_answer_and_records_the_path(model):
     agent = _agent(search_algorithm="dfs")
 
