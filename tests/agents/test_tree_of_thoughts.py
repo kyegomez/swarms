@@ -169,6 +169,21 @@ def test_parse_tool_call_reads_every_output_shape():
         assert parsed.score == 0.7
 
 
+def test_parse_tool_call_reads_calls_written_as_text():
+    arguments = json.dumps({"reasoning": "fine", "score": 0.7})
+
+    replies = [
+        f"The step gives $\\frac{{24}}{{4}} = 6$.\n```json\n{arguments}\n```",
+        f"{arguments}\nThe set {{1, 2}} is covered.",
+        f'{{"name": "EvaluateThought", "parameters": {arguments}}}',
+        f'<tool_call>{{"name": "EvaluateThought", "arguments": {arguments}}}</tool_call>',
+    ]
+    for reply in replies:
+        parsed = parse_tool_call(reply, EvaluateThought)
+        assert parsed is not None, f"unparsed reply: {reply!r}"
+        assert parsed.score == 0.7
+
+
 def test_parse_tool_call_rejects_wrong_or_invalid_calls():
     assert (
         parse_tool_call(
