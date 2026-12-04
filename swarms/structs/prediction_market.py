@@ -25,7 +25,11 @@ from swarms.prompts.prediction_market_prompts import (
     POSITION_TEMPLATE,
     ROUND_TWO_NOTES,
     SOLVER_INSTRUCTIONS,
+    SOLVER_STRUCTURED_FORMAT,
+    SOLVER_TEXT_FORMAT,
     TRADER_INSTRUCTIONS,
+    TRADER_STRUCTURED_FORMAT,
+    TRADER_TEXT_FORMAT,
     UNSOLVED_ANSWER_TEXT,
 )
 from swarms.schemas.prediction_market_schemas import (
@@ -471,6 +475,11 @@ class PredictionMarket:
     ) -> List[Attempt]:
         """Have every agent write its independent solutions concurrently."""
         prompt = task + SOLVER_INSTRUCTIONS
+        prompt += (
+            SOLVER_STRUCTURED_FORMAT
+            if self.use_structured_outputs
+            else SOLVER_TEXT_FORMAT
+        )
 
         for agent in self.agents:
             self._set_output_schema(agent, SolverOutput)
@@ -759,12 +768,20 @@ class PredictionMarket:
             )
             notes = ROUND_TWO_NOTES.format(position=position)
 
+        chips = f"{self.chips_per_agent:g}"
+        output_format = (
+            TRADER_STRUCTURED_FORMAT
+            if self.use_structured_outputs
+            else TRADER_TEXT_FORMAT
+        )
+
         return TRADER_INSTRUCTIONS.format(
             num_traders=len(self.agents),
             task=task,
             answers_block="\n\n".join(blocks),
             round_notes=notes,
-            chips=f"{self.chips_per_agent:g}",
+            chips=chips,
+            output_format=output_format.format(chips=chips),
         )
 
     @staticmethod

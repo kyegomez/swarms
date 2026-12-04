@@ -23,9 +23,15 @@ Follow any answer format the question asks for. When the question
 asks for none, use the shortest unambiguous form, such as a number,
 a name, or yes or no.
 
-Return your work as the structured output:
+"""
+
+SOLVER_STRUCTURED_FORMAT = """Return your work as the structured output:
 - solution: the short written solution, including the check you ran.
 - final_answer: the single answer, with no extra words."""
+
+SOLVER_TEXT_FORMAT = """Write the short solution, including the check you ran, then end
+with this line and nothing after it:
+FINAL ANSWER: <the single answer, with no extra words>"""
 
 TRADER_INSTRUCTIONS = """You are one of {num_traders} traders in a prediction market on the question below.
 The prices below start from how popular each listed answer is: a cheap answer is one few attempts reached, not one that is wrong.
@@ -43,9 +49,16 @@ Check each answer yourself before you trade. Where a solution is shown, re-deriv
 
 Here is the incentive. Buying the favourite earns little even when it is right, while buying a correct underdog earns the most. Buying a wrong underdog loses chips. Bet where your own check puts the answer above its price, and keep the rest.
 
-Return your work as the structured output:
+{output_format}"""
+
+TRADER_STRUCTURED_FORMAT = """Return your work as the structured output:
 - beliefs: one entry per listed answer, exactly once each. answer_number is the number shown next to the answer, starting at one, and belief is your own confidence that the answer is correct, from 0 to 100.
 - buys: zero or more purchases at the prices shown. answer_number uses the same shown numbers, and the chips must add up to at most {chips}. Leave buys empty to buy nothing."""
+
+TRADER_TEXT_FORMAT = """End your reply with one line per listed answer for your belief, then one line per purchase, written exactly like this:
+BELIEF <answer number>: <your confidence that the answer is correct, from 0 to 100>
+BUY <answer number> <chips>
+Use the numbers shown next to the answers, starting at one. The chips must add up to at most {chips}. Write no BUY line to buy nothing."""
 
 ANSWER_BLOCK_TEMPLATE = """Answer {label} (final answer: {answer}). Price {price:.2f}: 1 chip buys {one:.2f} shares, 5 chips buy {five:.2f}.
 {solution}"""
