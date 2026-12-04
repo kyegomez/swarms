@@ -3071,7 +3071,7 @@ class TestHierarchicalSwarm:
         assert "Worker1" in names
 
     def test_worker_failure_is_swallowed(self, spans):
-        """Empirically verified: call_single_agent -> _execute_order_with_retries
+        """Empirically verified: _run_worker -> execute_orders
         catches the worker's failure, records it in-band (conversation text),
         and step()/run() both swallow exceptions themselves (no re-raise) —
         so HierarchicalSwarm.run() completes normally even though a worker
