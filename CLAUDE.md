@@ -259,7 +259,7 @@ agent = Agent(
 
 ### Conversation.compact()
 
-Manually collapse history to a single summary. When `memory_md_path` is set, it archives MEMORY.md with a timestamp before rewriting it:
+Manually collapse history to a single summary. When `memory_md_path` is set and MEMORY.md holds interactions, it archives them with a timestamp before resetting the file:
 
 ```python
 from swarms.structs.conversation import Conversation
