@@ -3021,8 +3021,9 @@ class TestIntegerLoopRequest:
         assert messages[turn + 1]["tool_call_id"] == "w1"
         assert expected in messages[turn + 1]["content"]
 
+    @pytest.mark.parametrize("use_arun", [False, True])
     def test_transforms_send_tool_turns_as_messages(
-        self, monkeypatch
+        self, monkeypatch, use_arun
     ):
         def ping() -> str:
             """Return pong."""
@@ -3044,7 +3045,10 @@ class TestIntegerLoopRequest:
         }
         sent = self._capture(monkeypatch, agent, [[call], "done"])
 
-        agent.run("ping it")
+        if use_arun:
+            asyncio.run(agent.arun("ping it"))
+        else:
+            agent.run("ping it")
 
         task, messages = sent[1]
         assert task is None
