@@ -257,7 +257,10 @@ class SwarmRouterConfig(BaseModel):
         names = [spec.agent_name for spec in self.agents]
         steps = _split_steps(self.rearrange_flow.split("->"))
         unknown = [
-            n for step in steps for n in step if n not in names
+            name
+            for step in steps
+            for name in step
+            if name not in names
         ]
         if all(names) and unknown:
             raise ValueError(
