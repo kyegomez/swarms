@@ -69,6 +69,9 @@ _JUDGE_REPORT_SCHEMA = BaseTool().base_model_to_dict(JudgeReport)
 # The plan is recorded under this role so the director reads it as new context.
 PLANNER_ROLE = "Planner"
 
+# Runtime notices use this role, not System, so the judge and workers receive them.
+EVENT_ROLE = "Swarm"
+
 
 class HierarchicalSwarm:
     """Coordinate a director and workers across iterative task loops."""
@@ -695,7 +698,7 @@ class HierarchicalSwarm:
                         f"[ERROR] Loop execution failed: {e} | Traceback: {traceback.format_exc()} | If this issue persists, please report it at: https://github.com/kyegomez/swarms/issues"
                     )
                     self.conversation.add(
-                        role="System",
+                        role=EVENT_ROLE,
                         content=(
                             f"[LOOP FAILED] Loop {current_loop + 1} of "
                             f"{self.max_loops} did not finish. Error: {e}."
@@ -852,7 +855,7 @@ class HierarchicalSwarm:
             "attempts": attempts,
         }
         self.conversation.add(
-            role="System",
+            role=EVENT_ROLE,
             content=(
                 "[WORKER UNAVAILABLE] "
                 f"{order.agent_name} failed task {order.task!r} after "
@@ -886,7 +889,7 @@ class HierarchicalSwarm:
             f"Valid agent names: {valid_names}"
         )
         self.conversation.add(
-            role="System",
+            role=EVENT_ROLE,
             content=(
                 f"[UNKNOWN AGENT] Task {order.task!r} was not run. {error}."
             ),
@@ -1073,7 +1076,7 @@ class HierarchicalSwarm:
         ]
         if not available_agents:
             self.conversation.add(
-                role="System",
+                role=EVENT_ROLE,
                 content=(
                     "[RECOVERY STOPPED] No healthy worker agents remain "
                     "for reassignment."
@@ -1105,7 +1108,7 @@ class HierarchicalSwarm:
             _, orders = self.parse_orders(output)
         except Exception as error:
             self.conversation.add(
-                role="System",
+                role=EVENT_ROLE,
                 content=(
                     "[RECOVERY FAILED] The director could not produce "
                     f"replacement orders: {error}"
@@ -1122,7 +1125,7 @@ class HierarchicalSwarm:
         ]
         if len(valid_orders) != len(orders):
             self.conversation.add(
-                role="System",
+                role=EVENT_ROLE,
                 content=(
                     "[RECOVERY NOTICE] Ignored replacement orders assigned "
                     "to unavailable or unknown agents."
@@ -1185,7 +1188,7 @@ class HierarchicalSwarm:
             ):
                 reassignment_attempt += 1
                 self.conversation.add(
-                    role="System",
+                    role=EVENT_ROLE,
                     content=(
                         "[RECOVERY STARTED] Asking the director to reassign "
                         f"{len(failures)} failed task(s). Recovery attempt "
@@ -1212,7 +1215,7 @@ class HierarchicalSwarm:
 
             if failures:
                 self.conversation.add(
-                    role="System",
+                    role=EVENT_ROLE,
                     content=(
                         "[RECOVERY INCOMPLETE] The swarm continued, but "
                         f"{len(failures)} task(s) could not be completed."
@@ -1226,7 +1229,7 @@ class HierarchicalSwarm:
                 f"[ERROR] Order execution failed: {e} | Traceback: {traceback.format_exc()} | If this issue persists, please report it at: https://github.com/kyegomez/swarms/issues"
             )
             self.conversation.add(
-                role="System",
+                role=EVENT_ROLE,
                 content=(
                     "[ORDER EXECUTION ERROR] The swarm continued after an "
                     f"unexpected orchestration error: {e}"
