@@ -1,6 +1,6 @@
 """Interactive HierarchicalSwarm example.
 
-Run it with: python hierarchical_swarm_example.py
+Run it with: python examples/multi_agent/hierarchical_swarm/hierarchical_swarm_interactive_example.py
 Type a task and press Enter. Type exit to quit.
 """
 
