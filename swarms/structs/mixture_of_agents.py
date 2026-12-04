@@ -375,11 +375,14 @@ class MixtureOfAgents:
         for i in range(self.layers):
             reset_agents(self.agents)
 
-            step_output = dict(
-                await asyncio.gather(
-                    *(_answer(a, worker_input) for a in self.agents)
-                )
+            results = await asyncio.gather(
+                *(_answer(a, worker_input) for a in self.agents),
+                return_exceptions=True,
             )
+            for result in results:
+                if isinstance(result, Exception):
+                    raise result
+            step_output = dict(results)
 
             for agent_name, agent_output in step_output.items():
                 self.conversation.add(
