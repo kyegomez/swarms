@@ -5,13 +5,18 @@ import re
 import shutil
 from datetime import datetime
 from pathlib import Path
+from typing import get_args
 
 import pytest
 from loguru import logger
 
 from swarms.structs import conversation as conversation_module
 from swarms.structs.conversation import Conversation
+from swarms.utils.history_output_formatter import (
+    history_output_formatter,
+)
 from swarms.utils.litellm_tokenizer import count_tokens
+from swarms.utils.output_types import HistoryOutputType
 
 
 def setup_temp_conversations_dir():
@@ -1528,6 +1533,18 @@ def test_return_dict_final_returns_last_message_dict():
     assert isinstance(result, dict)
     assert result["role"] == "assistant"
     assert result["content"] == "Last"
+
+
+def test_every_output_type_handles_empty_conversation():
+    conv = Conversation()
+
+    results = {
+        output_type: history_output_formatter(conv, output_type)
+        for output_type in get_args(HistoryOutputType)
+    }
+
+    assert results["dict-final"] == {}
+    assert results["list-final"] == []
 
 
 def _tool_call(name, call_id="call_1", **arguments):
