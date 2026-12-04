@@ -20,6 +20,10 @@ from swarms import Agent
 from swarms.agents.tool_manager import ToolManager
 from swarms.agents.autonomous_loop import AutonomousAgentLoop
 from swarms.structs.agent import DEFAULT_AGENT_DESCRIPTION
+from swarms.structs.transforms import (
+    MessageTransforms,
+    TransformConfig,
+)
 from swarms.schemas.agent_errors import (
     AgentInitializationError,
     AgentLLMError,
@@ -953,6 +957,41 @@ class TestConstructorWindows:
             (90000, 9000),
             (90000, 9000),
         ]
+
+
+class TestTransformsInitialization:
+    def test_message_transforms_instance_runs(self, tmp_path):
+        class StubLLM:
+            def run(self, task=None, *args, **kwargs):
+                return "ok"
+
+            __call__ = run
+
+        transforms = MessageTransforms(TransformConfig())
+        agent = _flow(
+            "transforms-instance",
+            StubLLM(),
+            tmp_path,
+            transforms=transforms,
+        )
+
+        assert agent.transforms is transforms
+        assert agent.run("hi") == "ok"
+
+    @pytest.mark.parametrize("invalid", [object(), "invalid", 1])
+    def test_invalid_transforms_type_raises_type_error(
+        self, invalid, tmp_path
+    ):
+        with pytest.raises(
+            TypeError,
+            match="TransformConfig, dict, MessageTransforms, or None",
+        ):
+            _flow(
+                "invalid-transforms",
+                object(),
+                tmp_path,
+                transforms=invalid,
+            )
 
 
 class TestFunctionCallingWarning:
