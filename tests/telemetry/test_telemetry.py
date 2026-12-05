@@ -3587,19 +3587,8 @@ class TestHeavySwarm:
         }
         assert expected_names <= names
 
-    def test_worker_failure_is_dropped_silently(self, spans):
-        """Every stage of HeavySwarm.run() wraps its own try/except; a
-        worker's exception is actually caught *inside* `execute_agent`
-        itself (heavy_swarm.py), which returns `(agent_type, "Error: ...")`
-        instead of raising. That tuple lands in the internal `results` dict,
-        but `_synthesize_results` never reads that dict's values — it only
-        reads `self.conversation`, and `conversation.add(...)` for that
-        agent is skipped on the exception path. Net effect, verified
-        empirically here: the failed worker's error text does not even
-        reach the final synthesized output, let alone telemetry — it is
-        only visible via `self._log(...)` (stdout), and `capture_error` is
-        never called anywhere in heavy_swarm.py.
-        """
+    def test_worker_failure_reaches_the_output(self, spans):
+        """A failed worker's error reaches the output; the run completes."""
         swarm = self._build()
         research_agent = swarm.agents["research"]
         break_agent(research_agent, "research agent exploded")
@@ -3607,9 +3596,7 @@ class TestHeavySwarm:
         result = swarm.run(task="Analyze the coffee market")
 
         assert result
-        # The broken agent's name/output never made it into the final
-        # conversation-derived output at all — not even as an error string.
-        assert research_agent.agent_name not in str(result)
+        assert "research agent exploded" in str(result)
 
         span = _by_name(spans, "HeavySwarm.run")
         assert span is not None
