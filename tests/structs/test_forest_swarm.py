@@ -1,5 +1,7 @@
 import sys
 
+import pytest
+
 from swarms.structs import tree_swarm
 from swarms.structs.tree_swarm import (
     TreeAgent,
@@ -669,6 +671,27 @@ def test_each_batched_task_starts_the_agent_on_a_fresh_conversation(
     assert "corporate" not in results[1]
     assert "answer 1" not in results[1]
     assert "answer 2" in results[1]
+
+
+def test_a_failing_agent_raises_instead_of_returning_none(monkeypatch):
+    def offline(**kwargs):
+        raise ConnectionError("offline")
+
+    monkeypatch.setattr(tree_swarm, "embedding", offline)
+    tax = TreeAgent(
+        agent_name="tax",
+        system_prompt="You are a tax expert who files corporate taxes.",
+        print_on=False,
+    )
+
+    def broken(task=None, *args, **kwargs):
+        raise RuntimeError("model 401")
+
+    tax.run = broken
+    forest = ForestSwarm(trees=[Tree("Experts", [tax])])
+
+    with pytest.raises(RuntimeError, match="model 401"):
+        forest.run("File my corporate taxes")
 
 
 def run_all_tests():
