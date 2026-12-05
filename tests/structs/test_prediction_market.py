@@ -93,6 +93,18 @@ def test_lmsr_matches_blog_example():
     assert prices[2] > 0.5
 
 
+def test_lmsr_survives_bets_that_push_a_price_below_float_range():
+    market = LMSRMarketMaker([0.5, 0.5], liquidity=1)
+
+    market.buy(0, 400)
+    market.buy(0, 400)
+
+    assert market.buy(1, 700) == pytest.approx(1500.69, abs=0.01)
+    assert market.prices() == pytest.approx([0, 1])
+    assert market.buy(0, 1000) == pytest.approx(1700)
+    assert market.prices() == pytest.approx([1, 0])
+
+
 def test_parse_trades_clamps_to_budget():
     reply = "BUY 1 6\nbuy 3 6\nBUY 9 1\nBUY 2 0"
 
