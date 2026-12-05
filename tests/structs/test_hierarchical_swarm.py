@@ -579,6 +579,46 @@ def test_step_skips_feedback_on_final_loop(monkeypatch):
     assert feedback_calls == [["done"]]
 
 
+def test_a_worker_receives_a_team_brief_with_its_messages():
+    orders = {
+        "orders": [
+            {"agent_name": "A", "task": "write the part"},
+            {"agent_name": "B", "task": "check the part"},
+        ],
+    }
+
+    class TypedWorker:
+        def __init__(self, name):
+            self.agent_name = name
+            self.name = name
+            self.description = f"worker {name}"
+            self.replies = iter(["a1", "a2"])
+            self.seen_messages = None
+
+        def run(self, task=None, img=None, messages=None):
+            self.seen_messages = messages
+            return next(self.replies)
+
+    worker = TypedWorker("A")
+    swarm = make_recovery_swarm(
+        StubAgent("Director", [orders, orders, {"orders": []}]),
+        [worker, TypedWorker("B")],
+        max_loops=3,
+    )
+
+    swarm.run("task")
+
+    payload = worker.seen_messages
+    assert payload is not None, "the worker never received messages"
+    brief = str(payload[-1]["content"])
+    assert brief.startswith("Team brief.")
+    assert "- A: worker A" in brief
+    assert "- B: worker B" in brief
+    assert "- B: check the part" in brief
+    assert "write the part" not in brief
+    assert '"orders"' not in str(payload[:-1])
+
+
 def test_feedback_skips_a_failed_workers_earlier_output():
     orders = {
         "orders": [

@@ -395,6 +395,63 @@ class HierarchicalSwarm:
         if self.director is None:
             self.director = self.setup_director()
 
+    def _team_brief(self, agent_name: str) -> str:
+        """The roster and the other orders in this step, as short lines.
+
+        The roster is a System row, which the typed history drops, and the
+        director's orders are Director rows, which the worker filter drops.
+        Neither reaches a worker, so it cannot tell who else is on the team
+        or what they were asked. This rebuilds both from the conversation:
+        the roster from the agents, the orders from the latest Director
+        row, which carries them as JSON.
+
+        Args:
+            agent_name: The worker the brief is for. Its own order is left
+                out, because it arrives as the task.
+
+        Returns:
+            The brief text, or an empty string when the swarm has no
+            agents and no orders.
+        """
+        roster = []
+        for agent in self.agents or []:
+            name = getattr(agent, "agent_name", None) or getattr(
+                agent, "name", ""
+            )
+            description = (
+                getattr(agent, "agent_description", None)
+                or getattr(agent, "description", None)
+                or ""
+            )
+            roster.append(f"- {name}: {description}".rstrip(": "))
+        orders = []
+        for message in reversed(
+            self.conversation.conversation_history
+        ):
+            if message.get("role") != DIRECTOR_ROLE:
+                continue
+            try:
+                content = json.loads(str(message.get("content")))
+                orders = content.get("orders") or []
+            except (ValueError, TypeError):
+                orders = []
+            break
+        others = [
+            f"- {order.get('agent_name')}: {order.get('task')}"
+            for order in orders
+            if order.get("agent_name") != agent_name
+        ]
+        if not roster and not others:
+            return ""
+        parts = ["Team brief."]
+        if roster:
+            parts.append("Roster:\n" + "\n".join(roster))
+        if others:
+            parts.append(
+                "Other orders in this step:\n" + "\n".join(others)
+            )
+        return "\n".join(parts)
+
     def _worker_messages(
         self, agent: Any, agent_name: str
     ) -> Dict[str, Any]:
@@ -410,7 +467,11 @@ class HierarchicalSwarm:
             ]
         )
 
-        return {"messages": messages_for(agent_name, history)}
+        messages = messages_for(agent_name, history)
+        brief = self._team_brief(agent_name)
+        if brief:
+            messages.append({"role": "user", "content": brief})
+        return {"messages": messages}
 
     def _format_worker_responses(self, outputs: list) -> str:
         """Current-step worker results, not the full conversation log."""
