@@ -3,7 +3,6 @@ from typing import Any, Dict, List, Optional
 
 from loguru import logger
 
-from swarms.structs.conversation import Conversation
 from swarms.utils import llm_backend
 from swarms.utils.litellm_tokenizer import count_tokens
 
@@ -481,35 +480,29 @@ def apply_transforms_to_messages(
 
 def handle_transforms(
     transforms: MessageTransforms,
-    short_memory: Conversation = None,
+    messages: List[Dict[str, Any]],
     model_name: Optional[str] = "gpt-5.4",
-) -> str:
+) -> List[Dict[str, Any]]:
     """
-    Handle message transforms and return a formatted task prompt.
+    Handle message transforms and return the transformed chat messages.
 
     Applies message transforms to the provided messages using the given
     MessageTransforms instance. If compression occurs, logs the results.
-    Returns the formatted string of messages after transforms, or the
-    original message history as a string if no transforms are enabled.
+    Each message keeps its role, content and tool-call fields, so the
+    result can be sent as the request.
 
     Args:
-        messages: List of message dictionaries to process.
         transforms: MessageTransforms instance to apply.
-        short_memory: Object with methods to return messages as dictionary or string.
+        messages: Chat messages to process.
         model_name: Name of the model for context.
 
     Returns:
-        Formatted string of messages for the task prompt.
+        The transformed chat messages.
     """
-    # Get messages as dictionary format for transforms
-    messages_dict = short_memory.return_messages_as_dictionary()
-
-    # Apply transforms
     transform_result = transforms.transform_messages(
-        messages_dict, model_name
+        messages, model_name
     )
 
-    # Log transform results if compression occurred
     if transform_result.was_compressed:
         logger.info(
             f"Applied message transforms: {transform_result.original_message_count} -> "
@@ -518,11 +511,4 @@ def handle_transforms(
             f"(ratio: {transform_result.compression_ratio:.2f})"
         )
 
-    # Convert transformed messages back to string format
-    formatted_messages = [
-        f"{message['role']}: {message['content']}"
-        for message in transform_result.messages
-    ]
-    task_prompt = "\n\n".join(formatted_messages)
-
-    return task_prompt
+    return transform_result.messages
