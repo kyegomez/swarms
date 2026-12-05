@@ -351,3 +351,38 @@ def test_response_format_updated_in_place_without_rebuilding_llm():
 
     assert rebuilds == []
     assert all(agent.llm.response_format is None for agent in agents)
+
+
+def test_text_mode_prompts_ask_for_the_lines_the_market_reads():
+    prompts: List[str] = []
+
+    class RecordingAgent(StubAgent):
+        def run(self, task: str, img: Optional[str] = None):
+            prompts.append(task)
+            return super().run(task, img)
+
+    agents = [
+        RecordingAgent(f"Trader-{i}", answers, "14")
+        for i, answers in enumerate(
+            [["11", "14"], ["11", "14"], ["66", "66"]]
+        )
+    ]
+
+    PredictionMarket(
+        agents=agents,
+        attempts_per_agent=2,
+        seed=0,
+        use_structured_outputs=False,
+    ).run("Count the colourings.")
+
+    solving = [p for p in prompts if "prediction market" not in p]
+    trading = [p for p in prompts if "prediction market" in p]
+
+    assert solving and trading
+    assert not any("structured output" in p for p in prompts)
+    assert all("\nFINAL ANSWER: <" in p for p in solving)
+    assert all(
+        "\nBELIEF <answer number>: <" in p
+        and "\nBUY <answer number> <chips>" in p
+        for p in trading
+    )
