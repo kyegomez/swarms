@@ -52,6 +52,7 @@ from swarms.structs.hybrid_hiearchical_peer_swarm import (
     HybridHierarchicalClusterSwarm,
 )
 from swarms.structs.llm_council import LLMCouncil
+from swarms.structs.long_agent_swarm import LongAgentSwarm
 from swarms.structs.ma_blocks import (
     aggregate,
     find_agent_by_name,
@@ -161,6 +162,7 @@ __all__ = [
     "AutoSwarmBuilder",
     "CouncilAsAJudge",
     "LLMCouncil",
+    "LongAgentSwarm",
     "batch_agent_execution",
     "aggregate",
     "find_agent_by_name",
