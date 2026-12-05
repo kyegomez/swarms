@@ -347,6 +347,19 @@ class HierarchicalSwarm:
                         DIRECTOR_PLANNING_PROMPT,
                     )
                 )
+            else:
+                # Synthesis answers once, in text, whatever the overrides say.
+                llm_args = settings.get("llm_args") or {}
+                settings.update(
+                    max_loops=1,
+                    output_schema=None,
+                    llm_args={
+                        key: value
+                        for key, value in llm_args.items()
+                        if key
+                        not in ("tool_choice", "response_format")
+                    },
+                )
         elif kind == "feedback":
             settings = {
                 "agent_name": DIRECTOR_ROLE,
