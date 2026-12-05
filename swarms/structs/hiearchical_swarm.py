@@ -65,6 +65,7 @@ _JUDGE_REPORT_SCHEMA = _to_schema(JudgeReport)
 PLANNER_ROLE = "Planner"
 DIRECTOR_ROLE = "Director"
 JUDGE_ROLE = "JudgeAgent"
+DIRECTOR_FEEDBACK_ROLE = "Director Feedback"
 SYSTEM_ROLE = "System"
 
 
@@ -653,6 +654,11 @@ class HierarchicalSwarm:
         """
         Generate feedback for current worker outputs.
 
+        The feedback is recorded under DIRECTOR_FEEDBACK_ROLE, which the
+        worker filter does not remove, so every worker receives it on its
+        next run whatever the director is named. Only the director's own
+        orders stay hidden.
+
         Args:
             outputs: Worker outputs.
 
@@ -668,7 +674,7 @@ class HierarchicalSwarm:
                 )
             )
             self.conversation.add(
-                role=self.director.agent_name, content=output
+                role=DIRECTOR_FEEDBACK_ROLE, content=output
             )
 
             return output

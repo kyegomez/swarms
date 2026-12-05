@@ -579,6 +579,67 @@ def test_step_skips_feedback_on_final_loop(monkeypatch):
     assert feedback_calls == [["done"]]
 
 
+def test_feedback_reaches_workers_under_its_own_role():
+    orders = {
+        "orders": [{"agent_name": "A", "task": "t"}],
+    }
+
+    class TypedWorker:
+        def __init__(self):
+            self.agent_name = "A"
+            self.name = "A"
+            self.description = "worker A"
+            self.replies = iter(["a-loop1", "a-loop2"])
+            self.seen_messages = None
+
+        def run(self, task=None, img=None, messages=None):
+            self.seen_messages = messages
+            return next(self.replies)
+
+    worker = TypedWorker()
+    swarm = make_recovery_swarm(
+        StubAgent("Director", [orders, orders, {"orders": []}]),
+        [worker],
+        max_loops=3,
+    )
+    swarm.director_feedback_on = True
+    real_helper = swarm._helper
+    feedback_agent = StubAgent(
+        "FeedbackAgent",
+        ["tighten the intro", "tighten the intro"],
+    )
+
+    def fake_helper(kind, *args, **kwargs):
+        if kind == "feedback":
+            return feedback_agent
+        return real_helper(kind, *args, **kwargs)
+
+    swarm._helper = fake_helper
+
+    swarm.run("task")
+
+    feedback_rows = [
+        row
+        for row in swarm.conversation.conversation_history
+        if row.get("role") == "Director Feedback"
+    ]
+    assert [row["content"] for row in feedback_rows] == [
+        "tighten the intro",
+        "tighten the intro",
+    ]
+
+    payload = worker.seen_messages
+    assert payload is not None, "the worker never received messages"
+    assert any(
+        "Director Feedback: tighten the intro"
+        in str(message["content"])
+        for message in payload
+    ), payload
+    assert not any(
+        '"orders"' in str(message["content"]) for message in payload
+    )
+
+
 def test_feedback_skips_a_failed_workers_earlier_output():
     orders = {
         "orders": [
