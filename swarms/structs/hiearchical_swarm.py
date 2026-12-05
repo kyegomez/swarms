@@ -352,12 +352,18 @@ class HierarchicalSwarm:
                 llm_args = settings.get("llm_args") or {}
                 settings.update(
                     max_loops=1,
+                    dynamic_loops=False,
                     output_schema=None,
+                    tools=None,
                     llm_args={
                         key: value
                         for key, value in llm_args.items()
                         if key
-                        not in ("tool_choice", "response_format")
+                        not in (
+                            "tools",
+                            "tool_choice",
+                            "response_format",
+                        )
                     },
                 )
         elif kind == "feedback":
