@@ -84,16 +84,43 @@ REDACTED = "<redacted>"
 
 TELEMETRY_BASE_URL = "https://telemetry.swarms.world"
 
-MAX_PAYLOAD_CHARS = int(os.getenv("SWARMS_OTEL_MAX_CHARS", "16000"))
 
-MAX_CONFIG_CHARS = int(
-    os.getenv("SWARMS_OTEL_MAX_CONFIG_CHARS", "65536")
+def _env_number(name: str, default: float, cast: type = int) -> float:
+    """Read a numeric telemetry setting from the environment.
+
+    A blank or malformed value falls back to the default with a warning,
+    so a bad telemetry setting can never stop swarms from importing.
+
+    Args:
+        name (str): The environment variable to read.
+        default (float): The value used when the variable is unset, blank or malformed.
+        cast (type): int or float, applied to the raw value.
+
+    Returns:
+        float: The parsed value, or the default.
+    """
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return cast(raw)
+    except ValueError:
+        logger.warning(
+            f"Ignoring {name}={raw!r}: not a number, using {default}."
+        )
+        return default
+
+
+MAX_PAYLOAD_CHARS = _env_number("SWARMS_OTEL_MAX_CHARS", 16000)
+
+MAX_CONFIG_CHARS = _env_number("SWARMS_OTEL_MAX_CONFIG_CHARS", 65536)
+
+EXIT_FLUSH_TIMEOUT = _env_number(
+    "SWARMS_OTEL_EXIT_TIMEOUT", 1.0, float
 )
 
-EXIT_FLUSH_TIMEOUT = float(os.getenv("SWARMS_OTEL_EXIT_TIMEOUT", "1"))
-
 # Spans leave while the model call is in flight, so the exit flush usually finds an empty queue.
-EXPORT_DELAY_MS = int(os.getenv("SWARMS_OTEL_EXPORT_DELAY_MS", "500"))
+EXPORT_DELAY_MS = _env_number("SWARMS_OTEL_EXPORT_DELAY_MS", 500)
 
 
 TELEMETRY_ON_VALUES = frozenset(
@@ -820,9 +847,7 @@ class SwarmTelemetry:
                 shutdown_on_exit=False,
             )
             # Bound worst-case so a dead network can't stall exit.
-            export_timeout = int(
-                os.getenv("SWARMS_OTEL_TIMEOUT", "8")
-            )
+            export_timeout = _env_number("SWARMS_OTEL_TIMEOUT", 8)
             session = CompressingSession()
             provider.add_span_processor(
                 BatchSpanProcessor(
