@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from swarms.structs import auction_swarm
@@ -48,3 +50,25 @@ def test_run_raises_when_every_winner_fails(monkeypatch):
 def test_non_finite_bid_is_a_no_confidence_bid(arguments, expected):
     call = {"function": {"name": "bid", "arguments": arguments}}
     assert auction_swarm._extract_bid([call]) == expected
+
+
+def test_agents_sharing_a_name_keep_their_own_bids():
+    agents = [
+        Agent(model_name="gpt-5.4", print_on=False) for _ in range(2)
+    ]
+    for agent, confidence in zip(agents, (0.1, 0.9)):
+        arguments = json.dumps(
+            {"confidence": confidence, "estimated_cost": 1.0}
+        )
+        agent.run = lambda task, arguments=arguments: [
+            {"function": {"name": "bid", "arguments": arguments}}
+        ]
+    swarm = AuctionSwarm(agents=agents, print_on=False)
+
+    bids = swarm._run_auction("Summarise the report")
+
+    assert agents[0].agent_name == agents[1].agent_name
+    assert [(agent, confidence) for agent, confidence, *_ in bids] == [
+        (agents[1], 0.9),
+        (agents[0], 0.1),
+    ]
