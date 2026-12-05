@@ -330,12 +330,13 @@ class HierarchicalSwarm:
             return self._helpers[kind]
 
         if kind in ("planning", "synthesis"):
-            # The director's settings without its order schema, so it writes text.
+            # The director's settings without its order schema or prompt, so it writes text.
             settings = self._director_settings(
                 {},
                 skip={
                     "base_model",
                     "tools_list_dictionary",
+                    "system_prompt",
                     "planning_system_prompt",
                 },
             )
@@ -664,12 +665,8 @@ class HierarchicalSwarm:
         finally:
             self.workspace.save_conversation()
 
-    def _synthesize(self) -> str:
-        """Have the director answer the task from the workers' results.
-
-        Returns:
-            The director's answer, also recorded as the last message.
-        """
+    def _synthesize(self) -> None:
+        """Record the director's answer to the task as the last message."""
         director = self._helper("synthesis")
         answer = director.run(
             task=DIRECTOR_SYNTHESIS_PROMPT,
@@ -678,8 +675,6 @@ class HierarchicalSwarm:
             ),
         )
         self.conversation.add(role=DIRECTOR_ROLE, content=answer)
-
-        return answer
 
     def feedback_director(self, outputs: list):
         """
