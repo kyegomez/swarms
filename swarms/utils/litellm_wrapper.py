@@ -830,6 +830,22 @@ class LiteLLM:
             return swapped
         return None
 
+    def _normalize_output_token_param(self, completion_params: dict) -> None:
+        """Normalize the output-token alias for the configured model.
+
+        OpenAI reasoning models use max_completion_tokens while the public
+        LiteLLM wrapper accepts max_tokens at runtime. Move the runtime alias
+        to the provider-specific key after all parameter sources are merged.
+        """
+        output_token_key = self._output_token_key()
+        if (
+            output_token_key == "max_completion_tokens"
+            and "max_tokens" in completion_params
+        ):
+            completion_params[output_token_key] = completion_params.pop(
+                "max_tokens"
+            )
+
     def _is_anthropic_model(self) -> bool:
         """
         Whether the configured model is in the Anthropic Claude family, incl.
@@ -1324,6 +1340,7 @@ class LiteLLM:
 
         # Merge init/runtime positional-dict args (highest priority)
         self._process_additional_args(completion_params, runtime_args)
+        self._normalize_output_token_param(completion_params)
 
         return completion_params
 
