@@ -1,5 +1,6 @@
 import copy
 import traceback
+from dataclasses import dataclass, field
 from typing import (
     Any,
     Callable,
@@ -7,6 +8,7 @@ from typing import (
     List,
     Literal,
     Optional,
+    Tuple,
     Union,
     get_args,
 )
@@ -52,41 +54,147 @@ _REARRANGE_DOCS_URL = "https://docs.swarms.world/api/agent-rearrange"
 logger = initialize_logger(log_folder="swarm_router")
 
 
-# Swarm types that build their own agents, and the settings that pick their models
-_OWN_AGENT_MODEL_SETTINGS = {
-    "HeavySwarm": "model_name, heavy_swarm_question_agent_model_name and heavy_swarm_worker_model_name",
-    "CouncilAsAJudge": "model_name and council_judge_model_name",
-}
-
-
-_INTERNAL_MODEL_PARAMS: Dict[str, Dict[str, Optional[str]]] = {
-    "MultiAgentRouter": {"model": None},
-    "MajorityVoting": {"consensus_agent_model_name": None},
-    "PlannerWorkerSwarm": {
-        "planner_model_name": None,
-        "judge_model_name": None,
-    },
-    "HierarchicalSwarm": {
-        "director_model_name": "director_model_name",
-        "feedback_director_model_name": None,
-        "judge_agent_model_name": None,
-    },
-    "CouncilAsAJudge": {
-        "model_name": "council_judge_model_name",
-        "aggregation_model_name": None,
-    },
-    "HeavySwarm": {
-        "question_agent_model_name": "heavy_swarm_question_agent_model_name",
-        "worker_model_name": "heavy_swarm_worker_model_name",
-    },
-    "LLMCouncil": {"chairman_model": "chairman_model"},
-}
-
-
-# The only constructors that carry the collaboration preamble to the agents
-_COLLAB_PROMPT_SWARM_TYPES = frozenset(
-    {"SequentialWorkflow", "AgentRearrange"}
+_BASE_SETTINGS = (
+    "name",
+    "description",
+    "agents",
+    "max_loops",
+    "output_type",
 )
+
+
+@dataclass(frozen=True)
+class _SwarmSpec:
+    """How SwarmRouter builds one swarm type.
+
+    Args:
+        cls: The swarm class.
+        settings: Router attributes passed to the constructor under the same name.
+        extra: Builds the constructor arguments that need more than an attribute.
+        models: Model parameters of the agents the swarm builds, each mapped to the router setting that wins over model_name, or None.
+        own_agents: The settings that pick the models when the swarm builds its own agents.
+        collab: Whether the swarm receives the collaboration preamble.
+        forwards_args: Whether arguments given to _create_swarm reach the constructor.
+    """
+
+    cls: type
+    settings: Tuple[str, ...] = _BASE_SETTINGS
+    extra: Optional[Callable[[Any], Dict[str, Any]]] = None
+    models: Dict[str, Optional[str]] = field(default_factory=dict)
+    own_agents: Optional[str] = None
+    collab: bool = False
+    forwards_args: bool = True
+
+
+_SWARM_SPECS: Dict[str, _SwarmSpec] = {
+    "AgentRearrange": _SwarmSpec(
+        AgentRearrange,
+        (*_BASE_SETTINGS, "channel"),
+        extra=lambda r: {"flow": r.rearrange_flow},
+        collab=True,
+    ),
+    "MixtureOfAgents": _SwarmSpec(
+        MixtureOfAgents,
+        ("name", "description", "output_type", "channel"),
+        extra=lambda r: {
+            "agents": r.agents[:-1] or r.agents,
+            "aggregator_agent": r.agents[-1],
+            "layers": r.max_loops,
+        },
+    ),
+    "SequentialWorkflow": _SwarmSpec(
+        SequentialWorkflow, (*_BASE_SETTINGS, "channel"), collab=True
+    ),
+    "ConcurrentWorkflow": _SwarmSpec(
+        ConcurrentWorkflow,
+        (*_BASE_SETTINGS, "channel"),
+    ),
+    "GroupChat": _SwarmSpec(
+        GroupChat,
+        (*_BASE_SETTINGS, "verbose", "channel"),
+        extra=lambda r: {"max_loops": r.max_loops + 1},
+    ),
+    "MultiAgentRouter": _SwarmSpec(
+        MultiAgentRouter,
+        ("name", "description", "agents", "output_type"),
+        models={"model": None},
+        forwards_args=False,
+    ),
+    "HierarchicalSwarm": _SwarmSpec(
+        HierarchicalSwarm,
+        (*_BASE_SETTINGS, "director_settings", "channel"),
+        models={
+            "director_model_name": "director_model_name",
+            "feedback_director_model_name": None,
+            "judge_agent_model_name": None,
+        },
+    ),
+    "MajorityVoting": _SwarmSpec(
+        MajorityVoting,
+        (*_BASE_SETTINGS, "channel"),
+        models={"consensus_agent_model_name": None},
+    ),
+    "CouncilAsAJudge": _SwarmSpec(
+        CouncilAsAJudge,
+        ("name", "description", "output_type"),
+        models={
+            "model_name": "council_judge_model_name",
+            "aggregation_model_name": None,
+        },
+        own_agents="model_name and council_judge_model_name",
+        forwards_args=False,
+    ),
+    "HeavySwarm": _SwarmSpec(
+        HeavySwarm,
+        (
+            "name",
+            "description",
+            "output_type",
+            "worker_tools",
+            "verbose",
+        ),
+        extra=lambda r: {
+            "agent_prints_on": r.heavy_swarm_swarm_show_output,
+            "show_dashboard": False,
+            "variant": r.heavy_swarm_variant,
+            "max_loops": r.heavy_swarm_max_loops,
+        },
+        models={
+            "question_agent_model_name": "heavy_swarm_question_agent_model_name",
+            "worker_model_name": "heavy_swarm_worker_model_name",
+        },
+        own_agents="model_name, heavy_swarm_question_agent_model_name and heavy_swarm_worker_model_name",
+        forwards_args=False,
+    ),
+    "LLMCouncil": _SwarmSpec(
+        LLMCouncil,
+        ("name", "description", "output_type", "verbose"),
+        extra=lambda r: {"council_members": r.agents or None},
+        models={"chairman_model": "chairman_model"},
+        forwards_args=False,
+    ),
+    "DebateWithJudge": _SwarmSpec(
+        DebateWithJudge,
+        ("max_loops", "output_type", "verbose"),
+        extra=lambda r: {
+            "pro_agent": r.agents[0],
+            "con_agent": r.agents[1],
+            "judge_agent": r.agents[2],
+        },
+        forwards_args=False,
+    ),
+    "RoundRobin": _SwarmSpec(
+        RoundRobinSwarm, (*_BASE_SETTINGS, "verbose")
+    ),
+    "PlannerWorkerSwarm": _SwarmSpec(
+        PlannerWorkerSwarm,
+        (*_BASE_SETTINGS, "verbose", "channel"),
+        models={
+            "planner_model_name": None,
+            "judge_model_name": None,
+        },
+    ),
+}
 
 
 SwarmType = Literal[
@@ -341,8 +449,8 @@ class SwarmRouter(SerializableMixin):
         self.director_settings = director_settings
         self.swarm_workspace_dir = None
 
-        # Initialize swarm factory for O(1) lookup performance
-        self._swarm_factory = self._initialize_swarm_factory()
+        # Per-type factory overrides; None builds from _SWARM_SPECS.
+        self._swarm_factory = dict.fromkeys(_SWARM_SPECS)
         self._swarm_cache = {}  # Cache for created swarms
         # Built lazily on the first run.
         self.swarm = None
@@ -496,21 +604,22 @@ class SwarmRouter(SerializableMixin):
         """
         if (
             self.multi_agent_collab_prompt is True
-            and self.swarm_type not in _COLLAB_PROMPT_SWARM_TYPES
+            and not _SWARM_SPECS[self.swarm_type].collab
         ):
             # Not self._log, that is gated on verbose and this must always show
             logger.warning(
                 f"multi_agent_collab_prompt is ignored for swarm_type={self.swarm_type!r}; "
-                f"it is delivered only by {', '.join(sorted(_COLLAB_PROMPT_SWARM_TYPES))}."
+                f"it is delivered only by {', '.join(sorted(t for t, spec in _SWARM_SPECS.items() if spec.collab))}."
             )
 
         if self.agents:
             for swarm_type in self._swarm_type_chain():
-                if swarm_type in _OWN_AGENT_MODEL_SETTINGS:
+                own_agents = _SWARM_SPECS[swarm_type].own_agents
+                if own_agents:
                     logger.warning(
                         f"SwarmRouter: swarm_type={swarm_type!r} builds its own agents, "
                         "so the agents passed to the router are not run. It uses "
-                        f"{_OWN_AGENT_MODEL_SETTINGS[swarm_type]} instead."
+                        f"{own_agents} instead."
                     )
 
     def _swarm_type_chain(self) -> List[str]:
@@ -557,163 +666,6 @@ class SwarmRouter(SerializableMixin):
                 seen.setdefault(id(candidate), candidate)
         return list(seen.values())
 
-    def _initialize_swarm_factory(self) -> Dict[str, Callable]:
-        """Build the dispatch table used to instantiate swarm types.
-
-        Returns:
-            Dict[str, Callable]: Mapping from factory-backed swarm_type
-                strings to bound factory methods.
-        """
-        return {
-            "HeavySwarm": self._create_heavy_swarm,
-            "AgentRearrange": self._create_agent_rearrange,
-            "CouncilAsAJudge": self._create_council_as_judge,
-            "HierarchicalSwarm": self._create_hierarchical_swarm,
-            "MixtureOfAgents": self._create_mixture_of_agents,
-            "MajorityVoting": self._create_majority_voting,
-            "GroupChat": self._create_group_chat,
-            "MultiAgentRouter": self._create_multi_agent_router,
-            "SequentialWorkflow": self._create_sequential_workflow,
-            "ConcurrentWorkflow": self._create_concurrent_workflow,
-            "LLMCouncil": self._create_llm_council,
-            "DebateWithJudge": self._create_debate_with_judge,
-            "RoundRobin": self._create_round_robin_swarm,
-            "PlannerWorkerSwarm": self._create_planner_worker_swarm,
-        }
-
-    def _base_kwargs(self, **extra) -> Dict[str, Any]:
-        """Constructor kwargs shared by most swarm factories.
-
-        Returns the name/description/agents/max_loops/
-        output_type set common to nearly every swarm type; pass extra
-        to add or override per-swarm keys (e.g. verbose, flow).
-        """
-        return {
-            "name": self.name,
-            "description": self.description,
-            "agents": self.agents,
-            "max_loops": self.max_loops,
-            "output_type": self.output_type,
-            **extra,
-        }
-
-    def _create_heavy_swarm(self, *args, **kwargs):
-        """Create a HeavySwarm using the router's heavy-swarm settings."""
-        return HeavySwarm(
-            name=self.name,
-            description=self.description,
-            output_type=self.output_type,
-            agent_prints_on=self.heavy_swarm_swarm_show_output,
-            worker_tools=self.worker_tools,
-            show_dashboard=False,
-            variant=self.heavy_swarm_variant,
-            max_loops=self.heavy_swarm_max_loops,
-            verbose=self.verbose,
-            **self._internal_model_kwargs("HeavySwarm"),
-        )
-
-    def _create_llm_council(self, *args, **kwargs):
-        """Create an LLMCouncil from the configured agents."""
-        return LLMCouncil(
-            name=self.name,
-            description=self.description,
-            council_members=self.agents if self.agents else None,
-            output_type=self.output_type,
-            verbose=self.verbose,
-            **self._internal_model_kwargs("LLMCouncil"),
-        )
-
-    def _create_debate_with_judge(self, *args, **kwargs):
-        """Create a DebateWithJudge from pro, con, and judge agents."""
-        return DebateWithJudge(
-            pro_agent=self.agents[0],
-            con_agent=self.agents[1],
-            judge_agent=self.agents[2],
-            max_loops=self.max_loops,
-            output_type=self.output_type,
-            verbose=self.verbose,
-        )
-
-    def _create_agent_rearrange(self, *args, **kwargs):
-        """Create an AgentRearrange using rearrange_flow."""
-        return AgentRearrange(
-            *args,
-            **self._base_kwargs(
-                flow=self.rearrange_flow,
-                collab_prompt=self._collab_preamble(),
-                channel=self.channel,
-            ),
-            **kwargs,
-        )
-
-    def _create_council_as_judge(self, *args, **kwargs):
-        """Create a CouncilAsAJudge with the configured judge model."""
-        return CouncilAsAJudge(
-            name=self.name,
-            description=self.description,
-            output_type=self.output_type,
-            **self._internal_model_kwargs("CouncilAsAJudge"),
-        )
-
-    def _create_hierarchical_swarm(self, *args, **kwargs):
-        """Create a HierarchicalSwarm from the configured agents."""
-        return HierarchicalSwarm(
-            *args,
-            **self._base_kwargs(
-                director_settings=self.director_settings,
-                channel=self.channel,
-                **self._internal_model_kwargs("HierarchicalSwarm"),
-            ),
-            **kwargs,
-        )
-
-    def _create_mixture_of_agents(self, *args, **kwargs):
-        """Create a MixtureOfAgents using the last agent as aggregator."""
-        return MixtureOfAgents(
-            name=self.name,
-            description=self.description,
-            agents=self.agents[:-1] or self.agents,
-            aggregator_agent=self.agents[-1],
-            layers=self.max_loops,
-            output_type=self.output_type,
-            channel=self.channel,
-            *args,
-            **kwargs,
-        )
-
-    def _create_majority_voting(self, *args, **kwargs):
-        """Create a MajorityVoting swarm from the configured agents."""
-        return MajorityVoting(
-            *args,
-            **self._base_kwargs(
-                channel=self.channel,
-                **self._internal_model_kwargs("MajorityVoting"),
-            ),
-            **kwargs,
-        )
-
-    def _create_group_chat(self, *args, **kwargs):
-        """Create a GroupChat from the configured agents."""
-        return GroupChat(
-            *args,
-            **self._base_kwargs(
-                max_loops=self.max_loops + 1,
-                verbose=self.verbose,
-                channel=self.channel,
-            ),
-            **kwargs,
-        )
-
-    def _create_multi_agent_router(self, *args, **kwargs):
-        """Create a MultiAgentRouter from the configured agents."""
-        return MultiAgentRouter(
-            name=self.name,
-            description=self.description,
-            agents=self.agents,
-            output_type=self.output_type,
-            **self._internal_model_kwargs("MultiAgentRouter"),
-        )
-
     def _collab_preamble(self) -> Optional[str]:
         """Team context delivered to each agent as a system turn.
 
@@ -742,68 +694,50 @@ class SwarmRouter(SerializableMixin):
 
         return "\n\n".join(part for part in parts if part) or None
 
-    def _create_sequential_workflow(self, *args, **kwargs):
-        """Create a SequentialWorkflow from the configured agents."""
-        return SequentialWorkflow(
-            *args,
-            **self._base_kwargs(
-                multi_agent_collab_prompt=(
-                    self._collab_preamble() is not None
-                ),
-                collab_prompt=self._collab_preamble(),
-                channel=self.channel,
-            ),
-            **kwargs,
-        )
+    def _build_swarm(
+        self, swarm_type: str, *args: Any, **kwargs: Any
+    ) -> Any:
+        """Build a new swarm of the given type from its registry entry.
 
-    def _create_concurrent_workflow(self, *args, **kwargs):
-        """Create a ConcurrentWorkflow from the configured agents.
+        Args:
+            swarm_type: A key of _SWARM_SPECS.
+            *args: Positional arguments for the constructor.
+            **kwargs: Keyword arguments for the constructor.
 
-        When a fallback swarm follows ConcurrentWorkflow in the
-        router's chain, a failing agent raises (on_error="raise") so
-        the router can fall back, unless on_error is passed explicitly.
+        Returns:
+            The new swarm.
         """
-        chain = [self.swarm_type, *(self.fallback_swarms or [])]
-        if "ConcurrentWorkflow" in chain[:-1]:
+        spec = _SWARM_SPECS[swarm_type]
+        params = {name: getattr(self, name) for name in spec.settings}
+
+        for param, override in spec.models.items():
+            model = (
+                override and getattr(self, override)
+            ) or self.model_name
+            if model is not None:
+                params[param] = model
+
+        if spec.extra is not None:
+            params.update(spec.extra(self))
+
+        if spec.collab:
+            preamble = self._collab_preamble()
+            params["collab_prompt"] = preamble
+            if swarm_type == "SequentialWorkflow":
+                params["multi_agent_collab_prompt"] = (
+                    preamble is not None
+                )
+
+        # A failing agent raises so a later fallback can take over.
+        if (
+            swarm_type == "ConcurrentWorkflow"
+            and swarm_type in self._swarm_type_chain()[:-1]
+        ):
             kwargs.setdefault("on_error", "raise")
-        return ConcurrentWorkflow(
-            *args,
-            **self._base_kwargs(channel=self.channel),
-            **kwargs,
-        )
 
-    def _create_round_robin_swarm(self, *args, **kwargs):
-        """Create a RoundRobinSwarm from the configured agents."""
-        return RoundRobinSwarm(
-            *args,
-            **self._base_kwargs(verbose=self.verbose),
-            **kwargs,
-        )
-
-    def _create_planner_worker_swarm(self, *args, **kwargs):
-        """Create a PlannerWorkerSwarm from the configured agents."""
-        return PlannerWorkerSwarm(
-            *args,
-            **self._base_kwargs(
-                verbose=self.verbose,
-                channel=self.channel,
-                **self._internal_model_kwargs("PlannerWorkerSwarm"),
-            ),
-            **kwargs,
-        )
-
-    def _internal_model_kwargs(
-        self, swarm_type: str
-    ) -> Dict[str, str]:
-        """Models for the agents a swarm type builds, omitting unset ones."""
-        models = {
-            param: (override and getattr(self, override))
-            or self.model_name
-            for param, override in _INTERNAL_MODEL_PARAMS[
-                swarm_type
-            ].items()
-        }
-        return {p: m for p, m in models.items() if m is not None}
+        if not spec.forwards_args:
+            return spec.cls(**params)
+        return spec.cls(*args, **params, **kwargs)
 
     def _compute_swarm_cache_key(
         self, swarm_type: Optional[str] = None
@@ -888,18 +822,18 @@ class SwarmRouter(SerializableMixin):
                 )
             return cached
 
-        # Use factory pattern for O(1) lookup
-        factory_func = self._swarm_factory.get(swarm_type)
-        if factory_func is None:
-            valid_types = ", ".join(self._swarm_factory.keys())
+        if swarm_type not in _SWARM_SPECS:
             raise ValueError(
                 f"Invalid swarm type: {swarm_type}. "
-                f"Valid types are: {valid_types}"
+                f"Valid types are: {', '.join(_SWARM_SPECS)}"
             )
 
-        # Create the swarm using the factory function
         try:
-            swarm = factory_func(*args, **kwargs)
+            factory = self._swarm_factory.get(swarm_type)
+            if factory is not None:
+                swarm = factory(*args, **kwargs)
+            else:
+                swarm = self._build_swarm(swarm_type, *args, **kwargs)
 
             # Cache the created swarm for future use
             self._swarm_cache[cache_key] = swarm
