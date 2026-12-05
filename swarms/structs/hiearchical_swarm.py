@@ -11,6 +11,7 @@ from swarms.prompts.hierarchical_swarm_prompts import (
     AGENT_TASK_TEMPLATE,
     DIRECTOR_FEEDBACK_PROMPT,
     DIRECTOR_PLANNING_PROMPT,
+    DIRECTOR_SYNTHESIS_PROMPT,
     FIRST_LOOP_PROMPT,
     HIEARCHICAL_SWARM_SYSTEM_PROMPT,
     HIERARCHICAL_SWARM_JUDGE_PROMPT,
@@ -107,6 +108,8 @@ class HierarchicalSwarm:
         max_agent_retries: Retries per failed order.
         max_reassignment_attempts: Recovery attempts.
         channel: Shared channel for agents.
+        director_synthesis: After the last loop, have the director
+            answer the task from the workers' results, as the last message.
         *args: Reserved positional arguments.
         **kwargs: Reserved keyword arguments.
 
@@ -144,6 +147,7 @@ class HierarchicalSwarm:
         max_agent_retries: int = 1,
         max_reassignment_attempts: int = 1,
         channel: Optional[CommsChannel] = None,
+        director_synthesis: bool = False,
         *args,
         **kwargs,
     ):
@@ -188,7 +192,8 @@ class HierarchicalSwarm:
         self.max_workers = max_workers
         self.agent_as_judge = agent_as_judge
         self.judge_agent_model_name = judge_agent_model_name
-        # The planning, feedback and judge agents, each built on first use.
+        self.director_synthesis = director_synthesis
+        # The planning, synthesis, feedback and judge agents, each built on first use.
         self._helpers: Dict[str, Agent] = {}
         self._run_accepts: Dict[tuple, bool] = {}
         self.workspace = WorkspaceManager(
@@ -316,7 +321,7 @@ class HierarchicalSwarm:
         """Return a helper agent, building it on first use.
 
         Args:
-            kind: One of planning, feedback or judge.
+            kind: One of planning, synthesis, feedback or judge.
 
         Returns:
             The cached helper agent.
@@ -324,7 +329,8 @@ class HierarchicalSwarm:
         if kind in self._helpers:
             return self._helpers[kind]
 
-        if kind == "planning":
+        if kind in ("planning", "synthesis"):
+            # The director's settings without its order schema, so it writes text.
             settings = self._director_settings(
                 {},
                 skip={
@@ -333,9 +339,13 @@ class HierarchicalSwarm:
                     "planning_system_prompt",
                 },
             )
-            settings["system_prompt"] = self.director_settings.get(
-                "planning_system_prompt", DIRECTOR_PLANNING_PROMPT
-            )
+            if kind == "planning":
+                settings["system_prompt"] = (
+                    self.director_settings.get(
+                        "planning_system_prompt",
+                        DIRECTOR_PLANNING_PROMPT,
+                    )
+                )
         elif kind == "feedback":
             settings = {
                 "agent_name": DIRECTOR_ROLE,
@@ -548,6 +558,7 @@ class HierarchicalSwarm:
         if not orders:
             return []
 
+        self._orders_issued = True
         worker_kwargs = dict(kwargs)
         if img is not None:
             worker_kwargs["img"] = img
@@ -608,6 +619,7 @@ class HierarchicalSwarm:
 
             last_error = None
             any_loop_succeeded = False
+            self._orders_issued = False
 
             for current_loop in range(self.max_loops):
                 # The task and earlier results are already in the director's history
@@ -642,12 +654,32 @@ class HierarchicalSwarm:
             if not any_loop_succeeded and last_error is not None:
                 raise last_error
 
+            if self.director_synthesis and self._orders_issued:
+                self._synthesize()
+
             return history_output_formatter(
                 conversation=self.conversation, type=self.output_type
             )
 
         finally:
             self.workspace.save_conversation()
+
+    def _synthesize(self) -> str:
+        """Have the director answer the task from the workers' results.
+
+        Returns:
+            The director's answer, also recorded as the last message.
+        """
+        director = self._helper("synthesis")
+        answer = director.run(
+            task=DIRECTOR_SYNTHESIS_PROMPT,
+            messages=messages_for(
+                director.agent_name, self.conversation
+            ),
+        )
+        self.conversation.add(role=DIRECTOR_ROLE, content=answer)
+
+        return answer
 
     def feedback_director(self, outputs: list):
         """
@@ -1183,6 +1215,7 @@ class HierarchicalSwarm:
             # Helpers are built first so every copy's usage has somewhere to return.
             for kind, enabled in (
                 ("planning", self.planning_enabled),
+                ("synthesis", self.director_synthesis),
                 ("judge", self.agent_as_judge),
                 ("feedback", self.director_feedback_on),
             ):
