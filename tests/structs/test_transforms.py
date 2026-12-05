@@ -46,6 +46,12 @@ turns = [
     for i in range(3)
     for role in ("User", "Agent")
 ]
+call = {
+    "role": "assistant",
+    "content": None,
+    "tool_calls": [{"id": "c1"}],
+}
+result = {"role": "tool", "tool_call_id": "c1", "content": "pong"}
 
 
 @pytest.mark.parametrize(
@@ -64,6 +70,16 @@ turns = [
             TransformConfig(enabled=True, max_tokens=10),
             [system, memory, summary, *turns[:2]],
             [system, memory, summary, turns[1]],
+        ),
+        (
+            TransformConfig(enabled=True, max_messages=5),
+            [system, turns[0], turns[1], call, result, *turns[-2:]],
+            [system, turns[0], *turns[-2:]],
+        ),
+        (
+            TransformConfig(enabled=True, max_tokens=5),
+            [system, call, result, turns[0]],
+            [system, turns[0]],
         ),
     ],
 )
