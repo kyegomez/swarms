@@ -7,6 +7,8 @@ The defaults here are a contract - twelve structures replaced a hand-written
 exceptions propagating is what they are relying on.
 """
 
+from unittest.mock import MagicMock
+
 import pytest
 
 from swarms.structs.execution_utils import (
@@ -365,9 +367,9 @@ def test_copy_member_clones_copies_or_reuses():
         def __deepcopy__(self, memo):
             raise TypeError("cannot copy")
 
-    plain, stuck = [1], Stuck()
+    mock, stuck = MagicMock(agent_name="Mock"), Stuck()
 
     assert copy_member(Cloner()) == "cloned"
-    assert copy_member(plain) == plain
-    assert copy_member(plain) is not plain
+    assert copy_member(mock) is not mock
+    assert copy_member(mock).agent_name == "Mock"
     assert copy_member(stuck) is stuck
