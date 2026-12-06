@@ -230,6 +230,37 @@ class MixtureOfAgents:
             agents=self.agents, agent_outputs=agent_outputs
         )
 
+    def _record_layer(
+        self, task: str, layer: int, step_output: Dict[str, str]
+    ) -> str:
+        """Record one layer's answers and build the next layer's input.
+
+        Args:
+            task: The original user task.
+            layer: Zero-based index of the layer that answered.
+            step_output: Each worker's answer, keyed by agent name.
+
+        Returns:
+            The task plus this layer's answers, for the next layer.
+        """
+        for agent_name, agent_output in step_output.items():
+            self.conversation.add(
+                role=(
+                    f"{agent_name} (layer {layer + 1}/{self.layers})"
+                    if self.layers > 1
+                    else agent_name
+                ),
+                content=agent_output,
+            )
+
+        layer_output = "\n\n".join(
+            f"{name}: {out}" for name, out in step_output.items()
+        )
+        return (
+            f"Original task: {task}\n\n"
+            f"Previous layer synthesis:\n{layer_output}"
+        )
+
     def _run(
         self,
         task: str,
@@ -249,34 +280,12 @@ class MixtureOfAgents:
 
         self.conversation.add(role="User", content=task)
 
-        # Task plus the previous layer's synthesis, rather than the full growing transcript.
         worker_input = task
-        prev_layer_output: Optional[str] = None
-
-        for i in range(self.layers):
+        for layer in range(self.layers):
             reset_agents(self.agents)
-
-            if prev_layer_output is not None:
-                worker_input = (
-                    f"Original task: {task}\n\n"
-                    f"Previous layer synthesis:\n{prev_layer_output}"
-                )
-
             step_output = self.step(task=worker_input, img=img)
-
-            for agent_name, agent_output in step_output.items():
-                self.conversation.add(
-                    role=(
-                        f"{agent_name} (layer {i + 1}/{self.layers})"
-                        if self.layers > 1
-                        else agent_name
-                    ),
-                    content=agent_output,
-                )
-
-            # Summarize this layer by concatenating worker outputs for the next layer's input.
-            prev_layer_output = "\n\n".join(
-                f"{name}: {out}" for name, out in step_output.items()
+            worker_input = self._record_layer(
+                task, layer, step_output
             )
 
         prior, aggregator_task = split_last_turn(
@@ -287,13 +296,11 @@ class MixtureOfAgents:
         aggregator_output = self.aggregator_agent.run(
             task=aggregator_task, messages=prior
         )
-        aggregator_output = agent_answer(
-            self.aggregator_agent, fallback=aggregator_output
-        )
-
         self.conversation.add(
             role=self.aggregator_agent.agent_name,
-            content=aggregator_output,
+            content=agent_answer(
+                self.aggregator_agent, fallback=aggregator_output
+            ),
         )
 
         return history_output_formatter(
@@ -367,7 +374,7 @@ class MixtureOfAgents:
         self.conversation.add(role="User", content=task)
 
         worker_input = task
-        for i in range(self.layers):
+        for layer in range(self.layers):
             reset_agents(self.agents)
 
             step_output = dict(
@@ -375,23 +382,8 @@ class MixtureOfAgents:
                     *(_answer(a, worker_input) for a in self.agents)
                 )
             )
-
-            for agent_name, agent_output in step_output.items():
-                self.conversation.add(
-                    role=(
-                        f"{agent_name} (layer {i + 1}/{self.layers})"
-                        if self.layers > 1
-                        else agent_name
-                    ),
-                    content=agent_output,
-                )
-
-            layer_output = "\n\n".join(
-                f"{name}: {out}" for name, out in step_output.items()
-            )
-            worker_input = (
-                f"Original task: {task}\n\n"
-                f"Previous layer synthesis:\n{layer_output}"
+            worker_input = self._record_layer(
+                task, layer, step_output
             )
 
         prior, aggregator_task = split_last_turn(
