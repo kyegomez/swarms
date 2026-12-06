@@ -18,7 +18,7 @@ export OPENAI_API_KEY="sk-..."
 | [agent_rearrange_flow_example.py](agent_rearrange_flow_example.py) | Pure concurrent flows, `explain()`, output-type validation |
 | [round_robin_rotation_example.py](round_robin_rotation_example.py) | True round-robin rotation with turn awareness |
 | [heavy_swarm_variant_example.py](heavy_swarm_variant_example.py) | HeavySwarm `variant` parameter |
-| [agent_lookup_helpers_example.py](agent_lookup_helpers_example.py) | `find_agent_by_id`, cached `find_agent_by_name`, `return_all_agent_names`, `to_dict()` |
+| [agent_lookup_helpers_example.py](agent_lookup_helpers_example.py) | cached `find_agent_by_name`, `return_all_agent_names`, `to_dict()` |
 | [cli_examples.sh](cli_examples.sh) | CLI tips, model discovery, typo correction |
 
 ## Improvements & Fixes

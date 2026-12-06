@@ -126,23 +126,6 @@ def find_agent_by_name(
     raise ValueError(f"Agent with name '{agent_name}' not found")
 
 
-def find_agent_by_id(
-    agents: List[Union["Agent", Callable]],
-    agent_id: str,
-) -> Agent:
-    """
-    Find an agent by its id in a list of agents.
-
-    Args:
-        agents (List[Union[Agent, Callable]]): The list of agent objects to search through.
-        agent_id (str): The unique identifier of the agent to find.
-
-    Returns:
-        Agent: The agent object with the matching id, or None if no match is found.
-    """
-    return next(
-        (agent for agent in agents if agent.id == agent_id), None
-    )
 
 
 def return_all_agent_names(
