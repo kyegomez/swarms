@@ -334,7 +334,7 @@ AGENT_TASK_TEMPLATE = "History: {history} \n\n Task: {task}"
 FIRST_LOOP_PROMPT = "Delegate the user's task above to your agents."
 
 
-LOOP_CONTINUATION_PROMPT = """Based on the previous results and any feedback, continue with the next iteration of the task. Refine, improve, or complete any remaining aspects of the analysis."""
+LOOP_CONTINUATION_PROMPT = """Based on the previous results and any feedback, continue with the next iteration of the task. Your agents cannot see your feedback, so write each agent's feedback into its next order. Refine, improve, or complete any remaining aspects of the analysis."""
 
 
 DIRECTOR_SYNTHESIS_PROMPT = """Your agents have finished. Using their results above, write the final answer to the user's task. Give the answer itself: assign no further work and don't describe the process."""
