@@ -296,11 +296,13 @@ class MixtureOfAgents:
         aggregator_output = self.aggregator_agent.run(
             task=aggregator_task, messages=prior
         )
+        aggregator_output = agent_answer(
+            self.aggregator_agent, fallback=aggregator_output
+        )
+
         self.conversation.add(
             role=self.aggregator_agent.agent_name,
-            content=agent_answer(
-                self.aggregator_agent, fallback=aggregator_output
-            ),
+            content=aggregator_output,
         )
 
         return history_output_formatter(
