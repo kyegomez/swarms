@@ -71,6 +71,10 @@ def test_run_single_agent_forwards_positional_args():
         "task",
         "img.png",
     )
+    text_only = SimpleNamespace(run=lambda task: task)
+    assert run_single_agent(text_only, "t", "x.png", ["m"]) == "t"
+    team = SimpleNamespace(run=lambda task, **kwargs: sorted(kwargs))
+    assert run_single_agent(team, "t", "x.png", ["m"]) == ["img"]
 
 
 def test_get_agents_info_layout():
