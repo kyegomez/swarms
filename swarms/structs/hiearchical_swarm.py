@@ -464,6 +464,9 @@ class HierarchicalSwarm:
                 self.director.tools_list_dictionary = tools
                 self.director.base_model = base_model
                 self.director.llm_args = llm_args
+                # A model fallback rebuilt the client without the tool.
+                if getattr(self.director, "llm", None) is not client:
+                    self.director.llm_handling()
 
             self.conversation.add(
                 role=self.director.agent_name, content=out
