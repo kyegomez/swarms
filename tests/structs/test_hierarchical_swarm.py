@@ -1321,7 +1321,7 @@ def test_the_director_plans_without_the_order_tool(monkeypatch):
         swarm.run("task")
 
     assert "Plan First" in str(sent[0]["messages"])
-    assert "tools" not in sent[0]
+    assert not {"tools", "tool_choice"} & sent[0].keys()
     assert sent[1]["tool_choice"]["function"]["name"] == "OrderBatch"
     assert "| Worker |" in str(sent[1]["messages"])
     assert "THE PLAN" in str(sent[1]["messages"])
