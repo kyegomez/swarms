@@ -15,6 +15,8 @@ from swarms.structs.hiearchical_swarm import (
     HierarchicalOrder,
     HierarchicalSwarm,
 )
+from swarms.structs.ma_blocks import find_agent_by_name
+from swarms.structs.multi_agent_exec import run_single_agent
 from swarms.structs.planner_worker_swarm import (
     PlannerWorkerSwarm,
     TaskQueue,
@@ -869,9 +871,10 @@ def test_nested_swarm_worker_is_called():
         parallel_execution=False,
     )
 
-    output = swarm._run_worker(
-        "SubTeam",
+    output = run_single_agent(
+        find_agent_by_name(swarm.agents, "SubTeam"),
         "handle part A",
+        **swarm._worker_messages("SubTeam"),
     )
 
     assert output == "sub-team result"
@@ -887,8 +890,8 @@ def test_orchestrator_with_strict_run_signature_completes():
         parallel_execution=False,
     )
 
-    output = swarm._run_worker(
-        "FlatOrchestrator",
+    output = run_single_agent(
+        find_agent_by_name(swarm.agents, "FlatOrchestrator"),
         "handle part B",
     )
 

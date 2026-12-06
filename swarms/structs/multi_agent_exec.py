@@ -11,29 +11,31 @@ from swarms.telemetry.otel import ContextThreadPoolExecutor
 
 
 def run_single_agent(
-    agent: AgentType, task: str, *args, **kwargs
+    agent: AgentType,
+    task: str,
+    img: Optional[str] = None,
+    messages: Optional[Any] = None,
+    *args,
+    **kwargs,
 ) -> Any:
-    """
-    Run a single agent synchronously with the given task.
-
-    This function provides a synchronous wrapper for executing a single agent
-    with a specific task. It passes through any additional arguments and
-    keyword arguments to the agent's run method.
+    """Run a single agent synchronously with the given task.
 
     Args:
-        agent (AgentType): The agent instance to execute
-        task (str): The task string to be executed by the agent
-        *args: Variable length argument list passed to agent.run()
-        **kwargs: Arbitrary keyword arguments passed to agent.run()
+        agent: The agent instance to execute.
+        task: The task string to be executed by the agent.
+        img: Optional image passed to agent.run when set.
+        messages: Optional message history passed to agent.run when set.
+        *args: Extra positional arguments passed to agent.run.
+        **kwargs: Extra keyword arguments passed to agent.run.
 
     Returns:
-        Any: The result returned by the agent's run method
-
-    Example:
-        >>> agent = SomeAgent()
-        >>> result = run_single_agent(agent, "Analyze this data")
-        >>> print(result)
+        The result returned by the agent's run method.
     """
+    if img is not None:
+        kwargs["img"] = img
+    if messages is not None:
+        kwargs["messages"] = messages
+
     return agent.run(task, *args, **kwargs)
 
 
