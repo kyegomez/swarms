@@ -3071,11 +3071,11 @@ class TestHierarchicalSwarm:
         assert "Worker1" in names
 
     def test_worker_failure_is_swallowed(self, spans):
-        """Empirically verified: _run_worker -> execute_orders
-        catches the worker's failure, records it in-band (conversation text),
-        and step()/run() both swallow exceptions themselves (no re-raise) —
-        so HierarchicalSwarm.run() completes normally even though a worker
-        totally failed, and there is no dedicated error span for it.
+        """Empirically verified: execute_orders catches the worker's failure,
+        records it in-band (conversation text), and step()/run() both swallow
+        exceptions themselves (no re-raise) — so HierarchicalSwarm.run()
+        completes normally even though a worker totally failed, and there is
+        no dedicated error span for it.
         """
         swarm, worker = self._build()
         break_agent(worker, "worker exploded")
