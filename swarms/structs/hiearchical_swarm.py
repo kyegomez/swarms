@@ -41,6 +41,7 @@ from swarms.structs.execution_utils import batched_run
 from swarms.structs.hierarchical_order_parser import parse_orders
 from swarms.structs.ma_blocks import find_agent_by_name
 from swarms.structs.ma_utils import list_all_agents
+from swarms.structs.multi_agent_exec import run_single_agent
 from swarms.structs.omni_agent_types import AgentListType
 from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
@@ -717,29 +718,6 @@ class HierarchicalSwarm:
             )
             return str(outputs)
 
-    def _run_worker(
-        self, agent_name: str, task: str, *args, **kwargs
-    ) -> Any:
-        """Run one worker by name.
-
-        Args:
-            agent_name: Worker name.
-            task: Assigned task.
-            *args: Worker positional arguments.
-            **kwargs: Worker keyword arguments.
-
-        Returns:
-            Worker output.
-        """
-        agent = find_agent_by_name(self.agents, agent_name)
-
-        return agent.run(
-            *args,
-            task=task,
-            **kwargs,
-            **self._worker_messages(agent_name),
-        )
-
     @staticmethod
     def _order_waves(
         orders: List[HierarchicalOrder],
@@ -902,11 +880,14 @@ class HierarchicalSwarm:
                 last_error = None
                 for attempt in range(1, attempts + 1):
                     try:
-                        output = self._run_worker(
-                            order.agent_name,
+                        output = run_single_agent(
+                            find_agent_by_name(
+                                self.agents, order.agent_name
+                            ),
                             order.task,
                             *args,
                             **kwargs,
+                            **self._worker_messages(order.agent_name),
                         )
                         # Sequential workers see each earlier answer at once.
                         if not parallel:
