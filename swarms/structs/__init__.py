@@ -55,7 +55,6 @@ from swarms.structs.llm_council import LLMCouncil
 from swarms.structs.ma_blocks import (
     aggregate,
     find_agent_by_name,
-    run_agent,
 )
 from swarms.structs.majority_voting import (
     MajorityVoting,
@@ -164,7 +163,6 @@ __all__ = [
     "batch_agent_execution",
     "aggregate",
     "find_agent_by_name",
-    "run_agent",
     "HierarchicalSwarm",
     "HeavySwarm",
     "CronJob",
