@@ -329,43 +329,26 @@ class HierarchicalSwarm:
         if kind in self._helpers:
             return self._helpers[kind]
 
-        if kind in ("planning", "synthesis"):
-            # The director's settings without its order schema or prompt, so it writes text.
+        if kind == "planning":
             settings = self._director_settings(
                 {},
                 skip={
                     "base_model",
                     "tools_list_dictionary",
-                    "system_prompt",
                     "planning_system_prompt",
                 },
             )
-            if kind == "planning":
-                settings["system_prompt"] = (
-                    self.director_settings.get(
-                        "planning_system_prompt",
-                        DIRECTOR_PLANNING_PROMPT,
-                    )
-                )
-            else:
-                # Synthesis answers once, in text, whatever the overrides say.
-                llm_args = settings.get("llm_args") or {}
-                settings.update(
-                    max_loops=1,
-                    dynamic_loops=False,
-                    output_schema=None,
-                    tools=None,
-                    llm_args={
-                        key: value
-                        for key, value in llm_args.items()
-                        if key
-                        not in (
-                            "tools",
-                            "tool_choice",
-                            "response_format",
-                        )
-                    },
-                )
+            settings["system_prompt"] = self.director_settings.get(
+                "planning_system_prompt", DIRECTOR_PLANNING_PROMPT
+            )
+        elif kind == "synthesis":
+            settings = {
+                "agent_name": DIRECTOR_ROLE,
+                "agent_description": "Director module that writes the final answer from the workers' results",
+                "model_name": self.director_model_name,
+                "max_loops": 1,
+                "output_type": "final",
+            }
         elif kind == "feedback":
             settings = {
                 "agent_name": DIRECTOR_ROLE,
@@ -578,7 +561,6 @@ class HierarchicalSwarm:
         if not orders:
             return []
 
-        self._orders_issued = True
         worker_kwargs = dict(kwargs)
         if img is not None:
             worker_kwargs["img"] = img
@@ -639,7 +621,6 @@ class HierarchicalSwarm:
 
             last_error = None
             any_loop_succeeded = False
-            self._orders_issued = False
 
             for current_loop in range(self.max_loops):
                 # The task and earlier results are already in the director's history
@@ -674,7 +655,7 @@ class HierarchicalSwarm:
             if not any_loop_succeeded and last_error is not None:
                 raise last_error
 
-            if self.director_synthesis and self._orders_issued:
+            if self.director_synthesis:
                 self._synthesize()
 
             return history_output_formatter(
