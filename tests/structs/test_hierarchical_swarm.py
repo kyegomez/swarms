@@ -782,6 +782,11 @@ def test_one_failed_worker_does_not_stop_other_orders():
     assert outputs[1] == "completed"
     assert healthy_worker.calls == 1
 
+    judge = RecordingAgent("JudgeAgent", ["score"])
+    swarm._helpers["judge"] = judge
+    swarm.run_judge_agent(outputs)
+    assert "[RECOVERY INCOMPLETE]" in str(judge.received)
+
 
 ##############################################################################
 # max_workers and nested-swarm worker tests

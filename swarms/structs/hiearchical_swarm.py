@@ -633,7 +633,7 @@ class HierarchicalSwarm:
                         f"Loop execution failed: {e} | Traceback: {traceback.format_exc()}"
                     )
                     self.conversation.add(
-                        role="System",
+                        role="Swarm",
                         content=f"[LOOP FAILED] Loop {current_loop + 1} of "
                         f"{self.max_loops} did not finish. Error: {e}.",
                     )
@@ -800,7 +800,7 @@ class HierarchicalSwarm:
         ]
         if not available_agents:
             self.conversation.add(
-                role="System",
+                role="Swarm",
                 content="[RECOVERY STOPPED] No healthy worker agents remain "
                 "for reassignment.",
             )
@@ -830,7 +830,7 @@ class HierarchicalSwarm:
             _, orders = parse_orders(output)
         except Exception as error:
             self.conversation.add(
-                role="System",
+                role="Swarm",
                 content="[RECOVERY FAILED] The director could not produce "
                 f"replacement orders: {error}",
             )
@@ -845,7 +845,7 @@ class HierarchicalSwarm:
         ]
         if len(valid_orders) != len(orders):
             self.conversation.add(
-                role="System",
+                role="Swarm",
                 content="[RECOVERY NOTICE] Ignored replacement orders assigned "
                 "to unavailable or unknown agents.",
             )
@@ -1009,7 +1009,7 @@ class HierarchicalSwarm:
                     break
 
                 self.conversation.add(
-                    role="System",
+                    role="Swarm",
                     content="[RECOVERY STARTED] Asking the director to reassign "
                     f"{len(failures)} failed task(s). Recovery attempt "
                     f"{reassignment + 1}/"
@@ -1024,7 +1024,7 @@ class HierarchicalSwarm:
 
             if failures:
                 self.conversation.add(
-                    role="System",
+                    role="Swarm",
                     content="[RECOVERY INCOMPLETE] The swarm continued, but "
                     f"{len(failures)} task(s) could not be completed.",
                 )
@@ -1036,7 +1036,7 @@ class HierarchicalSwarm:
                 f"Order execution failed: {e} | Traceback: {traceback.format_exc()}"
             )
             self.conversation.add(
-                role="System",
+                role="Swarm",
                 content="[ORDER EXECUTION ERROR] The swarm continued after an "
                 f"unexpected orchestration error: {e}",
             )
