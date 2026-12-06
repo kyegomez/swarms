@@ -16,6 +16,7 @@ from typing import (
     Literal,
     Optional,
     Sequence,
+    Tuple,
     Type,
     Union,
 )
@@ -1161,15 +1162,9 @@ class Agent:
                     # The history is now the compressed summary, so the request starts over.
                     request_start = 0
 
-                # Task prompt with optional transforms.
-                task_prompt = None
-
-                if self.transforms is not None:
-                    task_prompt = handle_transforms(
-                        transforms=self.transforms,
-                        short_memory=self.short_memory,
-                        model_name=self.model_name,
-                    )
+                task_prompt, llm_kwargs = self._prepare_request(
+                    request_start, history_start, kwargs
+                )
 
                 # Outside the try: except must answer tool calls.
                 turn_calls = []
@@ -1189,19 +1184,6 @@ class Agent:
                     )
 
                     with loading_ctx:
-                        llm_kwargs = dict(kwargs)
-                        if self.transforms is None:
-                            llm_kwargs["messages"] = (
-                                self.short_memory.to_messages(
-                                    self.agent_name,
-                                    request_start,
-                                    # Only this run's rows, so an earlier run's task never takes the images.
-                                    task_turn=request_start
-                                    == history_start
-                                    and isinstance(self.llm, LiteLLM),
-                                )
-                            )
-
                         response = self.call_llm(
                             task=task_prompt,
                             img=img,
@@ -1344,6 +1326,42 @@ class Agent:
                 except Exception:
                     pass  # Don't let autosave errors mask the interrupt
             self._handle_run_error(error)
+
+    def _prepare_request(
+        self,
+        request_start: int,
+        history_start: int,
+        call_kwargs: Dict[str, Any],
+    ) -> Tuple[Optional[str], Dict[str, Any]]:
+        """Build the request for a loop's model call.
+
+        Args:
+            request_start: Index of the first history row the request sends.
+            history_start: Index of the first history row this run added.
+            call_kwargs: The caller's keyword arguments for the model call.
+
+        Returns:
+            The transformed task prompt, or None without transforms, and the
+            keyword arguments for the model call.
+        """
+        llm_kwargs = dict(call_kwargs)
+
+        if self.transforms is not None:
+            task_prompt = handle_transforms(
+                transforms=self.transforms,
+                short_memory=self.short_memory,
+                model_name=self.model_name,
+            )
+            return task_prompt, llm_kwargs
+
+        llm_kwargs["messages"] = self.short_memory.to_messages(
+            self.agent_name,
+            request_start,
+            # Only this run's rows, so an earlier run's task never takes the images.
+            task_turn=request_start == history_start
+            and isinstance(self.llm, LiteLLM),
+        )
+        return None, llm_kwargs
 
     def _autosave_config_step(
         self, loop_count: Optional[int] = None
@@ -1749,13 +1767,9 @@ Subtask Breakdown:
                     # The history is now the compressed summary, so the request starts over.
                     request_start = 0
 
-                task_prompt = None
-                if self.transforms is not None:
-                    task_prompt = handle_transforms(
-                        transforms=self.transforms,
-                        short_memory=self.short_memory,
-                        model_name=self.model_name,
-                    )
+                task_prompt, llm_kwargs = self._prepare_request(
+                    request_start, history_start, kwargs
+                )
 
                 # Outside the try: except must answer tool calls.
                 turn_calls = []
@@ -1775,19 +1789,6 @@ Subtask Breakdown:
                     )
 
                     with loading_ctx:
-                        llm_kwargs = dict(kwargs)
-                        if self.transforms is None:
-                            llm_kwargs["messages"] = (
-                                self.short_memory.to_messages(
-                                    self.agent_name,
-                                    request_start,
-                                    # Only this run's rows, so an earlier run's task never takes the images.
-                                    task_turn=request_start
-                                    == history_start
-                                    and isinstance(self.llm, LiteLLM),
-                                )
-                            )
-
                         response = await self.acall_llm(
                             task=task_prompt,
                             img=img,
