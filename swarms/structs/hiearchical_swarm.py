@@ -656,7 +656,16 @@ class HierarchicalSwarm:
                 raise last_error
 
             if self.director_synthesis:
-                self._synthesize()
+                synthesizer = self._helper("synthesis")
+                answer = synthesizer.run(
+                    task=DIRECTOR_SYNTHESIS_PROMPT,
+                    messages=messages_for(
+                        synthesizer.agent_name, self.conversation
+                    ),
+                )
+                self.conversation.add(
+                    role=DIRECTOR_ROLE, content=answer
+                )
 
             return history_output_formatter(
                 conversation=self.conversation, type=self.output_type
@@ -664,17 +673,6 @@ class HierarchicalSwarm:
 
         finally:
             self.workspace.save_conversation()
-
-    def _synthesize(self) -> None:
-        """Record the director's answer to the task as the last message."""
-        director = self._helper("synthesis")
-        answer = director.run(
-            task=DIRECTOR_SYNTHESIS_PROMPT,
-            messages=messages_for(
-                director.agent_name, self.conversation
-            ),
-        )
-        self.conversation.add(role=DIRECTOR_ROLE, content=answer)
 
     def feedback_director(self, outputs: list):
         """
