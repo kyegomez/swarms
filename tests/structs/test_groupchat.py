@@ -67,6 +67,7 @@ class ScriptedAgent:
 
     def run(self, task=None, *args, **kwargs):
         self.calls += 1
+        self.task = task
         if self._bids:
             score, message = self._bids.pop(0)
         else:
@@ -293,15 +294,30 @@ class TestScheduling:
         assert not barrier.broken
         assert all(agent.calls == 1 for agent in agents)
 
-    def test_a_lull_ends_the_chat(self):
+    def test_first_turn_is_answered_then_a_lull_ends_it(self):
         quiet = [
-            ScriptedAgent("A", [(0.2, "murmur")]),
-            ScriptedAgent("B", [(0.1, "whisper")]),
+            ScriptedAgent("A", [(0.1, "murmur"), (0.2, "again")]),
+            ScriptedAgent("B", [(0.2, "whisper"), (0.1, "more")]),
+            ScriptedAgent("C", [(0.3, ""), (0.4, "louder")]),
         ]
         chat = make_chat(quiet, threshold=0.5)
         chat.run("anything to add?")
 
-        assert roles(chat) == ["User"]
+        assert roles(chat) == ["User", "B"]
+        assert contents(chat)[-1] == "whisper"
+        assert [agent.calls for agent in quiet] == [2, 2, 2]
+
+    def test_a_first_turn_bid_with_no_reply_asks_the_top_bidder(self):
+        agents = [
+            ScriptedAgent("A", [(0.3, ""), (0.0, "Paris.")]),
+            ScriptedAgent("B"),
+        ]
+        chat = make_chat(agents, threshold=0.5, max_loops=2)
+        chat.run("capital of France?")
+
+        assert roles(chat) == ["User", "A"]
+        assert contents(chat)[-1] == "Paris."
+        assert "have the floor" in agents[0].task
 
     def test_an_empty_message_never_posts(self):
         chat = make_chat(
