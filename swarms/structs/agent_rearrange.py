@@ -14,7 +14,6 @@ from swarms.structs.context_utils import (
 )
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import (
-    copy_for_task,
     copy_member,
     run_concurrently,
 )
@@ -875,22 +874,23 @@ class AgentRearrange(SerializableMixin):
     def _clone_for_task(self) -> "AgentRearrange":
         """Copy this swarm for one task, with a fresh conversation.
 
-        Each agent is deep-copied when it can be, and reused otherwise.
+        Each agent is copied with copy_member.
 
         Returns:
             AgentRearrange: The copy.
         """
-        clone = copy_for_task(
-            self,
-            agents=[copy_member(agent) for agent in self.agents],
-            conversation=Conversation(
-                time_enabled=True,
-                token_count=False,
-                message_id_on=True,
-                channel=self.channel,
-            ),
-        )
+        clone = self.__class__.__new__(self.__class__)
+        clone.__dict__.update(self.__dict__)
         clone.workspace = WorkspaceManager(clone, enabled=False)
+
+        clone.conversation = Conversation(
+            time_enabled=True,
+            token_count=False,
+            message_id_on=True,
+            channel=self.channel,
+        )
+
+        clone.agents = [copy_member(agent) for agent in self.agents]
 
         return clone
 

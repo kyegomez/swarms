@@ -6,54 +6,29 @@ from typing import (
     List,
     Optional,
     Sequence,
-    TypeVar,
     Union,
 )
 
 from swarms.telemetry.otel import ContextThreadPoolExecutor
-
-Structure = TypeVar("Structure")
 
 
 def copy_member(member: Any) -> Any:
     """Copy one agent or nested swarm for a concurrent task.
 
     Args:
-        member (Any): The agent or swarm to copy.
+        member: The agent or swarm to copy.
 
     Returns:
-        Any: The copy, made by the member's own clone method when its
-            class has one, or the member itself when it cannot be copied.
+        The copy, made by the clone method its class defines, or the
+        member itself when it cannot be copied.
     """
-    # Checked on the class, so only a clone method it defines is called.
+    # Looked up on the class, so a MagicMock's made-up clone is skipped.
     has_clone = callable(getattr(type(member), "clone", None))
 
     try:
-        if has_clone:
-            return member.clone()
-
-        return copy.deepcopy(member)
+        return member.clone() if has_clone else copy.deepcopy(member)
     except Exception:
         return member
-
-
-def copy_for_task(structure: Structure, **fresh: Any) -> Structure:
-    """Copy a structure so one concurrent task runs on its own state.
-
-    Args:
-        structure (Structure): The swarm to copy.
-        **fresh (Any): Attributes to replace on the copy, such as a new
-            conversation or agents copied with copy_member.
-
-    Returns:
-        Structure: A shallow copy with the fresh attributes.
-    """
-    task_copy = copy.copy(structure)
-
-    for name, value in fresh.items():
-        setattr(task_copy, name, value)
-
-    return task_copy
 
 
 def batched_run(

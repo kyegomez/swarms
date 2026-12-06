@@ -1,3 +1,4 @@
+import copy
 import json
 import traceback
 from types import SimpleNamespace
@@ -37,11 +38,7 @@ from swarms.structs.context_utils import (
     split_last_turn,
 )
 from swarms.structs.conversation import Conversation
-from swarms.structs.execution_utils import (
-    batched_run,
-    copy_for_task,
-    copy_member,
-)
+from swarms.structs.execution_utils import batched_run, copy_member
 from swarms.structs.hierarchical_order_parser import parse_orders
 from swarms.structs.ma_blocks import find_agent_by_name
 from swarms.structs.ma_utils import list_all_agents
@@ -1051,19 +1048,19 @@ class HierarchicalSwarm:
         Returns:
             The copy, with its own conversation, cursors and agents.
         """
-        return copy_for_task(
-            self,
-            _delivered={},
-            conversation=Conversation(
-                time_enabled=False, channel=self.channel
-            ),
-            director=copy_member(self.director),
-            agents=[copy_member(agent) for agent in self.agents],
-            _helpers={
-                kind: copy_member(helper)
-                for kind, helper in self._helpers.items()
-            },
+        swarm = copy.copy(self)
+        swarm._delivered = {}
+        swarm.conversation = Conversation(
+            time_enabled=False, channel=self.channel
         )
+        swarm.director = copy_member(self.director)
+        swarm.agents = [copy_member(agent) for agent in self.agents]
+        swarm._helpers = {
+            kind: copy_member(helper)
+            for kind, helper in self._helpers.items()
+        }
+
+        return swarm
 
     def _return_usage(self, swarm: "HierarchicalSwarm") -> None:
         """Add the usage of a copy's agents to this swarm's agents.
