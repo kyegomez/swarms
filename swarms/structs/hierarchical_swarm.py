@@ -57,6 +57,7 @@ from swarms.utils.formatter import formatter
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
+from swarms.utils.litellm_wrapper import LiteLLM
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager
 
@@ -435,6 +436,10 @@ class HierarchicalSwarm:
             )
             base_model = getattr(self.director, "base_model", None)
             llm_args = getattr(self.director, "llm_args", None)
+            # A client the caller passed in is theirs to keep.
+            rebuild = isinstance(
+                getattr(self.director, "llm", None), LiteLLM
+            )
             try:
                 self.director.tools_list_dictionary = None
                 self.director.base_model = None
@@ -444,7 +449,8 @@ class HierarchicalSwarm:
                         for key, value in llm_args.items()
                         if key != "tool_choice"
                     }
-                self.director.llm_handling()
+                if rebuild:
+                    self.director.llm_handling()
                 out = self.director.run(
                     task=AGENT_TASK_TEMPLATE.format(
                         history=planning_context,
@@ -456,7 +462,8 @@ class HierarchicalSwarm:
                 self.director.tools_list_dictionary = tools
                 self.director.base_model = base_model
                 self.director.llm_args = llm_args
-                self.director.llm_handling()
+                if rebuild:
+                    self.director.llm_handling()
 
             self.conversation.add(
                 role=self.director.agent_name, content=out
