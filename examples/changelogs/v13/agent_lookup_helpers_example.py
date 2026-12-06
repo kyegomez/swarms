@@ -1,7 +1,7 @@
 """Agent lookup helpers and SerializableMixin.
 
-- find_agent_by_name: now backed by a cached name index instead of
-  repeated linear scans.
+- find_agent_by_name: finds an agent by name and raises ValueError
+  on a miss.
 - return_all_agent_names: renamed from get_all_agent_names.
 - to_dict(): available on any structure inheriting SerializableMixin
   (GroupChat, HeavySwarm, AgentRearrange, SwarmRouter, ...).
@@ -18,7 +18,6 @@ agents = [
     Agent(agent_name="Writer", model_name="gpt-5.4", max_loops=1),
 ]
 
-# Cached name index — repeated lookups are O(1) after the first call
 analyst = find_agent_by_name(agents, agent_name="Analyst")
 print(f"Found by name: {analyst.agent_name}")
 

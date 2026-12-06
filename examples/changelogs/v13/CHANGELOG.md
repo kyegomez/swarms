@@ -126,6 +126,7 @@ swarms inti      # typo -> "Did you mean: init?"
 
 ### Framework internals
 
+- **Shared `find_agent_by_id` helper** — id-based lookup used across registry, base swarm, and utils. (`a6302e45`, since removed in #4070)
 - **Cached name index for `find_agent_by_name`** — replaces repeated linear scans. (`1ff794f5`)
 - **Reusable `SerializableMixin`** — `to_dict` extracted into a mixin shared across multi-agent structures (`03962415`), with a verbose log helper added (`f599c2be`).
 
