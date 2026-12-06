@@ -25,12 +25,12 @@ def copy_member(member: Any) -> Any:
         Any: The copy, made by the member's own clone method when its
             class has one, or the member itself when it cannot be copied.
     """
-    # Read from the class, so only a clone method it defines is called.
-    clone = getattr(type(member), "clone", None)
+    # Checked on the class, so only a clone method it defines is called.
+    has_clone = callable(getattr(type(member), "clone", None))
 
     try:
-        if callable(clone):
-            return clone(member)
+        if has_clone:
+            return member.clone()
 
         return copy.deepcopy(member)
     except Exception:
@@ -44,8 +44,9 @@ def copy_for_task(
 
     Args:
         structure (Structure): The swarm to copy.
-        members (Sequence[str]): Attributes holding an agent, a list of
-            agents or a dict of agents. Every agent in them is copied.
+        members (Sequence[str]): Attributes holding an agent, a sequence
+            of agents or a dict of agents. Every agent in them is copied,
+            and a sequence becomes a list.
         **fresh (Any): Attributes to replace on the copy, such as a new
             conversation.
 
@@ -63,7 +64,7 @@ def copy_for_task(
 
         if isinstance(held, dict):
             held = {key: copy_member(m) for key, m in held.items()}
-        elif isinstance(held, (list, tuple)):
+        elif isinstance(held, Sequence):
             held = [copy_member(m) for m in held]
         else:
             held = copy_member(held)
