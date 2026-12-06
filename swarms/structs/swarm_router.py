@@ -1,4 +1,3 @@
-import copy
 import traceback
 from typing import (
     Any,
@@ -23,7 +22,10 @@ from swarms.structs.comms_channel import CommsChannel
 from swarms.structs.concurrent_workflow import ConcurrentWorkflow
 from swarms.structs.council_as_judge import CouncilAsAJudge
 from swarms.structs.debate_with_judge import DebateWithJudge
-from swarms.structs.execution_utils import run_concurrently
+from swarms.structs.execution_utils import (
+    copy_for_task,
+    run_concurrently,
+)
 from swarms.structs.groupchat import GroupChat
 from swarms.structs.heavy_swarm import HeavySwarm
 from swarms.structs.hiearchical_swarm import HierarchicalSwarm
@@ -1144,9 +1146,7 @@ class SwarmRouter(SerializableMixin):
 
         def run_on_copy(task: str, *run_args, **run_kwargs) -> Any:
             # One swarm, and so one conversation, per concurrent task.
-            router = copy.copy(self)
-            router._swarm_cache = {}
-            router.swarm = None
+            router = copy_for_task(self, _swarm_cache={}, swarm=None)
             return router.run(task, *run_args, **run_kwargs)
 
         return run_concurrently(
