@@ -3,7 +3,6 @@ from swarms.prompts.tools import (
     DYNAMICAL_TOOL_USAGE,
 )
 
-from swarms.prompts.autonomous_agent_prompt import get_time
 
 AGENT_SYSTEM_PROMPT_V2 = """
 You are an elite autonomous agent operating within an autonomous loop structure.
@@ -152,16 +151,3 @@ Always aim to exceed expectations by delivering comprehensive, well-structured, 
 AGENT_SYSTEM_PROMPT_3 = (
     _AGENT_SYSTEM_PROMPT_3_HEADER + _AGENT_SYSTEM_PROMPT_3_BODY
 )
-
-
-def build_agent_system_prompt() -> str:
-    """Render the default agent system prompt with the current time.
-
-    Returns:
-        str: The prompt with a freshly interpolated "Time:" line.
-    """
-    return (
-        _AGENT_SYSTEM_PROMPT_3_HEADER
-        + f"Time: {get_time()}\n"
-        + _AGENT_SYSTEM_PROMPT_3_BODY
-    )
