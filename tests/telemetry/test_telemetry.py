@@ -3028,7 +3028,8 @@ class TestHierarchicalSwarm:
         swarm = HierarchicalSwarm(
             agents=[worker],
             max_loops=1,
-            director_feedback_on=False,  # avoid a second, unfaked Agent call
+            director_feedback_on=False,  # avoid an unfaked Agent call
+            director_synthesis=False,
             agent_as_judge=False,
             planning_enabled=False,
             parallel_execution=False,

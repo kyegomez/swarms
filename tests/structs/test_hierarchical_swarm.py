@@ -6,6 +6,10 @@ from typing import Any
 import pytest
 
 from swarms import Agent, PlannerGeneratorEvaluator
+from swarms.prompts.hierarchical_swarm_prompts import (
+    DIRECTOR_LOOP_REPORT_PROMPT,
+    DIRECTOR_SYNTHESIS_PROMPT,
+)
 from swarms.schemas.hs_schemas import OrderBatch
 from swarms.schemas.planner_worker_schemas import (
     CycleVerdict,
@@ -493,6 +497,8 @@ def make_recovery_swarm(
     workers: list[StubAgent],
     **kwargs,
 ) -> HierarchicalSwarm:
+    # A stubbed run must not build a live report agent.
+    kwargs.setdefault("director_synthesis", False)
     return HierarchicalSwarm(
         director=director,
         agents=workers,
@@ -1011,6 +1017,7 @@ class TestHierarchicalContextManagement:
             ),
             agents=[_scripted_hs_agent("W1", seen)],
             max_loops=2,
+            director_synthesis=False,
         )
         swarm.run("Build something.")
         return swarm, seen
@@ -1165,10 +1172,6 @@ def test_the_director_panel_carries_the_plan(capsys):
     assert "do it" in printed
 
 
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
-
-
 def test_second_run_does_not_carry_the_first_task():
     """A reused swarm starts each task from an empty conversation and cursor."""
     director = StubAgent(
@@ -1212,6 +1215,7 @@ def test_second_run_does_not_send_the_director_the_first_task():
         director=_scripted_hs_agent("Director", seen, director=True),
         agents=[_scripted_hs_agent("W1", seen)],
         max_loops=1,
+        director_synthesis=False,
     )
 
     swarm.run("first task")
@@ -1696,3 +1700,52 @@ def test_director_synthesis_answers_from_the_workers(synthesis):
     assert all(
         "Worker: worker answer" in str(kw["messages"]) for kw in seen
     )
+
+
+def test_director_synthesis_is_on_by_default():
+    swarm = HierarchicalSwarm(
+        director=StubAgent("Director", []),
+        agents=[StubAgent("Worker", [])],
+        autosave=False,
+    )
+
+    assert swarm.director_synthesis is True
+
+
+def test_director_reports_each_loop_and_closes_the_run():
+    seen = []
+    swarm = make_recovery_swarm(
+        StubAgent(
+            "Director",
+            [
+                _orders(("Worker", "go")),
+                _orders(("Worker", "again")),
+            ],
+        ),
+        [StubAgent("Worker", ["first", "second"])],
+        max_loops=2,
+        output_type="final",
+        director_synthesis=True,
+    )
+    swarm._helpers["synthesis"] = StubAgent("Director", [])
+
+    def record(**kw):
+        seen.append(kw)
+        return f"report {len(seen)}"
+
+    swarm._helpers["synthesis"].run = record
+
+    output = swarm.run("task")
+
+    assert [kw["task"] for kw in seen] == [
+        DIRECTOR_LOOP_REPORT_PROMPT,
+        DIRECTOR_SYNTHESIS_PROMPT,
+    ]
+    assert "Worker: first" in str(seen[0]["messages"])
+    assert "report 1" in str(seen[1]["messages"])
+    assert "Worker: second" in str(seen[1]["messages"])
+    assert output == "report 2"
+
+
+if __name__ == "__main__":
+    pytest.main([__file__, "-v"])

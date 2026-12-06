@@ -9,6 +9,7 @@ from loguru import logger
 from swarms.prompts.hierarchical_swarm_prompts import (
     AGENT_TASK_TEMPLATE,
     DIRECTOR_FEEDBACK_PROMPT,
+    DIRECTOR_LOOP_REPORT_PROMPT,
     DIRECTOR_PLANNING_PROMPT,
     DIRECTOR_SYNTHESIS_PROMPT,
     FIRST_LOOP_PROMPT,
@@ -103,8 +104,9 @@ class HierarchicalSwarm:
         max_agent_retries: Retries per failed order.
         max_reassignment_attempts: Recovery attempts.
         channel: Shared channel for agents.
-        director_synthesis: After the last loop, have the director
-            answer the task from the workers' results, as the last message.
+        director_synthesis: After each loop, have the director
+            write a report of the workers' results. The report after
+            the last loop closes the run. On by default.
         *args: Reserved positional arguments.
         **kwargs: Reserved keyword arguments.
 
@@ -142,7 +144,7 @@ class HierarchicalSwarm:
         max_agent_retries: int = 1,
         max_reassignment_attempts: int = 1,
         channel: Optional[CommsChannel] = None,
-        director_synthesis: bool = False,
+        director_synthesis: bool = True,
         *args,
         **kwargs,
     ):
@@ -298,7 +300,7 @@ class HierarchicalSwarm:
         if kind == "synthesis":
             settings = {
                 "agent_name": self.director_name,
-                "agent_description": "Director module that writes the final answer from the workers' results",
+                "agent_description": "Director module that reports on the workers' results",
                 "model_name": self.director_model_name,
                 "max_loops": 1,
                 "output_type": "final",
@@ -606,22 +608,23 @@ class HierarchicalSwarm:
 
             for current_loop in range(self.max_loops):
                 # The task and earlier results are already in the director's history
+                is_final_loop = current_loop == self.max_loops - 1
                 loop_task = (
                     FIRST_LOOP_PROMPT
                     if current_loop == 0
                     else LOOP_CONTINUATION_PROMPT
                 )
+                loop_ok = False
 
                 try:
                     self.step(
                         task=loop_task,
                         img=img,
                         *args,
-                        is_final_loop=(
-                            current_loop == self.max_loops - 1
-                        ),
+                        is_final_loop=is_final_loop,
                         **kwargs,
                     )
+                    loop_ok = True
                     any_loop_succeeded = True
 
                 except Exception as e:
@@ -635,20 +638,18 @@ class HierarchicalSwarm:
                         f"{self.max_loops} did not finish. Error: {e}.",
                     )
 
+                if (
+                    self.director_synthesis
+                    and loop_ok
+                    and not is_final_loop
+                ):
+                    self._write_director_report(final=False)
+
             if not any_loop_succeeded and last_error is not None:
                 raise last_error
 
-            if self.director_synthesis:
-                synthesizer = self._helper("synthesis")
-                answer = synthesizer.run(
-                    task=DIRECTOR_SYNTHESIS_PROMPT,
-                    messages=messages_for(
-                        synthesizer.agent_name, self.conversation
-                    ),
-                )
-                self.conversation.add(
-                    role=synthesizer.agent_name, content=answer
-                )
+            if self.director_synthesis and any_loop_succeeded:
+                self._write_director_report(final=True)
 
             return history_output_formatter(
                 conversation=self.conversation, type=self.output_type
@@ -656,6 +657,32 @@ class HierarchicalSwarm:
 
         finally:
             self.workspace.save_conversation()
+
+    def _write_director_report(self, final: bool) -> str:
+        """Have the director report on the workers' results.
+
+        Args:
+            final: True for the closing report of the run.
+
+        Returns:
+            The report.
+        """
+        synthesizer = self._helper("synthesis")
+        answer = synthesizer.run(
+            task=(
+                DIRECTOR_SYNTHESIS_PROMPT
+                if final
+                else DIRECTOR_LOOP_REPORT_PROMPT
+            ),
+            messages=messages_for(
+                synthesizer.agent_name, self.conversation
+            ),
+        )
+        self.conversation.add(
+            role=synthesizer.agent_name, content=answer
+        )
+
+        return answer
 
     def feedback_director(self, outputs: list):
         """
