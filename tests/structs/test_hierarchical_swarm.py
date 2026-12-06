@@ -1747,5 +1747,50 @@ def test_director_reports_each_loop_and_closes_the_run():
     assert output == "report 2"
 
 
+@pytest.mark.parametrize(
+    "scores, settings, passes",
+    [
+        ([4, 9], {"judge_pass_score": 7}, 2),
+        ([9], {"judge_pass_score": 7, "max_loops": 3}, 1),
+        (
+            [4, 4, 4],
+            {"judge_pass_score": 7, "max_judge_retries": 2},
+            3,
+        ),
+        ([11, 7.5, "?"], {"judge_pass_score": 7, "max_loops": 3}, 3),
+        ([9, 9], {"max_loops": 2}, 2),
+    ],
+)
+def test_judge_score_decides_whether_to_run_another_pass(
+    scores, settings, passes
+):
+    report = '{{"overall_quality": {}}}'
+    reports = [
+        [{"function": {"arguments": report.format(s)}}]
+        for s in scores
+    ]
+    director = StubAgent("Director", [_orders(("Worker", "go"))] * 3)
+    swarm = make_recovery_swarm(
+        director,
+        [StubAgent("Worker", ["done"] * 3)],
+        agent_as_judge=True,
+        director_synthesis=True,
+        **settings,
+    )
+    swarm._helpers["judge"] = StubAgent("JudgeAgent", reports)
+    asked = []
+    swarm._helpers["synthesis"] = StubAgent("Director", [])
+    swarm._helpers["synthesis"].run = lambda **kw: (
+        asked.append(kw["task"]) or "report"
+    )
+
+    swarm.run("task")
+
+    assert director.calls == passes
+    assert asked == [DIRECTOR_LOOP_REPORT_PROMPT] * (passes - 1) + [
+        DIRECTOR_SYNTHESIS_PROMPT
+    ]
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
