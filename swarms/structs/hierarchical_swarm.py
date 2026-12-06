@@ -435,7 +435,14 @@ class HierarchicalSwarm:
             )
             base_model = getattr(self.director, "base_model", None)
             llm_args = getattr(self.director, "llm_args", None)
+            # The request reads the tool from the model client, built with it.
+            client = getattr(self.director, "llm", None)
+            client_tools = getattr(
+                client, "tools_list_dictionary", None
+            )
             try:
+                if client_tools is not None:
+                    client.tools_list_dictionary = None
                 self.director.tools_list_dictionary = None
                 self.director.base_model = None
                 if isinstance(llm_args, dict):
@@ -452,6 +459,8 @@ class HierarchicalSwarm:
                     img=img,
                 )
             finally:
+                if client_tools is not None:
+                    client.tools_list_dictionary = client_tools
                 self.director.tools_list_dictionary = tools
                 self.director.base_model = base_model
                 self.director.llm_args = llm_args

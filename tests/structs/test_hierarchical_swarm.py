@@ -1,6 +1,7 @@
 import json
 import os
 import threading
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -10,6 +11,7 @@ from swarms.prompts.hierarchical_swarm_prompts import (
     DIRECTOR_LOOP_REPORT_PROMPT,
     DIRECTOR_SYNTHESIS_PROMPT,
 )
+from swarms.schemas.agent_errors import AgentLLMError
 from swarms.schemas.hs_schemas import OrderBatch
 from swarms.schemas.planner_worker_schemas import (
     CycleVerdict,
@@ -1301,24 +1303,34 @@ def _orders(*pairs):
     )
 
 
-def test_planning_gives_the_director_the_roster_and_the_plan():
-    director = RecordingAgent(
-        "Director",
-        ["THE PLAN", _orders(("Worker", "go"))],
+def test_planning_gives_the_director_the_roster_and_the_plan(
+    monkeypatch,
+):
+    sent = []
+    plan = SimpleNamespace(content="THE PLAN", tool_calls=None)
+
+    def capture(**params):
+        sent.append(params)
+        if len(sent) > 1:
+            raise RuntimeError("captured")
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=plan)]
+        )
+
+    monkeypatch.setattr(
+        "swarms.utils.litellm_wrapper.completion", capture
     )
-    swarm = make_recovery_swarm(
-        director, [StubAgent("Worker", ["done"])]
-    )
+    swarm = make_recovery_swarm(None, [StubAgent("Worker", [])])
     swarm.planning_enabled = True
 
-    swarm.run("task")
+    with pytest.raises(AgentLLMError, match="captured"):
+        swarm.run("task")
 
-    assert len(director.received) >= 2
-    plan_task = director.received[0]["task"]
-    order_task = director.received[1]["task"]
-    assert "Plan First" in plan_task
-    assert "| Worker |" in order_task
-    assert "THE PLAN" in order_task
+    assert "Plan First" in str(sent[0]["messages"])
+    assert "tools" not in sent[0]
+    assert sent[1]["tool_choice"]["function"]["name"] == "OrderBatch"
+    assert "| Worker |" in str(sent[1]["messages"])
+    assert "THE PLAN" in str(sent[1]["messages"])
 
 
 def test_concurrent_batched_run_keeps_each_task_to_itself():
