@@ -90,45 +90,6 @@ def aggregate(
     )
 
 
-def run_agent(
-    agent: Agent,
-    task: str,
-    type: HistoryOutputType = "all",
-    *args,
-    **kwargs,
-):
-    """
-    Run an agent on a task.
-
-    Args:
-        agent (Agent): The agent to run
-        task (str): The task to run the agent on
-        type (HistoryOutputType, optional): The type of history output. Defaults to "all".
-        *args: Variable length argument list
-        **kwargs: Arbitrary keyword arguments
-
-    Returns:
-        Any: The result of running the agent
-
-    Raises:
-        ValueError: If agent or task is None
-        TypeError: If agent is not an instance of Agent
-    """
-    if agent is None:
-        raise ValueError("Agent cannot be None")
-
-    if task is None:
-        raise ValueError("Task cannot be None")
-
-    if not isinstance(agent, Agent):
-        raise TypeError("Agent must be an instance of Agent")
-
-    try:
-        return agent.run(task=task, *args, **kwargs)
-    except Exception as e:
-        raise RuntimeError(f"Error running agent: {str(e)}")
-
-
 def find_agent_by_name(
     agents: List[Union[Agent, Callable]], agent_name: str
 ) -> Agent:
