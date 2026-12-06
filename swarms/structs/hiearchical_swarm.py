@@ -1,4 +1,3 @@
-import copy
 import json
 import traceback
 from types import SimpleNamespace
@@ -38,7 +37,10 @@ from swarms.structs.context_utils import (
     split_last_turn,
 )
 from swarms.structs.conversation import Conversation
-from swarms.structs.execution_utils import batched_run
+from swarms.structs.execution_utils import (
+    batched_run,
+    copy_for_task,
+)
 from swarms.structs.hierarchical_order_parser import parse_orders
 from swarms.structs.ma_blocks import find_agent_by_name
 from swarms.structs.ma_utils import list_all_agents
@@ -1042,45 +1044,20 @@ class HierarchicalSwarm:
             )
             return []
 
-    @staticmethod
-    def _copy_member(member: Any) -> Any:
-        """Copy one agent for a concurrent task.
-
-        Args:
-            member: A director, worker or nested swarm.
-
-        Returns:
-            The copy, or the member itself when it cannot be copied.
-        """
-        clone = getattr(member, "clone", None)
-        try:
-            return (
-                clone() if callable(clone) else copy.deepcopy(member)
-            )
-        except Exception:
-            return member
-
     def _copy_for_task(self) -> "HierarchicalSwarm":
         """Build a copy of this swarm that runs one task on its own agents.
 
         Returns:
             The copy, with its own conversation, cursors and agents.
         """
-        swarm = copy.copy(self)
-        swarm._delivered = {}
-        swarm.conversation = Conversation(
-            time_enabled=False, channel=self.channel
+        return copy_for_task(
+            self,
+            members=("director", "agents", "_helpers"),
+            _delivered={},
+            conversation=Conversation(
+                time_enabled=False, channel=self.channel
+            ),
         )
-        swarm.director = self._copy_member(self.director)
-        swarm.agents = [
-            self._copy_member(agent) for agent in self.agents
-        ]
-        swarm._helpers = {
-            kind: self._copy_member(helper)
-            for kind, helper in self._helpers.items()
-        }
-
-        return swarm
 
     def _return_usage(self, swarm: "HierarchicalSwarm") -> None:
         """Add the usage of a copy's agents to this swarm's agents.

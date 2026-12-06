@@ -11,6 +11,7 @@ import pytest
 
 from swarms.structs.execution_utils import (
     batched_run,
+    copy_for_task,
     run_concurrently,
 )
 
@@ -353,3 +354,35 @@ class TestMigratedCallers:
         assert batched_run(run, ["t"], "positional.png") == [
             ("t", "positional.png")
         ]
+
+
+def test_copy_for_task_gives_the_copy_its_own_agents():
+    class Member:
+        pass
+
+    class Cloner:
+        def clone(self):
+            return "cloned"
+
+    class Stuck:
+        def __deepcopy__(self, memo):
+            raise TypeError("cannot copy")
+
+    class Swarm:
+        def __init__(self):
+            self.conversation = ["old"]
+            self.lead = Cloner()
+            self.agents = [Member(), Stuck()]
+            self.helpers = {"judge": Member()}
+
+    swarm = Swarm()
+    task_copy = copy_for_task(
+        swarm, members=("lead", "agents", "helpers"), conversation=[]
+    )
+
+    assert swarm.conversation == ["old"]
+    assert task_copy.conversation == []
+    assert task_copy.lead == "cloned"
+    assert task_copy.agents[0] is not swarm.agents[0]
+    assert task_copy.agents[1] is swarm.agents[1]
+    assert task_copy.helpers["judge"] is not swarm.helpers["judge"]

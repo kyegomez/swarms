@@ -1,6 +1,5 @@
 import asyncio
 import contextlib
-import copy
 from concurrent.futures import as_completed
 from typing import Any, Dict, List, Optional, get_args
 
@@ -14,7 +13,10 @@ from swarms.structs.context_utils import (
     split_last_turn,
 )
 from swarms.structs.conversation import Conversation
-from swarms.structs.execution_utils import run_concurrently
+from swarms.structs.execution_utils import (
+    copy_for_task,
+    run_concurrently,
+)
 from swarms.structs.ma_blocks import find_agent_by_name
 from swarms.structs.serialization import SerializableMixin
 from swarms.structs.usage_utils import total_usage
@@ -877,24 +879,17 @@ class AgentRearrange(SerializableMixin):
         Returns:
             AgentRearrange: The copy.
         """
-        clone = self.__class__.__new__(self.__class__)
-        clone.__dict__.update(self.__dict__)
-        clone.workspace = WorkspaceManager(clone, enabled=False)
-
-        clone.conversation = Conversation(
-            time_enabled=True,
-            token_count=False,
-            message_id_on=True,
-            channel=self.channel,
+        clone = copy_for_task(
+            self,
+            members=("agents",),
+            conversation=Conversation(
+                time_enabled=True,
+                token_count=False,
+                message_id_on=True,
+                channel=self.channel,
+            ),
         )
-
-        cloned_agents: List[Any] = []
-        for agent in self.agents:
-            try:
-                cloned_agents.append(copy.deepcopy(agent))
-            except Exception:
-                cloned_agents.append(agent)
-        clone.agents = cloned_agents
+        clone.workspace = WorkspaceManager(clone, enabled=False)
 
         return clone
 

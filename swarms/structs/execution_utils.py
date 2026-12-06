@@ -1,3 +1,4 @@
+import copy
 from typing import (
     Any,
     Callable,
@@ -5,10 +6,71 @@ from typing import (
     List,
     Optional,
     Sequence,
+    TypeVar,
     Union,
 )
 
 from swarms.telemetry.otel import ContextThreadPoolExecutor
+
+Structure = TypeVar("Structure")
+
+
+def copy_member(member: Any) -> Any:
+    """Copy one agent or nested swarm for a concurrent task.
+
+    Args:
+        member (Any): The agent or swarm to copy.
+
+    Returns:
+        Any: The copy, made by the member's own clone method when its
+            class has one, or the member itself when it cannot be copied.
+    """
+    # Read from the class, so only a clone method it defines is called.
+    clone = getattr(type(member), "clone", None)
+
+    try:
+        if callable(clone):
+            return clone(member)
+
+        return copy.deepcopy(member)
+    except Exception:
+        return member
+
+
+def copy_for_task(
+    structure: Structure, members: Sequence[str] = (), **fresh: Any
+) -> Structure:
+    """Copy a structure so one concurrent task runs on its own state.
+
+    Args:
+        structure (Structure): The swarm to copy.
+        members (Sequence[str]): Attributes holding an agent, a list of
+            agents or a dict of agents. Every agent in them is copied.
+        **fresh (Any): Attributes to replace on the copy, such as a new
+            conversation.
+
+    Returns:
+        Structure: A shallow copy with the fresh attributes and its own
+            agents.
+    """
+    task_copy = copy.copy(structure)
+
+    for name, value in fresh.items():
+        setattr(task_copy, name, value)
+
+    for name in members:
+        held = getattr(structure, name)
+
+        if isinstance(held, dict):
+            held = {key: copy_member(m) for key, m in held.items()}
+        elif isinstance(held, (list, tuple)):
+            held = [copy_member(m) for m in held]
+        else:
+            held = copy_member(held)
+
+        setattr(task_copy, name, held)
+
+    return task_copy
 
 
 def batched_run(
