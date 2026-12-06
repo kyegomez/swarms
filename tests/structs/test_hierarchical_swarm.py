@@ -1674,3 +1674,26 @@ def test_director_turn_is_recorded_as_its_orders():
         if message["role"] == "Director"
     )
     assert json.loads(director_turn) == orders
+
+
+@pytest.mark.parametrize("synthesis", [True, False])
+def test_director_synthesis_answers_from_the_workers(synthesis):
+    seen = []
+    swarm = make_recovery_swarm(
+        StubAgent("Director", [_orders(("Worker", "go"))]),
+        [StubAgent("Worker", ["worker answer"])],
+        output_type="final",
+        director_synthesis=synthesis,
+    )
+    swarm._helpers["synthesis"] = StubAgent("Director", [])
+    swarm._helpers["synthesis"].run = lambda **kw: (
+        seen.append(kw) or "the answer"
+    )
+
+    output = swarm.run("task")
+
+    assert len(seen) == int(synthesis)
+    assert (output == "the answer") == synthesis
+    assert all(
+        "Worker: worker answer" in str(kw["messages"]) for kw in seen
+    )
