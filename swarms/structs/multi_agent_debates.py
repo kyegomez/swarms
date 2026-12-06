@@ -4,6 +4,9 @@ from swarms.structs.agent import Agent
 from swarms.structs.context_utils import agent_answer
 from swarms.structs.conversation import Conversation
 from swarms.structs.deep_discussion import one_on_one_debate
+from swarms.structs.multi_agent_exec import (
+    run_agents_with_different_tasks,
+)
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
@@ -121,25 +124,28 @@ class ExpertPanelDiscussion:
         expert_names = [agent.agent_name for agent in self.agents]
         participant_list = f"Panel participants: {', '.join(expert_names)}. Moderator: {self.moderator.agent_name}."
 
-        # Inform moderator about all participants
-        moderator_intro = f"You are {self.moderator.agent_name}, moderating a panel discussion. {participant_list} Guide the discussion professionally."
-        self.moderator.run(task=moderator_intro)
-
-        # Inform each expert about the panel setup
+        # Each participant's first prompt opens with who is on the panel.
+        moderator_intro = f"You are {self.moderator.agent_name}, moderating a panel discussion. {participant_list} Guide the discussion professionally.\n\n"
+        expert_intros = []
         for i, expert in enumerate(self.agents):
             other_experts = [
                 name for j, name in enumerate(expert_names) if j != i
             ]
-            expert_intro = f"You are {expert.agent_name}, Expert {i+1} on this panel. Other experts: {', '.join(other_experts)}. Moderator: {self.moderator.agent_name}. Provide expert insights."
-            expert.run(task=expert_intro)
+            expert_intros.append(
+                f"You are {expert.agent_name}, Expert {i+1} on this panel. Other experts: {', '.join(other_experts)}. Moderator: {self.moderator.agent_name}. Provide expert insights.\n\n"
+            )
 
         current_topic = task
 
         for round_num in range(self.max_rounds):
+            first = round_num == 0
+
             # Moderator introduces the round
             moderator_prompt = (
                 f"Round {round_num + 1}: {current_topic}"
             )
+            if first:
+                moderator_prompt = moderator_intro + moderator_prompt
             moderator_response = agent_answer(
                 self.moderator,
                 fallback=self.moderator.run(task=moderator_prompt),
@@ -148,13 +154,25 @@ class ExpertPanelDiscussion:
                 self.moderator.agent_name, moderator_response
             )
 
-            # Each expert responds
-            for i, expert in enumerate(self.agents):
-                expert_prompt = f"Expert {expert.agent_name}, please respond to: {moderator_response}"
-                expert_response = agent_answer(
-                    expert, fallback=expert.run(task=expert_prompt)
+            # The experts answer the same prompt, so ask them together.
+            expert_tasks = [
+                (
+                    expert,
+                    (intro if first else "")
+                    + f"Expert {expert.agent_name}, please respond to: {moderator_response}",
                 )
-                conversation.add(expert.agent_name, expert_response)
+                for expert, intro in zip(self.agents, expert_intros)
+            ]
+            outputs = run_agents_with_different_tasks(
+                expert_tasks, batch_size=len(expert_tasks)
+            )
+            for expert, output in zip(self.agents, outputs):
+                if isinstance(output, Exception):
+                    raise output
+                conversation.add(
+                    expert.agent_name,
+                    agent_answer(expert, fallback=output),
+                )
 
             # Moderator synthesizes and asks follow-up
             panel = conversation.conversation_history[
