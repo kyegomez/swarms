@@ -686,10 +686,6 @@ class ToolManager:
             except Exception as error:
                 result = _format_tool_error(SEARCH_TOOL_NAME, error)
 
-            agent.short_memory.add(
-                role="Tool Executor",
-                content=f"tool_search result: {result}",
-            )
             turn_results[call.get("id", "")] = result
             if agent.print_on:
                 formatter.print_panel(result, title="Tool Search")
@@ -712,10 +708,6 @@ class ToolManager:
             self.visualize_handoff_call(handoffs, call)
 
             result = self.handoff_task_tool(handoffs=handoffs)
-            agent.short_memory.add(
-                role="Tool Executor",
-                content=f"Handoff Result:\n{result}",
-            )
             turn_results[call.get("id", "")] = result
 
             if agent.print_on:
