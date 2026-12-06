@@ -57,7 +57,6 @@ from swarms.utils.formatter import formatter
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
-from swarms.utils.litellm_wrapper import LiteLLM
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager
 
@@ -362,7 +361,9 @@ class HierarchicalSwarm:
                 "max_workers must be greater than 0 when provided."
             )
 
-        if self.director is None:
+        # Planning rebuilds the client only of a director built here.
+        self._built_director = self.director is None
+        if self._built_director:
             self.director = self.setup_director()
 
     def _worker_messages(self, agent_name: str) -> Dict[str, Any]:
@@ -436,10 +437,6 @@ class HierarchicalSwarm:
             )
             base_model = getattr(self.director, "base_model", None)
             llm_args = getattr(self.director, "llm_args", None)
-            # A client the caller passed in is theirs to keep.
-            rebuild = isinstance(
-                getattr(self.director, "llm", None), LiteLLM
-            )
             try:
                 self.director.tools_list_dictionary = None
                 self.director.base_model = None
@@ -449,7 +446,7 @@ class HierarchicalSwarm:
                         for key, value in llm_args.items()
                         if key != "tool_choice"
                     }
-                if rebuild:
+                if self._built_director:
                     self.director.llm_handling()
                 out = self.director.run(
                     task=AGENT_TASK_TEMPLATE.format(
@@ -462,7 +459,7 @@ class HierarchicalSwarm:
                 self.director.tools_list_dictionary = tools
                 self.director.base_model = base_model
                 self.director.llm_args = llm_args
-                if rebuild:
+                if self._built_director:
                     self.director.llm_handling()
 
             self.conversation.add(
