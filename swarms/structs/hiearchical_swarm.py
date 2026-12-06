@@ -362,8 +362,18 @@ class HierarchicalSwarm:
         if self.director is None:
             self.director = self.setup_director()
 
-    def _worker_messages(self, agent_name: str) -> Dict[str, Any]:
-        """Build typed history for a worker, without director orders."""
+    def _worker_messages(
+        self, agent_name: str, orders: list
+    ) -> Dict[str, Any]:
+        """Build typed history for a worker, ending with a team brief.
+
+        Args:
+            agent_name: The worker the history is for.
+            orders: The orders in this step.
+
+        Returns:
+            The messages keyword argument for the worker's run.
+        """
         director_name = getattr(
             self.director, "agent_name", self.director_name
         )
@@ -375,7 +385,25 @@ class HierarchicalSwarm:
             ]
         )
 
-        return {"messages": messages_for(agent_name, history)}
+        brief = list_all_agents(
+            agents=self.agents, add_collaboration_prompt=False
+        )
+        other_orders = [
+            f"- {order.agent_name}: {order.task}"
+            for order in orders
+            if order.agent_name != agent_name
+        ]
+        if other_orders:
+            brief += "\n\nOther orders in this step:\n" + "\n".join(
+                other_orders
+            )
+
+        return {
+            "messages": [
+                *messages_for(agent_name, history),
+                {"role": "user", "content": brief},
+            ]
+        }
 
     def _format_worker_responses(self, outputs: list) -> str:
         """Current-step worker results, not the full conversation log."""
@@ -887,7 +915,9 @@ class HierarchicalSwarm:
                             order.task,
                             *args,
                             **kwargs,
-                            **self._worker_messages(order.agent_name),
+                            **self._worker_messages(
+                                order.agent_name, orders
+                            ),
                         )
                         # Sequential workers see each earlier answer at once.
                         if not parallel:
