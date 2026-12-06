@@ -227,6 +227,7 @@ class GroupChat(SerializableMixin):
         auto_equip: bool = True,
         channel: Optional[CommsChannel] = None,
         score_only_bids: bool = False,
+        max_bidders: Optional[int] = None,
     ):
         """Initialize the turn-based groupchat runtime.
 
@@ -270,6 +271,7 @@ class GroupChat(SerializableMixin):
         self.verbose = verbose
         self.auto_equip = auto_equip
         self.score_only_bids = score_only_bids
+        self.max_bidders = max_bidders
 
         if self.recency_window < 0:
             raise ValueError("recency_window must be 0 or more.")
@@ -458,7 +460,7 @@ class GroupChat(SerializableMixin):
         streaming_callback(sender, "", True)
 
     async def _collect_bids(
-        self, sender: str, message: str
+        self, sender: str, message: str, agents: List[Agent]
     ) -> List[Tuple[Agent, float, str]]:
         """Ask every agent, concurrently, for a speaking bid this turn.
 
@@ -474,12 +476,12 @@ class GroupChat(SerializableMixin):
                 asyncio.to_thread(
                     self._decide_sync, agent, sender, message
                 )
-                for agent in self.agents
+                for agent in agents
             )
         )
         return [
             (agent, score, reply)
-            for agent, (score, reply) in zip(self.agents, results)
+            for agent, (score, reply) in zip(agents, results)
         ]
 
     def _select_speaker(
@@ -561,11 +563,33 @@ class GroupChat(SerializableMixin):
 
         recent: "deque[str]" = deque(maxlen=self.recency_window)
         message_count = 1  # the user task counts as the first message
+        last_score: dict = {}
 
         while message_count < self.max_loops:
-            bids = await self._collect_bids(last_sender, last_message)
+            ranked = list(self.agents or ())
+            if self.max_bidders:
+                ranked.sort(
+                    key=lambda a: last_score.get(a.agent_name, 1.0)
+                    - (
+                        self.recency_penalty
+                        if a.agent_name in recent
+                        else 0.0
+                    ),
+                    reverse=True,
+                )
+            k = self.max_bidders or len(ranked)
+            bids = await self._collect_bids(
+                last_sender, last_message, ranked[:k]
+            )
 
             selection = self._select_speaker(bids, set(recent))
+            if selection is None and ranked[k:]:
+                bids += await self._collect_bids(
+                    last_sender, last_message, ranked[k:]
+                )
+                selection = self._select_speaker(bids, set(recent))
+            for bidder, score, _ in bids:
+                last_score[bidder.agent_name] = score
             if selection is None:
                 # No reply at all on the first turn is almost never a lull; it is a bad model name or missing key.
                 if message_count == 1 and not any(
