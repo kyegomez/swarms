@@ -40,6 +40,7 @@ from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import (
     batched_run,
     copy_for_task,
+    copy_member,
 )
 from swarms.structs.hierarchical_order_parser import parse_orders
 from swarms.structs.ma_blocks import find_agent_by_name
@@ -1052,11 +1053,16 @@ class HierarchicalSwarm:
         """
         return copy_for_task(
             self,
-            members=("director", "agents", "_helpers"),
             _delivered={},
             conversation=Conversation(
                 time_enabled=False, channel=self.channel
             ),
+            director=copy_member(self.director),
+            agents=[copy_member(agent) for agent in self.agents],
+            _helpers={
+                kind: copy_member(helper)
+                for kind, helper in self._helpers.items()
+            },
         )
 
     def _return_usage(self, swarm: "HierarchicalSwarm") -> None:

@@ -37,39 +37,21 @@ def copy_member(member: Any) -> Any:
         return member
 
 
-def copy_for_task(
-    structure: Structure, members: Sequence[str] = (), **fresh: Any
-) -> Structure:
+def copy_for_task(structure: Structure, **fresh: Any) -> Structure:
     """Copy a structure so one concurrent task runs on its own state.
 
     Args:
         structure (Structure): The swarm to copy.
-        members (Sequence[str]): Attributes holding an agent, a sequence
-            of agents or a dict of agents. Every agent in them is copied,
-            and a sequence becomes a list.
         **fresh (Any): Attributes to replace on the copy, such as a new
-            conversation.
+            conversation or agents copied with copy_member.
 
     Returns:
-        Structure: A shallow copy with the fresh attributes and its own
-            agents.
+        Structure: A shallow copy with the fresh attributes.
     """
     task_copy = copy.copy(structure)
 
     for name, value in fresh.items():
         setattr(task_copy, name, value)
-
-    for name in members:
-        held = getattr(structure, name)
-
-        if isinstance(held, dict):
-            held = {key: copy_member(m) for key, m in held.items()}
-        elif isinstance(held, Sequence):
-            held = [copy_member(m) for m in held]
-        else:
-            held = copy_member(held)
-
-        setattr(task_copy, name, held)
 
     return task_copy
 

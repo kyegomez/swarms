@@ -15,6 +15,7 @@ from swarms.structs.context_utils import (
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import (
     copy_for_task,
+    copy_member,
     run_concurrently,
 )
 from swarms.structs.ma_blocks import find_agent_by_name
@@ -881,7 +882,7 @@ class AgentRearrange(SerializableMixin):
         """
         clone = copy_for_task(
             self,
-            members=("agents",),
+            agents=[copy_member(agent) for agent in self.agents],
             conversation=Conversation(
                 time_enabled=True,
                 token_count=False,
