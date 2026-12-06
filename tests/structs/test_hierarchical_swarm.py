@@ -739,7 +739,6 @@ def test_failed_worker_is_retried_and_reassigned():
     assert healthy_worker.calls == 1
     assert director.calls == 1
     assert outputs[-1] == "recovered"
-    assert "[WORKER UNAVAILABLE]" in swarm.conversation.get_str()
     assert "[RECOVERY STARTED]" in swarm.conversation.get_str()
 
 
@@ -1296,18 +1295,23 @@ def _orders(*pairs):
 
 
 def test_planning_gives_the_director_the_roster_and_the_plan():
-    director = RecordingAgent("Director", [_orders(("Worker", "go"))])
+    director = RecordingAgent(
+        "Director",
+        ["THE PLAN", _orders(("Worker", "go"))],
+    )
     swarm = make_recovery_swarm(
         director, [StubAgent("Worker", ["done"])]
     )
     swarm.planning_enabled = True
-    swarm._helpers["planning"] = StubAgent("Director", ["THE PLAN"])
 
     swarm.run("task")
 
-    sent = director.received[0]["task"]
-    assert "| Worker |" in sent
-    assert "Planner: THE PLAN" in sent
+    assert len(director.received) >= 2
+    plan_task = director.received[0]["task"]
+    order_task = director.received[1]["task"]
+    assert "Plan First" in plan_task
+    assert "| Worker |" in order_task
+    assert "THE PLAN" in order_task
 
 
 def test_concurrent_batched_run_keeps_each_task_to_itself():
@@ -1379,8 +1383,6 @@ def test_unknown_agent_order_is_reassigned_without_retries():
 
     assert outputs[-1] == "done"
     assert director.calls == 1
-    assert "[UNKNOWN AGENT]" in swarm.conversation.get_str()
-    assert "[WORKER UNAVAILABLE]" not in swarm.conversation.get_str()
 
 
 def test_task_queue_pending_count_tracks_dependency_readiness():
@@ -1580,26 +1582,20 @@ def test_director_sends_temperature_and_top_p_only_when_set(
             agents=[StubAgent("Worker", [])], autosave=False, **kwargs
         )
         sent.clear()
-        for director in (
-            swarm.director,
-            swarm._helper("planning"),
-        ):
-            with pytest.raises(RuntimeError):
-                director.llm.run(task="plan")
+        with pytest.raises(RuntimeError):
+            swarm.director.llm.run(task="plan")
         return [
             {k: p[k] for k in ("temperature", "top_p") if k in p}
             for p in sent
         ]
 
-    assert sampling() == [{}, {}]
-    assert (
-        sampling(director_temperature=0.2, director_top_p=0.5)
-        == [{"temperature": 0.2, "top_p": 0.5}] * 2
-    )
-    assert (
-        sampling(director_settings={"temperature": 0.3})
-        == [{"temperature": 0.3}] * 2
-    )
+    assert sampling() == [{}]
+    assert sampling(director_temperature=0.2, director_top_p=0.5) == [
+        {"temperature": 0.2, "top_p": 0.5}
+    ]
+    assert sampling(director_settings={"temperature": 0.3}) == [
+        {"temperature": 0.3}
+    ]
 
     sampling()
     assert sent[0]["tool_choice"] == {

@@ -1,5 +1,4 @@
 import copy
-import inspect
 import json
 import traceback
 from types import SimpleNamespace
@@ -62,11 +61,6 @@ from swarms.utils.workspace_manager import WorkspaceManager
 _to_schema = BaseTool().base_model_to_dict
 _ORDER_BATCH_SCHEMA = _to_schema(OrderBatch)
 _JUDGE_REPORT_SCHEMA = _to_schema(JudgeReport)
-
-PLANNER_ROLE = "Planner"
-DIRECTOR_ROLE = "Director"
-JUDGE_ROLE = "JudgeAgent"
-SYSTEM_ROLE = "System"
 
 
 class HierarchicalSwarm:
@@ -193,9 +187,7 @@ class HierarchicalSwarm:
         self.agent_as_judge = agent_as_judge
         self.judge_agent_model_name = judge_agent_model_name
         self.director_synthesis = director_synthesis
-        # The planning, synthesis, feedback and judge agents, each built on first use.
         self._helpers: Dict[str, Agent] = {}
-        self._run_accepts: Dict[tuple, bool] = {}
         self.workspace = WorkspaceManager(
             self,
             name=self.name or "hierarchical-swarm",
@@ -203,8 +195,6 @@ class HierarchicalSwarm:
             enabled=self.autosave,
         )
         self.swarm_workspace_dir = self.workspace.dir
-
-        # How much of the shared conversation each agent has already seen.
         self._delivered: Dict[str, int] = {}
 
         self.channel = channel
@@ -222,7 +212,12 @@ class HierarchicalSwarm:
             if hasattr(agent, "output_type"):
                 agent.output_type = "final"
 
-        self.add_context_to_director()
+        list_all_agents(
+            agents=self.agents,
+            conversation=self.conversation,
+            add_to_conversation=True,
+            add_collaboration_prompt=self.add_collaboration_prompt,
+        )
 
         if self.multi_agent_prompt_improvements:
             prompt = MULTI_AGENT_COLLAB_PROMPT_TWO + list_all_agents(
@@ -248,30 +243,32 @@ class HierarchicalSwarm:
             swarm_name=self.name,
         )
 
-    def add_context_to_director(self):
-        """Add the worker roster to the shared conversation."""
-        list_all_agents(
-            agents=self.agents,
-            conversation=self.conversation,
-            add_to_conversation=True,
-            add_collaboration_prompt=self.add_collaboration_prompt,
-        )
-
     def setup_director(self) -> Agent:
         """Create the structured-output director.
 
         Returns:
             Configured director agent.
         """
-        settings = self._director_settings(
-            {
-                "system_prompt": self.director_system_prompt,
-                "base_model": OrderBatch,
-                "tools_list_dictionary": [_ORDER_BATCH_SCHEMA],
+        settings = {
+            "agent_name": self.director_name,
+            "agent_description": (
+                "A director agent that can create a plan and "
+                "distribute orders to agents"
+            ),
+            "model_name": self.director_model_name,
+            "system_prompt": self.director_system_prompt,
+            "temperature": self.director_temperature,
+            "top_p": self.director_top_p,
+            "max_loops": 1,
+            "base_model": OrderBatch,
+            "tools_list_dictionary": [_ORDER_BATCH_SCHEMA],
+            **{
+                key: value
+                for key, value in self.director_settings.items()
+                if key != "planning_system_prompt"
             },
-            skip={"planning_system_prompt"},
-        )
-
+            "output_type": "final",
+        }
         llm_args = settings.get("llm_args") or {}
         sent = {**settings, **llm_args}
         settings["llm_args"] = {
@@ -285,43 +282,11 @@ class HierarchicalSwarm:
 
         return Agent(**settings)
 
-    def _director_settings(
-        self, extra: Dict[str, Any], skip: set
-    ) -> Dict[str, Any]:
-        """Build director agent settings with user overrides applied.
-
-        Args:
-            extra: Settings that only this kind of director needs.
-            skip: Override keys that do not apply to this director.
-
-        Returns:
-            Settings for an agent that returns only its final output.
-        """
-        settings = {
-            "agent_name": self.director_name,
-            "agent_description": "A director agent that can create a plan and distribute orders to agents",
-            "model_name": self.director_model_name,
-            "temperature": self.director_temperature,
-            "top_p": self.director_top_p,
-            "max_loops": 1,
-            **extra,
-        }
-        settings.update(
-            {
-                key: value
-                for key, value in self.director_settings.items()
-                if key not in skip
-            }
-        )
-        settings["output_type"] = "final"
-
-        return settings
-
     def _helper(self, kind: str) -> Agent:
         """Return a helper agent, building it on first use.
 
         Args:
-            kind: One of planning, synthesis, feedback or judge.
+            kind: One of synthesis, feedback or judge.
 
         Returns:
             The cached helper agent.
@@ -329,21 +294,9 @@ class HierarchicalSwarm:
         if kind in self._helpers:
             return self._helpers[kind]
 
-        if kind == "planning":
-            settings = self._director_settings(
-                {},
-                skip={
-                    "base_model",
-                    "tools_list_dictionary",
-                    "planning_system_prompt",
-                },
-            )
-            settings["system_prompt"] = self.director_settings.get(
-                "planning_system_prompt", DIRECTOR_PLANNING_PROMPT
-            )
-        elif kind == "synthesis":
+        if kind == "synthesis":
             settings = {
-                "agent_name": DIRECTOR_ROLE,
+                "agent_name": self.director_name,
                 "agent_description": "Director module that writes the final answer from the workers' results",
                 "model_name": self.director_model_name,
                 "max_loops": 1,
@@ -351,7 +304,7 @@ class HierarchicalSwarm:
             }
         elif kind == "feedback":
             settings = {
-                "agent_name": DIRECTOR_ROLE,
+                "agent_name": self.director_name,
                 "agent_description": "Director module that provides feedback to the worker agents",
                 "model_name": self.feedback_director_model_name,
                 "max_loops": 1,
@@ -360,7 +313,7 @@ class HierarchicalSwarm:
             }
         else:
             settings = {
-                "agent_name": JUDGE_ROLE,
+                "agent_name": "JudgeAgent",
                 "agent_description": "Evaluates and scores the quality of worker agent outputs",
                 "system_prompt": HIERARCHICAL_SWARM_JUDGE_PROMPT,
                 "model_name": self.judge_agent_model_name,
@@ -408,18 +361,16 @@ class HierarchicalSwarm:
         if self.director is None:
             self.director = self.setup_director()
 
-    def _worker_messages(
-        self, agent: Any, agent_name: str
-    ) -> Dict[str, Any]:
+    def _worker_messages(self, agent_name: str) -> Dict[str, Any]:
         """Build typed history for a worker, without director orders."""
-        if not self._agent_run_accepts(agent, "messages"):
-            return {}
-
+        director_name = getattr(
+            self.director, "agent_name", self.director_name
+        )
         history = SimpleNamespace(
             conversation_history=[
                 message
                 for message in self.conversation.conversation_history
-                if message.get("role") != DIRECTOR_ROLE
+                if message.get("role") != director_name
             ]
         )
 
@@ -465,21 +416,46 @@ class HierarchicalSwarm:
             Director output containing worker orders.
         """
         if self.planning_enabled is True:
-            # A copy of the cursors, so the director still gets this context.
+            # A copy of the cursors, so the order call still gets this context.
             planning_context = new_context_for(
                 self.director.agent_name,
                 self.conversation,
                 dict(self._delivered),
                 empty_message="(no new messages)",
             )
-            out = self._helper("planning").run(
-                task=AGENT_TASK_TEMPLATE.format(
-                    history=planning_context,
-                    task=task,
-                ),
-                img=img,
+            plan_prompt = self.director_settings.get(
+                "planning_system_prompt", DIRECTOR_PLANNING_PROMPT
             )
-            self.conversation.add(role=PLANNER_ROLE, content=out)
+            # Drop order tools for this call so the director returns a text plan.
+            tools = getattr(
+                self.director, "tools_list_dictionary", None
+            )
+            base_model = getattr(self.director, "base_model", None)
+            llm_args = getattr(self.director, "llm_args", None)
+            try:
+                self.director.tools_list_dictionary = None
+                self.director.base_model = None
+                if isinstance(llm_args, dict):
+                    self.director.llm_args = {
+                        key: value
+                        for key, value in llm_args.items()
+                        if key != "tool_choice"
+                    }
+                out = self.director.run(
+                    task=AGENT_TASK_TEMPLATE.format(
+                        history=planning_context,
+                        task=f"{plan_prompt}\n\n{task}",
+                    ),
+                    img=img,
+                )
+            finally:
+                self.director.tools_list_dictionary = tools
+                self.director.base_model = base_model
+                self.director.llm_args = llm_args
+
+            self.conversation.add(
+                role=self.director.agent_name, content=out
+            )
 
         history = new_context_for(
             self.director.agent_name,
@@ -494,7 +470,7 @@ class HierarchicalSwarm:
             img=img,
         )
         self.conversation.add(
-            role=DIRECTOR_ROLE,
+            role=self.director.agent_name,
             content=self._orders_text(function_call),
         )
 
@@ -614,7 +590,12 @@ class HierarchicalSwarm:
             )
             self._delivered = {}
             reset_agents((self.director, *self._helpers.values()))
-            self.add_context_to_director()
+            list_all_agents(
+                agents=self.agents,
+                conversation=self.conversation,
+                add_to_conversation=True,
+                add_collaboration_prompt=self.add_collaboration_prompt,
+            )
 
             if task is not None:
                 self.conversation.add(role="User", content=task)
@@ -647,9 +628,10 @@ class HierarchicalSwarm:
                     logger.error(
                         f"Loop execution failed: {e} | Traceback: {traceback.format_exc()}"
                     )
-                    self._system_note(
-                        f"[LOOP FAILED] Loop {current_loop + 1} of "
-                        f"{self.max_loops} did not finish. Error: {e}."
+                    self.conversation.add(
+                        role="System",
+                        content=f"[LOOP FAILED] Loop {current_loop + 1} of "
+                        f"{self.max_loops} did not finish. Error: {e}.",
                     )
 
             if not any_loop_succeeded and last_error is not None:
@@ -664,7 +646,7 @@ class HierarchicalSwarm:
                     ),
                 )
                 self.conversation.add(
-                    role=DIRECTOR_ROLE, content=answer
+                    role=synthesizer.agent_name, content=answer
                 )
 
             return history_output_formatter(
@@ -723,7 +705,9 @@ class HierarchicalSwarm:
                 fallback="(no new messages)",
             )
             result = judge.run(task=judge_task, messages=prior)
-            self.conversation.add(role=JUDGE_ROLE, content=result)
+            self.conversation.add(
+                role=judge.agent_name, content=result
+            )
             logger.info(f"Judge agent completed scoring: {result}")
             return result
 
@@ -748,97 +732,13 @@ class HierarchicalSwarm:
             Worker output.
         """
         agent = find_agent_by_name(self.agents, agent_name)
-        run_kwargs = {
+
+        return agent.run(
+            *args,
+            task=task,
             **kwargs,
-            **self._worker_messages(agent, agent_name),
-        }
-        if not self._agent_run_accepts(agent, "img"):
-            run_kwargs.pop("img", None)
-
-        return agent.run(*args, task=task, **run_kwargs)
-
-    def _system_note(self, content: str) -> None:
-        """Record a system message in the shared conversation."""
-        self.conversation.add(role=SYSTEM_ROLE, content=content)
-
-    def _record_failure(
-        self,
-        order: HierarchicalOrder,
-        error: Optional[Exception] = None,
-        attempts: int = 0,
-    ) -> Dict[str, Any]:
-        """Note a failed order in the conversation.
-
-        Args:
-            order: The order that could not be completed.
-            error: What the worker raised, or None for an unknown agent.
-            attempts: How many times the order was tried.
-
-        Returns:
-            The failure handed to the director for reassignment.
-        """
-        if error is None:
-            valid_names = [agent.name for agent in self.agents]
-            error = (
-                f"No agent is named {order.agent_name!r}. "
-                f"Valid agent names: {valid_names}"
-            )
-            note = f"[UNKNOWN AGENT] Task {order.task!r} was not run. {error}."
-        else:
-            note = (
-                "[WORKER UNAVAILABLE] "
-                f"{order.agent_name} failed task {order.task!r} after "
-                f"{attempts} attempt(s). Error: {error}. Do not assign new "
-                "work to this agent during the current recovery cycle."
-            )
-
-        self._system_note(note)
-        logger.warning(note)
-
-        return {
-            "status": "failed",
-            "agent_name": order.agent_name,
-            "task": order.task,
-            "error": str(error),
-            "attempts": attempts,
-        }
-
-    def _agent_run_accepts(
-        self, agent: Any, parameter_name: str
-    ) -> bool:
-        """Report whether agent.run accepts parameter_name, cached per agent.
-
-        A run that only takes **kwargs counts, except for messages: that
-        history is built for one agent, and a nested swarm passes **kwargs
-        on to its own agents, which already get their own messages.
-        """
-        key = (id(agent), parameter_name)
-        if key in self._run_accepts:
-            return self._run_accepts[key]
-
-        accepts = False
-        run_method = getattr(agent, "run", None)
-        try:
-            parameters = (
-                inspect.signature(run_method).parameters.values()
-                if run_method is not None
-                else ()
-            )
-        except (TypeError, ValueError):
-            # Uninspectable callables fail open rather than lose the kwarg.
-            parameters, accepts = (), True
-
-        for parameter in parameters:
-            if parameter.name == parameter_name or (
-                parameter.kind is inspect.Parameter.VAR_KEYWORD
-                and parameter_name != "messages"
-            ):
-                accepts = True
-                break
-
-        self._run_accepts[key] = accepts
-
-        return accepts
+            **self._worker_messages(agent_name),
+        )
 
     @staticmethod
     def _order_waves(
@@ -894,9 +794,10 @@ class HierarchicalSwarm:
             if agent.name not in unavailable_agents
         ]
         if not available_agents:
-            self._system_note(
-                "[RECOVERY STOPPED] No healthy worker agents remain "
-                "for reassignment."
+            self.conversation.add(
+                role="System",
+                content="[RECOVERY STOPPED] No healthy worker agents remain "
+                "for reassignment.",
             )
             return []
 
@@ -918,13 +819,15 @@ class HierarchicalSwarm:
             )
 
             self.conversation.add(
-                role=DIRECTOR_ROLE, content=self._orders_text(output)
+                role=director_name,
+                content=self._orders_text(output),
             )
             _, orders = parse_orders(output)
         except Exception as error:
-            self._system_note(
-                "[RECOVERY FAILED] The director could not produce "
-                f"replacement orders: {error}"
+            self.conversation.add(
+                role="System",
+                content="[RECOVERY FAILED] The director could not produce "
+                f"replacement orders: {error}",
             )
             logger.error(f"Director reassignment failed: {error}")
             return []
@@ -936,9 +839,10 @@ class HierarchicalSwarm:
             if order.agent_name in valid_agent_names
         ]
         if len(valid_orders) != len(orders):
-            self._system_note(
-                "[RECOVERY NOTICE] Ignored replacement orders assigned "
-                "to unavailable or unknown agents."
+            self.conversation.add(
+                role="System",
+                content="[RECOVERY NOTICE] Ignored replacement orders assigned "
+                "to unavailable or unknown agents.",
             )
         return valid_orders
 
@@ -978,7 +882,20 @@ class HierarchicalSwarm:
                     find_agent_by_name(self.agents, order.agent_name)
                 except ValueError:
                     # Retrying cannot help; the director reassigns instead.
-                    failure = self._record_failure(order)
+                    logger.error(
+                        f"No agent named {order.agent_name!r}; "
+                        f"valid names: "
+                        f"{[agent.name for agent in self.agents]}"
+                    )
+                    failure = {
+                        "status": "failed",
+                        "agent_name": order.agent_name,
+                        "task": order.task,
+                        "error": (
+                            f"No agent is named {order.agent_name!r}"
+                        ),
+                        "attempts": 0,
+                    }
                     results[index] = (failure, failure)
                     continue
 
@@ -1007,9 +924,18 @@ class HierarchicalSwarm:
                                 f"({attempt}/{attempts})"
                             )
                 else:
-                    failure = self._record_failure(
-                        order, last_error, attempts
+                    logger.error(
+                        f"{order.agent_name} failed task "
+                        f"{order.task!r} after {attempts} "
+                        f"attempt(s): {last_error}"
                     )
+                    failure = {
+                        "status": "failed",
+                        "agent_name": order.agent_name,
+                        "task": order.task,
+                        "error": str(last_error),
+                        "attempts": attempts,
+                    }
                     results[index] = (failure, failure)
 
         try:
@@ -1074,11 +1000,12 @@ class HierarchicalSwarm:
                 ):
                     break
 
-                self._system_note(
-                    "[RECOVERY STARTED] Asking the director to reassign "
+                self.conversation.add(
+                    role="System",
+                    content="[RECOVERY STARTED] Asking the director to reassign "
                     f"{len(failures)} failed task(s). Recovery attempt "
                     f"{reassignment + 1}/"
-                    f"{self.max_reassignment_attempts}."
+                    f"{self.max_reassignment_attempts}.",
                 )
                 pending = self._request_reassignment(
                     failures=failures,
@@ -1088,9 +1015,10 @@ class HierarchicalSwarm:
                     break
 
             if failures:
-                self._system_note(
-                    "[RECOVERY INCOMPLETE] The swarm continued, but "
-                    f"{len(failures)} task(s) could not be completed."
+                self.conversation.add(
+                    role="System",
+                    content="[RECOVERY INCOMPLETE] The swarm continued, but "
+                    f"{len(failures)} task(s) could not be completed.",
                 )
 
             return outputs
@@ -1099,9 +1027,10 @@ class HierarchicalSwarm:
             logger.error(
                 f"Order execution failed: {e} | Traceback: {traceback.format_exc()}"
             )
-            self._system_note(
-                "[ORDER EXECUTION ERROR] The swarm continued after an "
-                f"unexpected orchestration error: {e}"
+            self.conversation.add(
+                role="System",
+                content="[ORDER EXECUTION ERROR] The swarm continued after an "
+                f"unexpected orchestration error: {e}",
             )
             return []
 
@@ -1131,7 +1060,6 @@ class HierarchicalSwarm:
         """
         swarm = copy.copy(self)
         swarm._delivered = {}
-        swarm._run_accepts = {}
         swarm.conversation = Conversation(
             time_enabled=False, channel=self.channel
         )
@@ -1207,7 +1135,6 @@ class HierarchicalSwarm:
         if concurrent:
             # Helpers are built first so every copy's usage has somewhere to return.
             for kind, enabled in (
-                ("planning", self.planning_enabled),
                 ("synthesis", self.director_synthesis),
                 ("judge", self.agent_as_judge),
                 ("feedback", self.director_feedback_on),
