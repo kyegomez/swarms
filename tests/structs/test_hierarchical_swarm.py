@@ -11,7 +11,6 @@ from swarms.prompts.hierarchical_swarm_prompts import (
     DIRECTOR_LOOP_REPORT_PROMPT,
     DIRECTOR_SYNTHESIS_PROMPT,
 )
-from swarms.schemas.agent_errors import AgentLLMError
 from swarms.schemas.hs_schemas import OrderBatch
 from swarms.schemas.planner_worker_schemas import (
     CycleVerdict,
@@ -1303,19 +1302,14 @@ def _orders(*pairs):
     )
 
 
-def test_planning_gives_the_director_the_roster_and_the_plan(
-    monkeypatch,
-):
+def test_the_director_plans_without_the_order_tool(monkeypatch):
     sent = []
     plan = SimpleNamespace(content="THE PLAN", tool_calls=None)
+    reply = SimpleNamespace(choices=[SimpleNamespace(message=plan)])
 
     def capture(**params):
         sent.append(params)
-        if len(sent) > 1:
-            raise RuntimeError("captured")
-        return SimpleNamespace(
-            choices=[SimpleNamespace(message=plan)]
-        )
+        return reply
 
     monkeypatch.setattr(
         "swarms.utils.litellm_wrapper.completion", capture
@@ -1323,7 +1317,7 @@ def test_planning_gives_the_director_the_roster_and_the_plan(
     swarm = make_recovery_swarm(None, [StubAgent("Worker", [])])
     swarm.planning_enabled = True
 
-    with pytest.raises(AgentLLMError, match="captured"):
+    with pytest.raises(ValueError, match="not valid JSON"):
         swarm.run("task")
 
     assert "Plan First" in str(sent[0]["messages"])
