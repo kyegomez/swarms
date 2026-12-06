@@ -1,5 +1,6 @@
 import asyncio
 import concurrent.futures
+import inspect
 import os
 from typing import Any, Callable, List, Optional, Union
 
@@ -8,6 +9,34 @@ from loguru import logger
 from swarms.structs.agent import Agent
 from swarms.structs.omni_agent_types import AgentType
 from swarms.telemetry.otel import ContextThreadPoolExecutor
+
+
+def _run_accepts(agent: AgentType, name: str) -> bool:
+    """Report whether agent.run takes the named keyword argument.
+
+    A run that only takes **kwargs counts, except for messages: a nested
+    swarm passes **kwargs on to its own agents, which get their own messages.
+
+    Args:
+        agent: The agent whose run method is checked.
+        name: The keyword argument to look for.
+
+    Returns:
+        True when run takes it, or when run cannot be inspected.
+    """
+    try:
+        parameters = inspect.signature(agent.run).parameters.values()
+    except (TypeError, ValueError):
+        return True
+
+    return any(
+        parameter.name == name
+        or (
+            parameter.kind is inspect.Parameter.VAR_KEYWORD
+            and name != "messages"
+        )
+        for parameter in parameters
+    )
 
 
 def run_single_agent(
@@ -23,17 +52,18 @@ def run_single_agent(
     Args:
         agent: The agent instance to execute.
         task: The task string to be executed by the agent.
-        img: Optional image passed to agent.run when set.
-        messages: Optional message history passed to agent.run when set.
+        img: Optional image, passed when set and agent.run takes it.
+        messages: Optional message history, passed when set and
+            agent.run takes it by name.
         *args: Extra positional arguments passed to agent.run.
         **kwargs: Extra keyword arguments passed to agent.run.
 
     Returns:
         The result returned by the agent's run method.
     """
-    if img is not None:
+    if img is not None and _run_accepts(agent, "img"):
         kwargs["img"] = img
-    if messages is not None:
+    if messages is not None and _run_accepts(agent, "messages"):
         kwargs["messages"] = messages
 
     return agent.run(task, *args, **kwargs)
