@@ -83,10 +83,39 @@ def _from_function(
     return _plan_and_orders(payload)
 
 
-def _from_blocks(
+def _from_function_blocks(
+    blocks: Any,
+) -> Optional[Tuple[Any, List[HierarchicalOrder]]]:
+    """Find the first plan and orders in function blocks.
+
+    Args:
+        blocks: Potential list of function call blocks.
+
+    Returns:
+        The first parsed plan and orders, or None.
+    """
+    if not isinstance(blocks, list):
+        return None
+    for block in blocks:
+        if not isinstance(block, dict):
+            continue
+        parsed = _from_function(block.get("function"))
+        if parsed is not None:
+            return parsed
+    return None
+
+
+def _from_known_blocks(
     items: List[Any],
 ) -> Optional[Tuple[Any, List[HierarchicalOrder]]]:
-    """Scan tool-call blocks — or conversation turns holding them — for a plan."""
+    """Scan functions, content blocks and bare payloads for a plan.
+
+    Args:
+        items: Tool-call blocks or conversation turns.
+
+    Returns:
+        The first parsed plan and orders, or None.
+    """
     for item in items:
         if not isinstance(item, dict):
             continue
@@ -96,16 +125,38 @@ def _from_blocks(
             return parsed
 
         content = item.get("content")
+        parsed = _from_function_blocks(content)
+        if parsed is not None:
+            return parsed
+
         if isinstance(content, list):
-            for block in content:
-                if not isinstance(block, dict):
-                    continue
-                parsed = _from_function(block.get("function"))
-                if parsed is not None:
-                    return parsed
             continue
 
         parsed = _plan_and_orders(item)
+        if parsed is not None:
+            return parsed
+    return None
+
+
+def _from_blocks(
+    items: List[Any],
+) -> Optional[Tuple[Any, List[HierarchicalOrder]]]:
+    """Scan the known shapes first, then standard tool calls.
+
+    Args:
+        items: Tool-call blocks or conversation turns.
+
+    Returns:
+        The first parsed plan and orders, or None.
+    """
+    parsed = _from_known_blocks(items)
+    if parsed is not None:
+        return parsed
+
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        parsed = _from_function_blocks(item.get("tool_calls"))
         if parsed is not None:
             return parsed
     return None
