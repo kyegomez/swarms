@@ -7,6 +7,8 @@ from pydantic import BaseModel
 from swarms.tools.base_tool import (
     BaseTool,
     ToolDocumentationError,
+    ToolExecutionError,
+    ToolNotFoundError,
     ToolTypeHintError,
 )
 
@@ -354,6 +356,40 @@ class SdkToolCall:
         self.id = call_id
         self.type = "function"
         self.function = SdkFunction(name, arguments)
+
+
+def test_a_failed_call_returns_its_error_in_its_own_slot():
+    def fetch(name: str) -> str:
+        if name == "b":
+            raise RuntimeError("disk full")
+        return f"fetched {name}"
+
+    calls = [
+        SdkToolCall("c1", "fetch", {"name": "a"}),
+        SdkToolCall("c2", "fetch", {"name": "b"}),
+        SdkToolCall("c3", "missing", {}),
+    ]
+    tool = BaseTool(tools=[fetch])
+
+    raw = tool.execute_function_calls_from_api_response(
+        calls, return_as_string=False
+    )
+    text = tool.execute_function_calls_from_api_response(calls)
+
+    assert raw[0] == "fetched a"
+    assert isinstance(raw[1], ToolExecutionError)
+    assert isinstance(raw[2], ToolNotFoundError)
+    assert text == [
+        "Function 'fetch' result:\nfetched a",
+        "Function 'fetch' result:\nTool call failed: "
+        "Error executing function fetch: disk full",
+        "Function 'missing' result:\nTool call failed: "
+        "Function missing not found in tools",
+    ]
+    with pytest.raises(ToolExecutionError, match="disk full"):
+        tool.execute_function_calls_from_api_response(
+            calls, raise_on_error=True
+        )
 
 
 @pytest.mark.parametrize("sequential", [True, False])
