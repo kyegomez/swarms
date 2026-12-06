@@ -14,7 +14,6 @@ from swarms.structs.tree_swarm import (
     cosine_similarity,
 )
 
-
 # Test Results Tracking
 test_results = {"passed": 0, "failed": 0, "total": 0}
 
@@ -692,6 +691,27 @@ def test_a_failing_agent_raises_instead_of_returning_none(monkeypatch):
 
     with pytest.raises(RuntimeError, match="model 401"):
         forest.run("File my corporate taxes")
+
+
+def test_each_text_is_embedded_once_per_model(monkeypatch):
+    sent = []
+
+    def flaky(model=None, input=None, **kwargs):
+        sent.append(model)
+        if len(sent) == 1:
+            raise ConnectionError("offline")
+        return type("R", (), {"data": [{"embedding": [1.0]}]})()
+
+    monkeypatch.setattr(tree_swarm, "embedding", flaky)
+    agent = TreeAgent(agent_name="a", embedding_model_name="m1")
+    text = "embed-once cache check"
+
+    assert agent._get_embedding(text) == [0.0] * 1536
+    assert agent._get_embedding(text) == [1.0]
+    assert agent._get_embedding(text) == [1.0]
+    agent.embedding_model_name = "m2"
+    assert agent._get_embedding(text) == [1.0]
+    assert sent == ["m1", "m1", "m2"]
 
 
 def run_all_tests():
