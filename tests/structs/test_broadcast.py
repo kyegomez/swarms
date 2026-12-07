@@ -55,6 +55,29 @@ def test_broadcast_rejects_empty_receivers():
         asyncio.run(broadcast(EchoAgent("S"), [], "news"))
 
 
+def test_broadcast_rejects_two_agents_with_one_name():
+    sender = EchoAgent("R")
+    receivers = [EchoAgent("R"), EchoAgent("R2")]
+
+    with pytest.raises(ValueError, match="R"):
+        asyncio.run(broadcast(sender, receivers, "news"))
+
+    with pytest.raises(ValueError, match="R"):
+        asyncio.run(
+            broadcast(
+                EchoAgent("S"),
+                [EchoAgent("R"), EchoAgent("R")],
+                "news",
+            )
+        )
+
+    group = Broadcast(sender, receivers)
+    with pytest.raises(ValueError, match="R"):
+        group.run("news")
+
+    assert sender.calls == []
+
+
 def test_broadcast_does_not_block_the_event_loop():
     class SlowAgent(EchoAgent):
         def run(self, *args, **kwargs):
