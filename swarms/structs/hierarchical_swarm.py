@@ -13,8 +13,8 @@ from swarms.prompts.hierarchical_swarm_prompts import (
     DIRECTOR_PLANNING_PROMPT,
     DIRECTOR_SYNTHESIS_PROMPT,
     FIRST_LOOP_PROMPT,
-    HIEARCHICAL_SWARM_SYSTEM_PROMPT,
     HIERARCHICAL_SWARM_JUDGE_PROMPT,
+    HIERARCHICAL_SWARM_SYSTEM_PROMPT,
     LOOP_CONTINUATION_PROMPT,
     WORKER_RECOVERY_PROMPT,
 )
@@ -128,7 +128,7 @@ class HierarchicalSwarm:
         add_collaboration_prompt: bool = True,
         director_feedback_on: bool = False,
         interactive: bool = False,
-        director_system_prompt: str = HIEARCHICAL_SWARM_SYSTEM_PROMPT,
+        director_system_prompt: str = HIERARCHICAL_SWARM_SYSTEM_PROMPT,
         multi_agent_prompt_improvements: bool = False,
         director_temperature: Optional[float] = None,
         director_top_p: Optional[float] = None,
@@ -311,7 +311,7 @@ class HierarchicalSwarm:
                 "agent_description": "Director module that provides feedback to the worker agents",
                 "model_name": self.feedback_director_model_name,
                 "max_loops": 1,
-                "system_prompt": HIEARCHICAL_SWARM_SYSTEM_PROMPT,
+                "system_prompt": HIERARCHICAL_SWARM_SYSTEM_PROMPT,
                 "output_type": "final",
             }
         else:
@@ -710,7 +710,7 @@ class HierarchicalSwarm:
 
         except Exception as e:
             logger.error(
-                f"Hiearchical Swarm: Feedback director failed: {e}"
+                f"Hierarchical Swarm: Feedback director failed: {e}"
             )
 
     def run_judge_agent(self, outputs: list) -> str:

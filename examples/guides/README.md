@@ -23,7 +23,7 @@ This directory contains comprehensive guides and tutorials for using Swarms effe
 - [README.md](graphworkflow_guide/README.md) - Main documentation
 
 ## Hierarchical Marketing Team
-- [hiearchical_marketing_team.py](hiearchical_marketing_team.py) - Marketing team hierarchy example
+- [hierarchical_marketing_team.py](hierarchical_marketing_team.py) - Marketing team hierarchy example
 
 ## Nano Banana Jarvis Agent
 - [img_gen_nano_banana.py](nano_banana_jarvis_agent/img_gen_nano_banana.py) - Image generation with Nano Banana
