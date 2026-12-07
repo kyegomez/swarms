@@ -15,7 +15,7 @@ from swarms.schemas.planner_worker_schemas import (
     CycleVerdict,
     PlannerTask,
 )
-from swarms.structs.hiearchical_swarm import (
+from swarms.structs.hierarchical_swarm import (
     HierarchicalOrder,
     HierarchicalSwarm,
 )
@@ -518,7 +518,7 @@ def test_director_settings_are_forwarded(monkeypatch):
         return StubAgent(kwargs["agent_name"], [])
 
     monkeypatch.setattr(
-        "swarms.structs.hiearchical_swarm.Agent",
+        "swarms.structs.hierarchical_swarm.Agent",
         build_director,
     )
     worker = StubAgent("Worker", ["done"])
@@ -681,7 +681,7 @@ def test_batched_run_forwards_utility_options(monkeypatch):
         return ["first", "second"]
 
     monkeypatch.setattr(
-        "swarms.structs.hiearchical_swarm.batched_run",
+        "swarms.structs.hierarchical_swarm.batched_run",
         fake_batched_run,
     )
 
@@ -1745,6 +1745,26 @@ def test_director_reports_each_loop_and_closes_the_run():
     assert "report 1" in str(seen[1]["messages"])
     assert "Worker: second" in str(seen[1]["messages"])
     assert output == "report 2"
+
+
+def test_the_misspelled_names_still_import():
+    """The old hiearchical paths and prompt name resolve to the new ones."""
+    from importlib import import_module
+
+    for new_name in (
+        "swarms.structs.hierarchical_swarm",
+        "swarms.structs.hybrid_hierarchical_peer_swarm",
+    ):
+        old_name = new_name.replace("hierarchical", "hiearchical")
+        assert import_module(old_name) is import_module(new_name)
+
+    prompts = import_module(
+        "swarms.prompts.hierarchical_swarm_prompts"
+    )
+    assert (
+        prompts.HIEARCHICAL_SWARM_SYSTEM_PROMPT
+        is prompts.HIERARCHICAL_SWARM_SYSTEM_PROMPT
+    )
 
 
 if __name__ == "__main__":

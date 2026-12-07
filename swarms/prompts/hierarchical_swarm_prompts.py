@@ -1,11 +1,11 @@
-"""Prompts for :mod:`swarms.structs.hiearchical_swarm`.
+"""Prompts for :mod:`swarms.structs.hierarchical_swarm`.
 
 Every prompt the hierarchical swarm sends to an LLM lives here: the
 director and judge system prompts, and the task templates used for
 worker delegation, loop continuation, feedback and worker recovery.
 """
 
-HIEARCHICAL_SWARM_SYSTEM_PROMPT = """
+HIERARCHICAL_SWARM_SYSTEM_PROMPT = """
 
 **SYSTEM PROMPT: HIERARCHICAL AGENT DIRECTOR**
 
@@ -362,3 +362,6 @@ Unavailable agents: {unavailable_agents}
 Healthy agents: {available_agents}
 
 Return an OrderBatch containing only replacement orders."""
+
+# The misspelled name this prompt had before still imports.
+HIEARCHICAL_SWARM_SYSTEM_PROMPT = HIERARCHICAL_SWARM_SYSTEM_PROMPT

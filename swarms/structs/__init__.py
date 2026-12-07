@@ -1,3 +1,5 @@
+import sys
+
 from swarms.structs.a2a_client import A2AClient
 from swarms.structs.a2a_server import A2AServer
 from swarms.structs.advisor_swarm import AdvisorSwarm
@@ -46,9 +48,9 @@ from swarms.structs.graph_workflow import (
 )
 from swarms.structs.groupchat import RESPOND_TOOL, GroupChat
 from swarms.structs.heavy_swarm import HeavySwarm
-from swarms.structs.hiearchical_swarm import HierarchicalSwarm
+from swarms.structs.hierarchical_swarm import HierarchicalSwarm
 from swarms.structs.http_channel import HttpChannel
-from swarms.structs.hybrid_hiearchical_peer_swarm import (
+from swarms.structs.hybrid_hierarchical_peer_swarm import (
     HybridHierarchicalClusterSwarm,
 )
 from swarms.structs.llm_council import LLMCouncil
@@ -104,6 +106,14 @@ from swarms.structs.swarm_router import (
 from swarms.structs.swarming_architectures import (
     circular_swarm,
     grid_swarm,
+)
+
+# The misspelled module paths these files had before still import.
+sys.modules[f"{__name__}.hiearchical_swarm"] = sys.modules[
+    f"{__name__}.hierarchical_swarm"
+]
+sys.modules[f"{__name__}.hybrid_hiearchical_peer_swarm"] = (
+    sys.modules[f"{__name__}.hybrid_hierarchical_peer_swarm"]
 )
 
 __all__ = [

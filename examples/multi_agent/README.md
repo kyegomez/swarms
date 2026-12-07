@@ -81,13 +81,13 @@ This directory contains comprehensive examples demonstrating various multi-agent
 - [medical_heavy_swarm_example.py](heavy_swarm_examples/medical_heavy_swarm_example.py) - Medical heavy swarm
 
 ## Hierarchical Swarm
-- [hierarchical_swarm_example.py](hiearchical_swarm/hierarchical_swarm_example.py) - Main hierarchical example
-- [hs_interactive.py](hiearchical_swarm/hs_interactive.py) - Interactive hierarchical swarm
-- [hs_stock_team.py](hiearchical_swarm/hs_stock_team.py) - Stock trading team
-- [hybrid_hiearchical_swarm.py](hiearchical_swarm/hybrid_hiearchical_swarm.py) - Hybrid approach
-- [sector_analysis_hiearchical_swarm.py](hiearchical_swarm/sector_analysis_hiearchical_swarm.py) - Sector analysis
-- [hiearchical_examples/](hiearchical_swarm/hiearchical_examples/) - Additional hierarchical examples
-- [hiearchical_swarm_ui/](hiearchical_swarm/hiearchical_swarm_ui/) - UI components
+- [hierarchical_swarm_example.py](hierarchical_swarm/hierarchical_swarm_example.py) - Main hierarchical example
+- [hs_interactive.py](hierarchical_swarm/hs_interactive.py) - Interactive hierarchical swarm
+- [hs_stock_team.py](hierarchical_swarm/hs_stock_team.py) - Stock trading team
+- [hybrid_hierarchical_swarm.py](hierarchical_swarm/hybrid_hierarchical_swarm.py) - Hybrid approach
+- [sector_analysis_hierarchical_swarm.py](hierarchical_swarm/sector_analysis_hierarchical_swarm.py) - Sector analysis
+- [hierarchical_examples/](hierarchical_swarm/hierarchical_examples/) - Additional hierarchical examples
+- [hierarchical_swarm_ui/](hierarchical_swarm/hierarchical_swarm_ui/) - UI components
 
 ## Majority Voting
 - [majority_voting_example_new.py](majority_voting/majority_voting_example_new.py) - Updated voting example
