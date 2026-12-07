@@ -1051,11 +1051,10 @@ class LiteLLM:
             images = [images]
 
         # Images before the text, so a later request with new text keeps the same prefix.
-        return {
-            "role": "user",
-            "content": [self._build_image_block(i) for i in images]
-            + [{"type": "text", "text": task}],
-        }
+        content = [self._build_image_block(i) for i in images]
+        if task:
+            content.append({"type": "text", "text": task})
+        return {"role": "user", "content": content}
 
     def _attach_images(
         self,

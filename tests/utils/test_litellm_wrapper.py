@@ -725,3 +725,30 @@ def test_prepare_messages_adds_the_continue_turn_only_for_gemini(
     ]
     messages = llm._prepare_messages(messages=body)
     assert messages[-1] == last
+
+
+@pytest.mark.parametrize("task", [None, ""])
+def test_vision_message_without_task_omits_the_text_block(task):
+    llm = LiteLLM(model_name=OPENAI_MODEL, system_prompt=SIMPLE_PROMPT)
+
+    message = llm._build_vision_message(task, "https://example.com/a.png")
+
+    assert message["role"] == "user"
+    assert [block["type"] for block in message["content"]] == [
+        "image_url"
+    ]
+    assert (
+        message["content"][0]["image_url"]["url"]
+        == "https://example.com/a.png"
+    )
+
+
+def test_prepare_messages_without_task_sends_images_only():
+    llm = LiteLLM(model_name=OPENAI_MODEL, system_prompt=SIMPLE_PROMPT)
+
+    messages = llm._prepare_messages(img="https://example.com/a.png")
+
+    assert messages[-1]["role"] == "user"
+    assert [block["type"] for block in messages[-1]["content"]] == [
+        "image_url"
+    ]
