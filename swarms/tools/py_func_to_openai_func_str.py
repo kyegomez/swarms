@@ -567,26 +567,27 @@ def load_basemodels_if_needed(
         if f is not None
     }
 
-    # a function that loads the parameters before calling the original function
+    def call_with_loaded_models(args: Any, kwargs: Any):
+        bound = inspect.signature(func).bind(*args, **kwargs)
+        bound.apply_defaults()
+        for k, f in kwargs_mapping.items():
+            if isinstance(bound.arguments.get(k), dict):
+                bound.arguments[k] = f(
+                    bound.arguments[k], param_annotations[k]
+                )
+        return bound
+
     @functools.wraps(func)
     def _load_parameters_if_needed(*args: Any, **kwargs: Any) -> Any:
-        # load the BaseModels if needed
-        for k, f in kwargs_mapping.items():
-            kwargs[k] = f(kwargs[k], param_annotations[k])
-
-        # call the original function
-        return func(*args, **kwargs)
+        bound = call_with_loaded_models(args, kwargs)
+        return func(*bound.args, **bound.kwargs)
 
     @functools.wraps(func)
     async def _a_load_parameters_if_needed(
         *args: Any, **kwargs: Any
     ) -> Any:
-        # load the BaseModels if needed
-        for k, f in kwargs_mapping.items():
-            kwargs[k] = f(kwargs[k], param_annotations[k])
-
-        # call the original function
-        return await func(*args, **kwargs)
+        bound = call_with_loaded_models(args, kwargs)
+        return await func(*bound.args, **bound.kwargs)
 
     if inspect.iscoroutinefunction(func):
         return _a_load_parameters_if_needed
