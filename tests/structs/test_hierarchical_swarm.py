@@ -1747,5 +1747,37 @@ def test_director_reports_each_loop_and_closes_the_run():
     assert output == "report 2"
 
 
+@pytest.mark.parametrize(
+    "scores, settings, passes",
+    [
+        ([3, 9], {}, 2),
+        ([9], {"max_loops": 3}, 1),
+        ([3, 3, 3, 3], {"max_judge_retries": 2}, 3),
+        (["?", "?"], {"max_loops": 2}, 2),
+    ],
+)
+def test_judge_score_sets_the_number_of_passes(
+    scores, settings, passes
+):
+    report = '{{"overall_quality": {}, "scores": [], "summary": ""}}'
+    calls = [
+        {"arguments": report.format(json.dumps(s))} for s in scores
+    ]
+    reports = [[{"function": call}] for call in calls]
+    director = StubAgent("Director", [_orders(("Worker", "go"))] * 4)
+    swarm = make_recovery_swarm(
+        director,
+        [StubAgent("Worker", ["done"] * 4)],
+        agent_as_judge=True,
+        judge_pass_score=7,
+        **settings,
+    )
+    swarm._helpers["judge"] = StubAgent("JudgeAgent", reports)
+
+    swarm.run("task")
+
+    assert director.calls == passes
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

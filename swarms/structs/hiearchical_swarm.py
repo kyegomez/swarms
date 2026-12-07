@@ -107,6 +107,11 @@ class HierarchicalSwarm:
         director_synthesis: After each loop, have the director
             write a report of the workers' results. The report after
             the last loop closes the run. On by default.
+        judge_pass_score: Judge score from 0 to 10 that a pass needs.
+            A lower score runs another pass, a passing score ends the
+            run early. None leaves the loop count to max_loops.
+        max_judge_retries: Passes a low judge score may add after
+            max_loops is used up.
         *args: Reserved positional arguments.
         **kwargs: Reserved keyword arguments.
 
@@ -145,6 +150,8 @@ class HierarchicalSwarm:
         max_reassignment_attempts: int = 1,
         channel: Optional[CommsChannel] = None,
         director_synthesis: bool = True,
+        judge_pass_score: Optional[int] = None,
+        max_judge_retries: int = 1,
         *args,
         **kwargs,
     ):
@@ -190,6 +197,8 @@ class HierarchicalSwarm:
         self.agent_as_judge = agent_as_judge
         self.judge_agent_model_name = judge_agent_model_name
         self.director_synthesis = director_synthesis
+        self.judge_pass_score = judge_pass_score
+        self.max_judge_retries = max_judge_retries
         self._helpers: Dict[str, Agent] = {}
         self.workspace = WorkspaceManager(
             self,
@@ -359,6 +368,19 @@ class HierarchicalSwarm:
         if self.max_workers is not None and self.max_workers <= 0:
             raise ValueError(
                 "max_workers must be greater than 0 when provided."
+            )
+
+        if self.judge_pass_score is not None and (
+            not self.agent_as_judge
+            or not 0 <= self.judge_pass_score <= 10
+        ):
+            raise ValueError(
+                "judge_pass_score needs agent_as_judge=True and a value from 0 to 10."
+            )
+
+        if self.max_judge_retries < 0:
+            raise ValueError(
+                "max_judge_retries must be greater than or equal to 0."
             )
 
         if self.director is None:
@@ -605,8 +627,11 @@ class HierarchicalSwarm:
 
             last_error = None
             any_loop_succeeded = False
+            max_passes = self.max_loops
+            if self.judge_pass_score is not None:
+                max_passes += self.max_judge_retries
 
-            for current_loop in range(self.max_loops):
+            for current_loop in range(max_passes):
                 # The task and earlier results are already in the director's history
                 is_final_loop = current_loop == self.max_loops - 1
                 loop_task = (
@@ -615,9 +640,10 @@ class HierarchicalSwarm:
                     else LOOP_CONTINUATION_PROMPT
                 )
                 loop_ok = False
+                score = None
 
                 try:
-                    self.step(
+                    result = self.step(
                         task=loop_task,
                         img=img,
                         *args,
@@ -626,6 +652,8 @@ class HierarchicalSwarm:
                     )
                     loop_ok = True
                     any_loop_succeeded = True
+                    if self.judge_pass_score is not None:
+                        score = self._judge_score(result)
 
                 except Exception as e:
                     last_error = e
@@ -635,14 +663,21 @@ class HierarchicalSwarm:
                     self.conversation.add(
                         role="System",
                         content=f"[LOOP FAILED] Loop {current_loop + 1} of "
-                        f"{self.max_loops} did not finish. Error: {e}.",
+                        f"{max_passes} did not finish. Error: {e}.",
                     )
 
-                if (
-                    self.director_synthesis
-                    and loop_ok
-                    and not is_final_loop
-                ):
+                if score is None:
+                    another = current_loop + 1 < self.max_loops
+                else:
+                    another = (
+                        score < self.judge_pass_score
+                        and current_loop + 1 < max_passes
+                    )
+
+                if not another:
+                    break
+
+                if self.director_synthesis and loop_ok:
                     self._write_director_report(final=False)
 
             if not any_loop_succeeded and last_error is not None:
@@ -744,6 +779,24 @@ class HierarchicalSwarm:
                 f"[ERROR] run_judge_agent failed: {e} | Traceback: {traceback.format_exc()}"
             )
             return str(outputs)
+
+    @staticmethod
+    def _judge_score(report: Any) -> Optional[int]:
+        """Read the overall quality score from a judge report.
+
+        Args:
+            report: What run_judge_agent returned.
+
+        Returns:
+            The score, or None when the report cannot be read.
+        """
+        try:
+            arguments = report[0]["function"]["arguments"]
+            return JudgeReport.model_validate_json(
+                arguments
+            ).overall_quality
+        except (IndexError, KeyError, TypeError, ValueError):
+            return None
 
     @staticmethod
     def _order_waves(
