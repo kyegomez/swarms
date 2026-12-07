@@ -28,7 +28,7 @@ import time
 import traceback
 from contextlib import contextmanager
 from functools import lru_cache
-from typing import Any, Callable, List, Optional
+from typing import Any, Callable, Iterator, List, Optional
 
 from loguru import logger
 
@@ -808,7 +808,7 @@ class LLMManager:
         return agent.llm.run(**run_args, **kwargs)
 
     @contextmanager
-    def _streaming(self, llm: Any):
+    def _streaming(self, llm: Any) -> Iterator[None]:
         """Turn streaming on for one call and restore the old setting even if the call raises.
 
         Args:
