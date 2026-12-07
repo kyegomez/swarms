@@ -1256,6 +1256,31 @@ def test_final_output_is_the_last_answer_not_a_loop_marker(
     assert "--- Loop" not in swarm.conversation.get_str()
 
 
+def test_a_custom_named_directors_feedback_is_not_sent_to_workers():
+    seen = []
+    worker = _scripted_hs_agent("W1", seen)
+    swarm = HierarchicalSwarm(
+        director=_scripted_hs_agent("Boss", seen, director=True),
+        agents=[worker],
+        max_loops=1,
+    )
+    feedback = StubAgent("Feedback", ["Boss-only feedback"])
+    swarm._get_feedback_director = lambda: feedback
+
+    swarm.feedback_director(["[W1-out]"])
+    _, payload = swarm._worker_run_payload(worker, "W1", "next")
+
+    last = swarm.conversation.conversation_history[-1]
+    assert (last["role"], last["content"]) == (
+        "Director",
+        "Boss-only feedback",
+    )
+    assert not any(
+        "Boss-only feedback" in str(message["content"])
+        for message in payload["messages"]
+    ), payload["messages"]
+
+
 def test_a_failed_loop_is_written_to_the_output():
     order = OrderBatch(
         orders=[HierarchicalOrder(agent_name="Worker", task="Do it")]

@@ -702,9 +702,7 @@ class HierarchicalSwarm:
                     )
                 )
             )
-            self.conversation.add(
-                role=self.director.agent_name, content=output
-            )
+            self.conversation.add(role="Director", content=output)
 
             return output
 
