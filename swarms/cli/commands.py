@@ -1130,7 +1130,20 @@ def run_autoswarm(
             import yaml
 
             console.print("[white]Running swarm...[/white]")
-            yaml_string = yaml.dump(config, default_flow_style=False)
+            swarm_architecture = config.get("swarm_architecture") or {
+                "name": "autoswarm",
+                "swarm_type": "SequentialWorkflow",
+            }
+            yaml_string = yaml.dump(
+                {
+                    **config,
+                    "swarm_architecture": {
+                        **swarm_architecture,
+                        "task": task,
+                    },
+                },
+                default_flow_style=False,
+            )
             AgentLoader().load_agents_from_yaml(
                 yaml_string=yaml_string,
                 return_type="run_swarm",
