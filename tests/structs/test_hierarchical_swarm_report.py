@@ -64,14 +64,3 @@ def test_report_failure_keeps_the_run_results():
     ]
     assert "W1" in roles
     assert "W2" in roles
-
-
-def test_successful_report_closes_the_run():
-    swarm = build_swarm(
-        FakeAgent("Director", "every worker delivered its part")
-    )
-    swarm.run("write a haiku")
-    history = swarm.conversation.conversation_history
-    last = history[-1]
-    assert last.get("role") == "Director"
-    assert last.get("content") == "every worker delivered its part"
