@@ -22,7 +22,7 @@ def parse_and_execute_json(
         max_retries (int): Maximum number of retries for executing functions.
 
     Returns:
-        str: A JSON string containing the results of executing the functions with the parsed parameters.
+        str: A JSON string with the results, or with an "error" key when the input can't be parsed or an unexpected error occurs.
     """
     if not functions or not json_string:
         raise ValueError("Functions and JSON string are required")
@@ -47,7 +47,9 @@ def parse_and_execute_json(
             data = json.loads(json_string)
         except json.JSONDecodeError as e:
             logger.error(f"Invalid JSON format: {e}")
-            return {"error": f"Invalid JSON format: {str(e)}"}
+            return json.dumps(
+                {"error": f"Invalid JSON format: {str(e)}"}, indent=4
+            )
 
         function_list = []
         if "functions" in data:
@@ -119,4 +121,4 @@ def parse_and_execute_json(
     except Exception as e:
         error = f"Unexpected error during execution: {str(e)}"
         logger.error(error)
-        return {"error": error}
+        return json.dumps({"error": error}, indent=4)

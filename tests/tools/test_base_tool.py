@@ -117,6 +117,32 @@ def test_func_to_dict_resolves_nested_model_refs():
     assert params["$defs"]["LineItem"]["required"] == ["sku", "qty"]
 
 
+def search(query: str, *terms, **options) -> str:
+    """Search for a query.
+
+    Args:
+        query (str): What to search for.
+    """
+    return f"{query} {terms} {options}"
+
+
+def test_func_to_dict_leaves_out_star_args_and_kwargs():
+    params = BaseTool().func_to_dict(search)["function"]["parameters"]
+
+    assert params["properties"].keys() == {"query"}
+    assert params["required"] == ["query"]
+
+
+def test_convert_tool_into_openai_schema_uses_docstring_sections():
+    tool = BaseTool(tools=[add_numbers])
+    function = tool.convert_tool_into_openai_schema()["functions"][0]
+    properties = function["parameters"]["properties"]
+
+    assert function["description"] == "Add two numbers."
+    assert properties["a"]["description"] == "First number."
+    assert properties["b"]["description"] == "Second number."
+
+
 def add_numbers(a: int, b: int) -> int:
     """Add two numbers.
 

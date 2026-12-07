@@ -235,9 +235,13 @@ class MultiAgentRouter:
             None: The conversation is mutated in place.
 
         Raises:
-            ValueError: If the boss selected an agent name that is not
-                registered with this router.
+            ValueError: If the boss selected no agent, or an agent name
+                that is not registered with this router.
         """
+        if not boss_response_str["handoffs"]:
+            raise ValueError(
+                "The boss selected no agent for this task"
+            )
 
         handoff_agent_name = boss_response_str["handoffs"][0][
             "agent_name"
@@ -368,7 +372,13 @@ class MultiAgentRouter:
             # Get boss decision using function calling
             boss_response_str = self.function_caller.run(task)
 
-            boss_response_str = json.loads(boss_response_str)
+            try:
+                boss_response_str = json.loads(boss_response_str)
+            except json.JSONDecodeError as e:
+                raise ValueError(
+                    f"MultiAgentRouter {self.name!r}: boss model {self.model!r} "
+                    f"replied with something that isn't JSON: {str(boss_response_str)[:200]!r}"
+                ) from e
 
             if self.print_on:
                 formatter.print_panel(
@@ -393,7 +403,7 @@ class MultiAgentRouter:
 
     @trace_run(
         "MultiAgentRouter.run",
-        input_params=("task", "tasks", "img", "imgs"),
+        input_params=("task",),
     )
     def run(self, task: str):
         """

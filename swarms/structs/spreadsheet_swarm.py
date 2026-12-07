@@ -172,6 +172,15 @@ class SpreadSheetSwarm:
             for agent in self.agents
             if self.agent_tasks.get(agent.agent_name)
         ]
+        names = [agent.agent_name for agent, _ in agent_task_pairs]
+        shared = sorted({n for n in names if names.count(n) > 1})
+        if shared:
+            raise ValueError(
+                f"Several agents are named {', '.join(shared)}. "
+                "agent_tasks holds one task per name, so each of "
+                "them would run the same task and the other rows' "
+                "tasks would never run. Give each agent its own name."
+            )
 
         self.conversation = Conversation()
         for agent, task in agent_task_pairs:

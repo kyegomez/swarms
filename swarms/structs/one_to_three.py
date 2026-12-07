@@ -13,9 +13,15 @@ from swarms.utils.output_types import OutputType
 logger = initialize_logger(log_folder="one_to_three")
 
 
-def _check_receivers(receivers: AgentListType) -> None:
-    if receivers is None or len(receivers) != 3:
+def _check_receivers(sender: Agent, receivers: AgentListType) -> None:
+    if not receivers or len(receivers) != 3:
         raise ValueError("The number of receivers must be exactly 3.")
+
+    seen: Dict[str, Agent] = {}
+    for agent in (sender, *receivers):
+        name = getattr(agent, "agent_name", None)
+        if name and seen.setdefault(name, agent) is not agent:
+            raise ValueError(f"Duplicate agent name: {name!r}.")
 
 
 def one_to_three(
@@ -42,10 +48,10 @@ def one_to_three(
             the requested format.
 
     Raises:
-        ValueError: If sender or task is empty, or there are not exactly
-            three receivers.
+        ValueError: If sender or task is empty, there are not exactly
+            three receivers, or two different agents share an agent_name.
     """
-    _check_receivers(receivers)
+    _check_receivers(sender, receivers)
     if not sender or not task:
         raise ValueError("Sender and task cannot be empty.")
 
@@ -91,9 +97,10 @@ class OneToThree:
             output_type: Type of output format, one of 'dict', 'list', 'string', 'json', 'yaml', etc.
 
         Raises:
-            ValueError: If there are not exactly three receivers.
+            ValueError: If there are not exactly three receivers, or two
+                different agents share an agent_name.
         """
-        _check_receivers(receivers)
+        _check_receivers(sender, receivers)
 
         self.sender = sender
         self.receivers = receivers

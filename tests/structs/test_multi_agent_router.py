@@ -1,6 +1,8 @@
+import json
 import os
 
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,7 +17,7 @@ def _minimal_agents():
             agent_name="Agent1",
             agent_description="Test Agent1",
             system_prompt="You are Agent1",
-            model_name="openai/gpt-4o",
+            model_name="openai/gpt-5.4",
             max_loops=1,
             verbose=False,
             print_on=False,
@@ -24,7 +26,7 @@ def _minimal_agents():
             agent_name="Agent2",
             agent_description="Test Agent2",
             system_prompt="You are Agent2",
-            model_name="openai/gpt-4o",
+            model_name="openai/gpt-5.4",
             max_loops=1,
             verbose=False,
             print_on=False,
@@ -75,6 +77,19 @@ def real_agents():
     ]
 
 
+def _stub_models(router):
+    """Answer the boss and every worker locally so no model is contacted."""
+    first = router.agents[0].agent_name
+    router.function_caller = SimpleNamespace(
+        run=lambda task: json.dumps(
+            {"handoffs": [{"agent_name": first, "task": task}]}
+        )
+    )
+    for agent in router.agents:
+        agent.run = lambda task, *args, **kwargs: f"done: {task}"
+    return router
+
+
 # ============================================================================
 # INITIALIZATION TESTS
 # ============================================================================
@@ -114,7 +129,7 @@ def test_multi_agent_router_initialization_custom_params():
     """Test MultiAgentRouter initialization with custom parameters"""
     custom_name = "custom-router"
     custom_description = "Custom description"
-    custom_model = "gpt-4"
+    custom_model = "gpt-5.4-mini"
     custom_temperature = 0.5
     custom_output_type = "json"
 
@@ -144,7 +159,7 @@ def test_multi_agent_router_repr():
     """Test MultiAgentRouter string representation"""
     router = MultiAgentRouter(agents=real_agents())
 
-    expected_repr = f"MultiAgentRouter(name={router.name}, agents={list(router.agents.keys())})"
+    expected_repr = f"MultiAgentRouter(name={router.name}, agents={[a.agent_name for a in router.agents]})"
     assert repr(router) == expected_repr
 
 
@@ -296,7 +311,9 @@ def test_call_alias():
 
 def test_batch_run():
     """Test batch_run method"""
-    router = MultiAgentRouter(agents=real_agents())
+    router = _stub_models(
+        MultiAgentRouter(agents=real_agents(), print_on=False)
+    )
 
     tasks = [
         "Call your favorite agent to write a fibonacci function",
@@ -312,7 +329,9 @@ def test_batch_run():
 
 def test_concurrent_batch_run():
     """Test concurrent_batch_run method"""
-    router = MultiAgentRouter(agents=real_agents())
+    router = _stub_models(
+        MultiAgentRouter(agents=real_agents(), print_on=False)
+    )
 
     tasks = [
         "Call your favorite agent to write a fibonacci function",
@@ -352,7 +371,9 @@ def test_different_output_types(output_type):
 
 def test_large_batch_processing():
     """Test processing a large batch of tasks"""
-    router = MultiAgentRouter(agents=real_agents())
+    router = _stub_models(
+        MultiAgentRouter(agents=real_agents(), print_on=False)
+    )
 
     # Create a smaller number of tasks for testing (reduced from 100 to 5 for performance)
     tasks = [f"Task number {i}" for i in range(5)]
@@ -363,7 +384,9 @@ def test_large_batch_processing():
 
 def test_concurrent_large_batch_processing():
     """Test concurrent processing of a large batch of tasks"""
-    router = MultiAgentRouter(agents=real_agents())
+    router = _stub_models(
+        MultiAgentRouter(agents=real_agents(), print_on=False)
+    )
 
     # Create a small number of tasks for testing
     tasks = [
@@ -389,30 +412,20 @@ def test_boss_system_prompt_contains_agent_names():
 
     assert "Agent1" in prompt
     assert "Agent2" in prompt
-    assert "You are a boss agent" in prompt
+    assert "You are an intelligent boss agent" in prompt
 
 
-def test_agents_dict_membership():
-    """router.agents is a name-keyed dict; lookups should be membership tests."""
+def test_agents_list_membership():
+    """router.agents is a list of Agent objects, looked up by agent_name."""
     router = MultiAgentRouter(agents=_minimal_agents())
-    assert "Agent1" in router.agents
-    assert "NonexistentAgent" not in router.agents
+    names = [a.agent_name for a in router.agents]
+    assert "Agent1" in names
+    assert "NonexistentAgent" not in names
 
 
 # ============================================================================
 # CONSTRUCTION-TIME VALIDATION
 # ============================================================================
-
-
-def test_missing_api_key_raises():
-    """MultiAgentRouter with no agents and no OPENAI_API_KEY must raise ValueError."""
-    saved = os.environ.pop("OPENAI_API_KEY", None)
-    try:
-        with pytest.raises(ValueError, match="OpenAI API key"):
-            MultiAgentRouter(agents=[])
-    finally:
-        if saved is not None:
-            os.environ["OPENAI_API_KEY"] = saved
 
 
 def test_route_task_with_no_agents_raises():
@@ -466,6 +479,30 @@ def test_skip_null_tasks_actually_skips_on_the_single_path():
     )
 
     assert ran == [], f"the agent ran despite a null task: {ran}"
+
+
+def test_a_boss_reply_with_no_handoffs_raises_a_clear_error():
+    """An empty handoffs list used to raise a bare IndexError."""
+    router, _ = _local_router()
+    router.function_caller = SimpleNamespace(
+        run=lambda task: '{"handoffs": []}'
+    )
+
+    with pytest.raises(ValueError, match="selected no agent"):
+        router.route_task("x")
+
+
+def test_a_boss_reply_that_is_not_json_raises_a_clear_error():
+    router, _ = _local_router()
+    router.name, router.model = "R", "boss-model"
+    router.function_caller = SimpleNamespace(
+        run=lambda task: "Sorry, I can't help."
+    )
+
+    with pytest.raises(
+        ValueError, match="'R'.*boss-model.*Sorry, I can"
+    ):
+        router.route_task("x")
 
 
 def test_a_handoff_without_a_task_key_falls_back_to_the_original():

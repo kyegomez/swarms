@@ -255,7 +255,11 @@ class TreeAgent(Agent):
         self, task: str, img: str = None, *args, **kwargs
     ) -> Any:
         """
-        Execute a task and log the input and output.
+        Run a task on a fresh conversation, logging input and output.
+
+        Each task starts from the agent's system prompt, so an earlier
+        task routed to this agent is neither sent to the model nor
+        returned in the result.
 
         Args:
             task (str): The task to execute
@@ -275,6 +279,7 @@ class TreeAgent(Agent):
             logger.info(f"Running task on {self.agent_name}: {task}")
             logger.debug(f"Input Log: {input_log.json()}")
 
+        self.reset()
         result = self.run(task=task, img=img, *args, **kwargs)
 
         output_log = AgentLogOutput(

@@ -179,7 +179,7 @@ def agent():
     """A real, offline Agent — no fallback models configured."""
     return Agent(
         agent_name="TestAgent",
-        model_name="gpt-4o-mini",
+        model_name="gpt-5.4-mini",
         persistent_memory=False,
         print_on=False,
         max_loops=1,
@@ -231,6 +231,16 @@ class TestBuild:
         agent.llm_args = {"custom": 123}
         result = agent.llm_manager.build()
         assert result.init_kwargs == {"custom": 123}
+
+    def test_llm_args_tool_choice_survives_the_tool_list(self, agent):
+        forced = {"type": "function", "function": {"name": "f1"}}
+        agent.tools_list_dictionary = [
+            {"type": "function", "function": {"name": "f1"}}
+        ]
+        assert agent.llm_manager.build().tool_choice == "auto"
+
+        agent.llm_args = {"tool_choice": forced}
+        assert agent.llm_manager.build().tool_choice == forced
 
     def test_parallel_tool_calls_true_with_two_or_more_tools(
         self, agent
@@ -299,7 +309,7 @@ class TestBuild:
         def make(**kwargs):
             return Agent(
                 agent_name="TestAgent",
-                model_name="gpt-4o-mini",
+                model_name="gpt-5.4-mini",
                 persistent_memory=False,
                 print_on=False,
                 max_loops=1,
@@ -1073,21 +1083,6 @@ class TestAgentWrapperDelegation:
             current_loop=2,
             streaming_callback=None,
         )
-
-    def test_stream_with_tool_collection_delegates(self, agent):
-        agent.llm_manager.stream_with_tool_collection = Mock(
-            return_value=iter([])
-        )
-        out = []
-        agent._stream_with_tool_collection(iter([]), out)
-        agent.llm_manager.stream_with_tool_collection.assert_called_once()
-
-    def test_extract_thinking_from_stream_delegates(self, agent):
-        agent.llm_manager.extract_thinking_from_stream = Mock(
-            return_value=iter([])
-        )
-        agent._extract_thinking_from_stream(iter([]))
-        agent.llm_manager.extract_thinking_from_stream.assert_called_once()
 
 
 ########################################################

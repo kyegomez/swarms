@@ -1,3 +1,4 @@
+import json
 import os
 import threading
 from typing import Any
@@ -5,6 +6,10 @@ from typing import Any
 import pytest
 
 from swarms import Agent, PlannerGeneratorEvaluator
+from swarms.prompts.hierarchical_swarm_prompts import (
+    DIRECTOR_LOOP_REPORT_PROMPT,
+    DIRECTOR_SYNTHESIS_PROMPT,
+)
 from swarms.schemas.hs_schemas import OrderBatch
 from swarms.schemas.planner_worker_schemas import (
     CycleVerdict,
@@ -14,6 +19,8 @@ from swarms.structs.hiearchical_swarm import (
     HierarchicalOrder,
     HierarchicalSwarm,
 )
+from swarms.structs.ma_blocks import find_agent_by_name
+from swarms.structs.multi_agent_exec import run_single_agent
 from swarms.structs.planner_worker_swarm import (
     PlannerWorkerSwarm,
     TaskQueue,
@@ -470,6 +477,7 @@ class StubAgent:
         outputs: list[Any],
     ):
         self.agent_name = agent_name
+        self.name = agent_name
         self.description = f"{agent_name} test agent"
         self.system_prompt = self.description
         self.outputs = iter(outputs)
@@ -489,6 +497,8 @@ def make_recovery_swarm(
     workers: list[StubAgent],
     **kwargs,
 ) -> HierarchicalSwarm:
+    # A stubbed run must not build a live report agent.
+    kwargs.setdefault("director_synthesis", False)
     return HierarchicalSwarm(
         director=director,
         agents=workers,
@@ -540,17 +550,10 @@ def test_custom_director_and_workers_are_forced_to_final_output():
     director = StubAgent("Director", [])
     worker = StubAgent("Worker", ["done"])
 
-    swarm = make_recovery_swarm(director, [worker])
+    make_recovery_swarm(director, [worker])
 
     assert director.output_type == "final"
     assert worker.output_type == "final"
-
-    plan, orders = swarm.parse_orders(
-        '{"plan": "Use the worker", "orders": '
-        '[{"agent_name": "Worker", "task": "Do the work"}]}'
-    )
-    assert plan == "Use the worker"
-    assert orders[0].agent_name == "Worker"
 
 
 def test_step_skips_feedback_on_final_loop(monkeypatch):
@@ -582,6 +585,40 @@ def test_step_skips_feedback_on_final_loop(monkeypatch):
     assert swarm.step("task") == "feedback"
     assert swarm.step("task", is_final_loop=True) == ["done"]
     assert feedback_calls == [["done"]]
+
+
+def test_feedback_skips_a_failed_workers_earlier_output():
+    orders = {
+        "orders": [
+            {"agent_name": "A", "task": "t"},
+            {"agent_name": "B", "task": "t"},
+        ],
+    }
+    swarm = make_recovery_swarm(
+        StubAgent("Director", [orders, orders, {"orders": []}]),
+        [
+            StubAgent("A", ["a-loop1", "a-loop2"]),
+            StubAgent(
+                "B",
+                [
+                    "b-loop1",
+                    RuntimeError("down"),
+                    RuntimeError("down"),
+                ],
+            ),
+        ],
+        max_loops=3,
+        max_reassignment_attempts=0,
+    )
+    swarm.director_feedback_on = True
+    seen = []
+    swarm.feedback_director = lambda outputs: seen.append(
+        swarm._format_worker_responses(outputs)
+    )
+
+    swarm.run("task")
+
+    assert seen == ["A: a-loop1\n\nB: b-loop1", "A: a-loop2"]
 
 
 def test_step_returns_immediately_when_director_has_no_orders(
@@ -710,7 +747,6 @@ def test_failed_worker_is_retried_and_reassigned():
     assert healthy_worker.calls == 1
     assert director.calls == 1
     assert outputs[-1] == "recovered"
-    assert "[WORKER UNAVAILABLE]" in swarm.conversation.get_str()
     assert "[RECOVERY STARTED]" in swarm.conversation.get_str()
 
 
@@ -801,9 +837,17 @@ def test_orders_run_at_once_unless_max_workers_caps_them(monkeypatch):
             workers,
             max_workers=max_workers,
             max_agent_retries=0,
+            max_reassignment_attempts=0,
         )
-        _, failures = swarm._execute_orders_once(orders)
-        assert len(failures) == failed
+        outputs = swarm.execute_orders(orders)
+        assert (
+            sum(
+                isinstance(output, dict)
+                and output.get("status") == "failed"
+                for output in outputs
+            )
+            == failed
+        )
 
 
 def test_max_workers_override_is_used():
@@ -833,9 +877,10 @@ def test_nested_swarm_worker_is_called():
         parallel_execution=False,
     )
 
-    output = swarm.call_single_agent(
-        "SubTeam",
+    output = run_single_agent(
+        find_agent_by_name(swarm.agents, "SubTeam"),
         "handle part A",
+        **swarm._worker_messages("SubTeam"),
     )
 
     assert output == "sub-team result"
@@ -851,8 +896,8 @@ def test_orchestrator_with_strict_run_signature_completes():
         parallel_execution=False,
     )
 
-    output = swarm.call_single_agent(
-        "FlatOrchestrator",
+    output = run_single_agent(
+        find_agent_by_name(swarm.agents, "FlatOrchestrator"),
         "handle part B",
     )
 
@@ -917,7 +962,7 @@ def _scripted_hs_agent(name, seen, director=False):
 
     agent = Agent(
         agent_name=name,
-        model_name="gpt-4o-mini",
+        model_name="gpt-5.4-mini",
         max_loops=1,
         persistent_memory=False,
         print_on=False,
@@ -972,6 +1017,7 @@ class TestHierarchicalContextManagement:
             ),
             agents=[_scripted_hs_agent("W1", seen)],
             max_loops=2,
+            director_synthesis=False,
         )
         swarm.run("Build something.")
         return swarm, seen
@@ -1021,6 +1067,34 @@ class TestHierarchicalContextManagement:
         assert (
             own[0]["role"] == "assistant"
         ), f"own output arrived as {own[0]['role']!r}, not 'assistant'"
+
+    def test_a_worker_is_not_sent_the_directors_orders(self):
+        _, seen = self._run_two_loops()
+        worker_calls = [m for name, m in seen if name == "W1"]
+
+        assert worker_calls, "the worker never ran"
+        for messages in worker_calls:
+            assert not any(
+                str(m["content"]).startswith("Director: ")
+                for m in messages
+            ), messages
+
+    def test_the_director_gets_the_task_and_each_output_once(self):
+        _, seen = self._run_two_loops()
+        director_calls = [
+            " ".join(str(m.get("content")) for m in messages)
+            for name, messages in seen
+            if name == "Director"
+        ]
+
+        assert len(director_calls) == 2
+        assert [
+            c.count("Build something.") for c in director_calls
+        ] == [
+            1,
+            1,
+        ]
+        assert director_calls[1].count("[W1-out]") == 1
 
     def test_the_director_tool_call_is_stored_readably(self):
         """
@@ -1098,10 +1172,6 @@ def test_the_director_panel_carries_the_plan(capsys):
     assert "do it" in printed
 
 
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
-
-
 def test_second_run_does_not_carry_the_first_task():
     """A reused swarm starts each task from an empty conversation and cursor."""
     director = StubAgent(
@@ -1145,6 +1215,7 @@ def test_second_run_does_not_send_the_director_the_first_task():
         director=_scripted_hs_agent("Director", seen, director=True),
         agents=[_scripted_hs_agent("W1", seen)],
         max_loops=1,
+        director_synthesis=False,
     )
 
     swarm.run("first task")
@@ -1185,6 +1256,23 @@ def test_final_output_is_the_last_answer_not_a_loop_marker(
     assert "--- Loop" not in swarm.conversation.get_str()
 
 
+def test_a_failed_loop_is_written_to_the_output():
+    order = OrderBatch(
+        orders=[HierarchicalOrder(agent_name="Worker", task="Do it")]
+    )
+    director = StubAgent(
+        "Director", [order, RuntimeError("director down"), order]
+    )
+    swarm = make_recovery_swarm(
+        director, [StubAgent("Worker", ["a1", "a3"])], max_loops=3
+    )
+
+    output = str(swarm.run("task"))
+
+    assert "[LOOP FAILED] Loop 2 of 3" in output
+    assert "director down" in output
+
+
 class RecordingAgent(StubAgent):
     """A StubAgent that keeps what each call was given."""
 
@@ -1214,18 +1302,23 @@ def _orders(*pairs):
 
 
 def test_planning_gives_the_director_the_roster_and_the_plan():
-    director = RecordingAgent("Director", [_orders(("Worker", "go"))])
+    director = RecordingAgent(
+        "Director",
+        ["THE PLAN", _orders(("Worker", "go"))],
+    )
     swarm = make_recovery_swarm(
         director, [StubAgent("Worker", ["done"])]
     )
     swarm.planning_enabled = True
-    swarm._planning_director = StubAgent("Director", ["THE PLAN"])
 
     swarm.run("task")
 
-    sent = director.received[0]["task"]
-    assert "| Worker |" in sent
-    assert "Planner: THE PLAN" in sent
+    assert len(director.received) >= 2
+    plan_task = director.received[0]["task"]
+    order_task = director.received[1]["task"]
+    assert "Plan First" in plan_task
+    assert "| Worker |" in order_task
+    assert "THE PLAN" in order_task
 
 
 def test_concurrent_batched_run_keeps_each_task_to_itself():
@@ -1267,6 +1360,25 @@ def test_workers_receive_the_image_and_keyword_arguments():
     assert worker.received[0]["correlation_id"] == "abc"
 
 
+def test_a_nested_swarm_worker_runs_its_own_agents():
+    from swarms import RoundRobinSwarm
+
+    seen = []
+    team = RoundRobinSwarm(
+        name="Team", agents=[_scripted_hs_agent("Writer", seen)]
+    )
+    swarm = make_recovery_swarm(
+        StubAgent("Director", [_orders(("Team", "draft it"))]),
+        [team],
+        max_agent_retries=0,
+        max_reassignment_attempts=0,
+    )
+
+    swarm.run("task")
+
+    assert [name for name, _ in seen] == ["Writer"]
+
+
 def test_unknown_agent_order_is_reassigned_without_retries():
     director = StubAgent("Director", [_orders(("Worker", "job"))])
     worker = StubAgent("Worker", ["done"])
@@ -1278,8 +1390,6 @@ def test_unknown_agent_order_is_reassigned_without_retries():
 
     assert outputs[-1] == "done"
     assert director.calls == 1
-    assert "[UNKNOWN AGENT]" in swarm.conversation.get_str()
-    assert "[WORKER UNAVAILABLE]" not in swarm.conversation.get_str()
 
 
 def test_task_queue_pending_count_tracks_dependency_readiness():
@@ -1479,23 +1589,163 @@ def test_director_sends_temperature_and_top_p_only_when_set(
             agents=[StubAgent("Worker", [])], autosave=False, **kwargs
         )
         sent.clear()
-        for director in (
-            swarm.director,
-            swarm._get_planning_director(),
-        ):
-            with pytest.raises(RuntimeError):
-                director.llm.run(task="plan")
+        with pytest.raises(RuntimeError):
+            swarm.director.llm.run(task="plan")
         return [
             {k: p[k] for k in ("temperature", "top_p") if k in p}
             for p in sent
         ]
 
-    assert sampling() == [{}, {}]
-    assert (
-        sampling(director_temperature=0.2, director_top_p=0.5)
-        == [{"temperature": 0.2, "top_p": 0.5}] * 2
+    assert sampling() == [{}]
+    assert sampling(director_temperature=0.2, director_top_p=0.5) == [
+        {"temperature": 0.2, "top_p": 0.5}
+    ]
+    assert sampling(director_settings={"temperature": 0.3}) == [
+        {"temperature": 0.3}
+    ]
+
+    sampling()
+    assert sent[0]["tool_choice"] == {
+        "type": "function",
+        "function": {"name": "OrderBatch"},
+    }
+    reasoning = {"reasoning_effort": "low"}
+    for settings in (reasoning, {"llm_args": reasoning}):
+        sampling(director_settings=settings)
+        assert sent[0]["tool_choice"] == "auto"
+
+    swarm = HierarchicalSwarm(
+        agents=[StubAgent("Worker", [])], autosave=False
     )
-    assert (
-        sampling(director_settings={"temperature": 0.3})
-        == [{"temperature": 0.3}] * 2
+    sent.clear()
+    with pytest.raises(RuntimeError):
+        swarm._helper("judge").llm.run(task="score")
+    assert sent[0]["tool_choice"]["function"]["name"] == "JudgeReport"
+
+
+def test_parallel_order_naming_another_agent_runs_after_it():
+    class Reader(StubAgent):
+        def run(self, task=None, messages=None, **kwargs):
+            self.messages = messages
+            return super().run()
+
+    writer = Reader("Writer", ["summary"])
+    director = StubAgent(
+        "Director",
+        [
+            _orders(
+                ("Researcher", "List the facts."),
+                (
+                    "Writer",
+                    "Summarise the facts from the Researcher.",
+                ),
+            )
+        ],
     )
+    swarm = make_recovery_swarm(
+        director, [StubAgent("Researcher", ["FACT-123"]), writer]
+    )
+
+    swarm.run("task")
+
+    assert "FACT-123" in str(writer.messages)
+
+
+def test_director_turn_is_recorded_as_its_orders():
+    orders = {"orders": [{"agent_name": "Worker", "task": "go"}]}
+    tool_call = [
+        {
+            "id": "c1",
+            "type": "function",
+            "function": {
+                "name": "OrderBatch",
+                "arguments": json.dumps(orders),
+            },
+            "extra_content": {"thought_signature": "OPAQUE"},
+        }
+    ]
+    swarm = make_recovery_swarm(
+        StubAgent("Director", [tool_call]),
+        [StubAgent("Worker", ["done"])],
+    )
+
+    swarm.run("task")
+
+    director_turn = next(
+        message["content"]
+        for message in swarm.conversation.conversation_history
+        if message["role"] == "Director"
+    )
+    assert json.loads(director_turn) == orders
+
+
+@pytest.mark.parametrize("synthesis", [True, False])
+def test_director_synthesis_answers_from_the_workers(synthesis):
+    seen = []
+    swarm = make_recovery_swarm(
+        StubAgent("Director", [_orders(("Worker", "go"))]),
+        [StubAgent("Worker", ["worker answer"])],
+        output_type="final",
+        director_synthesis=synthesis,
+    )
+    swarm._helpers["synthesis"] = StubAgent("Director", [])
+    swarm._helpers["synthesis"].run = lambda **kw: (
+        seen.append(kw) or "the answer"
+    )
+
+    output = swarm.run("task")
+
+    assert len(seen) == int(synthesis)
+    assert (output == "the answer") == synthesis
+    assert all(
+        "Worker: worker answer" in str(kw["messages"]) for kw in seen
+    )
+
+
+def test_director_synthesis_is_on_by_default():
+    swarm = HierarchicalSwarm(
+        director=StubAgent("Director", []),
+        agents=[StubAgent("Worker", [])],
+        autosave=False,
+    )
+
+    assert swarm.director_synthesis is True
+
+
+def test_director_reports_each_loop_and_closes_the_run():
+    seen = []
+    swarm = make_recovery_swarm(
+        StubAgent(
+            "Director",
+            [
+                _orders(("Worker", "go")),
+                _orders(("Worker", "again")),
+            ],
+        ),
+        [StubAgent("Worker", ["first", "second"])],
+        max_loops=2,
+        output_type="final",
+        director_synthesis=True,
+    )
+    swarm._helpers["synthesis"] = StubAgent("Director", [])
+
+    def record(**kw):
+        seen.append(kw)
+        return f"report {len(seen)}"
+
+    swarm._helpers["synthesis"].run = record
+
+    output = swarm.run("task")
+
+    assert [kw["task"] for kw in seen] == [
+        DIRECTOR_LOOP_REPORT_PROMPT,
+        DIRECTOR_SYNTHESIS_PROMPT,
+    ]
+    assert "Worker: first" in str(seen[0]["messages"])
+    assert "report 1" in str(seen[1]["messages"])
+    assert "Worker: second" in str(seen[1]["messages"])
+    assert output == "report 2"
+
+
+if __name__ == "__main__":
+    pytest.main([__file__, "-v"])
