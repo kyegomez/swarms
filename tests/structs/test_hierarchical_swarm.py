@@ -587,6 +587,29 @@ def test_step_skips_feedback_on_final_loop(monkeypatch):
     assert feedback_calls == [["done"]]
 
 
+def test_a_worker_receives_a_team_brief():
+    seen = {}
+
+    class TypedWorker(StubAgent):
+        def run(self, task=None, img=None, messages=None):
+            seen[self.agent_name] = messages
+            return "done"
+
+    swarm = make_recovery_swarm(
+        StubAgent(
+            "Director", [_orders(("A", "write"), ("B", "check"))]
+        ),
+        [TypedWorker("A", []), TypedWorker("B", [])],
+    )
+
+    swarm.run("task")
+
+    brief = seen["A"][-1]["content"]
+    assert "| B | B test agent |" in brief
+    assert "- B: check" in brief
+    assert "- A: write" not in brief
+
+
 def test_feedback_skips_a_failed_workers_earlier_output():
     orders = {
         "orders": [
@@ -880,7 +903,7 @@ def test_nested_swarm_worker_is_called():
     output = run_single_agent(
         find_agent_by_name(swarm.agents, "SubTeam"),
         "handle part A",
-        **swarm._worker_messages("SubTeam"),
+        **swarm._worker_messages("SubTeam", []),
     )
 
     assert output == "sub-team result"
