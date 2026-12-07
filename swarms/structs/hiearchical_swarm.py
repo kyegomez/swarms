@@ -658,26 +658,32 @@ class HierarchicalSwarm:
         finally:
             self.workspace.save_conversation()
 
-    def _write_director_report(self, final: bool) -> str:
+    def _write_director_report(self, final: bool) -> Optional[str]:
         """Have the director report on the workers' results.
 
         Args:
             final: True for the closing report of the run.
 
         Returns:
-            The report.
+            The report, or None when the report call fails.
         """
         synthesizer = self._helper("synthesis")
-        answer = synthesizer.run(
-            task=(
-                DIRECTOR_SYNTHESIS_PROMPT
-                if final
-                else DIRECTOR_LOOP_REPORT_PROMPT
-            ),
-            messages=messages_for(
-                synthesizer.agent_name, self.conversation
-            ),
-        )
+        try:
+            answer = synthesizer.run(
+                task=(
+                    DIRECTOR_SYNTHESIS_PROMPT
+                    if final
+                    else DIRECTOR_LOOP_REPORT_PROMPT
+                ),
+                messages=messages_for(
+                    synthesizer.agent_name, self.conversation
+                ),
+            )
+        except Exception as e:
+            logger.error(
+                f"Hiearchical Swarm: Director report failed: {e}"
+            )
+            return None
         self.conversation.add(
             role=synthesizer.agent_name, content=answer
         )
