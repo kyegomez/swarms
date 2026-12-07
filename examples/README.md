@@ -77,7 +77,6 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [claude_as_a_tool.py](tools/claude_as_a_tool.py) | Claude model integration as a tool |
 | [exa_search_agent.py](tools/exa_search/exa_search_agent.py) | Exa search integration |
 | [exa_search_agent_quant.py](tools/exa_search/exa_search_agent_quant.py) | Exa search with quantitative analysis |
-| [exa_search_test.py](tools/exa_search/exa_search_test.py) | Exa search testing examples |
 | [firecrawl_agents_example.py](tools/firecrawl_agents_example.py) | Firecrawl integration |
 | [base_tool_examples/](tools/base_tool_examples/) | Base tool implementation examples |
 | [base_tool_examples.py](tools/base_tool_examples/base_tool_examples.py) | Base tool examples |
@@ -219,20 +218,12 @@ This directory contains comprehensive examples demonstrating various capabilitie
 
 | Example | Description |
 |---------|-------------|
-| [utils/](utils/) | Utility functions and helper implementations including agent loader, concurrent wrappers, miscellaneous utilities, and telemetry |
+| [utils/](utils/) | Utility functions and helper implementations including agent loader, concurrent wrappers, and telemetry |
 | [README.md](utils/README.md) | Utils documentation |
 | [agent_loader/](utils/agent_loader/) | Agent loading utilities |
 | [fetch_prompt.py](utils/fetch_prompt.py) | Prompt fetching utilities |
 | [litellm_connect_issue.py](utils/litellm_connect_issue.py) | LiteLLM connection issue examples |
 | [litellm_network_error_handling.py](utils/litellm_network_error_handling.py) | LiteLLM network error handling |
-| [misc/](utils/misc/) | Miscellaneous utility functions including conversation, CSV agents, and visualization |
-| [agent_map_test.py](utils/misc/agent_map_test.py) | Agent map test |
-| [conversation_simple.py](utils/misc/conversation_simple.py) | Simple conversation example |
-| [conversation_test_truncate.py](utils/misc/conversation_test_truncate.py) | Conversation truncate test |
-| [conversation_test.py](utils/misc/conversation_test.py) | Conversation test |
-| [csvagent_example.py](utils/misc/csvagent_example.py) | CSV agent example |
-| [dict_to_table.py](utils/misc/dict_to_table.py) | Dictionary to table conversion |
-| [test_load_conversation.py](utils/misc/test_load_conversation.py) | Load conversation test |
 | [telemetry/](utils/telemetry/) | Telemetry and monitoring utilities |
 
 ### User Interface

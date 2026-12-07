@@ -8,7 +8,6 @@ This directory contains examples demonstrating forest swarm architectures for mu
 - [fund_manager_forest.py](fund_manager_forest.py) - Financial fund management forest
 - [medical_forest_swarm.py](medical_forest_swarm.py) - Medical domain forest swarm
 - [tree_example.py](tree_example.py) - Basic tree structure example
-- [tree_swarm_test.py](tree_swarm_test.py) - Tree swarm testing
 
 ## Overview
 

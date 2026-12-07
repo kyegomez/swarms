@@ -3,14 +3,12 @@
 This directory contains comprehensive examples demonstrating various multi-agent patterns and workflows in Swarms.
 
 ## Agent Rearrangement
-- [rearrange_test.py](agent_rearrange_examples/rearrange_test.py) - Test agent rearrangement functionality
 
 ## Auto Swarm Builder (ASB)
 - [agents_builder.py](asb/agents_builder.py) - Core agent builder functionality
 - [asb_research.py](asb/asb_research.py) - Research-focused ASB implementation
 - [auto_agent.py](asb/auto_agent.py) - Automated agent creation
 - [auto_swarm_builder_example.py](asb/auto_swarm_builder_example.py) - Complete ASB example
-- [auto_swarm_builder_test.py](asb/auto_swarm_builder_test.py) - ASB testing suite
 - [auto_swarm_router.py](asb/auto_swarm_router.py) - Router for auto-generated swarms
 - [content_creation_asb.py](asb/content_creation_asb.py) - Content creation with ASB
 
@@ -60,14 +58,12 @@ This directory contains comprehensive examples demonstrating various multi-agent
 - [fund_manager_forest.py](forest_swarm_examples/fund_manager_forest.py) - Financial fund management forest
 - [medical_forest_swarm.py](forest_swarm_examples/medical_forest_swarm.py) - Medical domain forest swarm
 - [tree_example.py](forest_swarm_examples/tree_example.py) - Basic tree structure example
-- [tree_swarm_test.py](forest_swarm_examples/tree_swarm_test.py) - Tree swarm testing
 
 ## Graph Workflow
 - [advanced_graph_workflow.py](graphworkflow_examples/advanced_graph_workflow.py) - Advanced graph-based workflows
 - [graph_workflow_basic.py](graphworkflow_examples/graph_workflow_basic.py) - Basic graph workflow
 - [graph_workflow_example.py](graphworkflow_examples/graph_workflow_example.py) - Complete graph workflow example
 - [graph_workflow_validation.py](graphworkflow_examples/graph_workflow_validation.py) - Workflow validation
-- [test_parallel_processing_example.py](graphworkflow_examples/test_parallel_processing_example.py) - Parallel processing tests
 - [graph/](graphworkflow_examples/graph/) - Core graph utilities
 - [example_images/](graphworkflow_examples/example_images/) - Visualization images
 
@@ -75,7 +71,6 @@ This directory contains comprehensive examples demonstrating various multi-agent
 - [enhanced_collaboration_example.py](groupchat/enhanced_collaboration_example.py) - Analyst / researcher / strategist collaboration scenarios
 - [medical_panel_example.py](groupchat/medical_panel_example.py) - Medical panel discussion
 - [quantum_physics_swarm.py](groupchat/quantum_physics_swarm.py) - Condensed-matter physics research team
-- [test_groupchat_feat.py](groupchat/test_groupchat_feat.py) - Minimal dynamic GroupChat smoke test
 - [stream_example.py](groupchat/stream_example.py) - Single-agent streaming example
 - [groupchat_examples/](groupchat/groupchat_examples/) - Additional group chat patterns
 

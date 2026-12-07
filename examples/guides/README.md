@@ -49,7 +49,6 @@ This directory contains comprehensive guides and tutorials for using Swarms effe
 ### 850 Workshop
 - [moa_seq_example.py](850_workshop/moa_seq_example.py) - MOA sequential example
 - [peer_review_example.py](850_workshop/peer_review_example.py) - Peer review example
-- [test_agent_concurrent.py](850_workshop/test_agent_concurrent.py) - Concurrent agent testing
 - [uvloop_example.py](850_workshop/uvloop_example.py) - UVLoop integration example
 - [server.py](850_workshop/server.py) - Server implementation
 - [README.md](850_workshop/README.md) - 850 workshop documentation
