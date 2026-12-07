@@ -807,21 +807,32 @@ class LLMManager:
 
         return agent.llm.run(**run_args, **kwargs)
 
+    @contextmanager
+    def _streaming(self, llm: Any):
+        """Turn streaming on for one call and restore the old setting even if the call raises.
+
+        Args:
+            llm: The model client to stream from.
+
+        Yields:
+            None: The block runs with llm.stream set to True.
+        """
+        original_stream = llm.stream
+        llm.stream = True
+        try:
+            yield
+        finally:
+            llm.stream = original_stream
+
     def _run_stream(
         self, task: str, img: Optional[str], *args, **kwargs
-    ):
-        """Invoke ``llm.run`` with streaming forced on, returning (response, original_stream)."""
-        original_stream = self.agent.llm.stream
-        self.agent.llm.stream = True
-
+    ) -> Any:
+        """Invoke llm.run for a streamed call, passing the image only when there is one."""
         if img is not None:
-            response = self.agent.llm.run(
+            return self.agent.llm.run(
                 task=task, img=img, *args, **kwargs
             )
-        else:
-            response = self.agent.llm.run(task=task, *args, **kwargs)
-
-        return response, original_stream
+        return self.agent.llm.run(task=task, *args, **kwargs)
 
     def _call_detailed_streaming(
         self,
@@ -832,21 +843,19 @@ class LLMManager:
         **kwargs,
     ) -> Any:
         """Stream tokens with full per-token metadata printed and forwarded."""
-        streaming_response, original_stream = self._run_stream(
-            task, img, *args, **kwargs
-        )
+        with self._streaming(self.agent.llm):
+            streaming_response = self._run_stream(
+                task, img, *args, **kwargs
+            )
 
-        if not hasattr(streaming_response, "__iter__") or isinstance(
-            streaming_response, str
-        ):
-            self.agent.llm.stream = original_stream
-            return streaming_response
+            if not hasattr(
+                streaming_response, "__iter__"
+            ) or isinstance(streaming_response, str):
+                return streaming_response
 
-        result = self._consume_detailed(
-            streaming_response, streaming_callback
-        )
-        self.agent.llm.stream = original_stream
-        return result
+            return self._consume_detailed(
+                streaming_response, streaming_callback
+            )
 
     def _consume_detailed(
         self,
@@ -981,22 +990,19 @@ class LLMManager:
         **kwargs,
     ) -> Any:
         """Stream with a callback, silently, or through a Rich streaming panel."""
-        streaming_response, original_stream = self._run_stream(
-            task, img, *args, **kwargs
-        )
+        with self._streaming(self.agent.llm):
+            streaming_response = self._run_stream(
+                task, img, *args, **kwargs
+            )
 
-        if not hasattr(streaming_response, "__iter__") or isinstance(
-            streaming_response, str
-        ):
-            # Restore original stream setting
-            self.agent.llm.stream = original_stream
-            return streaming_response
+            if not hasattr(
+                streaming_response, "__iter__"
+            ) or isinstance(streaming_response, str):
+                return streaming_response
 
-        result = self._consume_panel(
-            streaming_response, current_loop, streaming_callback
-        )
-        self.agent.llm.stream = original_stream
-        return result
+            return self._consume_panel(
+                streaming_response, current_loop, streaming_callback
+            )
 
     def _consume_panel(
         self,

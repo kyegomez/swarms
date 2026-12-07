@@ -848,6 +848,27 @@ class TestCallDetailedStreaming:
 
         assert fake_llm.stream is False
 
+    @pytest.mark.parametrize("mode", ["stream", "streaming_on"])
+    @pytest.mark.parametrize("mid_stream", [False, True])
+    def test_restores_llm_stream_flag_when_the_call_raises(
+        self, agent, mode, mid_stream
+    ):
+        def dropped_stream():
+            yield content_chunk("partial ")
+            raise ValueError("boom")
+
+        agent.llm = (
+            FakeLLM(stream_return=dropped_stream())
+            if mid_stream
+            else RaisingRunLLM(ValueError("boom"))
+        )
+        setattr(agent, mode, True)
+
+        with pytest.raises(ValueError, match="boom"):
+            agent.llm_manager.call("hi")
+
+        assert agent.llm.stream is False
+
     def test_tool_calls_returned_instead_of_text(
         self, agent, fake_llm
     ):
