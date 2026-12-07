@@ -5,7 +5,12 @@ from typing import Any, List, Optional, Type, get_args
 
 from dotenv import load_dotenv
 from loguru import logger
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import (
+    BaseModel,
+    Field,
+    ValidationError,
+    model_validator,
+)
 
 from swarms.structs.execution_utils import batched_run
 from swarms.structs.agent import Agent
@@ -231,6 +236,24 @@ class SwarmRouterConfig(BaseModel):
         description="The task to be executed by the swarm",
     )
 
+    @model_validator(mode="after")
+    def require_rearrange_flow(self) -> "SwarmRouterConfig":
+        """Reject an AgentRearrange spec with no flow, so the boss can repair it.
+
+        Raises:
+            ValueError: swarm_type is AgentRearrange and rearrange_flow
+                is empty.
+        """
+        if (
+            self.swarm_type == "AgentRearrange"
+            and not self.rearrange_flow
+        ):
+            raise ValueError(
+                "AgentRearrange needs a rearrange_flow that orders "
+                "the agents by name."
+            )
+        return self
+
     class Config:
         arbitrary_types_allowed = True
 
@@ -263,13 +286,16 @@ class AutoSwarmBuilder:
             "return-agents-objects". Defaults to "return-agents".
         system_prompt (str): System prompt for the boss agent. Defaults to BOSS_SYSTEM_PROMPT.
         additional_llm_args (dict, optional): Extra kwargs forwarded to the boss LLM.
-        max_agents (int, optional): Upper bound on how many agents the boss agent may
-            generate; exceeding it raises ``ValueError``. Unbounded when ``None``.
-        max_json_repair_attempts (int): Number of repair retries when the boss agent's
-            output is malformed JSON or fails schema validation. Defaults to 1.
         auto_execute (bool): Default value for ``run()``'s ``execute`` parameter — when
             True, ``run()`` builds real agents and a ``SwarmRouter`` from the generated
             spec and executes it, instead of returning a spec-only result. Defaults to False.
+
+    Attributes:
+        Set these after construction, then call reliability_check to validate them.
+        max_agents (int, optional): Upper bound on how many agents the boss agent may
+            generate; exceeding it raises ValueError. Unbounded when None, the default.
+        max_json_repair_attempts (int): Number of repair retries when the boss agent's
+            output is malformed JSON or fails schema validation. Defaults to 1.
     """
 
     def __init__(
@@ -547,7 +573,6 @@ class AutoSwarmBuilder:
         except Exception as e:
             logger.error(
                 f"Error creating agents: {str(e)} Traceback: {traceback.format_exc()}",
-                exc_info=True,
             )
             raise
 
@@ -606,7 +631,6 @@ class AutoSwarmBuilder:
         except Exception as e:
             logger.error(
                 f"Error creating swarm router config: {str(e)} Traceback: {traceback.format_exc()}",
-                exc_info=True,
             )
             raise
 
@@ -737,7 +761,6 @@ class AutoSwarmBuilder:
         except Exception as e:
             logger.error(
                 f"Error in swarm router initialization/execution: {str(e)}",
-                exc_info=True,
             )
             raise
 
@@ -879,6 +902,5 @@ class AutoSwarmBuilder:
         except Exception as e:
             logger.error(
                 f"AutoSwarmBuilder: Error in swarm execution: {str(e)} Traceback: {traceback.format_exc()}",
-                exc_info=True,
             )
             raise e

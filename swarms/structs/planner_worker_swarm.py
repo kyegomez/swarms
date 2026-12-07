@@ -27,6 +27,7 @@ from swarms.structs.comms_channel import (
 )
 from swarms.structs.conversation import Conversation
 from swarms.tools.base_tool import BaseTool
+from swarms.tools.tool_choice import forced_tool_choice
 from swarms.utils.workspace_manager import WorkspaceManager
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
@@ -645,13 +646,14 @@ class PlannerWorkerSwarm:
             max_loops=1,
             base_model=PlannerTaskSpec,
             tools_list_dictionary=[schema],
+            llm_args={"tool_choice": forced_tool_choice(schema)},
             output_type="dict-all-except-first",
         )
 
     def _parse_structured_output(self, output: Any, model_class):
         """Parse structured output from an agent, handling various output formats.
 
-        Follows the same pattern as HierarchicalSwarm.parse_orders().
+        Follows the same pattern as hierarchical_order_parser.parse_orders.
         """
         try:
             if isinstance(output, model_class):
@@ -835,27 +837,27 @@ class PlannerWorkerSwarm:
             max_loops=1,
             base_model=CycleVerdict,
             tools_list_dictionary=[schema],
+            llm_args={"tool_choice": forced_tool_choice(schema)},
             output_type="dict-all-except-first",
         )
 
+        # The goal and each result are already in the conversation turns.
         all_tasks = self.task_queue.get_all_tasks()
         task_report = "\n".join(
             [
-                f"- [{t.status.value}] {t.title}: {t.result or t.error or 'No result'}"
+                f"- [{t.status.value}] {t.title}"
+                + ("" if t.result else f": {t.error or 'No result'}")
                 for t in all_tasks
             ]
         )
 
         eval_task = (
-            f"Original goal: {self._original_task}\n\n"
-            f"Task execution report:\n{task_report}\n\n"
+            f"Task status report:\n{task_report}\n\n"
             "Evaluate whether the goal has been achieved. "
             "If not, identify specific gaps and provide instructions for the next planning cycle."
         )
 
-        # The history goes as typed turns rather than inside the task string:
-        # the judge's own earlier verdicts come back as assistant turns, so a
-        # second cycle can tell its own reasoning from the planner's.
+        # Typed turns, so the judge's past verdicts read as its own.
         try:
             raw_output = judge.run(
                 task=eval_task,

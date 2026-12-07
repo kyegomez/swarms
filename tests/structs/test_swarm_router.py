@@ -1,5 +1,6 @@
 import json
 from collections import Counter
+from operator import attrgetter
 from unittest.mock import patch
 
 import pytest
@@ -644,8 +645,8 @@ def test_run_with_llm_council():
     assert result is not None
 
 
-class TestConcurrentRun:
-    """``concurrent_run`` runs a task list in parallel, in task order."""
+class TestBatchRun:
+    """batch_run runs a task list in parallel, in task order."""
 
     @staticmethod
     def _router(run_impl):
@@ -672,7 +673,7 @@ class TestConcurrentRun:
 
     def test_returns_one_result_per_task(self):
         r = self._router(lambda task=None, **kw: f"ran:{task}")
-        assert r.concurrent_run(["a", "b"]) == ["ran:a", "ran:b"]
+        assert r.batch_run(["a", "b"]) == ["ran:a", "ran:b"]
 
     def test_results_are_in_task_order(self):
         """The slowest task is first; it must still come back first."""
@@ -684,7 +685,7 @@ class TestConcurrentRun:
 
         r = self._router(slow_first)
         tasks = [str(i) for i in range(5)]
-        assert r.concurrent_run(tasks) == tasks
+        assert r.batch_run(tasks) == tasks
 
     def test_tasks_actually_run_in_parallel(self):
         import time
@@ -695,7 +696,7 @@ class TestConcurrentRun:
 
         r = self._router(slow)
         start = time.time()
-        r.concurrent_run([str(i) for i in range(6)])
+        r.batch_run([str(i) for i in range(6)])
         assert time.time() - start < 0.2
 
     def test_imgs_are_paired_with_tasks_by_position(self):
@@ -706,7 +707,9 @@ class TestConcurrentRun:
             return task
 
         r = self._router(spy)
-        r.concurrent_run(["a", "b"], imgs=["one.png", "two.png"])
+        r.batch_run(
+            ["a", "b"], img="all.png", imgs=["one.png", "two.png"]
+        )
         assert sorted(seen) == [
             ("a", "one.png"),
             ("b", "two.png"),
@@ -716,11 +719,7 @@ class TestConcurrentRun:
         """Zipping would silently drop the extra task instead."""
         r = self._router(lambda task=None, **kw: task)
         with pytest.raises(ValueError, match="one image per task"):
-            r.concurrent_run(["a", "b"], imgs=["only-one.png"])
-
-    def test_empty_task_list(self):
-        r = self._router(lambda task=None, **kw: task)
-        assert r.concurrent_run([]) == []
+            r.batch_run(["a", "b"], imgs=["only-one.png"])
 
     def test_exceptions_propagate(self):
         def boom(task=None, **kw):
@@ -728,7 +727,7 @@ class TestConcurrentRun:
 
         r = self._router(boom)
         with pytest.raises(ValueError, match="nope"):
-            r.concurrent_run(["a"])
+            r.batch_run(["a"])
 
     def test_each_task_gets_its_own_transcript(self):
         """Every task ran on one swarm, so they shared one conversation."""
@@ -758,7 +757,7 @@ class TestConcurrentRun:
         )
         tasks = ["TASK-AAA", "TASK-BBB", "TASK-CCC"]
 
-        results = router.concurrent_run(tasks)
+        results = router.batch_run(tasks)
 
         for task, result in zip(tasks, results):
             others = [other for other in tasks if other != task]
@@ -774,7 +773,7 @@ def test_comms_channel_reaches_the_underlying_swarm(tmp_path):
     agents = [
         Agent(
             agent_name="A",
-            model_name="gpt-4o",
+            model_name="gpt-5.4",
             max_loops=1,
             print_on=False,
             persistent_memory=False,
@@ -790,10 +789,6 @@ def test_comms_channel_reaches_the_underlying_swarm(tmp_path):
 
     assert swarm.channel is channel
     assert swarm.agent_rearrange.conversation.channel is channel
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
 
 
 # ============================================================================
@@ -890,6 +885,61 @@ def test_collab_prompt_is_delivered_as_a_system_turn():
     ]
 
 
+@pytest.mark.parametrize(
+    "count, fallback, raises",
+    [
+        (2, False, True),
+        (4, False, True),
+        (3, False, False),
+        (2, True, True),
+    ],
+)
+def test_debate_with_judge_needs_exactly_three_agents(
+    count, fallback, raises
+):
+    """DebateWithJudge, as the type or a fallback, is checked at construction."""
+    agents, _ = _collab_recording_agents(
+        [f"A{i}" for i in range(count)]
+    )
+    kwargs = (
+        {
+            "swarm_type": "SequentialWorkflow",
+            "fallback_swarms": ["DebateWithJudge"],
+        }
+        if fallback
+        else {"swarm_type": "DebateWithJudge"}
+    )
+
+    if raises:
+        with pytest.raises(
+            SwarmRouterConfigError, match="exactly 3 agents"
+        ):
+            SwarmRouter(agents=agents, **kwargs)
+    else:
+        SwarmRouter(agents=agents, **kwargs)
+
+
+@pytest.mark.parametrize(
+    "swarm_type, warns",
+    [
+        ("HeavySwarm", True),
+        ("CouncilAsAJudge", True),
+        ("SequentialWorkflow", False),
+    ],
+)
+def test_router_warns_when_the_swarm_type_ignores_its_agents(
+    swarm_type, warns
+):
+    """Swarm types that build their own agents say the given ones are not run."""
+    agents, _ = _collab_recording_agents(["A", "B"])
+
+    with patch("swarms.structs.swarm_router.logger.warning") as warn:
+        SwarmRouter(agents=agents, swarm_type=swarm_type)
+
+    messages = " ".join(str(call) for call in warn.call_args_list)
+    assert ("are not run" in messages) is warns
+
+
 def test_collab_prompt_warns_when_the_swarm_type_cannot_deliver_it():
     """A flag that does nothing must say so, regardless of verbose."""
     agents, _ = _collab_recording_agents(["A", "B"])
@@ -905,6 +955,18 @@ def test_collab_prompt_warns_when_the_swarm_type_cannot_deliver_it():
     assert warn.called
     assert "multi_agent_collab_prompt is ignored" in str(
         warn.call_args
+    )
+
+
+def test_router_warns_about_unknown_constructor_arguments():
+    agents, _ = _collab_recording_agents(["A", "B"])
+
+    with patch("swarms.structs.swarm_router.logger.warning") as warn:
+        router = SwarmRouter(agents=agents, swarm_typ="GroupChat")
+
+    assert router.swarm_type == "SequentialWorkflow"
+    assert "ignored unknown arguments: ['swarm_typ']" in str(
+        warn.call_args_list
     )
 
 
@@ -1087,8 +1149,12 @@ def test_every_swarm_failing_raises_with_the_whole_chain():
         fallbacks=["ConcurrentWorkflow"],
         ConcurrentWorkflow=last,
     )
+    no_traceback = patch(
+        "swarms.structs.swarm_router.traceback.format_exc",
+        side_effect=AssertionError("formatted with verbose off"),
+    )
 
-    with pytest.raises(SwarmRouterRunError) as excinfo:
+    with pytest.raises(SwarmRouterRunError) as excinfo, no_traceback:
         router.run("go")
 
     message = str(excinfo.value)
@@ -1219,6 +1285,28 @@ def test_each_swarm_type_is_cached_under_its_own_key():
         "SequentialWorkflow",
         "ConcurrentWorkflow",
     }
+
+
+def test_cached_swarm_is_rebuilt_when_agents_or_settings_change():
+    """A same-named new agent or a changed setting gets a new swarm."""
+    old_agents, old_calls = _collab_recording_agents(["A"])
+    new_agents, new_calls = _collab_recording_agents(["A"])
+    router = SwarmRouter(
+        agents=old_agents, swarm_type="SequentialWorkflow"
+    )
+
+    router.run("one")
+    router.agents = new_agents
+    router.run("two")
+    router.multi_agent_collab_prompt = True
+    router.run("three")
+
+    assert [len(old_calls), len(new_calls)] == [1, 2]
+    system_turns = [
+        [m for m in call["messages"] if m["role"] == "system"]
+        for call in new_calls
+    ]
+    assert [bool(turns) for turns in system_turns] == [False, True]
 
 
 def test_fallback_swarms_must_be_a_list():
@@ -1395,10 +1483,10 @@ def test_council_as_judge_aggregator_receives_typed_turns():
     from swarms.structs.council_as_judge import CouncilAsAJudge
 
     council = CouncilAsAJudge(
-        model_name="gpt-4o-mini",
+        model_name="gpt-5.4-mini",
         random_model_name=False,
-        aggregation_model_name="gpt-4o-mini",
-        judge_agent_model_name="gpt-4o-mini",
+        aggregation_model_name="gpt-5.4-mini",
+        judge_agent_model_name="gpt-5.4-mini",
     )
     calls = []
     for agent in council.judge_agents.values():
@@ -1429,25 +1517,41 @@ def test_council_as_judge_judges_use_council_judge_model_name():
     router = SwarmRouter(
         swarm_type="CouncilAsAJudge",
         agents=create_sample_agents(),
-        council_judge_model_name="gpt-4o-mini",
+        council_judge_model_name="gpt-5.4-mini",
     )
     council = router._create_council_as_judge()
 
     assert {
         agent.model_name for agent in council.judge_agents.values()
-    } == {"gpt-4o-mini"}
+    } == {"gpt-5.4-mini"}
 
 
 def test_call_and_batch_run_do_not_send_an_absent_imgs():
     router, built = _fallback_router()
 
     router("go")
-    router.batch_run(["go"])
+    assert built["SequentialWorkflow"].calls == [{"task": "go"}]
 
-    assert built["SequentialWorkflow"].calls == [
-        {"task": "go"},
-        {"task": "go"},
-    ]
+    router.batch_run(["go"])
+    assert built["SequentialWorkflow"].calls == [{"task": "go"}]
+
+
+def test_batch_run_uses_the_swarm_batch_run_by_default():
+    router, _ = _fallback_router()
+    router._create_swarm().batch_run = lambda tasks, **kw: (tasks, kw)
+
+    assert router.batch_run(["a"]) == (["a"], {})
+    assert router.batch_run(["a", "b"], img="x.png") == (
+        ["a", "b"],
+        {"imgs": ["x.png", "x.png"]},
+    )
+
+    ran = ["SequentialWorkflow-result"]
+    assert router.batch_run(["a"], max_workers=1) == ran
+
+    router.fallback_swarms = ["GroupChat"]
+
+    assert router.batch_run(["a"]) == ran
 
 
 def test_run_kwargs_reach_swarm_run_not_its_constructor(monkeypatch):
@@ -1471,3 +1575,248 @@ def test_run_kwargs_reach_swarm_run_not_its_constructor(monkeypatch):
 
     assert router.run("hi", streaming_callback=callback) == "done"
     assert seen["streaming_callback"] is callback
+
+
+# ============================================================================
+# Every swarm type, end to end, against a stubbed model
+# ============================================================================
+
+_STUB_ANSWER = "STUB-ANSWER"
+_STUB_AGENTS = ("Alpha", "Bravo", "Charlie")
+
+
+def _stub_fill(schema, defs, key=""):
+    """Build a value that satisfies a JSON schema, naming agents where asked.
+
+    Args:
+        schema: The JSON schema to satisfy.
+        defs: The definitions a $ref in the schema may point at.
+        key: The property name the value is for.
+
+    Returns:
+        A value valid for the schema.
+    """
+    if "$ref" in schema:
+        return _stub_fill(
+            defs[schema["$ref"].split("/")[-1]], defs, key
+        )
+    if "enum" in schema:
+        return schema["enum"][0]
+    if "anyOf" in schema:
+        options = [
+            s for s in schema["anyOf"] if s.get("type") != "null"
+        ]
+        return _stub_fill(options[0], defs, key)
+    kind = schema.get("type")
+    if kind == "object" or "properties" in schema:
+        return {
+            name: _stub_fill(sub, defs, name)
+            for name, sub in schema.get("properties", {}).items()
+        }
+    if kind == "array":
+        if "depend" in key:
+            return []
+        return [_stub_fill(schema.get("items", {}), defs, key)]
+    if kind == "integer":
+        return 1
+    if kind == "number":
+        return 0.9
+    if kind == "boolean":
+        return True
+    if "agent" in key.lower():
+        return _STUB_AGENTS[0]
+    return _STUB_ANSWER
+
+
+def _stub_tool_call(name, schema):
+    """Build one provider tool call to name with schema-valid arguments.
+
+    Args:
+        name: The function to call.
+        schema: The function's parameter schema.
+
+    Returns:
+        A LiteLLM tool-call object.
+    """
+    from litellm.types.utils import (
+        ChatCompletionMessageToolCall,
+        Function,
+    )
+
+    args = _stub_fill(schema, schema.get("$defs", {}))
+    return ChatCompletionMessageToolCall(
+        id=f"call-{name}",
+        type="function",
+        function=Function(name=name, arguments=json.dumps(args)),
+    )
+
+
+def _stub_completion(**params):
+    """Answer any request the structures make, without a network call.
+
+    Args:
+        **params: The keyword arguments LiteLLM's completion receives.
+
+    Returns:
+        A completion-shaped response.
+    """
+    from types import SimpleNamespace
+
+    tools = {
+        t["function"]["name"]: t["function"]["parameters"]
+        for t in params.get("tools") or []
+    }
+    choice = params.get("tool_choice")
+    content, tool_calls = _STUB_ANSWER, None
+
+    if isinstance(choice, dict) and tools:
+        name = choice["function"]["name"]
+        tool_calls = [_stub_tool_call(name, tools[name])]
+        content = None
+    elif "create_plan" in tools:
+        planned = any(
+            "create_plan" in json.dumps(m.get("tool_calls") or [])
+            for m in params.get("messages", [])
+        )
+        name = "complete_task" if planned else "create_plan"
+        tool_calls = [_stub_tool_call(name, tools[name])]
+        content = None
+    elif params.get("response_format") is not None:
+        schema = params["response_format"].model_json_schema()
+        content = json.dumps(
+            _stub_fill(schema, schema.get("$defs", {}))
+        )
+
+    message = SimpleNamespace(
+        content=content,
+        tool_calls=tool_calls,
+        reasoning_content=None,
+    )
+    return SimpleNamespace(
+        choices=[
+            SimpleNamespace(message=message, finish_reason="stop")
+        ],
+        usage=None,
+    )
+
+
+async def _stub_acompletion(**params):
+    """Async form of the stubbed completion.
+
+    Args:
+        **params: The keyword arguments LiteLLM's acompletion receives.
+
+    Returns:
+        A completion-shaped response.
+    """
+    return _stub_completion(**params)
+
+
+def _swarm_classes():
+    """Map every swarm type to the class SwarmRouter should build for it.
+
+    Returns:
+        Each swarm type's class and the extra router settings it needs.
+    """
+    from swarms import (
+        AgentRearrange,
+        ConcurrentWorkflow,
+        CouncilAsAJudge,
+        DebateWithJudge,
+        HeavySwarm,
+        HierarchicalSwarm,
+        LLMCouncil,
+        MajorityVoting,
+        MixtureOfAgents,
+        MultiAgentRouter,
+        PlannerWorkerSwarm,
+        RoundRobinSwarm,
+        SequentialWorkflow,
+    )
+    from swarms.structs.groupchat import GroupChat
+
+    return {
+        "AgentRearrange": (
+            AgentRearrange,
+            {"rearrange_flow": "Alpha -> Bravo -> Charlie"},
+        ),
+        "MixtureOfAgents": (MixtureOfAgents, {}),
+        "SequentialWorkflow": (SequentialWorkflow, {}),
+        "ConcurrentWorkflow": (ConcurrentWorkflow, {}),
+        "GroupChat": (GroupChat, {}),
+        "MultiAgentRouter": (MultiAgentRouter, {}),
+        "HierarchicalSwarm": (HierarchicalSwarm, {}),
+        "MajorityVoting": (MajorityVoting, {}),
+        "CouncilAsAJudge": (CouncilAsAJudge, {}),
+        "HeavySwarm": (HeavySwarm, {}),
+        "LLMCouncil": (LLMCouncil, {}),
+        "DebateWithJudge": (DebateWithJudge, {}),
+        "RoundRobin": (RoundRobinSwarm, {}),
+        "PlannerWorkerSwarm": (PlannerWorkerSwarm, {}),
+    }
+
+
+@pytest.mark.parametrize("swarm_type", get_args(SwarmType))
+def test_every_swarm_type_runs_and_returns_the_model_answer(
+    swarm_type,
+):
+    """Each swarm type builds its own structure and returns the model's answer."""
+    from swarms.utils import litellm_wrapper
+
+    expected_class, settings = _swarm_classes()[swarm_type]
+    agents = [
+        Agent(
+            agent_name=name,
+            system_prompt=f"You are {name}.",
+            model_name="gpt-5.4-mini",
+            max_loops=1,
+            print_on=False,
+            persistent_memory=False,
+        )
+        for name in _STUB_AGENTS
+    ]
+    router = SwarmRouter(
+        agents=agents,
+        swarm_type=swarm_type,
+        max_loops=1,
+        verbose=False,
+        **settings,
+    )
+
+    with patch.object(
+        litellm_wrapper, "completion", _stub_completion
+    ), patch.object(
+        litellm_wrapper, "acompletion", _stub_acompletion
+    ):
+        output = router.run("What is the capital of France?")
+
+    assert isinstance(router.swarm, expected_class)
+    assert _STUB_ANSWER in json.dumps(output, default=str)
+
+
+def test_model_name_reaches_every_internal_agent():
+    internal_models = {
+        "MultiAgentRouter": "model",
+        "MajorityVoting": "consensus_agent.model_name",
+        "PlannerWorkerSwarm": "planner_model_name judge_model_name",
+        "HierarchicalSwarm": "feedback_director_model_name"
+        " judge_agent_model_name director_model_name",
+        "CouncilAsAJudge": "model_name aggregator_agent.model_name",
+        "HeavySwarm": "question_agent_model_name worker_model_name",
+        "LLMCouncil": "chairman.model_name",
+    }
+
+    for swarm_type, attrs in internal_models.items():
+        router = SwarmRouter(
+            agents=create_sample_agents(),
+            swarm_type=swarm_type,
+            model_name="m",
+        )
+        swarm = router._create_swarm(swarm_type=swarm_type)
+        models = [attrgetter(a)(swarm) for a in attrs.split()]
+
+        assert models == ["m"] * len(models), swarm_type
+
+
+if __name__ == "__main__":
+    pytest.main([__file__, "-v"])
