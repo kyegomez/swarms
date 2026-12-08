@@ -32,11 +32,9 @@ def _broadcast(
             "Sender, receivers, and task cannot be empty."
         )
 
-    seen: Dict[str, Agent] = {}
-    for agent in (sender, *_flatten(receivers)):
-        name = getattr(agent, "agent_name", None)
-        if name and seen.setdefault(name, agent) is not agent:
-            raise ValueError(f"Duplicate agent name: {name!r}.")
+    names = [a.agent_name for a in (sender, *_flatten(receivers))]
+    if len(set(names)) < len(names):
+        raise ValueError(f"Duplicate agent name in {names}.")
 
     conversation = Conversation()
     conversation.add(role="User", content=task)
@@ -78,8 +76,7 @@ async def broadcast(
             the requested format.
 
     Raises:
-        ValueError: If sender, agents, or task is empty, or two
-            different agents share an agent_name.
+        ValueError: If any input is empty or agent names repeat.
     """
     return await asyncio.to_thread(
         _broadcast, sender, agents, task, output_type
