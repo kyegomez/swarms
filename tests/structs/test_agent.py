@@ -3083,13 +3083,14 @@ class TestIntegerLoopRequest:
                 "gemini/gemini-3.5-flash-lite",
                 ["user", "user", "user"],
             ),
+            ("claude-sonnet-5", ["user", "user", "user"]),
             ("gpt-5.4-mini", ["user", "assistant", "assistant"]),
         ],
     )
-    def test_later_loops_end_on_a_user_turn_only_for_gemini(
+    def test_later_loops_end_on_a_user_turn_when_the_model_needs_one(
         self, model_name, roles
     ):
-        # Gemini 3.5+ rejects "Requests ending with a model turn".
+        # Gemini 3.5+ and Claude 4.6+ reject a request ending on a model turn.
         reply = TestAgentUsage._response(1, 1)
         with patch.object(
             litellm_wrapper, "completion", return_value=reply
