@@ -26,7 +26,8 @@ class OneOnOneDebate:
         Initialize the one-on-one debate structure.
 
         Args:
-            max_loops (int): The number of conversational turns (each agent speaks per loop).
+            max_loops (int): The total number of turns.
+                The agents alternate, starting with the first agent.
             agents (list[Agent]): A list containing exactly two Agent instances who will debate.
             img (str, optional): An optional image input to be passed to each agent's run method.
             output_type (str): The format for the output conversation history.
