@@ -22,7 +22,6 @@ def copy_member(member: Any) -> Any:
         The copy, made by the clone method its class defines, or the
         member itself when it cannot be copied.
     """
-    # Looked up on the class, so a MagicMock's made-up clone is skipped.
     has_clone = callable(getattr(type(member), "clone", None))
 
     try:
