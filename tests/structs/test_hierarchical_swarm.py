@@ -1623,32 +1623,54 @@ def test_director_sends_temperature_and_top_p_only_when_set(
     assert sent[0]["tool_choice"]["function"]["name"] == "JudgeReport"
 
 
-def test_parallel_order_naming_another_agent_runs_after_it():
+@pytest.mark.parametrize(
+    "writer_order, reads_facts",
+    [
+        ({"task": "Summarise the facts from the Researcher."}, True),
+        (
+            {
+                "task": "Summarise the facts.",
+                "depends_on": ["Researcher"],
+            },
+            True,
+        ),
+        (
+            {
+                "task": "Introduce the Researcher's report.",
+                "depends_on": ["Editor"],
+            },
+            False,
+        ),
+    ],
+)
+def test_parallel_order_runs_after_the_agents_it_depends_on(
+    writer_order, reads_facts
+):
     class Reader(StubAgent):
         def run(self, task=None, messages=None, **kwargs):
             self.messages = messages
             return super().run()
 
     writer = Reader("Writer", ["summary"])
-    director = StubAgent(
-        "Director",
-        [
-            _orders(
-                ("Researcher", "List the facts."),
-                (
-                    "Writer",
-                    "Summarise the facts from the Researcher.",
-                ),
-            )
-        ],
+    batch = OrderBatch.model_validate(
+        {
+            "orders": [
+                {
+                    "agent_name": "Researcher",
+                    "task": "List the facts.",
+                },
+                {"agent_name": "Writer", **writer_order},
+            ]
+        }
     )
     swarm = make_recovery_swarm(
-        director, [StubAgent("Researcher", ["FACT-123"]), writer]
+        StubAgent("Director", [batch]),
+        [StubAgent("Researcher", ["FACT-123"]), writer],
     )
 
     swarm.run("task")
 
-    assert "FACT-123" in str(writer.messages)
+    assert ("FACT-123" in str(writer.messages)) is reads_facts
 
 
 def test_director_turn_is_recorded_as_its_orders():
