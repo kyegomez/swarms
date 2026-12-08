@@ -66,10 +66,8 @@ This directory contains comprehensive demonstration examples showcasing various 
 - [paper_idea_profile.py](science/paper_idea_profile.py) - Paper idea profiling
 
 ## Spike Examples
-- [agent_rearrange_test.py](spike/agent_rearrange_test.py) - Agent rearrangement testing
 - [function_caller_example.py](spike/function_caller_example.py) - Function calling example
 - [memory.py](spike/memory.py) - Memory management
-- [test.py](spike/test.py) - Testing utilities
 - [spike.zip](spike/spike.zip) - Spike examples archive
 
 ## Synthetic Data

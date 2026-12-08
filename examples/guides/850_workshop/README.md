@@ -6,7 +6,6 @@ This directory contains examples from the 850 workshop, demonstrating advanced m
 
 - [moa_seq_example.py](moa_seq_example.py) - Mixture of Agents sequential example
 - [peer_review_example.py](peer_review_example.py) - Peer review pattern
-- [test_agent_concurrent.py](test_agent_concurrent.py) - Concurrent agent testing
 - [uvloop_example.py](uvloop_example.py) - UVLoop integration example
 
 ## Overview

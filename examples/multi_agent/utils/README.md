@@ -4,7 +4,6 @@ This directory contains utility functions and helpers for multi-agent systems.
 
 ## Examples
 
-- [test_agent_concurrent.py](test_agent_concurrent.py) - Concurrent agent testing
 - Additional utility functions for multi-agent operations
 
 ## Overview

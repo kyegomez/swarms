@@ -8,6 +8,7 @@ import pytest
 from swarms.structs.multi_agent_exec import (
     batched_grid_agent_execution,
     get_agents_info,
+    get_swarms_info,
     run_agents_concurrently,
     run_agents_concurrently_async,
     run_agents_with_different_tasks,
@@ -94,3 +95,27 @@ def test_get_agents_info_layout():
     assert get_agents_info(agents, team_name="T") == "\n".join(
         ["Available Agents for Team: T", *body]
     )
+
+
+def test_get_swarms_info_renders_swarms_without_swarm_type():
+    routed = SimpleNamespace(
+        name="Routed",
+        description="router",
+        agents=["a"],
+        swarm_type="AgentRearrange",
+    )
+    plain = SimpleNamespace(
+        name="Research",
+        description="reads papers",
+        agents=["a", "b"],
+    )
+
+    info = get_swarms_info([routed, plain])
+
+    assert "[Swarm 1]" in info
+    assert "[Swarm 2]" in info
+    assert "Name: Routed" in info
+    assert "Swarm Type: AgentRearrange" in info
+    assert "Name: Research" in info
+    assert "Length of Agents: 2" in info
+    assert "Swarm Type: Unknown" in info

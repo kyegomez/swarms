@@ -5,7 +5,6 @@ This directory contains examples demonstrating Mixture of Agents patterns.
 ## Examples
 
 - [mixture_of_agents_example.py](mixture_of_agents_example.py) - Mixture of agents implementation
-- [test_moa_new.py](test_moa_new.py) - MOA testing suite
 
 ## Overview
 

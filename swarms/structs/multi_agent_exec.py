@@ -394,7 +394,7 @@ def get_swarms_info(swarms: List[Callable]) -> str:
           - name: The name of the swarm
           - description: A description of the swarm's purpose
           - agents: A list of agents in the swarm
-          - swarm_type: The type/category of the swarm
+          - swarm_type: The type/category of the swarm, when it declares one
         - The output is formatted for human readability with clear section headers
 
     Example:
@@ -425,7 +425,7 @@ def get_swarms_info(swarms: List[Callable]) -> str:
                 f"Name: {swarm.name}",
                 f"Description: {swarm.description}",
                 f"Length of Agents: {len(swarm.agents)}",
-                f"Swarm Type: {swarm.swarm_type}",
+                f"Swarm Type: {getattr(swarm, 'swarm_type', 'Unknown')}",
                 "",  # Empty string for line spacing between swarms
             ]
         )
