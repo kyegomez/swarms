@@ -1,6 +1,5 @@
 import asyncio
 import contextlib
-import copy
 from concurrent.futures import as_completed
 from typing import Any, Dict, List, Optional, get_args
 
@@ -14,7 +13,10 @@ from swarms.structs.context_utils import (
     split_last_turn,
 )
 from swarms.structs.conversation import Conversation
-from swarms.structs.execution_utils import run_concurrently
+from swarms.structs.execution_utils import (
+    copy_member,
+    run_concurrently,
+)
 from swarms.structs.ma_blocks import find_agent_by_name
 from swarms.structs.serialization import SerializableMixin
 from swarms.structs.usage_utils import total_usage
@@ -872,7 +874,7 @@ class AgentRearrange(SerializableMixin):
     def _clone_for_task(self) -> "AgentRearrange":
         """Copy this swarm for one task, with a fresh conversation.
 
-        Each agent is deep-copied when it can be, and reused otherwise.
+        Each agent is copied with copy_member.
 
         Returns:
             AgentRearrange: The copy.
@@ -888,13 +890,7 @@ class AgentRearrange(SerializableMixin):
             channel=self.channel,
         )
 
-        cloned_agents: List[Any] = []
-        for agent in self.agents:
-            try:
-                cloned_agents.append(copy.deepcopy(agent))
-            except Exception:
-                cloned_agents.append(agent)
-        clone.agents = cloned_agents
+        clone.agents = [copy_member(agent) for agent in self.agents]
 
         return clone
 
