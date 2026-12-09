@@ -9,6 +9,7 @@ from swarms import Agent, PlannerGeneratorEvaluator
 from swarms.prompts.hierarchical_swarm_prompts import (
     DIRECTOR_LOOP_REPORT_PROMPT,
     DIRECTOR_SYNTHESIS_PROMPT,
+    WORKER_ORDER_PROMPT,
 )
 from swarms.schemas.hs_schemas import OrderBatch
 from swarms.schemas.planner_worker_schemas import (
@@ -1895,6 +1896,20 @@ def test_a_failed_director_report_keeps_the_workers_results():
     )
 
     assert "WORKER-ANSWER" in str(swarm.run("task"))
+
+
+def test_a_worker_is_told_to_do_only_its_order():
+    worker = StubAgent("Worker", [])
+    seen = []
+    worker.run = lambda task, **kwargs: seen.append(task) or "done"
+    swarm = make_recovery_swarm(
+        StubAgent("Director", [_orders(("Worker", "go"))]),
+        [worker],
+    )
+
+    swarm.run("task")
+
+    assert seen == ["go" + WORKER_ORDER_PROMPT]
 
 
 if __name__ == "__main__":

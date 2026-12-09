@@ -17,6 +17,7 @@ from swarms.prompts.hierarchical_swarm_prompts import (
     HIERARCHICAL_SWARM_JUDGE_PROMPT,
     HIERARCHICAL_SWARM_SYSTEM_PROMPT,
     LOOP_CONTINUATION_PROMPT,
+    WORKER_ORDER_PROMPT,
     WORKER_RECOVERY_PROMPT,
 )
 from swarms.prompts.multi_agent_collab_prompt import (
@@ -943,7 +944,7 @@ class HierarchicalSwarm:
                         )
                         output = run_single_agent(
                             worker,
-                            order.task,
+                            order.task + WORKER_ORDER_PROMPT,
                             *args,
                             **kwargs,
                             **(

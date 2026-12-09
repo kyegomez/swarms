@@ -331,6 +331,11 @@ You must return a valid `JudgeReport` using the provided tool schema. Do not inc
 AGENT_TASK_TEMPLATE = "History: {history} \n\n Task: {task}"
 
 
+WORKER_ORDER_PROMPT = """
+
+This is your order from the director. Do only what it asks: other agents handle the rest of the user's task."""
+
+
 FIRST_LOOP_PROMPT = "Delegate the user's task above to your agents."
 
 
