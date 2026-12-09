@@ -3091,7 +3091,7 @@ class TestHierarchicalSwarm:
         assert a["swarms.status"] == "completed"
 
         # The failure is recorded as plain conversation text, not telemetry.
-        assert "unavailable" in str(result).lower()
+        assert "[RECOVERY INCOMPLETE]" in str(result)
 
         # Worker1.run was bypassed entirely (its `.run` was overwritten), so
         # no Agent.run span exists for it — only the director's.
