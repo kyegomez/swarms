@@ -110,15 +110,12 @@ def test_multi_agent_router_initialization_default():
     assert router.print_on is True
     assert router.skip_null_tasks is True
     assert len(router.agents) == 4
-    assert all(
-        agent_name in router.agents
-        for agent_name in [
-            "ResearchAgent",
-            "CodeExpertAgent",
-            "WritingAgent",
-            "MathAgent",
-        ]
-    )
+    assert [agent.agent_name for agent in router.agents] == [
+        "ResearchAgent",
+        "CodeExpertAgent",
+        "WritingAgent",
+        "MathAgent",
+    ]
     assert isinstance(
         router.conversation, object
     )  # Conversation object
