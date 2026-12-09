@@ -22,7 +22,7 @@ class HierarchicalOrder(BaseModel):
     )
     task: str = Field(
         ...,
-        description="Defines the specific task to be executed by the assigned agent. This task is a key component of the swarm's plan and is essential for achieving the swarm's goals.",
+        description="Defines the specific task to be executed by the assigned agent. This task is a key component of the swarm's plan and is essential for achieving the swarm's goals. Orders in one batch run at the same time. If this task needs another agent's answer, name that agent in the task exactly as its agent_name is written, and this order will wait for it.",
     )
 
 
