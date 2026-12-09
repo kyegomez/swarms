@@ -49,16 +49,9 @@ def parse_yaml_from_swarm_markdown(markdown_text: str) -> dict:
     Returns:
         dict: A parsed Python dictionary of the YAML content.
     """
-    # Last match: the generated YAML comes after any examples in the prompt
     pattern = r"```yaml\s*\n(.*?)```"
     matches = re.findall(pattern, markdown_text, re.DOTALL)
-
-    if not matches:
-        raise ValueError(
-            "No YAML content found in the 'Auto-Swarm-Builder' block."
-        )
-
-    raw_yaml = matches[-1].strip()
+    raw_yaml = (matches[-1] if matches else markdown_text).strip()
 
     # Preprocess and normalize the YAML content
     normalized_yaml = prepare_yaml_for_parsing(raw_yaml)
@@ -420,7 +413,7 @@ def generate_swarm_config(
                 max_loops=1,
                 saved_state_path="swarm_builder.json",
                 user_name="swarms_corp",
-                output_type="str",
+                output_type="final",
             )
 
             # Generate output from the agent
@@ -430,6 +423,11 @@ def generate_swarm_config(
 
             # Parse the YAML to get the config dict
             config_dict = yaml.safe_load(yaml_content)
+            if not isinstance(config_dict, dict):
+                raise ValueError(
+                    "The model's reply is not a YAML mapping with an "
+                    f"'agents' section: {raw_output!r:.200}"
+                )
 
             formatter.print_panel(
                 "Swarm configuration generated successfully.",
