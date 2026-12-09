@@ -20,7 +20,7 @@ class OneOnOneDebate:
         max_loops: int = 1,
         agents: list[Union[Agent, Callable]] = None,
         img: str = None,
-        output_type: str = "str-all-except-first",
+        output_type: str = "str",
     ):
         """
         Initialize the one-on-one debate structure.
@@ -30,7 +30,7 @@ class OneOnOneDebate:
                 The agents alternate, starting with the first agent.
             agents (list[Agent]): A list containing exactly two Agent instances who will debate.
             img (str, optional): An optional image input to be passed to each agent's run method.
-            output_type (str): The format for the output conversation history.
+            output_type (str): The output format. Defaults to "str", retaining all debate turns.
         """
         self.max_loops = max_loops
         self.agents = agents
