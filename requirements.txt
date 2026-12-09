@@ -1,5 +1,5 @@
 loguru
-pydantic==2.12.5
+pydantic==2.14.1
 tenacity
 rich
 psutil
