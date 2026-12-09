@@ -208,3 +208,29 @@ def test_malformed_order_raises_value_error():
         parse_orders(
             {"plan": "do it", "orders": [{"agent_name": "Worker"}]}
         )
+
+
+def test_conversation_turn_with_standard_tool_calls():
+    payload = {
+        "plan": "do it",
+        "orders": [{"agent_name": "Worker", "task": "work"}],
+    }
+    turn = {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [
+            {
+                "id": "c1",
+                "type": "function",
+                "function": {
+                    "name": "handoff",
+                    "arguments": json.dumps(payload),
+                },
+            }
+        ],
+    }
+
+    plan, orders = parse_orders([turn])
+
+    assert plan == "do it"
+    assert orders[0].agent_name == "Worker"

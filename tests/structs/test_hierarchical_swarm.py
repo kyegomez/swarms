@@ -1318,7 +1318,7 @@ def test_planning_gives_the_director_the_roster_and_the_plan():
     order_task = director.received[1]["task"]
     assert "Plan First" in plan_task
     assert "| Worker |" in order_task
-    assert "THE PLAN" in order_task
+    assert "THE PLAN" in swarm.conversation.get_str()
 
 
 def test_concurrent_batched_run_keeps_each_task_to_itself():
@@ -1765,6 +1765,136 @@ def test_the_misspelled_names_still_import():
         prompts.HIEARCHICAL_SWARM_SYSTEM_PROMPT
         is prompts.HIERARCHICAL_SWARM_SYSTEM_PROMPT
     )
+
+
+def test_collaboration_prompt_is_appended_once_and_sent():
+    worker = Agent(
+        agent_name="Worker",
+        system_prompt="You research.",
+        model_name="gpt-5.4",
+        max_loops=1,
+        print_on=False,
+    )
+
+    for _ in range(2):
+        HierarchicalSwarm(
+            director=StubAgent("Director", []),
+            agents=[worker],
+            add_collaboration_prompt=True,
+        )
+
+    prompt = worker.system_prompt
+    assert prompt.startswith("You research.")
+    assert prompt.count("Collaboration Principles") == 1
+    assert prompt.count("collaborative multi-agent system") == 1
+    assert worker.llm.system_prompt == prompt.strip()
+
+
+def test_collaboration_prompt_is_off_by_default():
+    worker = StubAgent("Worker", [])
+
+    HierarchicalSwarm(
+        director=StubAgent("Director", []), agents=[worker]
+    )
+
+    assert worker.system_prompt == "Worker test agent"
+
+
+def test_director_memory_records_its_earlier_orders_as_dispatched():
+    seen = []
+    swarm = HierarchicalSwarm(
+        director=_scripted_hs_agent("Director", seen, director=True),
+        agents=[_scripted_hs_agent("W1", seen)],
+        max_loops=2,
+        director_synthesis=False,
+        print_on=False,
+    )
+
+    swarm.run("task")
+
+    assert "no result recorded" not in str(seen)
+    assert "Orders dispatched to workers." in str(seen)
+
+
+def test_two_workers_with_one_name_are_rejected():
+    with pytest.raises(ValueError, match="named 'Worker'"):
+        make_recovery_swarm(
+            StubAgent("Director", []),
+            [StubAgent("Worker", []), StubAgent("Worker", [])],
+        )
+
+
+def test_concurrent_batched_run_autosaves_the_task_it_ran(
+    monkeypatch, tmp_path
+):
+    get_workspace_dir.cache_clear()
+    monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path))
+    swarm = HierarchicalSwarm(
+        director=StubAgent("Director", [_orders(("Worker", "go"))]),
+        agents=[StubAgent("Worker", ["WORKER-ANSWER"])],
+        autosave=True,
+        director_synthesis=False,
+        print_on=False,
+    )
+
+    swarm.batched_run(["TASK-AAA"], max_workers=1)
+
+    saved_path = os.path.join(
+        swarm.swarm_workspace_dir, "conversation_history.json"
+    )
+    with open(saved_path) as saved:
+        assert "WORKER-ANSWER" in saved.read()
+
+
+def test_the_judge_is_told_a_worker_failed():
+    judge = RecordingAgent("JudgeAgent", ["report"])
+    swarm = make_recovery_swarm(
+        StubAgent("Director", [_orders(("Worker", "go"))]),
+        [StubAgent("Worker", [RuntimeError("boom")])],
+        max_agent_retries=0,
+        max_reassignment_attempts=0,
+        agent_as_judge=True,
+    )
+    swarm._helpers["judge"] = judge
+
+    swarm.run("task")
+
+    assert "[RECOVERY INCOMPLETE]" in str(judge.received[0])
+
+
+def test_planning_call_is_sent_without_the_order_tool():
+    swarm = HierarchicalSwarm(
+        agents=[StubAgent("Worker", ["done"])],
+        planning_enabled=True,
+        director_synthesis=False,
+        print_on=False,
+    )
+    replies = iter(["THE PLAN", _orders(("Worker", "go"))])
+    tools_sent = []
+
+    def fake_run(*args, **kwargs):
+        tools_sent.append(swarm.director.llm.tools_list_dictionary)
+        return next(replies)
+
+    swarm.director.run = fake_run
+
+    swarm.run("task")
+
+    assert tools_sent[0] is None
+    assert tools_sent[1] is not None
+
+
+def test_a_failed_director_report_keeps_the_workers_results():
+    swarm = make_recovery_swarm(
+        StubAgent("Director", [_orders(("Worker", "go"))]),
+        [StubAgent("Worker", ["WORKER-ANSWER"])],
+        director_synthesis=True,
+    )
+    swarm._helpers["synthesis"] = StubAgent(
+        "Director", [RuntimeError("report failed")]
+    )
+
+    assert "WORKER-ANSWER" in str(swarm.run("task"))
 
 
 if __name__ == "__main__":
