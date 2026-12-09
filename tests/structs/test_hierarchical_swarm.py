@@ -1767,5 +1767,77 @@ def test_the_misspelled_names_still_import():
     )
 
 
+def test_runtime_event_notices_are_visible_to_judge_and_workers():
+    """Recovery and failure notices are kept by messages_for for judge and workers."""
+    from swarms.structs.context_utils import messages_for
+
+    director = StubAgent(
+        "Director",
+        [
+            _orders(("MissingAgent", "do work")),
+            # Replacement order still names an unknown agent -> triggers RECOVERY NOTICE
+            _orders(("StillMissing", "retry work")),
+        ],
+    )
+    worker = StubAgent("Worker", ["ok"])
+    judge = RecordingAgent("Judge", ["scored"])
+
+    swarm = make_recovery_swarm(
+        director,
+        [worker],
+        max_agent_retries=0,
+        max_reassignment_attempts=1,
+    )
+    swarm._helpers = {"judge": judge}
+
+    swarm.run("solve it")
+    swarm.run_judge_agent(outputs=[])
+
+    judge_history = str(judge.received[-1])
+    assert "[RECOVERY STARTED]" in judge_history
+    assert "[RECOVERY NOTICE]" in judge_history
+    assert "[RECOVERY INCOMPLETE]" in judge_history
+
+    worker_msgs = str(messages_for("Worker", swarm.conversation))
+    assert "[RECOVERY STARTED]" in worker_msgs
+    assert "[RECOVERY NOTICE]" in worker_msgs
+    assert "[RECOVERY INCOMPLETE]" in worker_msgs
+    # Bookkeeping System rows remain filtered out by messages_for
+    assert "These are the agents in your team" not in worker_msgs
+
+
+def test_failed_loop_notice_is_visible_to_judge_and_workers():
+    """A failed loop notice is recorded under Swarm so messages_for keeps it."""
+    from swarms.structs.context_utils import messages_for
+
+    director = StubAgent("Director", [_orders(("Worker", "go"))])
+    worker = StubAgent("Worker", ["done"])
+    swarm = make_recovery_swarm(
+        director,
+        [worker],
+        max_loops=2,
+        max_agent_retries=0,
+        max_reassignment_attempts=0,
+    )
+
+    real_step = swarm.step
+    calls = {"n": 0}
+
+    def flaky_step(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("boom in loop 1")
+        return real_step(*args, **kwargs)
+
+    swarm.step = flaky_step
+    swarm.run("task")
+
+    judge_msgs = str(messages_for("Judge", swarm.conversation))
+    worker_msgs = str(messages_for("Worker", swarm.conversation))
+    assert "[LOOP FAILED]" in judge_msgs
+    assert "boom in loop 1" in judge_msgs
+    assert "[LOOP FAILED]" in worker_msgs
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
