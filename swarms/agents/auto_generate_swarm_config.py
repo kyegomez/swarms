@@ -423,7 +423,10 @@ def generate_swarm_config(
 
             # Parse the YAML to get the config dict
             config_dict = yaml.safe_load(yaml_content)
-            if not isinstance(config_dict, dict):
+            if (
+                not isinstance(config_dict, dict)
+                or "agents" not in config_dict
+            ):
                 raise ValueError(
                     "The model's reply is not a YAML mapping with an "
                     f"'agents' section: {raw_output!r:.200}"
