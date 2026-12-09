@@ -134,6 +134,10 @@ class SocialAlgorithms:
             )
 
     def add_agent(self, agent: Agent) -> None:
+        if not isinstance(agent, Agent):
+            raise ValueError(
+                "Agent must be an instance of the Agent class"
+            )
 
         self.agents.append(agent)
 
