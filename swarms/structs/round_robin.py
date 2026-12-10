@@ -112,7 +112,8 @@ class RoundRobinSwarm(SerializableMixin):
             Executes multiple tasks sequentially, returning results for each.
 
     Raises:
-        ValueError: If no agents are provided during initialization.
+        ValueError: If no agents are provided, or two different agents
+            share an agent_name.
 
     """
 
@@ -144,6 +145,12 @@ class RoundRobinSwarm(SerializableMixin):
             raise ValueError(
                 "RoundRobinSwarm cannot be initialized without agents"
             )
+
+        seen = {}
+        for agent in self.agents:
+            name = getattr(agent, "agent_name", None)
+            if name and seen.setdefault(name, agent) is not agent:
+                raise ValueError(f"Duplicate agent name: {name!r}.")
 
         self._log(
             "info",
