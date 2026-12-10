@@ -15,6 +15,7 @@ from pydantic import (
 from swarms.structs.execution_utils import batched_run
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.multi_agent_exec import get_agents_info
 from swarms.structs.swarm_router import SwarmRouter, SwarmType
 from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
@@ -483,35 +484,6 @@ class AutoSwarmBuilder:
             f"attempt(s): {last_error}"
         )
 
-    @staticmethod
-    def _check_duplicate_agent_names(
-        names: List[Optional[str]],
-    ) -> None:
-        """Raise if any two non-empty agent names collide.
-
-        Duplicate ``agent_name`` values break ``persistent_memory`` (agents
-        share the same ``MEMORY.md`` file, per the framework's own agent
-        guidance), so this is enforced wherever a batch of agent specs is
-        generated or supplied.
-
-        Args:
-            names: Candidate agent names; empty/None entries are ignored.
-
-        Raises:
-            ValueError: If a name appears more than once.
-        """
-        seen = set()
-        for name in names:
-            if not name:
-                continue
-            if name in seen:
-                raise ValueError(
-                    f"Duplicate agent_name '{name}' — agent names must be "
-                    "unique within a swarm (duplicate names corrupt "
-                    "persistent_memory, which is keyed by agent_name)."
-                )
-            seen.add(name)
-
     def _validate_swarm_type(self, swarm_type: str) -> None:
         """Validate a boss-agent-generated ``swarm_type``.
 
@@ -563,7 +535,7 @@ class AutoSwarmBuilder:
             agents_config: Agents = self._generate_structured_output(
                 config=Agents, prompt=task
             )
-            self._check_duplicate_agent_names(
+            check_duplicate_agent_names(
                 [spec.agent_name for spec in agents_config.agents]
             )
             self._enforce_max_agents(len(agents_config.agents))
@@ -598,7 +570,7 @@ class AutoSwarmBuilder:
             prompt=f"Create the multi-agent team for the following task: {task}",
         )
         self._validate_swarm_type(config.swarm_type)
-        self._check_duplicate_agent_names(
+        check_duplicate_agent_names(
             [spec.agent_name for spec in config.agents]
         )
         self._enforce_max_agents(len(config.agents))
@@ -806,7 +778,7 @@ class AutoSwarmBuilder:
                 return item.get("agent_name")
             return getattr(item, "agent_name", None)
 
-        self._check_duplicate_agent_names(
+        check_duplicate_agent_names(
             [_spec_name(item) for item in agents_list]
         )
 
