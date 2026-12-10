@@ -721,6 +721,14 @@ class LiteLLM:
                 self._attach_images(prepared, images, task_turn)
             if self.prompt_caching and prepared:
                 self._apply_prompt_caching(prepared)
+            if (
+                prepared
+                and prepared[-1].get("role") == "assistant"
+                and self._needs_closing_user_turn()
+            ):
+                prepared.append(
+                    {"role": "user", "content": "Continue."}
+                )
             return prepared
 
         messages = base
@@ -829,6 +837,41 @@ class LiteLLM:
         """
         name = (self.model_name or "").lower()
         return "claude" in name or "anthropic" in name
+
+    def _is_gemini_model(self) -> bool:
+        """
+        Whether the configured model is a Google Gemini model, on any route,
+        such as "gemini/...", "vertex_ai/gemini-..." or "openrouter/google/gemini-...".
+
+        Returns:
+            bool: True for a Gemini model name.
+        """
+        return "gemini" in (self.model_name or "").lower()
+
+    def _needs_closing_user_turn(self) -> bool:
+        """
+        Whether a request that ends on the model's own turn needs a user turn after it.
+
+        Gemini 3.5+ rejects such a request, and so do Claude models without
+        assistant prefill (Claude 4.6 and later). Older Claude models keep the
+        trailing turn as a prefill.
+
+        Returns:
+            bool: True for Gemini, and for a Claude model the LLM backend
+            does not list as supporting assistant prefill.
+        """
+        if self._is_gemini_model():
+            return True
+
+        if not self._is_anthropic_model():
+            return False
+
+        try:
+            model_info = llm_backend.get_model_info(self.model_name)
+        except Exception:
+            return True
+
+        return not model_info.get("supports_assistant_prefill")
 
     def _cache_control_value(self) -> dict:
         """

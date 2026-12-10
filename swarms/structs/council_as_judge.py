@@ -223,7 +223,6 @@ class CouncilAsAJudge:
         description: str = "Evaluates task responses across multiple dimensions",
         model_name: str = "gpt-5.4",
         output_type: str = "final",
-        cache_size: int = 128,
         random_model_name: bool = False,
         max_loops: int = 1,
         aggregation_model_name: str = "gpt-5.4",
@@ -238,9 +237,6 @@ class CouncilAsAJudge:
             description (str): Description of the council's purpose
             model_name (str): Name of the model to use for evaluations
             output_type (str): Type of output to return
-            cache_size (int): Unused. The prompt builders keep their
-                own module-level cache of 128 entries.
-            max_workers (int): Maximum number of worker threads for parallel execution
             random_model_name (bool): Whether to use random model names
             max_loops (int): Maximum number of loops for agents
             aggregation_model_name (str): Model name for the aggregator agent
@@ -250,7 +246,6 @@ class CouncilAsAJudge:
         self.description = description
         self.model_name = model_name
         self.output_type = output_type
-        self.cache_size = cache_size
         self.random_model_name = random_model_name
         self.max_loops = max_loops
         self.aggregation_model_name = aggregation_model_name

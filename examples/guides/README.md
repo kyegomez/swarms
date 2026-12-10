@@ -23,7 +23,7 @@ This directory contains comprehensive guides and tutorials for using Swarms effe
 - [README.md](graphworkflow_guide/README.md) - Main documentation
 
 ## Hierarchical Marketing Team
-- [hiearchical_marketing_team.py](hiearchical_marketing_team.py) - Marketing team hierarchy example
+- [hierarchical_marketing_team.py](hierarchical_marketing_team.py) - Marketing team hierarchy example
 
 ## Nano Banana Jarvis Agent
 - [img_gen_nano_banana.py](nano_banana_jarvis_agent/img_gen_nano_banana.py) - Image generation with Nano Banana
@@ -49,7 +49,6 @@ This directory contains comprehensive guides and tutorials for using Swarms effe
 ### 850 Workshop
 - [moa_seq_example.py](850_workshop/moa_seq_example.py) - MOA sequential example
 - [peer_review_example.py](850_workshop/peer_review_example.py) - Peer review example
-- [test_agent_concurrent.py](850_workshop/test_agent_concurrent.py) - Concurrent agent testing
 - [uvloop_example.py](850_workshop/uvloop_example.py) - UVLoop integration example
 - [server.py](850_workshop/server.py) - Server implementation
 - [README.md](850_workshop/README.md) - 850 workshop documentation

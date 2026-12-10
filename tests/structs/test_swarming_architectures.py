@@ -8,6 +8,7 @@ from swarms.structs.agent import Agent
 from swarms.structs.broadcast import broadcast
 from swarms.structs.swarming_architectures import (
     circular_swarm,
+    grid_swarm,
 )
 
 
@@ -123,6 +124,26 @@ def test_nothing_is_handed_a_flattened_role_colon_blob():
         assert "User: " not in str(
             call["task"]
         ), f"{call['agent']} received flattened prose: {call['task']}"
+
+
+def test_grid_swarm_runs_every_task_in_turn_and_keeps_the_list():
+    calls = []
+    tasks = ["t0", "t1", "t2", "t3", "t4"]
+    history = grid_swarm(_agents(["A0", "A1", "A2"], calls), tasks)
+
+    assert [(c["agent"], c["task"]) for c in calls] == [
+        ("A0", "t0"),
+        ("A1", "t1"),
+        ("A2", "t2"),
+        ("A0", "t3"),
+        ("A1", "t4"),
+    ]
+    assert tasks == ["t0", "t1", "t2", "t3", "t4"]
+    assert history[0]["content"] == tasks
+
+    for agents, empty in ((_agents(["A0"], []), []), ([], ["t0"])):
+        with pytest.raises(ValueError):
+            grid_swarm(agents, empty)
 
 
 if __name__ == "__main__":

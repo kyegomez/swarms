@@ -30,6 +30,7 @@ load_dotenv()
 
 from swarms import Agent, SequentialWorkflow
 from swarms.structs.mixture_of_agents import MixtureOfAgents
+from swarms.utils import llm_backend
 from swarms.utils.litellm_wrapper import TASK_TURN_KEY, LiteLLM
 
 # ---------------------------------------------------------------------------
@@ -698,3 +699,39 @@ def test_images_go_on_the_marked_turn_ahead_of_its_text(
     assert ("cache_control" in task_turn["content"][0]) is (
         prompt_caching
     )
+
+
+@pytest.mark.parametrize(
+    "model_name, prefill, last_role",
+    [
+        ("gemini/gemini-3.5-flash-lite", None, "user"),
+        ("vertex_ai/gemini-3.6-flash", None, "user"),
+        ("gpt-5.4", False, "assistant"),
+        ("claude-sonnet-5", False, "user"),
+        ("claude-sonnet-5", None, "user"),
+        ("openrouter/anthropic/claude-unlisted", "unlisted", "user"),
+        ("claude-haiku-4-5", True, "assistant"),
+    ],
+)
+def test_prepare_messages_adds_the_continue_turn_when_needed(
+    monkeypatch, model_name, prefill, last_role
+):
+    def model_info(model):
+        if prefill == "unlisted":
+            raise Exception(f"{model} is not mapped")
+        return {"supports_assistant_prefill": prefill}
+
+    monkeypatch.setattr(
+        llm_backend, "get_model_info", model_info, raising=False
+    )
+    llm = LiteLLM(model_name=model_name)
+    body = [
+        {"role": "user", "content": SIMPLE_TASK},
+        {"role": "assistant", "content": "ok"},
+    ]
+
+    messages = llm._prepare_messages(messages=body)
+
+    assert messages[-1]["role"] == last_role
+    if last_role == "user":
+        assert messages[-1]["content"] == "Continue."

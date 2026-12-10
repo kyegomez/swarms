@@ -1080,24 +1080,10 @@ class TestAgentWrapperDelegation:
         agent.llm_manager.call.assert_called_once_with(
             task="task",
             img=None,
+            imgs=None,
             current_loop=2,
             streaming_callback=None,
         )
-
-    def test_stream_with_tool_collection_delegates(self, agent):
-        agent.llm_manager.stream_with_tool_collection = Mock(
-            return_value=iter([])
-        )
-        out = []
-        agent._stream_with_tool_collection(iter([]), out)
-        agent.llm_manager.stream_with_tool_collection.assert_called_once()
-
-    def test_extract_thinking_from_stream_delegates(self, agent):
-        agent.llm_manager.extract_thinking_from_stream = Mock(
-            return_value=iter([])
-        )
-        agent._extract_thinking_from_stream(iter([]))
-        agent.llm_manager.extract_thinking_from_stream.assert_called_once()
 
 
 ########################################################

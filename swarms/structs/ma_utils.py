@@ -168,7 +168,8 @@ def create_agent_map(
     if not agents:
         raise ValueError("Agents list cannot be empty")
 
-    agent_map: Dict[str, Union[Callable, Any]] = {}
+    names: List[str] = []
+
     for agent in agents:
         name = (
             getattr(agent, "agent_name", None)
@@ -179,12 +180,51 @@ def create_agent_map(
             raise TypeError(
                 f"Agent {agent!r} lacks required name attribute (agent_name, name, or __name__)"
             )
+        names.append(name)
 
-        if name in agent_map:
+    check_duplicate_agent_names(names)
+
+    return dict(zip(names, agents))
+
+
+def check_duplicate_agent_names(
+    agents: List[Any], allow_repeats: bool = False
+) -> None:
+    """Raise ValueError when two agents in a list share a name.
+
+    An agent's name is its agent_name, or its name when it has no
+    agent_name, as a nested swarm does. A string is taken as the name
+    itself, and an entry with no name is skipped.
+
+    Args:
+        agents: The agents, or agent names, given to a multi-agent structure.
+        allow_repeats: Allow the same agent to be listed more than once.
+
+    Returns:
+        None.
+
+    Raises:
+        ValueError: Two agents in the list share a name.
+    """
+    owners: Dict[str, Any] = {}
+
+    for agent in agents:
+        name = (
+            agent
+            if isinstance(agent, str)
+            else getattr(agent, "agent_name", None)
+            or getattr(agent, "name", None)
+        )
+
+        if not name:
+            continue
+
+        if name in owners and not (
+            allow_repeats and owners[name] is agent
+        ):
             raise ValueError(
-                f"Duplicate agent name {name!r}: agent map requires unique "
-                f"agent_name values, but at least two agents share this name."
+                f"Duplicate agent name {name!r}: give each agent "
+                "its own agent_name."
             )
-        agent_map[name] = agent
 
-    return agent_map
+        owners[name] = agent

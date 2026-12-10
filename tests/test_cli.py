@@ -537,6 +537,46 @@ class TestRunAutoswarm:
         )
         mock_write.assert_called_once()
 
+    @pytest.mark.parametrize(
+        "swarm_architecture",
+        [
+            None,
+            {"name": "Team", "swarm_type": "SequentialWorkflow"},
+            {
+                "name": "Team",
+                "swarm_type": "SequentialWorkflow",
+                "task": "Research quantum computing",
+            },
+        ],
+    )
+    def test_runs_the_swarm_on_the_users_task(
+        self, swarm_architecture, tmp_path
+    ):
+        config = {
+            "agents": [
+                {
+                    "agent_name": "Writer",
+                    "system_prompt": "You write.",
+                }
+            ]
+        }
+        if swarm_architecture:
+            config["swarm_architecture"] = swarm_architecture
+
+        with patch(
+            "swarms.cli.commands.generate_swarm_config",
+            return_value=config,
+        ), patch(
+            "swarms.structs.swarm_router.SwarmRouter.run"
+        ) as mock_run:
+            self.run_autoswarm(
+                task="Write a haiku about rain",
+                model="gpt-4o",
+                output_dir=str(tmp_path),
+            )
+
+        mock_run.assert_called_once_with("Write a haiku about rain")
+
 
 class TestHandleInit:
     def test_existing_env_keeps_its_entries(

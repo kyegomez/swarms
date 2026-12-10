@@ -16,6 +16,7 @@ from swarms.prompts.phased_fan_out_workflow_prompts import (
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
 from swarms.structs.ma_blocks import find_agent_by_name
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
@@ -271,9 +272,7 @@ class PhasedFanOutWorkflow:
             raise ValueError("max_retries must be 0 or more")
         if self.max_plan_attempts < 1:
             raise ValueError("max_plan_attempts must be at least 1")
-        names = [agent.agent_name for agent in self.agents]
-        if len(names) != len(set(names)):
-            raise ValueError("Predefined agents need unique names")
+        check_duplicate_agent_names(self.agents)
         if not self.agents and not self.allow_inline_agents:
             raise ValueError(
                 "Give predefined agents or allow inline agents"

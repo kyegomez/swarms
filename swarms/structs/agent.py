@@ -165,6 +165,16 @@ class _StreamClosed(BaseException):
     """
 
 
+# Credentials the agent keeps in memory but never saves or returns from to_dict.
+CREDENTIAL_ATTRIBUTES = (
+    "llm_api_key",
+    "mcp_api_key",
+    "mcp_authorization_token",
+    "mcp_headers",
+    "mcp_oauth",
+)
+
+
 class Agent:
     """
     Agent is the backbone to connect LLMs with tools and long term memory. Agent also provides the ability to
@@ -190,7 +200,7 @@ class Agent:
         autosave (bool): Autosave the state
         context_length (Optional[int]): The model's input window in tokens. Defaults to 128000. None looks it up from the model.
         context_compression (Optional[bool]): Summarise the history once it reaches 90 percent of context_length. Defaults to None, which turns it on only when max_loops is "auto".
-        transforms (Optional[Union[TransformConfig, dict]]): Message transformation configuration for handling context limits
+        transforms (Optional[Union[TransformConfig, dict, MessageTransforms]]): Message transformation configuration for handling context limits
         user_name (str): The user name
         long_term_memory (BaseVectorDatabase): The long term memory
         fallback_model_name (str): A single fallback model, folded into fallback_models
@@ -362,7 +372,9 @@ class Agent:
         saved_state_path: Optional[str] = None,
         autosave: Optional[bool] = False,
         context_length: Optional[int] = 128000,
-        transforms: Optional[Union[TransformConfig, dict]] = None,
+        transforms: Optional[
+            Union[TransformConfig, dict, MessageTransforms]
+        ] = None,
         user_name: Optional[str] = "Human",
         long_term_memory: Optional[Union[Callable, Any]] = None,
         fallback_model_name: Optional[str] = None,
@@ -636,8 +648,13 @@ class Agent:
         elif isinstance(transforms, dict):
             config = TransformConfig(**transforms)
             self.transforms = MessageTransforms(config)
+        elif isinstance(transforms, MessageTransforms):
+            self.transforms = transforms
         else:
-            pass
+            raise TypeError(
+                "transforms must be a TransformConfig, dict or "
+                f"MessageTransforms, not {type(transforms).__name__}"
+            )
 
         self.fallback_models = list(fallback_models or [])
         if not self.fallback_models and fallback_model_name:
@@ -1466,6 +1483,7 @@ class Agent:
         self,
         streaming_callback: Optional[Callable[[str], None]] = None,
         messages: Optional[List[dict]] = None,
+        task: Optional[Union[str, Any]] = None,
     ) -> Any:
         """
         Generate a comprehensive final summary of the autonomous task execution.
@@ -1476,6 +1494,8 @@ class Agent:
                 the summary is requested against the real conversation - with
                 its tool calls and tool results intact - rather than against a
                 flattened string rendering of it.
+            task: The task this run was given, shown as the original task
+                in the fallback summary.
 
         Returns:
             Any: The conversation shaped by output_type.
@@ -1524,7 +1544,7 @@ class Agent:
             # If complete_task wasn't called, generate summary manually
             comprehensive_summary = f"""Task Execution Summary
 
-Original Task: {self.short_memory.conversation_history[0].get('content', 'N/A') if self.short_memory.conversation_history else 'N/A'}
+Original Task: {task if task is not None else 'N/A'}
 
 Subtask Breakdown:
 """
@@ -2264,6 +2284,8 @@ Subtask Breakdown:
             state["short_memory"] = (
                 self.short_memory.conversation_history
             )
+            for name in CREDENTIAL_ATTRIBUTES:
+                state.pop(name, None)
 
             with open(temp_path, "w") as f:
                 json.dump(state, f, indent=4, default=str)
@@ -2649,9 +2671,10 @@ Subtask Breakdown:
             Dict[str, Any]: A dictionary representation of the class attributes.
         """
 
-        # The llm object is not serializable
+        # The llm object is not serializable, and credentials stay private.
         dict_copy = self.__dict__.copy()
-        dict_copy.pop("llm", None)
+        for name in ("llm", *CREDENTIAL_ATTRIBUTES):
+            dict_copy.pop(name, None)
 
         return {
             attr_name: self._serialize_attr(attr_name, attr_value)
@@ -2713,24 +2736,6 @@ Subtask Breakdown:
         return (
             f"Model saved to {agent_workspace}/{self.agent_name}.yaml"
         )
-
-    def _stream_with_tool_collection(
-        self, stream, tool_calls_out: list
-    ):
-        """Yield every chunk unchanged while assembling delta.tool_calls fragments.
-
-        See :meth:`swarms.agents.llm_manager.LLMManager.stream_with_tool_collection`.
-        """
-        return self.llm_manager.stream_with_tool_collection(
-            stream, tool_calls_out
-        )
-
-    def _extract_thinking_from_stream(self, stream):
-        """Yield content chunks, flushing any reasoning chunks to a panel first.
-
-        See :meth:`swarms.agents.llm_manager.LLMManager.extract_thinking_from_stream`.
-        """
-        return self.llm_manager.extract_thinking_from_stream(stream)
 
     def call_llm(
         self,
@@ -3349,7 +3354,8 @@ Subtask Breakdown:
         **kwargs,
     ):
         """
-        Run a batch of tasks, one after another.
+        Run a batch of tasks, one after another, each on a fresh
+        conversation so no task sees another task or its answer.
 
         Args:
             tasks (List[str]): List of tasks to run.
@@ -3362,22 +3368,20 @@ Subtask Breakdown:
             List[Any]: List of results from each task execution.
         """
         # Index imgs rather than zip: zip rebound imgs and raised when it was None.
-        if imgs is None:
-            return [
-                self.run(task=task, *args, **kwargs) for task in tasks
-            ]
-
-        if len(imgs) != len(tasks):
+        if imgs is not None and len(imgs) != len(tasks):
             raise ValueError(
                 f"run_batched got {len(tasks)} tasks and {len(imgs)} images; "
                 "pass one image per task, or omit imgs entirely. Zipping them "
                 "would silently drop the extras."
             )
 
-        return [
-            self.run(task=task, img=img, *args, **kwargs)
-            for task, img in zip(tasks, imgs)
-        ]
+        results = []
+        for index, task in enumerate(tasks):
+            self.reset()
+            if imgs is not None:
+                kwargs["img"] = imgs[index]
+            results.append(self.run(task=task, *args, **kwargs))
+        return results
 
     def talk_to(
         self, agent: Any, task: str, img: str = None, *args, **kwargs

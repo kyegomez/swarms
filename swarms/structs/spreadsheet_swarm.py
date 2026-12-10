@@ -7,6 +7,7 @@ from typing import List
 from swarms.structs.agent import reset_agents
 from swarms.structs.agent_loader import AgentLoader
 from swarms.structs.conversation import Conversation
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.multi_agent_exec import (
     run_agents_with_different_tasks,
 )
@@ -172,6 +173,9 @@ class SpreadSheetSwarm:
             for agent in self.agents
             if self.agent_tasks.get(agent.agent_name)
         ]
+        check_duplicate_agent_names(
+            [agent for agent, _ in agent_task_pairs]
+        )
 
         self.conversation = Conversation()
         for agent, task in agent_task_pairs:

@@ -387,7 +387,7 @@ print(outputs)
 当你的工作流包含扇出/扇入模式、条件依赖，或任何无法用一条直线或一个扁平并行批次表达的结构时，`GraphWorkflow` 是正确的选择。[了解更多关于 GraphWorkflow 的信息](https://docs.swarms.world/api/graph-workflow)
 
 ```python
-from swarms import Agent, GraphWorkflow, Node, Edge, NodeType
+from swarms import Agent, GraphWorkflow
 
 # Define agents
 researcher = Agent(agent_name="Researcher", system_prompt="Research the given topic and produce key findings.", model_name="gpt-5.4")
@@ -397,17 +397,14 @@ publisher  = Agent(agent_name="Publisher",  system_prompt="Format the final revi
 
 # Build the graph: Researcher -> Writer -> Reviewer -> Publisher
 workflow = GraphWorkflow()
-workflow.add_node(Node(id="researcher", type=NodeType.AGENT, agent=researcher))
-workflow.add_node(Node(id="writer",     type=NodeType.AGENT, agent=writer))
-workflow.add_node(Node(id="reviewer",   type=NodeType.AGENT, agent=reviewer))
-workflow.add_node(Node(id="publisher",  type=NodeType.AGENT, agent=publisher))
+workflow.add_nodes([researcher, writer, reviewer, publisher])
 
-workflow.add_edge(Edge(source="researcher", target="writer"))
-workflow.add_edge(Edge(source="writer",     target="reviewer"))
-workflow.add_edge(Edge(source="reviewer",   target="publisher"))
+workflow.add_edge(researcher, writer)
+workflow.add_edge(writer, reviewer)
+workflow.add_edge(reviewer, publisher)
 
-workflow.set_entry_points(["researcher"])
-workflow.set_end_points(["publisher"])
+workflow.set_entry_points(["Researcher"])
+workflow.set_end_points(["Publisher"])
 
 # Run the graph
 results = workflow.run("Produce a short article on the rise of small language models.")

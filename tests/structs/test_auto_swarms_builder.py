@@ -590,7 +590,7 @@ def test_duplicate_agent_names_rejected_in_create_agents(
     )
 
     builder = AutoSwarmBuilder()
-    with pytest.raises(ValueError, match="Duplicate agent_name"):
+    with pytest.raises(ValueError, match="Duplicate agent name"):
         builder.create_agents("some task")
 
 
@@ -604,7 +604,7 @@ def test_duplicate_agent_names_rejected_in_create_agents_from_specs():
             {"agent_name": "Same"},
         ]
     }
-    with pytest.raises(ValueError, match="Duplicate agent_name"):
+    with pytest.raises(ValueError, match="Duplicate agent name"):
         builder.create_agents_from_specs(specs)
 
 
@@ -670,6 +670,26 @@ def test_swarm_type_rejects_unrecognized_value(monkeypatch):
     builder.max_json_repair_attempts = 0
     with pytest.raises(ValueError, match="swarm_type"):
         builder.create_router_config("some task")
+
+
+def test_agent_rearrange_spec_without_flow_is_repaired(monkeypatch):
+    """An AgentRearrange spec with no flow goes back to the boss for repair."""
+    patch_scripted_llm(
+        monkeypatch,
+        [
+            json.dumps(
+                minimal_router_config(
+                    swarm_type="AgentRearrange",
+                    agents=[{"agent_name": "A"}, {"agent_name": "B"}],
+                )
+            ),
+            json.dumps(minimal_router_config()),
+        ],
+    )
+
+    config = AutoSwarmBuilder().create_router_config("some task")
+
+    assert config["swarm_type"] == "SequentialWorkflow"
 
 
 def test_create_router_config_task_matches_caller(monkeypatch):

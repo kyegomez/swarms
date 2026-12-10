@@ -13,7 +13,6 @@ This directory contains examples demonstrating advanced reasoning capabilities f
 - [reasoning_agent_router_now.py](reasoning_agent_router_now.py) - Current reasoning router
 - [reasoning_agent_router.py](reasoning_agent_router.py) - Reasoning agent router
 - [reasoning_duo_example.py](reasoning_duo_example.py) - Two-agent reasoning
-- [reasoning_duo_test.py](reasoning_duo_test.py) - Reasoning duo testing
 - [reasoning_duo.py](reasoning_duo.py) - Reasoning duo implementation
 
 ## Overview

@@ -326,24 +326,26 @@ class TestScheduling:
         assert len(roles(chat)) == 4
 
     def test_recency_penalty_passes_the_floor_around(self):
-        agent_a = ScriptedAgent(
-            "A", [(0.8, f"a{i}") for i in range(3)]
-        )
-        agent_b = ScriptedAgent(
-            "B", [(0.7, f"b{i}") for i in range(3)]
-        )
-        chat = make_chat(
-            [agent_a, agent_b],
-            max_loops=4,
-            threshold=0.5,
-            recency_penalty=0.3,
-            recency_window=1,
-        )
-        chat.run("debate")
+        # Window 1 hands turn 2 to B; window 0 adds no penalty, so A keeps it.
+        for window, expected in [(1, "ABA"), (0, "AAA")]:
+            agent_a = ScriptedAgent(
+                "A", [(0.8, f"a{i}") for i in range(3)]
+            )
+            agent_b = ScriptedAgent(
+                "B", [(0.7, f"b{i}") for i in range(3)]
+            )
+            chat = make_chat(
+                [agent_a, agent_b],
+                max_loops=4,
+                threshold=0.5,
+                recency_penalty=0.3,
+                recency_window=window,
+            )
+            chat.run("debate")
+            assert roles(chat) == ["User", *expected]
 
-        # A wins turn 1; penalized to 0.5 on turn 2 so B's 0.7 takes
-        # the floor; on turn 3 the penalty has moved to B and A wins.
-        assert roles(chat) == ["User", "A", "B", "A"]
+        with pytest.raises(ValueError):
+            make_chat([agent_a, agent_b], recency_window=-1)
 
     def test_string_form_bids_still_speak(self):
         """End to end over the repr path: the exact configuration that
