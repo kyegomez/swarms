@@ -280,7 +280,7 @@ def test_run_records_the_task_and_each_reply(temp_workspace):
         agents=_conversation_agents(), autosave=False
     )
     with patch(
-        "swarms.structs.spreadsheet_swarm.run_agents_with_different_tasks",
+        "swarms.structs.spreadsheet_swarm.run_turns",
         return_value=["reply A", "reply B"],
     ):
         summary = swarm.run("Summarise the market")
@@ -302,7 +302,7 @@ def test_each_run_starts_a_fresh_conversation(temp_workspace):
         agents=_conversation_agents(), autosave=False
     )
     with patch(
-        "swarms.structs.spreadsheet_swarm.run_agents_with_different_tasks",
+        "swarms.structs.spreadsheet_swarm.run_turns",
         side_effect=[
             ["first A", "first B"],
             ["second A", "second B"],
@@ -325,7 +325,7 @@ def test_run_from_config_records_each_agents_task(temp_workspace):
     )
     swarm.agent_tasks = {"Analyst-A": "task a", "Analyst-B": "task b"}
     with patch(
-        "swarms.structs.spreadsheet_swarm.run_agents_with_different_tasks",
+        "swarms.structs.spreadsheet_swarm.run_turns",
         return_value=["reply A", "reply B"],
     ):
         swarm.run()
@@ -357,7 +357,7 @@ def test_run_from_config_rejects_rows_that_share_an_agent_name(
     swarm.load_from_csv()
 
     with patch(
-        "swarms.structs.spreadsheet_swarm.run_agents_with_different_tasks"
+        "swarms.structs.spreadsheet_swarm.run_turns"
     ) as run_pairs:
         with pytest.raises(ValueError, match="Analyst"):
             swarm.run()
@@ -775,6 +775,25 @@ def test_each_loop_starts_from_a_fresh_memory(temp_workspace):
     ]
 
 
+def test_each_agent_records_its_answer_not_the_transcript(
+    monkeypatch, temp_workspace
+):
+    from swarms.utils.litellm_wrapper import LiteLLM
+
+    monkeypatch.setattr(LiteLLM, "run", lambda self, *a, **k: "Done.")
+    agent = Agent(
+        agent_name="A",
+        model_name="gpt-5.4",
+        print_on=False,
+        output_type="json",
+    )
+    swarm = SpreadSheetSwarm(agents=[agent], autosave=False)
+
+    summary = swarm.run("Summarise the report")
+
+    assert [o["result"] for o in summary["outputs"]] == ["Done."]
+
+
 def test_every_agent_runs_once_per_loop(temp_workspace):
     swarm, agents, registry = _recording_swarm(
         ["a", "b", "c"], 2, temp_workspace
@@ -978,7 +997,7 @@ def test_separate_runs_get_separate_start_times(temp_workspace):
     ]
 
     with patch(
-        "swarms.structs.spreadsheet_swarm.run_agents_with_different_tasks",
+        "swarms.structs.spreadsheet_swarm.run_turns",
         return_value=["ok"],
     ):
         with patch(
@@ -1009,7 +1028,7 @@ def test_end_time_occurs_after_start_time(temp_workspace):
     ]
 
     with patch(
-        "swarms.structs.spreadsheet_swarm.run_agents_with_different_tasks",
+        "swarms.structs.spreadsheet_swarm.run_turns",
         return_value=["done"],
     ):
         with patch(
@@ -1119,7 +1138,7 @@ def test_each_run_gets_its_own_run_id(temp_workspace):
         agents=_conversation_agents(), autosave=True
     )
     with patch(
-        "swarms.structs.spreadsheet_swarm.run_agents_with_different_tasks",
+        "swarms.structs.spreadsheet_swarm.run_turns",
         return_value=["reply A", "reply B"],
     ):
         first = swarm.run("first task")["run_id"]
@@ -1144,7 +1163,7 @@ def test_a_failed_agent_is_recorded_as_an_error(temp_workspace):
         agents=_conversation_agents(), autosave=True
     )
     with patch(
-        "swarms.structs.spreadsheet_swarm.run_agents_with_different_tasks",
+        "swarms.structs.spreadsheet_swarm.run_turns",
         return_value=["reply A", RuntimeError("provider 500")],
     ):
         summary = swarm.run("Summarise the market")

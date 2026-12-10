@@ -49,17 +49,24 @@ def test_judges_do_not_see_earlier_runs(monkeypatch):
 def test_arun_awaits_every_judge_within_max_concurrency():
     live, peak = [], []
 
-    async def arun(task=None, img=None, *args, **kwargs):
-        live.append(task)
-        peak.append(len(live))
-        await asyncio.sleep(0)
-        live.pop()
-        return "verdict"
+    def stub(agent):
+        async def arun(task=None, img=None, *args, **kwargs):
+            live.append(task)
+            peak.append(len(live))
+            await asyncio.sleep(0)
+            live.pop()
+            # A real arun writes its reply to memory, where the answer is read.
+            agent.short_memory.add(agent.agent_name, "verdict")
+            return "verdict"
+
+        return arun
 
     council = CouncilAsAJudge(model_name="gpt-5.4-mini")
-    council.aggregator_agent.arun = arun
-    for judge in council.judge_agents.values():
-        judge.arun = arun
+    for agent in [
+        council.aggregator_agent,
+        *council.judge_agents.values(),
+    ]:
+        agent.arun = stub(agent)
 
     report = asyncio.run(council.arun("T", max_concurrency=2))
 
