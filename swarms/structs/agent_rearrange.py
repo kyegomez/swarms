@@ -1,6 +1,5 @@
 import asyncio
 import contextlib
-from concurrent.futures import as_completed
 from typing import Any, Dict, List, Optional, get_args
 
 from swarms.structs.comms_channel import (
@@ -8,9 +7,9 @@ from swarms.structs.comms_channel import (
     claim_agents,
 )
 from swarms.structs.context_utils import (
-    agent_answer,
-    messages_for,
-    split_last_turn,
+    run_layer_on_conversation,
+    run_turn,
+    turns_for,
 )
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import (
@@ -22,7 +21,6 @@ from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.serialization import SerializableMixin
 from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
-    ContextThreadPoolExecutor,
     capture_init,
     trace_run,
 )
@@ -530,36 +528,6 @@ class AgentRearrange(SerializableMixin):
             if sequential_info:
                 self.conversation.add("system", sequential_info)
 
-    def _messages_for(
-        self, agent_name: str, extra_system: Optional[str] = None
-    ) -> tuple:
-        """
-        The shared conversation as typed turns for one agent.
-
-        Args:
-            agent_name: The agent about to run.
-            extra_system: Per-agent guidance - collaboration rules, flow
-                position - prepended as a system turn. It is not written to
-                the shared conversation, so other agents never see it.
-
-        Returns:
-            A tuple of prior messages and task: the conversation prefix as
-            chat messages, and the newest turn as this run's task.
-        """
-        prior, task = split_last_turn(
-            messages_for(agent_name, self.conversation)
-        )
-
-        preamble = "\n\n".join(
-            part
-            for part in (self.collab_prompt, extra_system)
-            if part
-        )
-        if preamble:
-            prior = [{"role": "system", "content": preamble}] + prior
-
-        return prior, task
-
     def _run_concurrent_workflow(
         self,
         agent_names: List[str],
@@ -596,40 +564,18 @@ class AgentRearrange(SerializableMixin):
                 f"Agent(s) {missing} not registered in this AgentRearrange instance."
             )
 
-        # Built per agent, not shared: each sees its own turns as `assistant`.
-        results = [None] * len(agents_to_run)
-        with ContextThreadPoolExecutor(
-            max_workers=len(agents_to_run)
-        ) as executor:
-            future_to_index = {}
-            for index, (agent, name) in enumerate(
-                zip(agents_to_run, agent_names)
-            ):
-                prior, step_task = self._messages_for(name)
-                future = executor.submit(
-                    agent.run,
-                    task=step_task,
-                    messages=prior,
-                    img=img,
-                    **kwargs,
-                )
-                future_to_index[future] = index
+        answers = run_layer_on_conversation(
+            agents_to_run,
+            self.conversation,
+            preamble=self.collab_prompt,
+            img=img,
+            **kwargs,
+        )
 
-            for future in as_completed(future_to_index):
-                results[future_to_index[future]] = future.result()
+        for agent_name, answer in zip(agent_names, answers):
+            self._log("debug", f"Agent {agent_name} output: {answer}")
 
-        response_dict = {}
-        for i, agent_name in enumerate(agent_names):
-            result = results[i]
-
-            # run() returns the agent's whole conversation by default, record the answer
-            result = agent_answer(agents_to_run[i], fallback=result)
-
-            self.conversation.add(agent_name, result)
-            response_dict[agent_name] = result
-            self._log("debug", f"Agent {agent_name} output: {result}")
-
-        return response_dict
+        return dict(zip(agent_names, answers))
 
     def _run_sequential_workflow(
         self,
@@ -677,26 +623,25 @@ class AgentRearrange(SerializableMixin):
                 f"Added sequential awareness for {agent_name}: {awareness_info}",
             )
 
-        prior, step_task = self._messages_for(
-            agent_name, extra_system=awareness_info
+        preamble = "\n\n".join(
+            part
+            for part in (self.collab_prompt, awareness_info)
+            if part
         )
-        current_task = agent.run(
-            task=step_task,
-            messages=prior,
-            img=img,
-            *args,
-            **kwargs,
+        prior, step_task = turns_for(
+            agent_name, self.conversation, preamble=preamble
         )
 
-        if not isinstance(current_task, str):
-            current_task = any_to_str(current_task)
+        answer = run_turn(
+            agent, step_task, *args, messages=prior, img=img, **kwargs
+        )
 
-        # Record the answer: run() honours output_type, which defaults to the whole transcript.
-        current_task = agent_answer(agent, fallback=current_task)
+        # A member that keeps no memory may return a non-string; record it as text.
+        if not isinstance(answer, str):
+            answer = any_to_str(answer)
 
-        self.conversation.add(agent.agent_name, current_task)
-
-        return current_task
+        self.conversation.add(agent.agent_name, answer)
+        return answer
 
     def _run(
         self,
@@ -1025,7 +970,9 @@ class AgentRearrange(SerializableMixin):
             yield {"type": "agent_start", "agent": agent_name}
 
         chunks: List[str] = []
-        prior, step_task = self._messages_for(agent_name)
+        prior, step_task = turns_for(
+            agent_name, self.conversation, preamble=self.collab_prompt
+        )
         run_kwargs = {"task": step_task, "messages": prior}
         if img is not None:
             run_kwargs["img"] = img
@@ -1066,7 +1013,10 @@ class AgentRearrange(SerializableMixin):
         DONE = object()
         ERROR = object()
         base_inputs = {
-            name: self._messages_for(name) for name in agent_names
+            name: turns_for(
+                name, self.conversation, preamble=self.collab_prompt
+            )
+            for name in agent_names
         }
         results: Dict[str, List[str]] = {
             name: [] for name in agent_names

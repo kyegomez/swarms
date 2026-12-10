@@ -16,12 +16,12 @@ from swarms.schemas.planner_worker_schemas import (
     CycleVerdict,
     PlannerTask,
 )
+from swarms.structs.context_utils import run_turn
 from swarms.structs.hierarchical_swarm import (
     HierarchicalOrder,
     HierarchicalSwarm,
 )
 from swarms.structs.ma_blocks import find_agent_by_name
-from swarms.structs.multi_agent_exec import run_single_agent
 from swarms.structs.planner_worker_swarm import (
     PlannerWorkerSwarm,
     TaskQueue,
@@ -557,6 +557,24 @@ def test_custom_director_and_workers_are_forced_to_final_output():
     assert worker.output_type == "final"
 
 
+def test_a_worker_agent_keeps_its_output_type_and_records_its_answer():
+    worker = _scripted_hs_agent("W1", [])
+    worker.output_type = "dict"
+    swarm = make_recovery_swarm(
+        StubAgent("Director", [_orders(("W1", "do part 1"))]),
+        [worker],
+    )
+
+    swarm.run("task")
+
+    assert worker.output_type == "dict"
+    assert [
+        m["content"]
+        for m in swarm.conversation.conversation_history
+        if m["role"] == "W1"
+    ] == ["[W1-out]"]
+
+
 def test_step_skips_feedback_on_final_loop(monkeypatch):
     swarm = make_recovery_swarm(
         StubAgent("Director", []),
@@ -878,10 +896,10 @@ def test_nested_swarm_worker_is_called():
         parallel_execution=False,
     )
 
-    output = run_single_agent(
+    output = run_turn(
         find_agent_by_name(swarm.agents, "SubTeam"),
         "handle part A",
-        **swarm._worker_messages("SubTeam"),
+        messages=swarm._worker_history("SubTeam"),
     )
 
     assert output == "sub-team result"
@@ -897,9 +915,10 @@ def test_orchestrator_with_strict_run_signature_completes():
         parallel_execution=False,
     )
 
-    output = run_single_agent(
+    output = run_turn(
         find_agent_by_name(swarm.agents, "FlatOrchestrator"),
         "handle part B",
+        messages=swarm._worker_history("FlatOrchestrator"),
     )
 
     assert output == "moa result"

@@ -25,13 +25,9 @@ from swarms.prompts.llm_council_prompts import (
     get_synthesis_prompt,
 )
 from swarms.structs.agent import Agent, reset_agents
-from swarms.structs.context_utils import agent_answer
+from swarms.structs.context_utils import run_turn, run_turns
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import batched_run
-from swarms.structs.multi_agent_exec import (
-    batched_grid_agent_execution,
-    run_agents_concurrently,
-)
 from swarms.telemetry.otel import capture_init, trace_run
 from swarms.utils.generate_id import generate_id
 from swarms.utils.history_output_formatter import (
@@ -231,20 +227,13 @@ class LLMCouncil:
                 f"[{self.name}] Collecting responses from {len(self.council_members)} members"
             )
 
-        results_dict = run_agents_concurrently(
-            self.council_members,
-            task=task,
-            return_agent_output_dict=True,
+        names = [member.agent_name for member in self.council_members]
+        responses = run_turns(
+            self.council_members, [task] * len(names)
         )
-        _raise_member_failure(results_dict.values())
+        _raise_member_failure(responses)
 
-        # Map results to member names
-        original_responses = {
-            member.agent_name: results_dict.get(member.agent_name, "")
-            for member in self.council_members
-        }
-
-        # Add each council member's response to conversation
+        original_responses = dict(zip(names, responses))
         for member_name, response in original_responses.items():
             self.conversation.add(role=member_name, content=response)
 
@@ -278,20 +267,12 @@ class LLMCouncil:
             )
             for member in self.council_members
         ]
-
-        # Run evaluations concurrently using batched_grid_agent_execution
-        evaluation_results = batched_grid_agent_execution(
+        evaluation_results = run_turns(
             self.council_members, evaluation_tasks
         )
         _raise_member_failure(evaluation_results)
 
-        # Map results to member names
-        evaluations = {
-            member.agent_name: agent_answer(
-                member, fallback=evaluation_results[i]
-            )
-            for i, member in enumerate(self.council_members)
-        }
+        evaluations = dict(zip(names, evaluation_results))
 
         # Add each council member's evaluation to conversation
         for member_name, evaluation in evaluations.items():
@@ -309,7 +290,7 @@ class LLMCouncil:
             task, original_responses, evaluations, id_to_member
         )
 
-        final_response = self.chairman.run(task=synthesis_prompt)
+        final_response = run_turn(self.chairman, synthesis_prompt)
 
         # Add chairman's final response to conversation
         self.conversation.add(role="Chairman", content=final_response)

@@ -6,11 +6,9 @@ from typing import List
 
 from swarms.structs.agent import reset_agents
 from swarms.structs.agent_loader import AgentLoader
+from swarms.structs.context_utils import run_turns
 from swarms.structs.conversation import Conversation
 from swarms.structs.ma_utils import check_duplicate_agent_names
-from swarms.structs.multi_agent_exec import (
-    run_agents_with_different_tasks,
-)
 from swarms.structs.omni_agent_types import AgentType
 from swarms.utils.workspace_manager import WorkspaceManager
 from swarms.telemetry.otel import capture_init, trace_run
@@ -19,6 +17,9 @@ from swarms.utils.workspace_utils import get_workspace_dir
 from swarms.structs.usage_utils import total_usage
 
 logger = initialize_logger(log_folder="spreadsheet_swarm")
+
+# Caps the threads a large sheet opens at once.
+_MAX_CONCURRENT_AGENTS = 10
 
 
 def _now() -> str:
@@ -185,11 +186,14 @@ class SpreadSheetSwarm:
                 metadata={"agent_name": agent.agent_name},
             )
 
-        for _ in range(self.max_loops):
-            reset_agents(agent for agent, _ in agent_task_pairs)
+        agents = [agent for agent, _ in agent_task_pairs]
+        tasks = [task for _, task in agent_task_pairs]
 
-            results = run_agents_with_different_tasks(
-                agent_task_pairs
+        for _ in range(self.max_loops):
+            reset_agents(agents)
+
+            results = run_turns(
+                agents, tasks, max_workers=_MAX_CONCURRENT_AGENTS
             )
 
             for (agent, task), result in zip(
@@ -299,8 +303,10 @@ class SpreadSheetSwarm:
         for _ in range(self.max_loops):
             reset_agents(self.agents)
 
-            results = run_agents_with_different_tasks(
-                [(agent, task) for agent in self.agents]
+            results = run_turns(
+                self.agents,
+                [task] * len(self.agents),
+                max_workers=_MAX_CONCURRENT_AGENTS,
             )
 
             for agent, result in zip(self.agents, results):

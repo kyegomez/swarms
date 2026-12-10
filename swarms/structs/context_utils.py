@@ -21,8 +21,20 @@ Both functions are deliberately stateless: the caller owns the cursor dict, so
 a structure can reset it per task without this module tracking anything.
 """
 
-from typing import Any, Dict, List, Optional
+import asyncio
+import inspect
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    List,
+    Optional,
+    Sequence,
+    Tuple,
+)
 
+from swarms.structs.ma_utils import check_duplicate_agent_names
+from swarms.telemetry.otel import ContextThreadPoolExecutor
 from swarms.utils.litellm_wrapper import TASK_TURN_KEY
 
 NO_NEW_MESSAGES = (
@@ -229,56 +241,396 @@ def agent_answer(agent: Any, fallback: Any = None) -> Optional[str]:
     return fallback
 
 
-def get_final_agent_answer(
-    agents: List[Any], agent_outputs: Dict[str, Any]
-) -> Dict[str, Any]:
-    """
-    Replace each agent's raw ``run`` output with its final answer.
+def _call_with_turns(
+    method: Callable[..., Any],
+    task: Any,
+    args: Tuple[Any, ...],
+    messages: Optional[List[Dict[str, Any]]],
+    run_kwargs: Dict[str, Any],
+) -> Any:
+    """Call an agent's run or arun with the task and any prior turns it names.
 
-    The batch form of :func:`agent_answer`, for structures that collect a
-    whole layer of workers at once. Anything without a usable final message
-    keeps whatever ``run`` returned.
+    The turns go only to a run with a messages parameter it can take by
+    name. A run that only takes **kwargs, such as a nested structure's,
+    would forward them to its own agents on top of theirs.
 
     Args:
-        agents: The agents that produced ``agent_outputs``.
-        agent_outputs: Maps agent name to the value ``run`` returned.
-            Not mutated; a new mapping is returned.
+        method: The agent's run or arun.
+        task: The task for this turn.
+        args: Extra positional arguments for the run.
+        messages: The prior turns, or None to send none.
+        run_kwargs: The other keyword arguments for the run.
 
     Returns:
-        The same mapping with transcripts replaced by answers.
+        What the method returned, a coroutine for arun.
     """
-    answers = dict(agent_outputs)
-    for agent in agents:
-        name = getattr(agent, "agent_name", None)
-        if name in answers:
-            answers[name] = agent_answer(
-                agent, fallback=answers[name]
+    try:
+        parameters = inspect.signature(method).parameters
+    except (TypeError, ValueError):
+        parameters = {}
+
+    kwargs = dict(run_kwargs)
+    messages_parameter = parameters.get("messages")
+    if messages is not None and messages_parameter is not None:
+        if messages_parameter.kind in (
+            messages_parameter.POSITIONAL_OR_KEYWORD,
+            messages_parameter.KEYWORD_ONLY,
+        ):
+            kwargs["messages"] = list(messages)
+
+    task_parameter = parameters.get("task")
+    if task_parameter is not None:
+        by_name = (
+            task_parameter.kind is not task_parameter.POSITIONAL_ONLY
+        )
+    else:
+        # A run(self, prompt) takes the task by position; run(**kwargs) by name.
+        by_name = not any(
+            p.kind
+            in (
+                p.POSITIONAL_ONLY,
+                p.POSITIONAL_OR_KEYWORD,
+                p.VAR_POSITIONAL,
             )
-    return answers
+            for p in parameters.values()
+        )
+
+    if args or not by_name:
+        return method(task, *args, **kwargs)
+    return method(task=task, **kwargs)
 
 
-def run_on_conversation(agent: Any, conversation: Any) -> str:
-    """Run ``agent`` on the shared conversation and record its answer.
+def run_turn(
+    agent: Any,
+    task: Any,
+    *args: Any,
+    messages: Optional[List[Dict[str, Any]]] = None,
+    **run_kwargs: Any,
+) -> Any:
+    """Run one agent on a task and return its answer.
 
-    The conversation is delivered as typed chat turns - the agent's own
-    messages as ``assistant``, everyone else's as labelled ``user`` turns -
-    so the model can tell its own prior output from a peer's and the request
-    keeps a stable prefix for caching.
+    Prior turns, when given, are passed to the run as messages. What the
+    agent reads from its own memory is up to the agent, so a structure
+    that needs a fresh start resets the agent first. A run that takes no
+    messages argument, such as a nested structure, gets the task alone.
 
     Args:
         agent: The agent to run.
-        conversation: The shared ``Conversation``, appended to in place with
-            the agent's answer.
+        task: The task for this turn.
+        *args: Passed to the agent's run.
+        messages: Prior turns in chat format. Defaults to None, which
+            sends none.
+        **run_kwargs: Passed to the agent's run, such as img.
 
     Returns:
-        str: The agent's answer.
+        The agent's last message, or what run returned when the agent
+        keeps no memory.
+
+    Raises:
+        Exception: Whatever the agent's run raised.
     """
-    prior, task = split_last_turn(
-        messages_for(agent.agent_name, conversation)
+    response = _call_with_turns(
+        agent.run, task, args, messages, run_kwargs
     )
-    response = agent.run(task=task, messages=prior)
 
     # run() honours output_type, which by default is the whole conversation, not the answer.
-    answer = agent_answer(agent, fallback=response)
+    return agent_answer(agent, fallback=response)
+
+
+async def arun_turn(
+    agent: Any,
+    task: Any,
+    messages: Optional[List[Dict[str, Any]]] = None,
+    **run_kwargs: Any,
+) -> Any:
+    """Await one agent's arun on a task and return its answer, as run_turn does.
+
+    Args:
+        agent: The agent to run.
+        task: The task for this turn.
+        messages: Prior turns in chat format. Defaults to none.
+        **run_kwargs: Passed to the agent's arun.
+
+    Returns:
+        The agent's answer.
+
+    Raises:
+        Exception: Whatever the agent's arun raised.
+    """
+    response = await _call_with_turns(
+        agent.arun, task, (), messages, run_kwargs
+    )
+    return agent_answer(agent, fallback=response)
+
+
+def run_turns(
+    agents: Sequence[Any],
+    tasks: Sequence[Any],
+    messages: Optional[Sequence[List[Dict[str, Any]]]] = None,
+    max_workers: Optional[int] = None,
+    **run_kwargs: Any,
+) -> List[Any]:
+    """Run several agents at once, each on its own task, with run_turn.
+
+    Args:
+        agents: The agents to run.
+        tasks: One task per agent.
+        messages: One list of prior turns per agent. Defaults to none.
+        max_workers: Most agents running at once. Defaults to all of them.
+        **run_kwargs: Passed to every agent's run.
+
+    Returns:
+        Each agent's answer, or the exception it raised, in agent order.
+
+    Raises:
+        ValueError: The tasks or message lists do not match the agents.
+    """
+    histories = [None] * len(agents) if messages is None else messages
+    if not len(agents) == len(tasks) == len(histories):
+        raise ValueError(
+            "run_turns needs one task and one message list per agent."
+        )
+
+    if not agents:
+        return []
+
+    with ContextThreadPoolExecutor(
+        max_workers=max_workers or len(agents)
+    ) as executor:
+        futures = [
+            executor.submit(
+                run_turn, agent, task, messages=history, **run_kwargs
+            )
+            for agent, task, history in zip(agents, tasks, histories)
+        ]
+
+    results: List[Any] = []
+    for future in futures:
+        try:
+            results.append(future.result())
+        except Exception as error:
+            results.append(error)
+
+    return results
+
+
+def turns_for(
+    agent_name: str,
+    conversation: Any,
+    task: Optional[Any] = None,
+    preamble: Optional[str] = None,
+) -> Tuple[List[Dict[str, Any]], Any]:
+    """Split a shared conversation into one agent's prior turns and task.
+
+    Args:
+        agent_name: The agent about to run.
+        conversation: The shared Conversation.
+        task: The task for this turn. Defaults to the conversation's
+            newest turn, which then leaves the prior turns.
+        preamble: System text put before the prior turns for this agent
+            only. It is not recorded.
+
+    Returns:
+        The prior turns and the task.
+    """
+    prior = messages_for(agent_name, conversation)
+    if task is None:
+        prior, task = split_last_turn(prior)
+
+    if preamble:
+        prior = [{"role": "system", "content": preamble}, *prior]
+
+    return prior, task
+
+
+def _record_answers(
+    agents: Sequence[Any], conversation: Any, answers: List[Any]
+) -> None:
+    """Record a layer's answers in agent order, or raise its first error.
+
+    Args:
+        agents: The agents that ran.
+        conversation: The shared Conversation.
+        answers: Each agent's answer or exception, in agent order.
+
+    Raises:
+        BaseException: The first agent's error, before anything is recorded.
+    """
+    for answer in answers:
+        if isinstance(answer, BaseException):
+            raise answer
+
+    for agent, answer in zip(agents, answers):
+        conversation.add(agent.agent_name, answer)
+
+
+def run_on_conversation(
+    agent: Any,
+    conversation: Any,
+    *args: Any,
+    task: Optional[Any] = None,
+    preamble: Optional[str] = None,
+    **run_kwargs: Any,
+) -> Any:
+    """Run an agent on the shared conversation and record its answer.
+
+    The conversation goes to the agent as typed chat turns: its own
+    messages as assistant turns, everyone else's as user turns labelled
+    with the speaker's name.
+
+    Args:
+        agent: The agent to run.
+        conversation: The shared Conversation. The answer is added to it
+            under the agent's name.
+        *args: Passed to the agent's run.
+        task: The task for this turn. Defaults to the newest turn.
+        preamble: System text for this agent only, not recorded.
+        **run_kwargs: Passed to the agent's run, such as img.
+
+    Returns:
+        The agent's answer.
+
+    Raises:
+        Exception: Whatever the agent raised. Nothing is recorded.
+    """
+    prior, task = turns_for(
+        agent.agent_name, conversation, task, preamble
+    )
+
+    answer = run_turn(
+        agent, task, *args, messages=prior, **run_kwargs
+    )
+
     conversation.add(agent.agent_name, answer)
     return answer
+
+
+async def arun_on_conversation(
+    agent: Any,
+    conversation: Any,
+    task: Optional[Any] = None,
+    preamble: Optional[str] = None,
+    **run_kwargs: Any,
+) -> Any:
+    """Await an agent's arun on the shared conversation and record its answer.
+
+    Args:
+        agent: The agent to run.
+        conversation: The shared Conversation.
+        task: The task for this turn. Defaults to the newest turn.
+        preamble: System text for this agent only, not recorded.
+        **run_kwargs: Passed to the agent's arun.
+
+    Returns:
+        The agent's answer.
+
+    Raises:
+        Exception: Whatever the agent raised. Nothing is recorded.
+    """
+    prior, task = turns_for(
+        agent.agent_name, conversation, task, preamble
+    )
+
+    answer = await arun_turn(
+        agent, task, messages=prior, **run_kwargs
+    )
+
+    conversation.add(agent.agent_name, answer)
+    return answer
+
+
+def run_layer_on_conversation(
+    agents: Sequence[Any],
+    conversation: Any,
+    preamble: Optional[str] = None,
+    **run_kwargs: Any,
+) -> List[Any]:
+    """Run a layer of agents at once on the shared conversation.
+
+    Every agent's turns are built from the same history before any of
+    them runs, so an agent that finishes first cannot change what the
+    others see. The answers are recorded in agent order once all of
+    them finish.
+
+    Args:
+        agents: The agents in the layer. Two different agents may not
+            share a name.
+        conversation: The shared Conversation.
+        preamble: System text for every agent in the layer, not recorded.
+        **run_kwargs: Passed to every agent's run.
+
+    Returns:
+        The answers, in agent order.
+
+    Raises:
+        ValueError: Two different agents share a name.
+        Exception: The first failed agent's error, in agent order. Nothing
+            from the layer is recorded.
+    """
+    check_duplicate_agent_names(agents, allow_repeats=True)
+
+    turns = [
+        turns_for(agent.agent_name, conversation, preamble=preamble)
+        for agent in agents
+    ]
+    answers = run_turns(
+        agents,
+        [task for _, task in turns],
+        [prior for prior, _ in turns],
+        **run_kwargs,
+    )
+
+    _record_answers(agents, conversation, answers)
+    return answers
+
+
+async def arun_layer_on_conversation(
+    agents: Sequence[Any],
+    conversation: Any,
+    max_concurrency: Optional[int] = None,
+    **run_kwargs: Any,
+) -> List[Any]:
+    """Await a layer of agents on the shared conversation, as the sync form runs them.
+
+    Args:
+        agents: The agents in the layer. Two different agents may not
+            share a name.
+        conversation: The shared Conversation.
+        max_concurrency: Most agents running at once. Defaults to all.
+        **run_kwargs: Passed to every agent's arun.
+
+    Returns:
+        The answers, in agent order.
+
+    Raises:
+        ValueError: Two different agents share a name.
+        Exception: The first failed agent's error, in agent order. Nothing
+            from the layer is recorded.
+    """
+    check_duplicate_agent_names(agents, allow_repeats=True)
+
+    semaphore = asyncio.Semaphore(max_concurrency or len(agents) or 1)
+    turns = [
+        turns_for(agent.agent_name, conversation) for agent in agents
+    ]
+
+    async def run_one(
+        agent: Any, prior: List[Dict[str, Any]], task: Any
+    ) -> Any:
+        async with semaphore:
+            return await arun_turn(
+                agent, task, messages=prior, **run_kwargs
+            )
+
+    answers = list(
+        await asyncio.gather(
+            *(
+                run_one(agent, prior, task)
+                for agent, (prior, task) in zip(agents, turns)
+            ),
+            return_exceptions=True,
+        )
+    )
+
+    _record_answers(agents, conversation, answers)
+    return answers

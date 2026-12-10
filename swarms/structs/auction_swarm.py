@@ -53,6 +53,7 @@ from typing import Any, Callable, List, Optional, Tuple, Union
 
 from swarms.structs.execution_utils import batched_run
 from swarms.structs.agent import Agent, reset_agents
+from swarms.structs.context_utils import run_turns
 from swarms.structs.conversation import Conversation
 from swarms.structs.multi_agent_exec import run_agents_concurrently
 from swarms.structs.serialization import SerializableMixin
@@ -414,18 +415,12 @@ class AuctionSwarm(SerializableMixin):
             ),
         )
 
-        winners = bids[: self.top_k]
-
-        results = run_agents_concurrently(
-            [agent for agent, *_ in winners],
-            task=task,
-            return_agent_output_dict=True,
-        )
+        winners = [agent for agent, *_ in bids[: self.top_k]]
+        results = run_turns(winners, [task] * len(winners))
 
         # winners is sorted by score, the first non-error entry is the pick
         successful = []
-        for agent, *_ in winners:
-            response = results.get(agent.agent_name)
+        for agent, response in zip(winners, results):
             if isinstance(response, Exception):
                 self._log(
                     "warning",
@@ -452,7 +447,7 @@ class AuctionSwarm(SerializableMixin):
         else:
             raise RuntimeError(
                 f"[{self.name}] every winning agent failed"
-            ) from results.get(winners[0][0].agent_name)
+            ) from results[0]
 
         return history_output_formatter(
             conversation=self.conversation, type=self.output_type

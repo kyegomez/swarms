@@ -3,6 +3,7 @@ from typing import List, Union, Dict, Any
 
 from swarms.structs.context_utils import (
     run_on_conversation as _run_on_conversation,
+    run_turn,
 )
 from swarms.structs.omni_agent_types import AgentListType
 from swarms.utils.loguru_logger import initialize_logger
@@ -95,7 +96,7 @@ def grid_swarm(
 
     for index, task in enumerate(tasks):
         agent = agents[index % len(agents)]
-        response = agent.run(task)
+        response = run_turn(agent, task)
         conversation.add(
             role=agent.agent_name,
             content=response,
