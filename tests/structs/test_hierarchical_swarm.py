@@ -1623,54 +1623,45 @@ def test_director_sends_temperature_and_top_p_only_when_set(
     assert sent[0]["tool_choice"]["function"]["name"] == "JudgeReport"
 
 
-@pytest.mark.parametrize(
-    "writer_order, reads_facts",
-    [
-        ({"task": "Summarise the facts from the Researcher."}, True),
-        (
-            {
-                "task": "Summarise the facts.",
-                "depends_on": ["Researcher"],
-            },
-            True,
-        ),
-        (
-            {
-                "task": "Introduce the Researcher's report.",
-                "depends_on": ["Editor"],
-            },
-            False,
-        ),
-    ],
-)
-def test_parallel_order_runs_after_the_agents_it_depends_on(
-    writer_order, reads_facts
-):
+def test_parallel_order_naming_another_agent_runs_after_it():
     class Reader(StubAgent):
         def run(self, task=None, messages=None, **kwargs):
             self.messages = messages
             return super().run()
 
     writer = Reader("Writer", ["summary"])
-    batch = OrderBatch.model_validate(
-        {
-            "orders": [
-                {
-                    "agent_name": "Researcher",
-                    "task": "List the facts.",
-                },
-                {"agent_name": "Writer", **writer_order},
-            ]
-        }
+    director = StubAgent(
+        "Director",
+        [
+            _orders(
+                ("Researcher", "List the facts."),
+                (
+                    "Writer",
+                    "Summarise the facts from the Researcher.",
+                ),
+            )
+        ],
     )
     swarm = make_recovery_swarm(
-        StubAgent("Director", [batch]),
-        [StubAgent("Researcher", ["FACT-123"]), writer],
+        director, [StubAgent("Researcher", ["FACT-123"]), writer]
     )
 
     swarm.run("task")
 
-    assert ("FACT-123" in str(writer.messages)) is reads_facts
+    assert "FACT-123" in str(writer.messages)
+
+
+def test_parallel_order_waits_for_the_agents_it_depends_on():
+    def waves(**second):
+        orders = [
+            HierarchicalOrder(agent_name="A", task="List."),
+            HierarchicalOrder(agent_name="B", **second),
+        ]
+        return HierarchicalSwarm._order_waves(orders)
+
+    assert waves(task="Sum up.", depends_on=["A"]) == [[0], [1]]
+    # A listed agent with no order is ignored, and the task is not read.
+    assert waves(task="For A.", depends_on=["X"]) == [[0, 1]]
 
 
 def test_director_turn_is_recorded_as_its_orders():

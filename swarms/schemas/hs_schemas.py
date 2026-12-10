@@ -14,7 +14,6 @@ class HierarchicalOrder(BaseModel):
     Attributes:
         agent_name (str): The name of the agent assigned to execute the task. Must match an existing agent in the swarm.
         task (str): The specific task description to be executed by the assigned agent. Should be clear and actionable.
-        depends_on (Optional[List[str]]): Agents whose orders in the same step must finish before this one runs.
     """
 
     agent_name: str = Field(

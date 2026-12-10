@@ -501,12 +501,8 @@ class HierarchicalSwarm:
                 else any_to_str(output)
             )
 
-        content = {
-            "orders": [
-                order.model_dump(exclude_defaults=True)
-                for order in orders
-            ]
-        }
+        dumped = [o.model_dump(exclude_none=True) for o in orders]
+        content = {"orders": dumped}
         if plan is not None:
             content = {"plan": plan, **content}
 
@@ -754,12 +750,11 @@ class HierarchicalSwarm:
     def _order_waves(
         orders: List[HierarchicalOrder],
     ) -> List[List[int]]:
-        """Group parallel orders so an order runs after the agents it needs.
+        """Group parallel orders so an order runs after the agents it names.
 
-        An order waits for the agents in its depends_on list, or, when the
-        list is empty, for the agents its task names, so it can read their
-        answers. Names with no order in the batch are ignored. Orders that
-        wait for no one run together in the first wave.
+        An order waits for the agents in its depends_on list or, without
+        one, for the agents its task names, so it can read their answers.
+        Orders that wait for no one run together in the first wave.
 
         Args:
             orders: The orders of one batch.
@@ -768,21 +763,14 @@ class HierarchicalSwarm:
             Order positions, one list per wave, in run order.
         """
         names = {order.agent_name for order in orders}
-        waits_for = {}
-        for index, order in enumerate(orders):
-            unknown = set(order.depends_on or ()) - names
-            if unknown:
-                logger.warning(
-                    f"{order.agent_name} depends on {sorted(unknown)}, "
-                    "who have no order in this step; ignoring them"
-                )
-
-            needs = order.depends_on or [
-                name for name in names if name in order.task
-            ]
-            waits_for[index] = (set(needs) & names) - {
-                order.agent_name
-            }
+        waits_for = {
+            index: set(
+                order.depends_on
+                or [name for name in names if name in order.task]
+            )
+            - {order.agent_name}
+            for index, order in enumerate(orders)
+        }
 
         waves = []
         remaining = list(range(len(orders)))
@@ -793,13 +781,8 @@ class HierarchicalSwarm:
                 for index in remaining
                 if not waits_for[index] & busy
             ]
-            if not ready:
-                logger.warning(
-                    "Orders for "
-                    f"{sorted(orders[i].agent_name for i in remaining)} "
-                    "wait on each other; running them together"
-                )
-                ready = remaining
+            # Orders that wait on each other run together, as before.
+            ready = ready or remaining
             waves.append(ready)
             remaining = [i for i in remaining if i not in ready]
 
