@@ -9,6 +9,7 @@ import ast
 import os
 import tempfile
 
+import pytest
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -19,7 +20,6 @@ from swarms.agents.auto_generate_swarm_config import (
     _slugify,
     write_autoswarm_file,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -330,6 +330,19 @@ class TestGeneratedFileCreatesRealSwarmRouter:
         ns = _exec_generated_code(source)
 
         assert ns["swarm"].max_loops == 1
+
+    def test_swarm_max_loops_rejects_bool_and_zero(self):
+        for value in (True, False, 0):
+            swarm_arch = {
+                **SAMPLE_CONFIG["swarm_architecture"],
+                "max_loops": value,
+            }
+            config = {
+                **SAMPLE_CONFIG,
+                "swarm_architecture": swarm_arch,
+            }
+            with pytest.raises(ValueError):
+                _generate_file(config=config)
 
     def test_swarm_has_all_agents(self):
         from swarms.structs.agent import Agent
