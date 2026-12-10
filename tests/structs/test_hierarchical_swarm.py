@@ -1804,6 +1804,22 @@ def test_collaboration_prompt_is_appended_once_and_sent():
     assert worker.llm.system_prompt == prompt.strip()
 
 
+def test_collaboration_prompt_keeps_a_caller_supplied_llm():
+    llm = StubAgent("Model", [])
+    worker = Agent(
+        agent_name="Worker", llm=llm, max_loops=1, print_on=False
+    )
+
+    HierarchicalSwarm(
+        director=StubAgent("Director", []),
+        agents=[worker],
+        add_collaboration_prompt=True,
+    )
+
+    assert worker.llm is llm
+    assert "Collaboration Principles" in worker.system_prompt
+
+
 def test_collaboration_prompt_is_off_by_default():
     worker = StubAgent("Worker", [])
 

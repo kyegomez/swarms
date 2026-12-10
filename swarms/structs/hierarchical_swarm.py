@@ -59,6 +59,7 @@ from swarms.utils.formatter import formatter
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
+from swarms.utils.litellm_wrapper import LiteLLM
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager
 
@@ -228,7 +229,9 @@ class HierarchicalSwarm:
                 if prompt not in current:
                     agent.system_prompt = current + prompt
                     # The model client copied the prompt when it was built.
-                    if hasattr(agent, "llm_handling"):
+                    if isinstance(
+                        getattr(agent, "llm", None), LiteLLM
+                    ):
                         agent.llm_handling()
 
         claim_agents(
