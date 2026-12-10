@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from swarms.agents.autonomous_loop import _format_tool_error
 from swarms.prompts.handoffs_prompt import get_handoffs_prompt
 from swarms.schemas.agent_errors import AgentToolExecutionError
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.autonomous_loop_utils import (
     get_autonomous_loop_tool_names,
 )
@@ -204,18 +205,15 @@ class ToolManager:
         handoffs = self.agent.handoffs
         if isinstance(handoffs, dict):
             return handoffs
-        registry = {}
-        if isinstance(handoffs, (list, tuple)):
-            for target in handoffs:
-                name = getattr(target, "agent_name", str(target))
-                if registry.get(name, target) is not target:
-                    raise ValueError(
-                        f"Two handoff agents are named {name!r}. "
-                        "Handoffs are matched by name, so give each "
-                        "agent a unique agent_name."
-                    )
-                registry[name] = target
-        return registry
+        if not isinstance(handoffs, (list, tuple)):
+            return {}
+
+        check_duplicate_agent_names(handoffs, allow_repeats=True)
+
+        return {
+            getattr(target, "agent_name", str(target)): target
+            for target in handoffs
+        }
 
     def handoff_task_tool(
         self, handoffs: List[Dict[str, str]]

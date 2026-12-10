@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Union
 from swarms.structs.agent import Agent
 from swarms.structs.context_utils import run_on_conversation
 from swarms.structs.conversation import Conversation
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.omni_agent_types import AgentListType
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
@@ -32,9 +33,7 @@ def _broadcast(
             "Sender, receivers, and task cannot be empty."
         )
 
-    names = [a.agent_name for a in (sender, *_flatten(receivers))]
-    if len(set(names)) < len(names):
-        raise ValueError(f"Duplicate agent name in {names}.")
+    check_duplicate_agent_names([sender, *_flatten(receivers)])
 
     conversation = Conversation()
     conversation.add(role="User", content=task)

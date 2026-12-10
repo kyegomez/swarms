@@ -590,7 +590,7 @@ def test_duplicate_agent_names_rejected_in_create_agents(
     )
 
     builder = AutoSwarmBuilder()
-    with pytest.raises(ValueError, match="Duplicate agent_name"):
+    with pytest.raises(ValueError, match="Duplicate agent name"):
         builder.create_agents("some task")
 
 
@@ -604,7 +604,7 @@ def test_duplicate_agent_names_rejected_in_create_agents_from_specs():
             {"agent_name": "Same"},
         ]
     }
-    with pytest.raises(ValueError, match="Duplicate agent_name"):
+    with pytest.raises(ValueError, match="Duplicate agent name"):
         builder.create_agents_from_specs(specs)
 
 

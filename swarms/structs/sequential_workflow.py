@@ -10,6 +10,7 @@ from swarms.prompts.agent_acknowledgement_prompt import (
 from swarms.structs.agent import Agent
 from swarms.structs.agent_rearrange import AgentRearrange
 from swarms.structs.comms_channel import CommsChannel
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
@@ -226,8 +227,11 @@ class SequentialWorkflow:
                  Returns an empty string if no valid agent names are found.
         """
         if self.agents:
+            check_duplicate_agent_names(
+                self.agents, allow_repeats=True
+            )
+
             agent_names = []
-            owners = {}
             for agent in self.agents:
                 try:
                     # Try to get agent_name, fallback to name if not available
@@ -235,16 +239,6 @@ class SequentialWorkflow:
                         getattr(agent, "agent_name", None)
                         or agent.name
                     )
-                    if (
-                        owners.setdefault(agent_name, agent)
-                        is not agent
-                    ):
-                        raise ValueError(
-                            f"Two different agents are named '{agent_name}'. "
-                            "SequentialWorkflow runs each step by name, so "
-                            "only the first of them would run. Give each "
-                            "one its own name."
-                        )
                     agent_names.append(agent_name)
                 except AttributeError:
                     logger.warning(

@@ -14,6 +14,7 @@ from swarms.structs.context_utils import (
 )
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import batched_run
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
@@ -209,17 +210,7 @@ class MajorityVoting:
         Raises:
             ValueError: Two or more voters have the same agent name.
         """
-        names = set()
-
-        for agent in self.agents:
-            if agent.agent_name in names:
-                raise ValueError(
-                    f"More than one voter is named '{agent.agent_name}'. "
-                    "MajorityVoting keys each vote by name, so one of "
-                    "their answers would be counted for all of them. Give "
-                    "each voter its own Agent instance and a unique name."
-                )
-            names.add(agent.agent_name)
+        check_duplicate_agent_names(self.agents)
 
     def _run_voters(
         self, img: Optional[str] = None

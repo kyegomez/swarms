@@ -1831,7 +1831,7 @@ def test_director_memory_records_its_earlier_orders_as_dispatched():
 
 
 def test_two_workers_with_one_name_are_rejected():
-    with pytest.raises(ValueError, match="named 'Worker'"):
+    with pytest.raises(ValueError, match="name 'Worker'"):
         make_recovery_swarm(
             StubAgent("Director", []),
             [StubAgent("Worker", []), StubAgent("Worker", [])],

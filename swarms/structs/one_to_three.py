@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Union
 from swarms.structs.agent import Agent
 from swarms.structs.context_utils import run_on_conversation
 from swarms.structs.conversation import Conversation
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.omni_agent_types import AgentListType
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
@@ -17,11 +18,9 @@ def _check_receivers(sender: Agent, receivers: AgentListType) -> None:
     if not receivers or len(receivers) != 3:
         raise ValueError("The number of receivers must be exactly 3.")
 
-    seen: Dict[str, Agent] = {}
-    for agent in (sender, *receivers):
-        name = getattr(agent, "agent_name", None)
-        if name and seen.setdefault(name, agent) is not agent:
-            raise ValueError(f"Duplicate agent name: {name!r}.")
+    check_duplicate_agent_names(
+        [sender, *receivers], allow_repeats=True
+    )
 
 
 def one_to_three(

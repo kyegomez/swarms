@@ -43,7 +43,10 @@ from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import batched_run, copy_member
 from swarms.structs.hierarchical_order_parser import parse_orders
 from swarms.structs.ma_blocks import find_agent_by_name
-from swarms.structs.ma_utils import list_all_agents
+from swarms.structs.ma_utils import (
+    check_duplicate_agent_names,
+    list_all_agents,
+)
 from swarms.structs.multi_agent_exec import run_single_agent
 from swarms.structs.omni_agent_types import AgentListType
 from swarms.structs.usage_utils import total_usage
@@ -341,11 +344,7 @@ class HierarchicalSwarm:
                 "No agents found in the swarm. At least one agent must be provided to create a hierarchical swarm."
             )
 
-        owners, get = {}, getattr
-        for a in self.agents:
-            name = get(a, "agent_name", None) or get(a, "name", None)
-            if owners.setdefault(name, a) is not a:
-                raise ValueError(f"Two agents are named {name!r}")
+        check_duplicate_agent_names(self.agents, allow_repeats=True)
 
         if self.max_loops <= 0:
             raise ValueError(

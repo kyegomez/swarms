@@ -18,6 +18,7 @@ from swarms.structs.execution_utils import (
     run_concurrently,
 )
 from swarms.structs.ma_blocks import find_agent_by_name
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.serialization import SerializableMixin
 from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
@@ -254,25 +255,17 @@ class AgentRearrange(SerializableMixin):
         Raises:
             ValueError: Two different members have the same name.
         """
-        owners: Dict[str, Any] = {}
-
-        for member in self.agents:
-            # Each nested swarm gets a new wrapper, so compare what was passed
-            source = (
+        # Each nested swarm gets a new wrapper, so compare what was passed
+        sources = [
+            (
                 member.swarm
                 if isinstance(member, _SwarmMember)
                 else member
             )
+            for member in self.agents
+        ]
 
-            if (
-                owners.setdefault(member.agent_name, source)
-                is not source
-            ):
-                raise ValueError(
-                    f"Two different agents are named '{member.agent_name}'. "
-                    "AgentRearrange runs each step by name, so only the "
-                    "first of them would run. Give each one its own name."
-                )
+        check_duplicate_agent_names(sources, allow_repeats=True)
 
     def set_custom_flow(self, flow: str):
         """Set a new flow, keeping the old one if it fails validation.

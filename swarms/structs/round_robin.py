@@ -10,6 +10,7 @@ from swarms.utils.history_output_formatter import (
 from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.output_types import OutputType
 from swarms.structs.ma_blocks import return_all_agent_names
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.serialization import SerializableMixin
 from swarms.telemetry.otel import capture_init, trace_run
 from swarms.structs.usage_utils import total_usage
@@ -146,11 +147,7 @@ class RoundRobinSwarm(SerializableMixin):
                 "RoundRobinSwarm cannot be initialized without agents"
             )
 
-        seen = {}
-        for agent in self.agents:
-            name = getattr(agent, "agent_name", None)
-            if name and seen.setdefault(name, agent) is not agent:
-                raise ValueError(f"Duplicate agent name: {name!r}.")
+        check_duplicate_agent_names(self.agents, allow_repeats=True)
 
         self._log(
             "info",
