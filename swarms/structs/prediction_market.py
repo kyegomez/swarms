@@ -261,7 +261,14 @@ class PredictionMarket:
         self.conversation = Conversation(time_enabled=False)
         self.conversation.add(role="user", content=task)
         saved = {
-            id(agent): getattr(agent, "output_schema", None)
+            id(agent): (
+                getattr(agent, "output_schema", None),
+                getattr(
+                    getattr(agent, "llm", None),
+                    "response_format",
+                    None,
+                ),
+            )
             for agent in self.agents
         }
 
@@ -369,7 +376,14 @@ class PredictionMarket:
     def _restore_output_schemas(self, saved: Dict[int, Any]) -> None:
         """Put every agent back on the schema it had before the run."""
         for agent in self.agents:
-            self._set_output_schema(agent, saved.get(id(agent)))
+            schema, response_format = saved.get(
+                id(agent), (None, None)
+            )
+            self._set_output_schema(agent, schema)
+
+            llm = getattr(agent, "llm", None)
+            if llm is not None and hasattr(llm, "response_format"):
+                llm.response_format = response_format
 
     def _call_agent(
         self, agent: Agent, prompt: str, img: Optional[str]
