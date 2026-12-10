@@ -1,4 +1,5 @@
 import json
+from collections.abc import Iterator
 from typing import Any, Callable, Dict, List, Optional, Union
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -787,119 +788,77 @@ class BaseTool(BaseModel):
 
         return function_calls
 
+    def _iter_openai_tool_calls(
+        self, response: Dict[str, Any]
+    ) -> Iterator[Dict[str, Any]]:
+        """Yield each tool call in an OpenAI API response, in order.
+
+        Args:
+            response: API response dictionary.
+
+        Returns:
+            Iterator[Dict[str, Any]]: The response itself when it is a
+            function call, then each choices[].message.tool_calls entry,
+            then each entry of a root tool_calls list.
+        """
+        if (
+            response.get("type") == "function"
+            and "function" in response
+        ):
+            yield response
+
+        for choice in response.get("choices", []):
+            yield from choice.get("message", {}).get("tool_calls", [])
+
+        if "tool_calls" in response and isinstance(
+            response["tool_calls"], list
+        ):
+            yield from response["tool_calls"]
+
     def _extract_openai_function_calls(
         self, response: Dict[str, Any]
     ) -> List[Dict[str, Any]]:
-        """Extract function calls from OpenAI API response format."""
+        """Extract function calls from an OpenAI API response.
+
+        Args:
+            response: API response dictionary.
+
+        Returns:
+            List[Dict[str, Any]]: The name, parsed arguments, id and type
+            of each function call, in response order.
+        """
         function_calls = []
 
         try:
-            # Check if the response itself is a single function call object
-            if (
-                response.get("type") == "function"
-                and "function" in response
-            ):
-                function_info = response.get("function", {})
+            for tool_call in self._iter_openai_tool_calls(response):
+                if tool_call.get("type") != "function":
+                    continue
+
+                function_info = tool_call.get("function", {})
                 name = function_info.get("name")
-                arguments_str = function_info.get("arguments", "{}")
+                arguments = function_info.get("arguments", "{}")
 
-                if name:
-                    try:
-                        # Parse arguments JSON string
-                        arguments = (
-                            json.loads(arguments_str)
-                            if isinstance(arguments_str, str)
-                            else arguments_str
-                        )
+                if not name:
+                    continue
 
-                        function_calls.append(
-                            {
-                                "name": name,
-                                "arguments": arguments,
-                                "id": response.get("id"),
-                                "type": "openai",
-                            }
-                        )
-                    except json.JSONDecodeError as e:
-                        self._log_if_verbose(
-                            "error",
-                            f"Failed to parse arguments for {name}: {e}",
-                        )
+                try:
+                    if isinstance(arguments, str):
+                        arguments = json.loads(arguments)
+                except json.JSONDecodeError as e:
+                    self._log_if_verbose(
+                        "error",
+                        f"Failed to parse arguments for {name}: {e}",
+                    )
+                    continue
 
-            # Check for choices[].message.tool_calls format
-            choices = response.get("choices", [])
-            for choice in choices:
-                message = choice.get("message", {})
-                tool_calls = message.get("tool_calls", [])
-
-                for tool_call in tool_calls:
-                    if tool_call.get("type") == "function":
-                        function_info = tool_call.get("function", {})
-                        name = function_info.get("name")
-                        arguments_str = function_info.get(
-                            "arguments", "{}"
-                        )
-
-                        if name:
-                            try:
-                                # Parse arguments JSON string
-                                arguments = (
-                                    json.loads(arguments_str)
-                                    if isinstance(arguments_str, str)
-                                    else arguments_str
-                                )
-
-                                function_calls.append(
-                                    {
-                                        "name": name,
-                                        "arguments": arguments,
-                                        "id": tool_call.get("id"),
-                                        "type": "openai",
-                                    }
-                                )
-                            except json.JSONDecodeError as e:
-                                self._log_if_verbose(
-                                    "error",
-                                    f"Failed to parse arguments for {name}: {e}",
-                                )
-
-            # Also check for direct tool_calls in response root (array of function calls)
-            if "tool_calls" in response:
-                tool_calls = response["tool_calls"]
-                if isinstance(tool_calls, list):
-                    for tool_call in tool_calls:
-                        if tool_call.get("type") == "function":
-                            function_info = tool_call.get(
-                                "function", {}
-                            )
-                            name = function_info.get("name")
-                            arguments_str = function_info.get(
-                                "arguments", "{}"
-                            )
-
-                            if name:
-                                try:
-                                    arguments = (
-                                        json.loads(arguments_str)
-                                        if isinstance(
-                                            arguments_str, str
-                                        )
-                                        else arguments_str
-                                    )
-
-                                    function_calls.append(
-                                        {
-                                            "name": name,
-                                            "arguments": arguments,
-                                            "id": tool_call.get("id"),
-                                            "type": "openai",
-                                        }
-                                    )
-                                except json.JSONDecodeError as e:
-                                    self._log_if_verbose(
-                                        "error",
-                                        f"Failed to parse arguments for {name}: {e}",
-                                    )
+                function_calls.append(
+                    {
+                        "name": name,
+                        "arguments": arguments,
+                        "id": tool_call.get("id"),
+                        "type": "openai",
+                    }
+                )
 
         except Exception as e:
             self._log_if_verbose(
