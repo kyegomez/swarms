@@ -1652,6 +1652,19 @@ def test_parallel_order_naming_another_agent_runs_after_it():
     assert "FACT-123" in str(writer.messages)
 
 
+def test_parallel_order_waits_for_the_agents_it_depends_on():
+    def waves(**second):
+        orders = [
+            HierarchicalOrder(agent_name="A", task="List."),
+            HierarchicalOrder(agent_name="B", **second),
+        ]
+        return HierarchicalSwarm._order_waves(orders)
+
+    assert waves(task="Sum up.", depends_on=["A"]) == [[0], [1]]
+    # A listed agent with no order is ignored, and the task is not read.
+    assert waves(task="For A.", depends_on=["X"]) == [[0, 1]]
+
+
 def test_director_turn_is_recorded_as_its_orders():
     orders = {"orders": [{"agent_name": "Worker", "task": "go"}]}
     tool_call = [

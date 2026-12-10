@@ -524,7 +524,8 @@ class HierarchicalSwarm:
                 else any_to_str(output)
             )
 
-        content = {"orders": [order.model_dump() for order in orders]}
+        dumped = [o.model_dump(exclude_none=True) for o in orders]
+        content = {"orders": dumped}
         if plan is not None:
             content = {"plan": plan, **content}
 
@@ -777,9 +778,9 @@ class HierarchicalSwarm:
     ) -> List[List[int]]:
         """Group parallel orders so an order runs after the agents it names.
 
-        An order whose task names another agent with an order in the same
-        batch waits for that agent, so it can read the answer. Orders that
-        name no one run together in the first wave.
+        An order waits for the agents in its depends_on list or, without
+        one, for the agents its task names, so it can read their answers.
+        Orders that wait for no one run together in the first wave.
 
         Args:
             orders: The orders of one batch.
@@ -789,11 +790,11 @@ class HierarchicalSwarm:
         """
         names = {order.agent_name for order in orders}
         waits_for = {
-            index: {
-                name
-                for name in names
-                if name != order.agent_name and name in order.task
-            }
+            index: set(
+                order.depends_on
+                or [name for name in names if name in order.task]
+            )
+            - {order.agent_name}
             for index, order in enumerate(orders)
         }
 
