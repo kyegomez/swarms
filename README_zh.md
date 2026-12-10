@@ -422,51 +422,20 @@ print(results)
 
 `SwarmRouter` 提供单一接口来运行任意类型的 swarm，从而简化复杂工作流的构建。你不必导入和管理不同的 swarm 类，只需修改 `swarm_type` 参数即可动态选择所需的类型。[阅读完整文档](https://docs.swarms.world/api/swarm-router)
 
-这让你的代码更简洁、更灵活，可以轻松在不同的多智能体策略之间切换。下面是一个完整示例，展示了如何定义智能体，然后使用 `SwarmRouter` 以不同的协作策略执行同一个任务。
+这让你的代码更简洁、更灵活，可以轻松在不同的多智能体策略之间切换。修改 `swarm_type`（例如改为 `"ConcurrentWorkflow"` 或 `"HierarchicalSwarm"`）即可用不同的协作策略运行同一组智能体。
 
 ```python
-from swarms import Agent, SwarmRouter, SwarmType
+from swarms import Agent, SwarmRouter
 
-# Define a few generic agents
 writer = Agent(agent_name="Writer", system_prompt="You are a creative writer.", model_name="gpt-5.4")
 editor = Agent(agent_name="Editor", system_prompt="You are an expert editor for stories.", model_name="gpt-5.4")
-reviewer = Agent(agent_name="Reviewer", system_prompt="You are a final reviewer who gives a score.", model_name="gpt-5.4")
 
-# The agents and task will be the same for all examples
-agents = [writer, editor, reviewer]
-task = "Write a short story about a robot who discovers music."
-
-# --- Example 1: SequentialWorkflow ---
-# Agents run one after another in a chain: Writer -> Editor -> Reviewer.
-print("Running a Sequential Workflow...")
-sequential_router = SwarmRouter(swarm_type=SwarmType.SequentialWorkflow, agents=agents)
-sequential_output = sequential_router.run(task)
-print(f"Final Sequential Output:\n{sequential_output}\n")
-
-# --- Example 2: ConcurrentWorkflow ---
-# All agents receive the same initial task and run at the same time.
-print("Running a Concurrent Workflow...")
-concurrent_router = SwarmRouter(swarm_type=SwarmType.ConcurrentWorkflow, agents=agents)
-concurrent_outputs = concurrent_router.run(task)
-# This returns a dictionary of each agent's output
-for agent_name, output in concurrent_outputs.items():
-    print(f"Output from {agent_name}:\n{output}\n")
-
-# --- Example 3: MixtureOfAgents ---
-# All agents run in parallel, and a special 'aggregator' agent synthesizes their outputs.
-print("Running a Mixture of Agents Workflow...")
-aggregator = Agent(
-    agent_name="Aggregator",
-    system_prompt="Combine the story, edits, and review into a final document.",
-    model_name="gpt-5.4"
+router = SwarmRouter(
+    agents=[writer, editor],
+    swarm_type="SequentialWorkflow",
 )
-moa_router = SwarmRouter(
-    swarm_type=SwarmType.MixtureOfAgents,
-    agents=agents,
-    aggregator_agent=aggregator, # MoA requires an aggregator
-)
-aggregated_output = moa_router.run(task)
-print(f"Final Aggregated Output:\n{aggregated_output}\n")
+
+print(router.run("Write a short story about a robot who discovers music."))
 ```
 
 
@@ -488,7 +457,6 @@ swarm = AutoSwarmBuilder(
     description="A swarm of agents",
     verbose=True,
     max_loops=1,
-    return_agents=True,
     model_name="gpt-5.4",
 )
 
@@ -661,10 +629,8 @@ swarm = HeavySwarm(
     worker_model_name="claude-sonnet-4-20250514",
     show_dashboard=True,
     question_agent_model_name="gpt-5.4",
-    loops_per_agent=1,
     agent_prints_on=False,
     worker_tools=[exa_search],
-    random_loops_per_agent=True,
 )
 
 prompt = (
@@ -746,7 +712,7 @@ social_alg = SocialAlgorithms(
 
 # Run the algorithm
 result = social_alg.run("The impact of AI on healthcare")
-print(result.final_outputs)
+print(result)
 ```
 
 非常适合实现复杂的多智能体工作流、协作式问题求解和自定义通信协议。
