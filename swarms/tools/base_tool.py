@@ -798,8 +798,9 @@ class BaseTool(BaseModel):
 
         Returns:
             Iterator[Dict[str, Any]]: The response itself when it is a
-            function call, then each choices[].message.tool_calls entry,
-            then each entry of a root tool_calls list.
+            function call, then each function call in
+            choices[].message.tool_calls, then each one in a root
+            tool_calls list.
         """
         if (
             response.get("type") == "function"
@@ -808,12 +809,18 @@ class BaseTool(BaseModel):
             yield response
 
         for choice in response.get("choices", []):
-            yield from choice.get("message", {}).get("tool_calls", [])
+            for tool_call in choice.get("message", {}).get(
+                "tool_calls", []
+            ):
+                if tool_call.get("type") == "function":
+                    yield tool_call
 
-        if "tool_calls" in response and isinstance(
-            response["tool_calls"], list
-        ):
-            yield from response["tool_calls"]
+        if "tool_calls" in response:
+            tool_calls = response["tool_calls"]
+            if isinstance(tool_calls, list):
+                for tool_call in tool_calls:
+                    if tool_call.get("type") == "function":
+                        yield tool_call
 
     def _extract_openai_function_calls(
         self, response: Dict[str, Any]
@@ -831,9 +838,6 @@ class BaseTool(BaseModel):
 
         try:
             for tool_call in self._iter_openai_tool_calls(response):
-                if tool_call.get("type") != "function":
-                    continue
-
                 function_info = tool_call.get("function", {})
                 name = function_info.get("name")
                 arguments = function_info.get("arguments", "{}")
@@ -844,21 +848,20 @@ class BaseTool(BaseModel):
                 try:
                     if isinstance(arguments, str):
                         arguments = json.loads(arguments)
+
+                    function_calls.append(
+                        {
+                            "name": name,
+                            "arguments": arguments,
+                            "id": tool_call.get("id"),
+                            "type": "openai",
+                        }
+                    )
                 except json.JSONDecodeError as e:
                     self._log_if_verbose(
                         "error",
                         f"Failed to parse arguments for {name}: {e}",
                     )
-                    continue
-
-                function_calls.append(
-                    {
-                        "name": name,
-                        "arguments": arguments,
-                        "id": tool_call.get("id"),
-                        "type": "openai",
-                    }
-                )
 
         except Exception as e:
             self._log_if_verbose(
