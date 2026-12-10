@@ -263,7 +263,8 @@ class ReasoningAgentRouter:
             The selected reasoning swarm instance.
 
         Raises:
-            ValueError: If the specified swarm type is invalid.
+            ReasoningAgentInitializationError: If the specified swarm type is
+            invalid.
         """
         try:
             if self.swarm_type in self.agent_factories:

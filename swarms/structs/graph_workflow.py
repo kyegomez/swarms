@@ -1279,7 +1279,7 @@ class GraphWorkflow:
 
         Args:
             agents (List[Agent]): List of agents to add.
-            batch_size (int): Number of agents to add concurrently in a batch. Defaults to 8.
+            batch_size (int): Number of agents to add concurrently in a batch. Defaults to 10.
             **kwargs: Additional keyword arguments for each node addition.
         """
 
