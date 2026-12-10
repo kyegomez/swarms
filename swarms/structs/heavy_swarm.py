@@ -618,7 +618,10 @@ class HeavySwarm(SerializableMixin):
             Dict[str, str]: Each worker's answer or error, keyed by role.
         """
         keys = self._worker_keys()
-        workers = [(key, agents[key]) for key in keys]
+        workers = [
+            (key, agents[key], questions.get(f"{key}_question", ""))
+            for key in keys
+        ]
         labels = {
             key: (
                 f"Agent {number}"
@@ -641,12 +644,15 @@ class HeavySwarm(SerializableMixin):
 
         with tracker_context as tracker:
 
-            def execute_agent(key: str, agent: Agent) -> str:
+            def execute_agent(
+                key: str, agent: Agent, question: str
+            ) -> str:
                 """Run one worker and report its progress.
 
                 Args:
                     key (str): The worker's role key.
                     agent (Agent): The worker agent.
+                    question (str): The worker's question.
 
                 Returns:
                     str: The worker's answer, or the error it raised.
@@ -657,9 +663,7 @@ class HeavySwarm(SerializableMixin):
                     tracker.processing(key, label)
                     tracker.executing(key, label)
 
-                    result = agent.run(
-                        questions.get(f"{key}_question", ""), img=img
-                    )
+                    result = agent.run(question, img=img)
 
                     tracker.responding(key, label)
                     self.conversation.add(
@@ -683,8 +687,10 @@ class HeavySwarm(SerializableMixin):
                 max_workers=self.max_workers
             ) as executor:
                 future_to_key = {
-                    executor.submit(execute_agent, key, agent): key
-                    for key, agent in workers
+                    executor.submit(
+                        execute_agent, key, agent, question
+                    ): key
+                    for key, agent, question in workers
                 }
 
                 for future in concurrent.futures.as_completed(
