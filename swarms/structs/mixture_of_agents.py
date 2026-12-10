@@ -164,8 +164,8 @@ class MixtureOfAgents:
         """Validate required configuration before the workflow starts.
 
         Raises:
-            ValueError: If the worker-agent list is empty, the aggregator
-                prompt is missing, or ``layers`` is falsy.
+            ValueError: If the worker-agent list is None or empty, the
+                aggregator prompt is missing, or ``layers`` is falsy.
         """
         logger.info(
             "Checking the reliability of the Mixture of Agents class."
