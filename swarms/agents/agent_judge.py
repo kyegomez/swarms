@@ -274,7 +274,7 @@ class AgentJudge:
                 - Factual accuracy assessment
 
         Raises:
-            ValueError: If no task is provided.
+            AgentJudgeExecutionError: If the underlying evaluation call fails.
 
         Example:
             ```python
@@ -389,8 +389,8 @@ class AgentJudge:
             tasks (Optional[List[str]]): A list of tasks (strings) to be evaluated.
 
         Returns:
-            List[List[str]]: A list where each element is the list of evaluation responses
-                             for the corresponding task.
+            List[Union[str, int]]: Each task's evaluation as a string, or
+                its 0/1 score when return_score is True.
         """
         outputs = []
         for task in tasks:
