@@ -171,7 +171,7 @@ class MixtureOfAgents:
             "Checking the reliability of the Mixture of Agents class."
         )
 
-        if len(self.agents) == 0:
+        if not self.agents:
             raise ValueError("No agents provided.")
 
         if not self.aggregator_system_prompt:
