@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Union
 from swarms.structs.agent import Agent
 from swarms.structs.context_utils import run_on_conversation
 from swarms.structs.conversation import Conversation
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
@@ -10,16 +11,6 @@ from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.output_types import OutputType
 
 logger = initialize_logger(log_folder="one_to_one")
-
-
-def _check_names(sender: Agent, receiver: Agent) -> None:
-    name = getattr(sender, "agent_name", None)
-    if (
-        name
-        and receiver is not sender
-        and getattr(receiver, "agent_name", None) == name
-    ):
-        raise ValueError(f"Duplicate agent name: {name!r}.")
 
 
 def one_to_one(
@@ -58,7 +49,9 @@ def one_to_one(
         raise ValueError(
             "Sender, receiver, and task cannot be empty."
         )
-    _check_names(sender, receiver)
+    check_duplicate_agent_names(
+        [sender, receiver], allow_repeats=True
+    )
 
     conversation = Conversation()
     conversation.add(role="User", content=task)
@@ -105,7 +98,9 @@ class OneToOne:
         Raises:
             ValueError: If two different agents share an agent_name.
         """
-        _check_names(sender, receiver)
+        check_duplicate_agent_names(
+            [sender, receiver], allow_repeats=True
+        )
 
         self.sender = sender
         self.receiver = receiver
