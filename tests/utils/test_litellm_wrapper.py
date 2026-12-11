@@ -735,3 +735,50 @@ def test_prepare_messages_adds_the_continue_turn_when_needed(
     assert messages[-1]["role"] == last_role
     if last_role == "user":
         assert messages[-1]["content"] == "Continue."
+
+
+@pytest.mark.parametrize(
+    "backend, model_name, sent_model, flattened",
+    [
+        (
+            "litellm",
+            "gpt-6.2-sol",
+            "openai/responses/gpt-6.2-sol",
+            True,
+        ),
+        (
+            "litellm",
+            "openai/gpt-6-astra",
+            "openai/responses/gpt-6-astra",
+            True,
+        ),
+        ("litellm", "gpt-5.4", "gpt-5.4", False),
+        (
+            "litellm",
+            "openrouter/openai/gpt-6-sol",
+            "openrouter/openai/gpt-6-sol",
+            False,
+        ),
+        ("routehub", "gpt-6.2-sol", "gpt-6.2-sol", False),
+    ],
+)
+def test_sol_and_astra_tool_calls_go_to_the_responses_api(
+    monkeypatch, backend, model_name, sent_model, flattened
+):
+    monkeypatch.setattr(
+        llm_backend, "select_backend", lambda: backend
+    )
+    function = {"name": "search", "parameters": {"type": "object"}}
+    llm = LiteLLM(
+        model_name=model_name,
+        stream=True,
+        tools_list_dictionary=[
+            {"type": "function", "function": function}
+        ],
+    )
+
+    params = llm._build_completion_params(task=SIMPLE_TASK)
+
+    assert params["model"] == sent_model
+    assert ("name" in params["tools"][0]) is flattened
+    assert ("stream_options" in params) is not flattened
