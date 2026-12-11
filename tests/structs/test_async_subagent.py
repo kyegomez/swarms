@@ -244,6 +244,31 @@ class TestSubagentRegistry:
         assert len(results) == 10
         reg.shutdown()
 
+    def test_tasks_on_one_agent_run_one_at_a_time(self):
+        reg = SubagentRegistry()
+        agent = make_agent("shared-agent")
+        in_run = threading.Lock()
+        overlapped = threading.Event()
+
+        def run(task, *args, **kwargs):
+            if not in_run.acquire(blocking=False):
+                overlapped.set()
+                return task
+            try:
+                if task == "first":
+                    overlapped.wait(0.5)
+                return task
+            finally:
+                in_run.release()
+
+        agent.run = run
+        reg.spawn(agent, "first")
+        reg.spawn(agent, "second")
+
+        assert sorted(reg.gather()) == ["first", "second"]
+        assert not overlapped.is_set()
+        reg.shutdown()
+
     def test_lifecycle_logging(self, caplog):
         """Verify lifecycle events are logged."""
         import logging
