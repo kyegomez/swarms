@@ -194,7 +194,7 @@ def check_duplicate_agent_names(
 
     An agent's name is its agent_name, or its name when it has no
     agent_name, as a nested swarm does. A string is taken as the name
-    itself, and an entry with no name is skipped.
+    itself.
 
     Args:
         agents: The agents, or agent names, given to a multi-agent structure.
@@ -215,9 +215,6 @@ def check_duplicate_agent_names(
             else getattr(agent, "agent_name", None)
             or getattr(agent, "name", None)
         )
-
-        if not name:
-            continue
 
         if name in owners and not (
             allow_repeats and owners[name] is agent
