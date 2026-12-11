@@ -353,9 +353,15 @@ class MCPInMemoryTokenStorage:
 
 
 class _CallbackRequestHandler(BaseHTTPRequestHandler):
-    """Captures the ``?code=...&state=...`` redirect from the OAuth server."""
+    """Captures the OAuth redirect from the OAuth server."""
 
     def do_GET(self):  # noqa: N802 - required name
+        request_path = urlparse(self.path).path
+
+        if request_path != self.server.callback_path:
+            self.send_error(404)
+            return
+
         params = parse_qs(urlparse(self.path).query)
         self.server.auth_code = params.get("code", [None])[0]
         self.server.auth_state = params.get("state", [None])[0]
@@ -377,7 +383,11 @@ class _CallbackRequestHandler(BaseHTTPRequestHandler):
             )
             status = 200
 
-        payload = f"<html><body style='font-family:sans-serif'>{body}</body></html>".encode()
+        payload = (
+            f"<html><body style='font-family:sans-serif'>"
+            f"{body}</body></html>"
+        ).encode()
+
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(payload)))
@@ -385,7 +395,7 @@ class _CallbackRequestHandler(BaseHTTPRequestHandler):
         self.wfile.write(payload)
         self.server.callback_received.set()
 
-    def log_message(self, *args, **kwargs):  # silence stdlib logging
+    def log_message(self, *args, **kwargs):
         return
 
 
@@ -416,6 +426,7 @@ class _OAuthCallbackServer:
                 f"MCPOAuthConfig(redirect_uri=...) or supply a pre-issued "
                 f"access_token instead."
             )
+        server.callback_path = self.path
         server.auth_code = None
         server.auth_state = None
         server.auth_error = None
@@ -1424,20 +1435,25 @@ class MCPManager:
         label = self.label(connection)
 
         async def redirect_handler(authorization_url: str) -> None:
-            callback_server.start()
-            logger.info(
-                f"MCP [{self.agent_name}]: authorize access to {label} at:\n"
-                f"{authorization_url}"
-            )
-            if oauth.open_browser:
-                try:
-                    import webbrowser
+            try:
+                callback_server.start()
+                logger.info(
+                    f"MCP [{self.agent_name}]: authorize access to {label} at:\n"
+                    f"{authorization_url}"
+                )
+                if oauth.open_browser:
+                    try:
+                        import webbrowser
 
-                    webbrowser.open(authorization_url)
-                except Exception as e:  # headless environments
-                    logger.warning(
-                        f"MCP: could not open a browser ({e}). Open the URL above manually."
-                    )
+                        webbrowser.open(authorization_url)
+                    except Exception as e:
+                        logger.warning(
+                            f"MCP: could not open a browser ({e}). "
+                            "Open the URL above manually."
+                        )
+            except BaseException:
+                callback_server.stop()
+                raise
 
         async def callback_handler() -> Tuple[str, Optional[str]]:
             return await asyncio.to_thread(
@@ -1451,7 +1467,7 @@ class MCPManager:
             "redirect_handler": redirect_handler,
             "callback_handler": callback_handler,
         }
-        # 2.x dropped the kwarg; callback_handler already bounds the wait.
+
         if not _mcp_is_v2():
             provider_kwargs["timeout"] = float(oauth.callback_timeout)
 
