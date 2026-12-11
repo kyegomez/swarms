@@ -1196,15 +1196,12 @@ class MCPManager:
             lines = []
             for item in results:
                 header = f"{item.get('tool')} @ {item.get('server')}"
+                payload = item.get("error") or item.get("result")
+                if not isinstance(payload, str):
+                    payload = json.dumps(payload, default=str)
                 if item.get("is_error"):
-                    lines.append(
-                        f"{header} -> ERROR: {item.get('error')}"
-                    )
-                else:
-                    payload = item.get("result")
-                    if not isinstance(payload, str):
-                        payload = json.dumps(payload, default=str)
-                    lines.append(f"{header} -> {payload}")
+                    payload = f"ERROR: {payload}"
+                lines.append(f"{header} -> {payload}")
             return "\n\n".join(lines)
         return results
 

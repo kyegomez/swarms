@@ -766,10 +766,13 @@ class TestToolExecution:
         assert results[0]["result"] == "7"
 
     def test_server_side_tool_error_is_captured(self, open_manager):
-        results = open_manager.execute_tool_calls(
-            [{"function": {"name": "boom", "arguments": "{}"}}]
-        )
+        call = [{"function": {"name": "boom", "arguments": "{}"}}]
+        results = open_manager.execute_tool_calls(call)
         assert results[0]["is_error"] is True
+        text = open_manager.execute_tool_calls(
+            call, output_type="str"
+        )
+        assert text.endswith(f"ERROR: {results[0]['result']}")
 
     def test_unknown_tool_on_multi_server_setup(
         self, open_server, second_open_server
