@@ -1,6 +1,7 @@
 import uuid
 from collections import Counter
 from datetime import datetime, timezone
+from functools import lru_cache
 from typing import Any, List, Optional
 
 from swarms.utils.llm_backend import embedding
@@ -29,6 +30,36 @@ def extract_keywords(prompt: str, top_n: int = 5) -> List[str]:
     """
     word_counts = Counter(_tokenize(prompt))
     return [word for word, _ in word_counts.most_common(top_n)]
+
+
+@lru_cache(maxsize=128)
+def _cached_embedding(
+    model_name: str, text: str
+) -> tuple[float, ...]:
+    """Embed one text with one model, reusing earlier successful results.
+
+    Args:
+        model_name: The embedding model to call.
+        text: The text to embed.
+
+    Returns:
+        The embedding vector as a tuple.
+
+    Raises:
+        ValueError: When the response holds no embedding, so nothing is cached.
+    """
+    response = embedding(model=model_name, input=[text])
+
+    # litellm returns more than one response shape
+    item = (
+        response.data[0] if getattr(response, "data", None) else None
+    )
+    if hasattr(item, "embedding"):
+        return tuple(item.embedding)
+    if isinstance(item, dict) and "embedding" in item:
+        return tuple(item["embedding"])
+
+    raise ValueError(f"Unexpected response structure: {response}")
 
 
 def cosine_similarity(vec1: List[float], vec2: List[float]) -> float:
@@ -194,32 +225,9 @@ class TreeAgent(Agent):
             List[float]: Embedding vector
         """
         try:
-            response = embedding(
-                model=self.embedding_model_name, input=[text]
+            return list(
+                _cached_embedding(self.embedding_model_name, text)
             )
-            if self.verbose:
-                logger.info(f"Embedding type: {type(response)}")
-            # litellm returns more than one response shape
-            if hasattr(response, "data") and response.data:
-                if hasattr(response.data[0], "embedding"):
-                    return response.data[0].embedding
-                elif (
-                    isinstance(response.data[0], dict)
-                    and "embedding" in response.data[0]
-                ):
-                    return response.data[0]["embedding"]
-                else:
-                    if self.verbose:
-                        logger.error(
-                            f"Unexpected response structure: {response.data[0]}"
-                        )
-                    return [0.0] * 1536
-            else:
-                if self.verbose:
-                    logger.error(
-                        f"Unexpected response structure: {response}"
-                    )
-                return [0.0] * 1536
         except Exception as e:
             if self.verbose:
                 logger.error(f"Error getting embedding: {e}")
