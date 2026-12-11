@@ -46,5 +46,5 @@ while True:
         break
 
     messages = swarm.run(task)
-    
+
     print(json.dumps(messages, indent=4))
