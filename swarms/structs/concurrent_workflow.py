@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable, List, Optional, Union
 
 from swarms.structs.agent import Agent, reset_agents
-from swarms.structs.context_utils import agent_answer
+from swarms.structs.context_utils import arun_turn, run_turn
 from swarms.structs.comms_channel import (
     CommsChannel,
     claim_agents,
@@ -437,15 +437,14 @@ class ConcurrentWorkflow:
 
         Args:
             agent (Union[Agent, Callable]): The agent that ran.
-            outcome (Any): What the agent returned, or the exception it raised.
+            outcome (Any): The agent's answer, or the exception it raised.
 
         Raises:
             BaseException: The agent's exception, when on_error is "raise".
         """
         if not isinstance(outcome, BaseException):
             self.conversation.add(
-                role=agent.agent_name,
-                content=agent_answer(agent, fallback=outcome),
+                role=agent.agent_name, content=outcome
             )
             return
 
@@ -564,13 +563,13 @@ class ConcurrentWorkflow:
             streaming_callback (Optional[Callable[[str, str, bool], None]]): Callback function for streaming updates.
 
         Returns:
-            str: The output from the agent.
+            str: The agent's answer.
 
         Raises:
             Exception: If the agent execution fails.
         """
         if streaming_callback is None:
-            return await agent.arun(task=task, img=img, imgs=imgs)
+            return await arun_turn(agent, task, img=img, imgs=imgs)
 
         def emit(chunk: str, is_final: bool) -> None:
             try:
@@ -585,8 +584,9 @@ class ConcurrentWorkflow:
                 emit(chunk, False)
 
         try:
-            output = await agent.arun(
-                task=task,
+            output = await arun_turn(
+                agent,
+                task,
                 img=img,
                 imgs=imgs,
                 streaming_callback=agent_streaming_callback,
@@ -623,13 +623,13 @@ class ConcurrentWorkflow:
             streaming_callback (Optional[Callable[[str, str, bool], None]]): Callback function for streaming updates.
 
         Returns:
-            str: The output from the agent.
+            str: The agent's answer.
 
         Raises:
             Exception: If the agent execution fails.
         """
         if streaming_callback is None:
-            return agent.run(task=task, img=img, imgs=imgs)
+            return run_turn(agent, task, img=img, imgs=imgs)
 
         def agent_streaming_callback(chunk: str):
             try:
@@ -642,8 +642,9 @@ class ConcurrentWorkflow:
                 )
 
         try:
-            output = agent.run(
-                task=task,
+            output = run_turn(
+                agent,
+                task,
                 img=img,
                 imgs=imgs,
                 streaming_callback=agent_streaming_callback,

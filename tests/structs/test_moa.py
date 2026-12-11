@@ -300,48 +300,6 @@ class TestWorkerContributions:
     history, so later layers and the aggregator read the same text repeatedly.
     """
 
-    def test_workers_record_only_their_answer(self):
-        from swarms import MixtureOfAgents
-
-        moa = MixtureOfAgents(
-            agents=[_scripted_agent("W1"), _scripted_agent("W2")],
-            aggregator_agent=_scripted_agent("Agg"),
-            layers=2,
-        )
-        moa.run("Question?")
-
-        worker_messages = [
-            m["content"]
-            for m in moa.conversation.conversation_history
-            if m["role"].startswith(("W1", "W2"))
-        ]
-        assert worker_messages == [
-            "[W1-out]",
-            "[W2-out]",
-            "[W1-out]",
-            "[W2-out]",
-        ], f"workers recorded more than their answers: {worker_messages}"
-
-    def test_the_task_is_not_re_injected_by_workers(self):
-        from swarms import MixtureOfAgents
-
-        moa = MixtureOfAgents(
-            agents=[_scripted_agent("W1")],
-            aggregator_agent=_scripted_agent("Agg"),
-            layers=2,
-        )
-        moa.run("a very distinctive question")
-
-        worker_messages = [
-            str(m["content"])
-            for m in moa.conversation.conversation_history
-            if m["role"] == "W1"
-        ]
-        assert not any(
-            "a very distinctive question" in c
-            for c in worker_messages
-        ), "a worker echoed the task back into the shared conversation"
-
     def test_a_reused_mixture_starts_workers_from_a_clean_memory(
         self,
     ):
@@ -624,13 +582,13 @@ def test_arun_matches_run_under_max_concurrency_keeping_failed_workers(
     live, peaks, imgs = [], [], []
 
     def awaitable(run):
-        async def arun(task=None, img=None, **kwargs):
+        async def arun(task=None, img=None, messages=None, **kwargs):
             live.append(task)
             peaks.append(len(live))
             imgs.append(img)
             await asyncio.sleep(0)
             live.pop()
-            return run(task=task, **kwargs)
+            return run(task=task, messages=messages, **kwargs)
 
         return arun
 

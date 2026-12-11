@@ -146,5 +146,21 @@ def test_grid_swarm_runs_every_task_in_turn_and_keeps_the_list():
             grid_swarm(agents, empty)
 
 
+def test_grid_swarm_records_answers_not_transcripts(monkeypatch):
+    from swarms.utils.litellm_wrapper import LiteLLM
+
+    monkeypatch.setattr(LiteLLM, "run", lambda self, *a, **k: "Done.")
+    agent = Agent(
+        agent_name="A0",
+        model_name="gpt-5.4",
+        print_on=False,
+        output_type="json",
+    )
+
+    history = grid_swarm([agent], ["t0", "t1"])
+
+    assert [m["content"] for m in history[1:]] == ["Done.", "Done."]
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

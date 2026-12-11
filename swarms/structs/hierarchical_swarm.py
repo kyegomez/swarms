@@ -1,5 +1,4 @@
 import copy
-import inspect
 import json
 import traceback
 from types import SimpleNamespace
@@ -37,6 +36,7 @@ from swarms.structs.comms_channel import (
 from swarms.structs.context_utils import (
     messages_for,
     new_context_for,
+    run_turn,
     split_last_turn,
 )
 from swarms.structs.conversation import Conversation
@@ -47,7 +47,6 @@ from swarms.structs.ma_utils import (
     check_duplicate_agent_names,
     list_all_agents,
 )
-from swarms.structs.multi_agent_exec import run_single_agent
 from swarms.structs.omni_agent_types import AgentListType
 from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
@@ -212,8 +211,12 @@ class HierarchicalSwarm:
             for agent in self.agents:
                 agent.print_on = False
 
+        # Orders are parsed from the director's return, and a worker without memory answers only through its return.
         for agent in (self.director, *self.agents):
-            if hasattr(agent, "output_type"):
+            output_is_answer = agent is self.director or not hasattr(
+                agent, "short_memory"
+            )
+            if output_is_answer and hasattr(agent, "output_type"):
                 agent.output_type = "final"
 
         list_all_agents(
@@ -369,8 +372,17 @@ class HierarchicalSwarm:
         if self.director is None:
             self.director = self.setup_director()
 
-    def _worker_messages(self, agent_name: str) -> Dict[str, Any]:
-        """Build typed history for a worker, without director orders."""
+    def _worker_history(
+        self, agent_name: str
+    ) -> List[Dict[str, Any]]:
+        """Build a worker's typed history, without the director's orders.
+
+        Args:
+            agent_name: The worker about to run.
+
+        Returns:
+            The shared conversation as the worker's prior turns.
+        """
         director_name = getattr(
             self.director, "agent_name", self.director_name
         )
@@ -382,7 +394,7 @@ class HierarchicalSwarm:
             ]
         )
 
-        return {"messages": messages_for(agent_name, history)}
+        return messages_for(agent_name, history)
 
     def _format_worker_responses(self, outputs: list) -> str:
         """Current-step worker results, not the full conversation log."""
@@ -935,25 +947,14 @@ class HierarchicalSwarm:
                 last_error = None
                 for attempt in range(1, attempts + 1):
                     try:
-                        # Typed history goes only to a run that takes it.
-                        takes_history = (
-                            "messages"
-                            in inspect.signature(
-                                worker.run
-                            ).parameters
-                        )
-                        output = run_single_agent(
+                        output = run_turn(
                             worker,
                             order.task + WORKER_ORDER_PROMPT,
                             *args,
-                            **kwargs,
-                            **(
-                                self._worker_messages(
-                                    order.agent_name
-                                )
-                                if takes_history
-                                else {}
+                            messages=self._worker_history(
+                                order.agent_name
                             ),
+                            **kwargs,
                         )
                         # Sequential workers see each earlier answer at once.
                         if not parallel:

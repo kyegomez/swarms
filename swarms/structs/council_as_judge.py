@@ -8,8 +8,8 @@ from loguru import logger
 
 from swarms.structs.agent import Agent
 from swarms.structs.context_utils import (
-    messages_for,
-    split_last_turn,
+    arun_on_conversation,
+    run_on_conversation,
 )
 from swarms.structs.conversation import Conversation
 from swarms.structs.ma_utils import set_random_models_for_agents
@@ -417,19 +417,8 @@ class CouncilAsAJudge:
                             f"Failed to evaluate dimension {dim}: {str(e)}"
                         )
 
-            prior, aggregation_task = split_last_turn(
-                messages_for(
-                    self.aggregator_agent.agent_name,
-                    self.conversation,
-                )
-            )
-            final_report = self.aggregator_agent.run(
-                task=aggregation_task, messages=prior
-            )
-
-            self.conversation.add(
-                role=self.aggregator_agent.agent_name,
-                content=final_report,
+            run_on_conversation(
+                self.aggregator_agent, self.conversation
             )
 
             return history_output_formatter(
@@ -487,15 +476,8 @@ class CouncilAsAJudge:
             for name, verdict in verdicts:
                 self.conversation.add(role=name, content=verdict)
 
-            aggregator = self.aggregator_agent
-            prior, aggregation_task = split_last_turn(
-                messages_for(aggregator.agent_name, self.conversation)
-            )
-            final_report = await aggregator.arun(
-                task=aggregation_task, messages=prior
-            )
-            self.conversation.add(
-                role=aggregator.agent_name, content=final_report
+            await arun_on_conversation(
+                self.aggregator_agent, self.conversation
             )
 
             return history_output_formatter(

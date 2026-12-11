@@ -1,6 +1,4 @@
-import asyncio
-from concurrent.futures import as_completed
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, List, Optional
 
 from swarms.structs.agent import Agent
 from swarms.structs.comms_channel import (
@@ -8,16 +6,16 @@ from swarms.structs.comms_channel import (
     claim_agents,
 )
 from swarms.structs.context_utils import (
-    agent_answer,
-    messages_for,
-    split_last_turn,
+    arun_layer_on_conversation,
+    arun_on_conversation,
+    run_layer_on_conversation,
+    run_on_conversation,
 )
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import batched_run
 from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
-    ContextThreadPoolExecutor,
     capture_init,
     trace_run,
 )
@@ -212,51 +210,6 @@ class MajorityVoting:
         """
         check_duplicate_agent_names(self.agents)
 
-    def _run_voters(
-        self, img: Optional[str] = None
-    ) -> Dict[str, Any]:
-        """
-        Run every voter on the shared conversation, concurrently.
-
-        Each voter receives the history as typed turns and contributes its
-        answer. Recording ``run``'s return value instead would store the
-        voter's whole conversation - which already contains this history - so
-        the shared transcript would compound on every loop.
-
-        Args:
-            img (Optional[str]): Image sent to every voter with its turn.
-
-        Returns:
-            Maps agent name to that voter's answer.
-        """
-        answers: Dict[str, Any] = {}
-
-        with ContextThreadPoolExecutor(
-            max_workers=len(self.agents)
-        ) as executor:
-            future_to_agent = {}
-            for agent in self.agents:
-
-                prior, vote_task = split_last_turn(
-                    messages_for(agent.agent_name, self.conversation)
-                )
-
-                future = executor.submit(
-                    agent.run,
-                    task=vote_task,
-                    messages=prior,
-                    img=img,
-                )
-                future_to_agent[future] = agent
-
-            for future in as_completed(future_to_agent):
-                agent = future_to_agent[future]
-                answers[agent.agent_name] = agent_answer(
-                    agent, fallback=future.result()
-                )
-
-        return answers
-
     @trace_run(
         "MajorityVoting.run",
         input_params=("task", "img"),
@@ -297,13 +250,9 @@ class MajorityVoting:
 
         for i in range(self.max_loops):
 
-            outputs = self._run_voters(img=img)
-
-            for agent in self.agents:
-                self.conversation.add(
-                    role=agent.agent_name,
-                    content=outputs[agent.agent_name],
-                )
+            run_layer_on_conversation(
+                self.agents, self.conversation, img=img
+            )
 
             # Set streaming_on for the consensus agent based on the provided streaming_callback
             self.consensus_agent.streaming_on = (
@@ -326,24 +275,10 @@ class MajorityVoting:
             else:
                 consensus_streaming_callback = None
 
-            # Run the consensus agent with the streaming callback, if any
-            prior, consensus_task = split_last_turn(
-                messages_for(
-                    self.consensus_agent.agent_name, self.conversation
-                )
-            )
-            consensus_output = self.consensus_agent.run(
-                task=consensus_task,
-                messages=prior,
+            run_on_conversation(
+                self.consensus_agent,
+                self.conversation,
                 streaming_callback=consensus_streaming_callback,
-            )
-            consensus_output = agent_answer(
-                self.consensus_agent, fallback=consensus_output
-            )
-
-            self.conversation.add(
-                role=self.consensus_agent.agent_name,
-                content=consensus_output,
             )
 
         self.workspace.save_conversation(self.conversation)
@@ -388,17 +323,6 @@ class MajorityVoting:
         """
         if max_concurrency is not None and max_concurrency < 1:
             raise ValueError("max_concurrency must be at least 1")
-        semaphore = asyncio.Semaphore(
-            max_concurrency or len(self.agents)
-        )
-
-        async def _answer(agent: Agent) -> Any:
-            prior, turn = split_last_turn(
-                messages_for(agent.agent_name, self.conversation)
-            )
-            async with semaphore:
-                result = await agent.arun(task=turn, messages=prior)
-            return agent_answer(agent, fallback=result)
 
         self.conversation = Conversation(
             time_enabled=False, channel=self.channel
@@ -406,18 +330,15 @@ class MajorityVoting:
         self.conversation.add(role="user", content=task)
 
         for _ in range(self.max_loops):
-            votes = await asyncio.gather(
-                *(_answer(agent) for agent in self.agents)
+            await arun_layer_on_conversation(
+                self.agents,
+                self.conversation,
+                max_concurrency=max_concurrency,
             )
-            for agent, vote in zip(self.agents, votes):
-                self.conversation.add(
-                    role=agent.agent_name, content=vote
-                )
 
             self.consensus_agent.streaming_on = False
-            self.conversation.add(
-                role=self.consensus_agent.agent_name,
-                content=await _answer(self.consensus_agent),
+            await arun_on_conversation(
+                self.consensus_agent, self.conversation
             )
 
         self.workspace.save_conversation(self.conversation)

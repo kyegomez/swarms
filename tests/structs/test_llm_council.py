@@ -405,6 +405,29 @@ def test_members_rank_without_their_own_answer(monkeypatch):
         assert [m for m in history if m["role"] == "assistant"] == []
 
 
+def test_council_records_answers_not_transcripts(monkeypatch):
+    from swarms.utils.litellm_wrapper import LiteLLM
+
+    monkeypatch.setattr(
+        LiteLLM, "run", lambda self, *args, **kwargs: "Use Postgres."
+    )
+    members = [
+        Agent(
+            agent_name=name,
+            model_name="gpt-5.4",
+            print_on=False,
+            output_type="json",
+        )
+        for name in ("Member-A", "Member-B")
+    ]
+    council = LLMCouncil(council_members=members, verbose=False)
+
+    council.run("Pick a database.")
+
+    recorded = council.conversation.conversation_history[1:]
+    assert {m["content"] for m in recorded} == {"Use Postgres."}
+
+
 def test_default_members_reach_their_own_providers_api():
     import litellm
 
