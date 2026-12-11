@@ -2,21 +2,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from swarms import (
-    GroupChat,
-    LLMCouncil,
-    MixtureOfAgents,
-    MultiAgentRouter,
-)
+import swarms
 
 
 @pytest.mark.parametrize(
     "build",
     [
-        lambda agents: GroupChat(agents=agents, auto_equip=False),
-        lambda agents: LLMCouncil(council_members=agents),
-        lambda agents: MixtureOfAgents(agents=agents),
-        lambda agents: MultiAgentRouter(agents=agents),
+        lambda team: swarms.GroupChat(agents=team, auto_equip=False),
+        lambda team: swarms.LLMCouncil(council_members=team),
+        lambda team: swarms.MixtureOfAgents(agents=team),
+        lambda team: swarms.MultiAgentRouter(agents=team),
     ],
 )
 def test_structures_reject_agents_that_share_a_name(build):

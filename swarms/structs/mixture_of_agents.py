@@ -169,7 +169,7 @@ class MixtureOfAgents:
         Raises:
             ValueError: If the worker-agent list is None or empty, two
                 workers share a name, the aggregator prompt is missing,
-                or ``layers`` is falsy.
+                or layers is falsy.
         """
         logger.info(
             "Checking the reliability of the Mixture of Agents class."
