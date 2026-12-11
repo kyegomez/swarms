@@ -424,7 +424,6 @@ swarm = AutoSwarmBuilder(
     description="A swarm of agents",
     verbose=True,
     max_loops=1,
-    return_agents=True,
     model_name="gpt-5.4",
 )
 
@@ -570,10 +569,8 @@ swarm = HeavySwarm(
     worker_model_name="claude-sonnet-4-20250514",
     show_dashboard=True,
     question_agent_model_name="gpt-5.4",
-    loops_per_agent=1,
     agent_prints_on=False,
     worker_tools=[exa_search],
-    random_loops_per_agent=True,
 )
 
 prompt = (
@@ -630,7 +627,7 @@ social_alg = SocialAlgorithms(
 )
 
 result = social_alg.run("The impact of AI on healthcare")
-print(result.final_outputs)
+print(result)
 ```
 
 ---
