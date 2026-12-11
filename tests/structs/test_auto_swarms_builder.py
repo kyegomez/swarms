@@ -488,6 +488,7 @@ class ScriptedLiteLLM:
     def __init__(self, *args, responses=None, **kwargs):
         self._responses = list(responses or [])
         self.calls = 0
+        self.usage_hook = None
 
     def run(self, prompt):
         self.calls += 1
