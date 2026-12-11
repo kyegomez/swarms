@@ -17,6 +17,7 @@ for various input modalities and output formats.
 """
 
 import copy
+import re
 import traceback
 from typing import Any, Callable, List, Optional, Union
 
@@ -39,6 +40,11 @@ _VISION_MODELS = set()
 
 # Marks the user's task turn, where images go; removed before the request is sent.
 TASK_TURN_KEY = "swarms_task_turn"
+
+# OpenAI models that accept function tools only on the Responses API.
+_RESPONSES_ONLY_TOOL_MODELS = re.compile(
+    r"^(?:openai/)?(gpt-[\d.]+-(?:sol|astra).*)$"
+)
 
 
 def _model_supports_vision(model: str) -> bool:
@@ -1232,6 +1238,38 @@ class LiteLLM:
             f"Can't confirm that {self.model_name} accepts images, sending the image anyway."
         )
 
+    def _route_tools_through_responses_api(
+        self, params: dict
+    ) -> None:
+        """
+        Send a tool call to OpenAI's Responses API for the models that need it.
+
+        OpenAI's GPT Sol and Astra models refuse function tools on Chat
+        Completions. litellm reaches the Responses API with the
+        openai/responses/ model prefix, but passes tools through unchanged, so
+        each tool is flattened to the Responses shape here.
+
+        Args:
+            params (dict): The completion parameters, changed in place.
+        """
+        match = _RESPONSES_ONLY_TOOL_MODELS.match(
+            self.model_name or ""
+        )
+        if match is None or llm_backend.select_backend() != "litellm":
+            return
+
+        params["model"] = f"openai/responses/{match.group(1)}"
+        # The Responses API always reports usage and rejects this option.
+        params.pop("stream_options", None)
+        params["tools"] = [
+            (
+                {"type": "function", **tool["function"]}
+                if isinstance(tool.get("function"), dict)
+                else tool
+            )
+            for tool in params["tools"]
+        ]
+
     def _build_completion_params(
         self,
         task: str,
@@ -1302,6 +1340,7 @@ class LiteLLM:
                     "parallel_tool_calls": self.parallel_tool_calls,
                 }
             )
+            self._route_tools_through_responses_api(completion_params)
 
         if self.functions is not None:
             completion_params["functions"] = self.functions
