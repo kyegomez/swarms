@@ -1012,7 +1012,8 @@ class AutonomousAgentLoop:
                                 # Execute all regular tools together
                                 try:
                                     tool_output = self.agent.tool_struct.execute_function_calls_from_api_response(
-                                        regular_tool_calls
+                                        regular_tool_calls,
+                                        raise_on_error=True,
                                     )
 
                                     # Add to memory
@@ -1138,7 +1139,8 @@ class AutonomousAgentLoop:
                                 # Execute tools and capture output for display
                                 try:
                                     tool_output = self.agent.tool_struct.execute_function_calls_from_api_response(
-                                        response
+                                        response,
+                                        raise_on_error=True,
                                     )
 
                                     # Add to memory

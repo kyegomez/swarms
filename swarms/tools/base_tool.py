@@ -595,6 +595,7 @@ class BaseTool(BaseModel):
         sequential: bool = False,
         max_workers: int = 4,
         return_as_string: bool = True,
+        raise_on_error: bool = False,
     ) -> Union[List[Any], List[str]]:
         """
         Automatically detect and execute function calls from OpenAI or Anthropic API responses.
@@ -612,14 +613,14 @@ class BaseTool(BaseModel):
             sequential (bool): If True, execute functions sequentially. If False, execute in parallel (default)
             max_workers (int): Maximum number of worker threads for parallel execution (default: 4)
             return_as_string (bool): If True, return results as formatted strings (default: True)
+            raise_on_error (bool): If True, raise when any call fails instead of returning its error (default: False)
 
         Returns:
-            Union[List[Any], List[str]]: List of results from executed functions
+            Union[List[Any], List[str]]: One result per call, in call order. A failed call, including one naming an unknown tool, holds its exception, or with return_as_string its error text, in its own slot
 
         Raises:
-            ToolValidationError: If API response validation fails
-            ToolNotFoundError: If any function is not found
-            ToolExecutionError: If function execution fails
+            ToolValidationError: If neither function_map nor tools is set
+            ToolExecutionError: If the response cannot be processed, or with raise_on_error, if any call fails
 
         Examples:
             >>> # OpenAI API response example
@@ -725,10 +726,24 @@ class BaseTool(BaseModel):
                     function_calls, max_workers
                 )
 
+            for call, result in zip(function_calls, results):
+                if raise_on_error and isinstance(result, Exception):
+                    raise ToolExecutionError(
+                        f"Failed to execute function {call['name']}: {result}"
+                    ) from result
+
             # Format results as strings if requested
             if return_as_string:
                 return self._format_results_as_strings(
-                    results, function_calls
+                    [
+                        (
+                            f"Tool call failed: {r}"
+                            if isinstance(r, Exception)
+                            else r
+                        )
+                        for r in results
+                    ],
+                    function_calls,
                 )
             else:
                 return results
@@ -1083,9 +1098,7 @@ class BaseTool(BaseModel):
                 self._log_if_verbose(
                     "error", f"Failed to execute {call['name']}: {e}"
                 )
-                raise ToolExecutionError(
-                    f"Failed to execute function {call['name']}: {e}"
-                ) from e
+                results.append(e)
 
         return results
 
@@ -1128,9 +1141,7 @@ class BaseTool(BaseModel):
                         "error",
                         f"Failed to execute {call['name']} (index {index}): {e}",
                     )
-                    raise ToolExecutionError(
-                        f"Failed to execute function {call['name']}: {e}"
-                    ) from e
+                    results[index] = e
 
         return results
 
