@@ -874,3 +874,36 @@ swarm_architecture:
         # Router
         assert ns["swarm"].name == "Data-Analysis-Pipeline"
         assert ns["swarm"].swarm_type == "SequentialWorkflow"
+
+
+class TestGenerateSwarmConfig:
+    def test_reads_a_bare_yaml_reply_not_the_prompt_examples(
+        self, monkeypatch
+    ):
+        from swarms.agents import auto_generate_swarm_config
+        from swarms.utils.litellm_wrapper import LiteLLM
+
+        reply = (
+            "agents:\n"
+            '  - agent_name: "Pricing-Agent"\n'
+            '    system_prompt: "You price SaaS plans."\n'
+            "swarm_architecture:\n"
+            '  name: "Pricing-Swarm"\n'
+            '  swarm_type: "SequentialWorkflow"\n'
+        )
+
+        def fake_run(
+            self, task=None, img=None, imgs=None, messages=None
+        ):
+            return reply
+
+        monkeypatch.setattr(LiteLLM, "run", fake_run)
+
+        config = auto_generate_swarm_config.generate_swarm_config(
+            "Design a pricing team"
+        )
+
+        assert [a["agent_name"] for a in config["agents"]] == [
+            "Pricing-Agent"
+        ]
+        assert config["swarm_architecture"]["name"] == "Pricing-Swarm"
