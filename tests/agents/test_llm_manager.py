@@ -807,6 +807,24 @@ class TestCallNonStreaming:
         with pytest.raises(ValueError, match="boom"):
             agent.llm_manager.call("task")
 
+    @pytest.mark.parametrize("print_on", [False, True])
+    def test_reasoning_panel_follows_print_on(
+        self, agent, monkeypatch, capsys, print_on
+    ):
+        message = FakeDelta(content="42", reasoning_content="hmm")
+        monkeypatch.setattr(
+            "swarms.utils.litellm_wrapper.completion",
+            lambda **kwargs: Mock(
+                choices=[Mock(message=message)], usage=None
+            ),
+        )
+        agent.reasoning_effort = "low"
+        agent.llm = agent.llm_manager.build()
+        agent.print_on = print_on
+
+        assert agent.llm_manager.call("task") == "42"
+        assert ("hmm" in capsys.readouterr().out) is print_on
+
 
 ########################################################
 # call(): detailed streaming (agent.stream = True)
