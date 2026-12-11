@@ -672,7 +672,9 @@ def test_each_batched_task_starts_the_agent_on_a_fresh_conversation(
     assert "answer 2" in results[1]
 
 
-def test_a_failing_agent_raises_instead_of_returning_none(monkeypatch):
+def test_a_failing_agent_raises_instead_of_returning_none(
+    monkeypatch,
+):
     def offline(**kwargs):
         raise ConnectionError("offline")
 

@@ -4,15 +4,15 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from typing import Any, List, Optional
 
-from swarms.utils.llm_backend import embedding
 from pydantic import BaseModel, Field
 
-from swarms.structs.execution_utils import batched_run
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
-from swarms.tools.dynamic_tool_loader import _tokenize
-from swarms.utils.loguru_logger import initialize_logger
+from swarms.structs.execution_utils import batched_run
 from swarms.structs.usage_utils import total_usage
+from swarms.tools.dynamic_tool_loader import _tokenize
+from swarms.utils.llm_backend import embedding
+from swarms.utils.loguru_logger import initialize_logger
 
 logger = initialize_logger(log_folder="tree_swarm")
 
@@ -44,13 +44,9 @@ def _cached_embedding(
 
     Returns:
         The embedding vector as a tuple.
-
-    Raises:
-        ValueError: When the response holds no embedding, so nothing is cached.
     """
     response = embedding(model=model_name, input=[text])
 
-    # litellm returns more than one response shape
     item = (
         response.data[0] if getattr(response, "data", None) else None
     )
@@ -513,9 +509,7 @@ class ForestSwarm:
                 result = agent.run_task(
                     task, img=img, *args, **kwargs
                 )
-                relevant_tree.log_tree_execution(
-                    task, agent, result
-                )
+                relevant_tree.log_tree_execution(task, agent, result)
                 return result
         else:
             if self.verbose:
