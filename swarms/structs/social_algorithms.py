@@ -268,23 +268,24 @@ class SocialAlgorithms:
 
         return run
 
-    def _recorded_talk_to(self, agent: Agent) -> Callable:
+    def _recorded_talk_to(self, sender: Agent) -> Callable:
         """
         Build a talk_to replacement that logs the outgoing message.
 
         Args:
-            agent (Agent): The agent being wrapped, before it is patched.
+            sender (Agent): The agent being wrapped, before it is patched.
 
         Returns:
-            Callable: A drop-in replacement for agent.talk_to.
+            Callable: A drop-in replacement for sender.talk_to, taking the
+            same agent and task arguments by position or keyword.
         """
-        original = agent.talk_to
+        original = sender.talk_to
 
-        def talk_to(other, task, *args, **kwargs):
+        def talk_to(agent, task, *args, **kwargs):
             self._log_communication(
-                agent.agent_name, task, other.agent_name
+                sender.agent_name, task, agent.agent_name
             )
-            return original(other, task, *args, **kwargs)
+            return original(agent, task, *args, **kwargs)
 
         return talk_to
 
