@@ -1307,6 +1307,45 @@ class TestDisabledPath:
         )
         assert probe.stdout.strip().splitlines()[-1] == "[]"
 
+    def test_malformed_otel_settings_do_not_break_import(
+        self, tmp_path
+    ):
+        pkg_root = os.path.dirname(
+            os.path.dirname(
+                os.path.dirname(os.path.abspath(otel.__file__))
+            )
+        )
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k != "SWARMS_TELEMETRY_ON"
+        }
+        env.update(
+            PYTHONPATH=pkg_root,
+            SWARMS_OTEL_MAX_CHARS="",
+            SWARMS_OTEL_MAX_CONFIG_CHARS="64k",
+            SWARMS_OTEL_EXIT_TIMEOUT="1s",
+            SWARMS_OTEL_EXPORT_DELAY_MS="250",
+        )
+        probe = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import swarms.telemetry.otel as o;"
+                "print(o.MAX_PAYLOAD_CHARS, o.MAX_CONFIG_CHARS,"
+                " o.EXIT_FLUSH_TIMEOUT, o.EXPORT_DELAY_MS)",
+            ],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert probe.returncode == 0, probe.stderr
+        assert (
+            probe.stdout.strip().splitlines()[-1]
+            == "16000 65536 1.0 250"
+        )
+
 
 # ===========================================================================
 # Integration — instrumentation on real structures
