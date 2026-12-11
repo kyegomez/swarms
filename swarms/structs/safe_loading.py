@@ -203,8 +203,9 @@ class SafeStateManager:
             # Create state dict with only safe values
             state_dict = SafeLoaderUtils.create_state_dict(obj)
 
-            # Ensure directory exists
-            os.makedirs(os.path.dirname(file_path), exist_ok=True)
+            dir_name = os.path.dirname(file_path)
+            if dir_name:
+                os.makedirs(dir_name, exist_ok=True)
 
             # Save to file
             with open(file_path, "w") as f:
