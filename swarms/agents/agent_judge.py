@@ -132,7 +132,7 @@ class AgentJudge:
 
     The AgentJudge acts as a quality control mechanism, providing objective assessments
     and feedback on various types of content, decisions, or outputs. It's based on research
-    in LLM-based evaluation systems and can maintain context across multiple evaluations.
+    in LLM-based evaluation systems and carries context across the loops of one run.
 
     This implementation supports both single task evaluation and batch processing with
     iterative refinement capabilities.
@@ -328,7 +328,8 @@ class AgentJudge:
 
         This method runs the evaluation multiple times (up to max_loops) to build
         context and provide iterative feedback. Each iteration uses the previous
-        response as context for the next evaluation.
+        response as context for the next evaluation. Each call starts on a
+        new conversation, so earlier runs are not shown to the judge.
 
         Args:
             task (str, optional): The response from another LLM or agent to be evaluated.
@@ -350,6 +351,9 @@ class AgentJudge:
             ```
         """
         try:
+            self.conversation = Conversation(time_enabled=False)
+            self.agent.reset()
+
             # The agent will run in a loop, remembering and updating the conversation context at each step.
             self.conversation.add(role="user", content=task)
             for _ in range(self.max_loops):
