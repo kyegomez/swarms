@@ -163,3 +163,26 @@ def test_eval_accepts_only_the_whole_answer(sample, accepted):
         result = agent.run("What is 2 + 2?", answer="4")
 
     assert (result is not None) is accepted
+
+
+def test_each_run_returns_only_its_own_conversation():
+    agent = SelfConsistencyAgent(
+        model_name="claude-sonnet-5",
+        num_samples=2,
+        output_type="list",
+    )
+
+    with (
+        patch.object(agent, "_create_reasoning_agent") as create,
+        patch(
+            "swarms.agents.consistency_agent.aggregation_agent",
+            return_value="final",
+        ),
+    ):
+        create.return_value.run.return_value = "sample"
+        first = agent.run("Q1")
+        second = agent.run("Q2")
+
+    assert len(first) == 3
+    assert len(second) == 3
+    assert second[0]["content"] == "Q2"
