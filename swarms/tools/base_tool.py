@@ -1,5 +1,6 @@
 import json
 from collections.abc import Iterator
+from functools import partial
 from typing import Any, Callable, Dict, List, Optional, Union
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -305,8 +306,11 @@ class BaseTool(BaseModel):
                 f"Tool '{tool_name}' not found in function map"
             )
 
+        named = partial(func)
+        named.__name__ = tool_name
+
         return parse_and_execute_json(
-            functions=[func],
+            functions=[named],
             json_string=response,
             verbose=self.verbose,
         )
