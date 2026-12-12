@@ -1,5 +1,6 @@
 import functools
 import inspect
+from enum import Enum
 from logging import getLogger
 from typing import (
     Any,
@@ -42,6 +43,7 @@ if not PYDANTIC_V1:
         eval_type_lenient as evaluate_forwardref,
     )
     from pydantic.json_schema import JsonSchemaValue
+    from pydantic_core import to_jsonable_python
 
     def type2schema(t: Any) -> JsonSchemaValue:
         """Convert a type to a JSON schema
@@ -294,6 +296,10 @@ def get_parameter_json_schema(
     schema = type2schema(v)
     if k in default_values:
         dv = default_values[k]
+        if not PYDANTIC_V1:
+            dv = to_jsonable_python(dv)
+        elif isinstance(dv, Enum):
+            dv = dv.value
         schema["default"] = dv
 
     schema["description"] = type2description(k, v)
