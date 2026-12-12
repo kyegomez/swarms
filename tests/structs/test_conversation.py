@@ -39,35 +39,19 @@ def test_add_message():
     logger.info("Running test_add_message")
     conv = Conversation()
     conv.add("user", "Hello, world!")
-    try:
-        assert len(conv.conversation_history) == 1
-        assert conv.conversation_history[0]["role"] == "user"
-        assert (
-            conv.conversation_history[0]["content"] == "Hello, world!"
-        )
-        logger.success("test_add_message passed")
-        return True
-    except AssertionError as e:
-        logger.error(f"test_add_message failed: {str(e)}")
-        return False
+    assert len(conv.conversation_history) == 1
+    assert conv.conversation_history[0]["role"] == "user"
+    assert conv.conversation_history[0]["content"] == "Hello, world!"
 
 
 def test_add_message_with_time():
     logger.info("Running test_add_message_with_time")
     conv = Conversation(time_enabled=False)
     conv.add("user", "Hello, world!")
-    try:
-        assert len(conv.conversation_history) == 1
-        assert conv.conversation_history[0]["role"] == "user"
-        assert (
-            conv.conversation_history[0]["content"] == "Hello, world!"
-        )
-        assert "timestamp" in conv.conversation_history[0]
-        logger.success("test_add_message_with_time passed")
-        return True
-    except AssertionError as e:
-        logger.error(f"test_add_message_with_time failed: {str(e)}")
-        return False
+    assert len(conv.conversation_history) == 1
+    assert conv.conversation_history[0]["role"] == "user"
+    assert conv.conversation_history[0]["content"] == "Hello, world!"
+    assert "timestamp" in conv.conversation_history[0]
 
 
 def test_delete_message():
@@ -75,28 +59,15 @@ def test_delete_message():
     conv = Conversation()
     conv.add("user", "Hello, world!")
     conv.delete(0)
-    try:
-        assert len(conv.conversation_history) == 0
-        logger.success("test_delete_message passed")
-        return True
-    except AssertionError as e:
-        logger.error(f"test_delete_message failed: {str(e)}")
-        return False
+    assert len(conv.conversation_history) == 0
 
 
 def test_delete_message_out_of_bounds():
     logger.info("Running test_delete_message_out_of_bounds")
     conv = Conversation()
     conv.add("user", "Hello, world!")
-    try:
+    with pytest.raises(IndexError):
         conv.delete(1)
-        logger.error(
-            "test_delete_message_out_of_bounds failed: Expected IndexError"
-        )
-        return False
-    except IndexError:
-        logger.success("test_delete_message_out_of_bounds passed")
-        return True
 
 
 def test_update_message():
@@ -104,32 +75,17 @@ def test_update_message():
     conv = Conversation()
     conv.add("user", "Hello, world!")
     conv.update(0, "assistant", "Hello, user!")
-    try:
-        assert len(conv.conversation_history) == 1
-        assert conv.conversation_history[0]["role"] == "assistant"
-        assert (
-            conv.conversation_history[0]["content"] == "Hello, user!"
-        )
-        logger.success("test_update_message passed")
-        return True
-    except AssertionError as e:
-        logger.error(f"test_update_message failed: {str(e)}")
-        return False
+    assert len(conv.conversation_history) == 1
+    assert conv.conversation_history[0]["role"] == "assistant"
+    assert conv.conversation_history[0]["content"] == "Hello, user!"
 
 
 def test_update_message_out_of_bounds():
     logger.info("Running test_update_message_out_of_bounds")
     conv = Conversation()
     conv.add("user", "Hello, world!")
-    try:
+    with pytest.raises(IndexError):
         conv.update(1, "assistant", "Hello, user!")
-        logger.error(
-            "test_update_message_out_of_bounds failed: Expected IndexError"
-        )
-        return False
-    except IndexError:
-        logger.success("test_update_message_out_of_bounds passed")
-        return True
 
 
 def test_return_history_as_string():
@@ -139,15 +95,7 @@ def test_return_history_as_string():
     conv.add("assistant", "Hello, user!")
     result = conv.return_history_as_string()
     expected = "user: Hello, world!\n\nassistant: Hello, user!"
-    try:
-        assert result == expected
-        logger.success("test_return_history_as_string passed")
-        return True
-    except AssertionError as e:
-        logger.error(
-            f"test_return_history_as_string failed: {str(e)}"
-        )
-        return False
+    assert result == expected
 
 
 def test_search():
@@ -156,15 +104,9 @@ def test_search():
     conv.add("user", "Hello, world!")
     conv.add("assistant", "Hello, user!")
     results = conv.search("Hello")
-    try:
-        assert len(results) == 2
-        assert results[0]["content"] == "Hello, world!"
-        assert results[1]["content"] == "Hello, user!"
-        logger.success("test_search passed")
-        return True
-    except AssertionError as e:
-        logger.error(f"test_search failed: {str(e)}")
-        return False
+    assert len(results) == 2
+    assert results[0]["content"] == "Hello, world!"
+    assert results[1]["content"] == "Hello, user!"
 
 
 def test_conversation_cache_creation():
@@ -176,14 +118,7 @@ def test_conversation_cache_creation():
         )
         conv.add("user", "Test message")
         cache_file = temp_dir / "cache_test.json"
-        result = cache_file.exists()
-        if result:
-            logger.success("test_conversation_cache_creation passed")
-        else:
-            logger.error(
-                "test_conversation_cache_creation failed: Cache file not created"
-            )
-        return result
+        assert cache_file.exists()
     finally:
         shutil.rmtree(temp_dir)
 
@@ -200,18 +135,10 @@ def test_conversation_cache_loading():
         conv2 = Conversation.load_conversation(
             name="load_test", conversations_dir=str(temp_dir)
         )
-        result = (
-            len(conv2.conversation_history) == 1
-            and conv2.conversation_history[0]["content"]
-            == "Test message"
+        assert len(conv2.conversation_history) == 1
+        assert (
+            conv2.conversation_history[0]["content"] == "Test message"
         )
-        if result:
-            logger.success("test_conversation_cache_loading passed")
-        else:
-            logger.error(
-                "test_conversation_cache_loading failed: Loaded conversation mismatch"
-            )
-        return result
     finally:
         shutil.rmtree(temp_dir)
 
@@ -222,31 +149,19 @@ def test_add_multiple_messages():
     roles = ["user", "assistant", "system"]
     contents = ["Hello", "Hi there", "System message"]
     conv.add_multiple_messages(roles, contents)
-    try:
-        assert len(conv.conversation_history) == 3
-        assert conv.conversation_history[0]["role"] == "user"
-        assert conv.conversation_history[1]["role"] == "assistant"
-        assert conv.conversation_history[2]["role"] == "system"
-        logger.success("test_add_multiple_messages passed")
-        return True
-    except AssertionError as e:
-        logger.error(f"test_add_multiple_messages failed: {str(e)}")
-        return False
+    assert len(conv.conversation_history) == 3
+    assert conv.conversation_history[0]["role"] == "user"
+    assert conv.conversation_history[1]["role"] == "assistant"
+    assert conv.conversation_history[2]["role"] == "system"
 
 
 def test_query():
     logger.info("Running test_query")
     conv = Conversation()
     conv.add("user", "Test message")
-    try:
-        result = conv.query(0)
-        assert result["role"] == "user"
-        assert result["content"] == "Test message"
-        logger.success("test_query passed")
-        return True
-    except AssertionError as e:
-        logger.error(f"test_query failed: {str(e)}")
-        return False
+    result = conv.query(0)
+    assert result["role"] == "user"
+    assert result["content"] == "Test message"
 
 
 def test_display_conversation():
@@ -254,13 +169,7 @@ def test_display_conversation():
     conv = Conversation()
     conv.add("user", "Hello")
     conv.add("assistant", "Hi")
-    try:
-        conv.display_conversation()
-        logger.success("test_display_conversation passed")
-        return True
-    except Exception as e:
-        logger.error(f"test_display_conversation failed: {str(e)}")
-        return False
+    conv.display_conversation()
 
 
 def test_count_messages_by_role():
@@ -269,75 +178,45 @@ def test_count_messages_by_role():
     conv.add("user", "Hello")
     conv.add("assistant", "Hi")
     conv.add("system", "System message")
-    try:
-        counts = conv.count_messages_by_role()
-        assert counts["user"] == 1
-        assert counts["assistant"] == 1
-        assert counts["system"] == 1
-        logger.success("test_count_messages_by_role passed")
-        return True
-    except AssertionError as e:
-        logger.error(f"test_count_messages_by_role failed: {str(e)}")
-        return False
+    counts = conv.count_messages_by_role()
+    assert counts["user"] == 1
+    assert counts["assistant"] == 1
+    assert counts["system"] == 1
 
 
 def test_get_str():
     logger.info("Running test_get_str")
     conv = Conversation()
     conv.add("user", "Hello")
-    try:
-        result = conv.get_str()
-        assert "user: Hello" in result
-        logger.success("test_get_str passed")
-        return True
-    except AssertionError as e:
-        logger.error(f"test_get_str failed: {str(e)}")
-        return False
+    result = conv.get_str()
+    assert "user: Hello" in result
 
 
 def test_to_json():
     logger.info("Running test_to_json")
     conv = Conversation()
     conv.add("user", "Hello")
-    try:
-        result = conv.to_json()
-        assert isinstance(result, str)
-        assert "Hello" in result
-        logger.success("test_to_json passed")
-        return True
-    except AssertionError as e:
-        logger.error(f"test_to_json failed: {str(e)}")
-        return False
+    result = conv.to_json()
+    assert isinstance(result, str)
+    assert "Hello" in result
 
 
 def test_to_dict():
     logger.info("Running test_to_dict")
     conv = Conversation()
     conv.add("user", "Hello")
-    try:
-        result = conv.to_dict()
-        assert isinstance(result, list)
-        assert result[0]["content"] == "Hello"
-        logger.success("test_to_dict passed")
-        return True
-    except AssertionError as e:
-        logger.error(f"test_to_dict failed: {str(e)}")
-        return False
+    result = conv.to_dict()
+    assert isinstance(result, list)
+    assert result[0]["content"] == "Hello"
 
 
 def test_to_yaml():
     logger.info("Running test_to_yaml")
     conv = Conversation()
     conv.add("user", "Hello")
-    try:
-        result = conv.to_yaml()
-        assert isinstance(result, str)
-        assert "Hello" in result
-        logger.success("test_to_yaml passed")
-        return True
-    except AssertionError as e:
-        logger.error(f"test_to_yaml failed: {str(e)}")
-        return False
+    result = conv.to_yaml()
+    assert isinstance(result, str)
+    assert "Hello" in result
 
 
 def test_get_last_message_as_string():
@@ -345,16 +224,8 @@ def test_get_last_message_as_string():
     conv = Conversation()
     conv.add("user", "First")
     conv.add("assistant", "Last")
-    try:
-        result = conv.get_last_message_as_string()
-        assert result == "assistant: Last"
-        logger.success("test_get_last_message_as_string passed")
-        return True
-    except AssertionError as e:
-        logger.error(
-            f"test_get_last_message_as_string failed: {str(e)}"
-        )
-        return False
+    result = conv.get_last_message_as_string()
+    assert result == "assistant: Last"
 
 
 def test_return_messages_as_list():
@@ -362,34 +233,20 @@ def test_return_messages_as_list():
     conv = Conversation()
     conv.add("user", "Hello")
     conv.add("assistant", "Hi")
-    try:
-        result = conv.return_messages_as_list()
-        assert len(result) == 2
-        assert result[0] == "user: Hello"
-        assert result[1] == "assistant: Hi"
-        logger.success("test_return_messages_as_list passed")
-        return True
-    except AssertionError as e:
-        logger.error(f"test_return_messages_as_list failed: {str(e)}")
-        return False
+    result = conv.return_messages_as_list()
+    assert len(result) == 2
+    assert result[0] == "user: Hello"
+    assert result[1] == "assistant: Hi"
 
 
 def test_return_messages_as_dictionary():
     logger.info("Running test_return_messages_as_dictionary")
     conv = Conversation()
     conv.add("user", "Hello")
-    try:
-        result = conv.return_messages_as_dictionary()
-        assert len(result) == 1
-        assert result[0]["role"] == "user"
-        assert result[0]["content"] == "Hello"
-        logger.success("test_return_messages_as_dictionary passed")
-        return True
-    except AssertionError as e:
-        logger.error(
-            f"test_return_messages_as_dictionary failed: {str(e)}"
-        )
-        return False
+    result = conv.return_messages_as_dictionary()
+    assert len(result) == 1
+    assert result[0]["role"] == "user"
+    assert result[0]["content"] == "Hello"
 
 
 def test_get_final_message():
@@ -397,14 +254,8 @@ def test_get_final_message():
     conv = Conversation()
     conv.add("user", "First")
     conv.add("assistant", "Last")
-    try:
-        result = conv.get_final_message()
-        assert result == "assistant: Last"
-        logger.success("test_get_final_message passed")
-        return True
-    except AssertionError as e:
-        logger.error(f"test_get_final_message failed: {str(e)}")
-        return False
+    result = conv.get_final_message()
+    assert result == "assistant: Last"
 
 
 def test_get_final_message_content():
@@ -412,16 +263,8 @@ def test_get_final_message_content():
     conv = Conversation()
     conv.add("user", "First")
     conv.add("assistant", "Last")
-    try:
-        result = conv.get_final_message_content()
-        assert result == "Last"
-        logger.success("test_get_final_message_content passed")
-        return True
-    except AssertionError as e:
-        logger.error(
-            f"test_get_final_message_content failed: {str(e)}"
-        )
-        return False
+    result = conv.get_final_message_content()
+    assert result == "Last"
 
 
 def test_return_all_except_first():
@@ -430,16 +273,10 @@ def test_return_all_except_first():
     conv.add("system", "System")
     conv.add("user", "Hello")
     conv.add("assistant", "Hi")
-    try:
-        result = conv.return_all_except_first()
-        assert len(result) == 2
-        assert result[0]["role"] == "user"
-        assert result[1]["role"] == "assistant"
-        logger.success("test_return_all_except_first passed")
-        return True
-    except AssertionError as e:
-        logger.error(f"test_return_all_except_first failed: {str(e)}")
-        return False
+    result = conv.return_all_except_first()
+    assert len(result) == 2
+    assert result[0]["role"] == "user"
+    assert result[1]["role"] == "assistant"
 
 
 def test_return_all_except_first_string():
@@ -448,18 +285,10 @@ def test_return_all_except_first_string():
     conv.add("system", "System")
     conv.add("user", "Hello")
     conv.add("assistant", "Hi")
-    try:
-        result = conv.return_all_except_first_string()
-        assert "Hello" in result
-        assert "Hi" in result
-        assert "System" not in result
-        logger.success("test_return_all_except_first_string passed")
-        return True
-    except AssertionError as e:
-        logger.error(
-            f"test_return_all_except_first_string failed: {str(e)}"
-        )
-        return False
+    result = conv.return_all_except_first_string()
+    assert "Hello" in result
+    assert "Hi" in result
+    assert "System" not in result
 
 
 def test_batch_add():
@@ -469,34 +298,22 @@ def test_batch_add():
         {"role": "user", "content": "Hello"},
         {"role": "assistant", "content": "Hi"},
     ]
-    try:
-        conv.batch_add(messages)
-        assert len(conv.conversation_history) == 2
-        assert conv.conversation_history[0]["role"] == "user"
-        assert conv.conversation_history[1]["role"] == "assistant"
-        logger.success("test_batch_add passed")
-        return True
-    except AssertionError as e:
-        logger.error(f"test_batch_add failed: {str(e)}")
-        return False
+    conv.batch_add(messages)
+    assert len(conv.conversation_history) == 2
+    assert conv.conversation_history[0]["role"] == "user"
+    assert conv.conversation_history[1]["role"] == "assistant"
 
 
 def test_get_cache_stats():
     logger.info("Running test_get_cache_stats")
     conv = Conversation(cache_enabled=True)
     conv.add("user", "Hello")
-    try:
-        stats = conv.get_cache_stats()
-        assert "hits" in stats
-        assert "misses" in stats
-        assert "cached_tokens" in stats
-        assert "total_tokens" in stats
-        assert "hit_rate" in stats
-        logger.success("test_get_cache_stats passed")
-        return True
-    except AssertionError as e:
-        logger.error(f"test_get_cache_stats failed: {str(e)}")
-        return False
+    stats = conv.get_cache_stats()
+    assert "hits" in stats
+    assert "misses" in stats
+    assert "cached_tokens" in stats
+    assert "total_tokens" in stats
+    assert "hit_rate" in stats
 
 
 def test_list_cached_conversations():
@@ -511,15 +328,7 @@ def test_list_cached_conversations():
         conversations = Conversation.list_cached_conversations(
             str(temp_dir)
         )
-        try:
-            assert "test_list" in conversations
-            logger.success("test_list_cached_conversations passed")
-            return True
-        except AssertionError as e:
-            logger.error(
-                f"test_list_cached_conversations failed: {str(e)}"
-            )
-            return False
+        assert "test_list" in conversations
     finally:
         shutil.rmtree(temp_dir)
 
@@ -529,14 +338,8 @@ def test_clear():
     conv = Conversation()
     conv.add("user", "Hello")
     conv.add("assistant", "Hi")
-    try:
-        conv.clear()
-        assert len(conv.conversation_history) == 0
-        logger.success("test_clear passed")
-        return True
-    except AssertionError as e:
-        logger.error(f"test_clear failed: {str(e)}")
-        return False
+    conv.clear()
+    assert len(conv.conversation_history) == 0
 
 
 def test_save_and_load_json():
@@ -552,14 +355,8 @@ def test_save_and_load_json():
         conv2 = Conversation()
         conv2.load_from_json(str(file_path))
 
-        try:
-            assert len(conv2.conversation_history) == 1
-            assert conv2.conversation_history[0]["content"] == "Hello"
-            logger.success("test_save_and_load_json passed")
-            return True
-        except AssertionError as e:
-            logger.error(f"test_save_and_load_json failed: {str(e)}")
-            return False
+        assert len(conv2.conversation_history) == 1
+        assert conv2.conversation_history[0]["content"] == "Hello"
     finally:
         shutil.rmtree(temp_dir)
 
@@ -976,7 +773,6 @@ def test_add_message_with_metadata(tmp_path):
     assert len(conv.conversation_history) == 1
     assert conv.conversation_history[0]["metadata"] == metadata
     assert msg["metadata"] == metadata
-    return True
 
 
 def test_add_message_with_metadata_and_category(tmp_path):
@@ -997,7 +793,6 @@ def test_add_message_with_metadata_and_category(tmp_path):
     assert conv.conversation_history[0]["metadata"] == metadata
     assert msg["category"] == "input"
     assert msg["metadata"] == metadata
-    return True
 
 
 def test_add_message_metadata_serialization(tmp_path):
@@ -1023,7 +818,6 @@ def test_add_message_metadata_serialization(tmp_path):
     yaml_res = conv.to_yaml()
     assert "metadata:" in yaml_res
     assert "source: unit_test" in yaml_res
-    return True
 
 
 def test_add_message_empty_and_none_metadata(tmp_path):
@@ -1040,125 +834,6 @@ def test_add_message_empty_and_none_metadata(tmp_path):
     msg_empty = conv.add("user", "Empty metadata", metadata={})
     assert "metadata" not in conv.conversation_history[1]
     assert "metadata" not in msg_empty
-    return True
-
-
-def run_all_tests():
-    """Run all test functions and return results."""
-    logger.info("Starting test suite execution")
-    test_results = []
-    test_functions = [
-        test_add_message,
-        test_add_message_with_time,
-        test_add_message_with_metadata,
-        test_add_message_with_metadata_and_category,
-        test_add_message_metadata_serialization,
-        test_add_message_empty_and_none_metadata,
-        test_delete_message,
-        test_delete_message_out_of_bounds,
-        test_update_message,
-        test_update_message_out_of_bounds,
-        test_return_history_as_string,
-        test_search,
-        test_conversation_cache_creation,
-        test_conversation_cache_loading,
-        test_add_multiple_messages,
-        test_query,
-        test_display_conversation,
-        test_count_messages_by_role,
-        test_get_str,
-        test_to_json,
-        test_to_dict,
-        test_to_yaml,
-        test_get_last_message_as_string,
-        test_return_messages_as_list,
-        test_return_messages_as_dictionary,
-        test_get_final_message,
-        test_get_final_message_content,
-        test_return_all_except_first,
-        test_return_all_except_first_string,
-        test_batch_add,
-        test_get_cache_stats,
-        test_list_cached_conversations,
-        test_clear,
-        test_save_and_load_json,
-    ]
-
-    for test_func in test_functions:
-        start_time = datetime.now()
-        try:
-            result = test_func()
-            end_time = datetime.now()
-            duration = (end_time - start_time).total_seconds()
-            test_results.append(
-                {
-                    "name": test_func.__name__,
-                    "result": "PASS" if result else "FAIL",
-                    "duration": duration,
-                }
-            )
-        except Exception as e:
-            end_time = datetime.now()
-            duration = (end_time - start_time).total_seconds()
-            test_results.append(
-                {
-                    "name": test_func.__name__,
-                    "result": "ERROR",
-                    "error": str(e),
-                    "duration": duration,
-                }
-            )
-            logger.error(
-                f"Test {test_func.__name__} failed with error: {str(e)}"
-            )
-
-    return test_results
-
-
-def generate_markdown_report(results):
-    """Generate a markdown report from test results."""
-    logger.info("Generating test report")
-
-    # Summary
-    total_tests = len(results)
-    passed_tests = sum(1 for r in results if r["result"] == "PASS")
-    failed_tests = sum(1 for r in results if r["result"] == "FAIL")
-    error_tests = sum(1 for r in results if r["result"] == "ERROR")
-
-    logger.info(f"Total Tests: {total_tests}")
-    logger.info(f"Passed: {passed_tests}")
-    logger.info(f"Failed: {failed_tests}")
-    logger.info(f"Errors: {error_tests}")
-
-    report = "# Test Results Report\n\n"
-    report += f"Test Run Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
-
-    report += "## Summary\n\n"
-    report += f"- Total Tests: {total_tests}\n"
-    report += f"- Passed: {passed_tests}\n"
-    report += f"- Failed: {failed_tests}\n"
-    report += f"- Errors: {error_tests}\n\n"
-
-    # Detailed Results
-    report += "## Detailed Results\n\n"
-    report += "| Test Name | Result | Duration (s) | Error |\n"
-    report += "|-----------|---------|--------------|-------|\n"
-
-    for result in results:
-        name = result["name"]
-        test_result = result["result"]
-        duration = f"{result['duration']:.4f}"
-        error = result.get("error", "")
-        report += (
-            f"| {name} | {test_result} | {duration} | {error} |\n"
-        )
-
-    return report
-
-
-# ============================================================================
-# Context isolation: an unnamed conversation must not resume someone else's
-# ============================================================================
 
 
 class TestDefaultConversationDoesNotResumeFromDisk:
@@ -1716,20 +1391,6 @@ class TestCommsChannelMirror:
             ("Writer", "Earlier answer."),
         ]
         assert len(channel.messages()) == 2
-
-
-if __name__ == "__main__":
-    logger.info("Starting test execution")
-    results = run_all_tests()
-    report = generate_markdown_report(results)
-
-    # Save report to file
-    with open("test_results.md", "w") as f:
-        f.write(report)
-
-    logger.success(
-        "Test execution completed. Results saved to test_results.md"
-    )
 
 
 def test_truncate_memory_with_tokenizer_keeps_newest(monkeypatch):
