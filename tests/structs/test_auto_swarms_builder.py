@@ -672,8 +672,11 @@ def test_swarm_type_rejects_unrecognized_value(monkeypatch):
         builder.create_router_config("some task")
 
 
-def test_agent_rearrange_spec_without_flow_is_repaired(monkeypatch):
-    """An AgentRearrange spec with no flow goes back to the boss for repair."""
+@pytest.mark.parametrize("flow", [None, "A -> C"])
+def test_agent_rearrange_spec_with_bad_flow_is_repaired(
+    monkeypatch, flow
+):
+    """An AgentRearrange spec with no flow, or a flow naming an unknown agent, goes back to the boss."""
     patch_scripted_llm(
         monkeypatch,
         [
@@ -681,6 +684,7 @@ def test_agent_rearrange_spec_without_flow_is_repaired(monkeypatch):
                 minimal_router_config(
                     swarm_type="AgentRearrange",
                     agents=[{"agent_name": "A"}, {"agent_name": "B"}],
+                    rearrange_flow=flow,
                 )
             ),
             json.dumps(minimal_router_config()),

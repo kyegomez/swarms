@@ -14,6 +14,7 @@ from pydantic import (
 
 from swarms.structs.execution_utils import batched_run
 from swarms.structs.agent import Agent
+from swarms.structs.agent_rearrange import _split_steps
 from swarms.structs.conversation import Conversation
 from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.multi_agent_exec import get_agents_info
@@ -239,19 +240,33 @@ class SwarmRouterConfig(BaseModel):
 
     @model_validator(mode="after")
     def require_rearrange_flow(self) -> "SwarmRouterConfig":
-        """Reject an AgentRearrange spec with no flow, so the boss can repair it.
+        """Reject an AgentRearrange spec with a bad flow, so the boss can repair it.
 
         Raises:
             ValueError: swarm_type is AgentRearrange and rearrange_flow
-                is empty.
+                is empty or names an agent the spec doesn't have.
         """
-        if (
-            self.swarm_type == "AgentRearrange"
-            and not self.rearrange_flow
-        ):
+        if self.swarm_type != "AgentRearrange":
+            return self
+
+        if not self.rearrange_flow:
             raise ValueError(
                 "AgentRearrange needs a rearrange_flow that orders "
                 "the agents by name."
+            )
+
+        names = [spec.agent_name for spec in self.agents]
+        steps = _split_steps(self.rearrange_flow.split("->"))
+        unknown = [
+            name
+            for step in steps
+            for name in step
+            if name not in names
+        ]
+        if all(names) and unknown:
+            raise ValueError(
+                f"rearrange_flow names {unknown}, which are not in "
+                f"agents {names}. Use only those agent names."
             )
         return self
 
