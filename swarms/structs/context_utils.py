@@ -122,6 +122,11 @@ def split_last_turn(
     ``Agent.run`` still takes a ``task``, so the newest turn is handed over
     separately rather than being duplicated at the end of ``messages``.
 
+    The newest turn becomes the task only when someone else spoke it. When
+    the agent about to run produced it (an ``assistant`` turn), the turn
+    stays in the prefix and ``fallback`` becomes the task, so an agent is
+    never handed its own answer as an instruction.
+
     Args:
         messages: Turns from :func:`messages_for`, oldest first.
         fallback: Task text used when there are no turns to split.
@@ -132,10 +137,12 @@ def split_last_turn(
     if not messages:
         return [], fallback
     # A blank newest turn would reach Agent.run as an empty task, which it rejects
-    task = messages[-1]["content"]
-    if not str(task).strip():
+    last = messages[-1]
+    if not str(last["content"]).strip():
         return messages[:-1], fallback
-    return messages[:-1], task
+    if last["role"] == "assistant":
+        return messages, fallback
+    return messages[:-1], last["content"]
 
 
 def new_context_for(
