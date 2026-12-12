@@ -2,6 +2,7 @@ from typing import List, Union, Dict, Any
 
 
 from swarms.structs.context_utils import (
+    agent_answer,
     run_on_conversation as _run_on_conversation,
 )
 from swarms.structs.omni_agent_types import AgentListType
@@ -88,17 +89,13 @@ def grid_swarm(
 
     conversation = Conversation()
 
-    conversation.add(
-        role="User",
-        content=tasks,
-    )
-
     for index, task in enumerate(tasks):
         agent = agents[index % len(agents)]
+        conversation.add(role="User", content=task)
         response = agent.run(task)
         conversation.add(
             role=agent.agent_name,
-            content=response,
+            content=agent_answer(agent, fallback=response),
         )
 
     return history_output_formatter(conversation, output_type)

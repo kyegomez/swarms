@@ -139,11 +139,35 @@ def test_grid_swarm_runs_every_task_in_turn_and_keeps_the_list():
         ("A1", "t4"),
     ]
     assert tasks == ["t0", "t1", "t2", "t3", "t4"]
-    assert history[0]["content"] == tasks
+    assert [m["content"] for m in history[::2]] == tasks
 
     for agents, empty in ((_agents(["A0"], []), []), ([], ["t0"])):
         with pytest.raises(ValueError):
             grid_swarm(agents, empty)
+
+
+def test_grid_swarm_records_each_answer_not_the_transcript(
+    monkeypatch,
+):
+    replies = iter(["answer-1", "answer-2"])
+    monkeypatch.setattr(
+        Agent, "call_llm", lambda self, *a, **k: next(replies)
+    )
+    agent = Agent(
+        agent_name="G",
+        model_name="gpt-5.4",
+        max_loops=1,
+        print_on=False,
+    )
+
+    history = grid_swarm([agent], ["t1", "t2"])
+
+    assert [(m["role"], m["content"]) for m in history] == [
+        ("User", "t1"),
+        ("G", "answer-1"),
+        ("User", "t2"),
+        ("G", "answer-2"),
+    ]
 
 
 if __name__ == "__main__":
