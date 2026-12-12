@@ -52,6 +52,30 @@ _REARRANGE_DOCS_URL = "https://docs.swarms.world/api/agent-rearrange"
 logger = initialize_logger(log_folder="swarm_router")
 
 
+def _freeze(value: Any) -> tuple:
+    """Return a hashable form of value for a cache key.
+
+    Dicts, lists, tuples and sets are frozen item by item, so a change to
+    their contents changes the result. Other unhashable values are keyed
+    by identity. Each value is paired with its type, so True and 1 differ.
+    """
+    if isinstance(value, dict):
+        frozen = frozenset(
+            (_freeze(k), _freeze(v)) for k, v in value.items()
+        )
+    elif isinstance(value, (list, tuple)):
+        frozen = tuple(_freeze(v) for v in value)
+    elif isinstance(value, (set, frozenset)):
+        frozen = frozenset(_freeze(v) for v in value)
+    else:
+        try:
+            hash(value)
+            frozen = value
+        except TypeError:
+            frozen = id(value)
+    return (type(value), frozen)
+
+
 # Swarm types that build their own agents, and the settings that pick their models
 _OWN_AGENT_MODEL_SETTINGS = {
     "HeavySwarm": "model_name, heavy_swarm_question_agent_model_name and heavy_swarm_worker_model_name",
@@ -807,7 +831,7 @@ class SwarmRouter(SerializableMixin):
 
     def _compute_swarm_cache_key(
         self, swarm_type: Optional[str] = None
-    ):
+    ) -> tuple:
         """Build a stable cache key for the underlying swarm instance.
 
         Keyed on swarm_type, agent identities, and construction-time config.
@@ -817,6 +841,9 @@ class SwarmRouter(SerializableMixin):
         Args:
             swarm_type (str, optional): The swarm type being keyed. Defaults
                 to self.swarm_type; fallbacks pass their own.
+
+        Returns:
+            tuple: The swarm type, the agent ids and the frozen config.
         """
         swarm_type = swarm_type or self.swarm_type
         agent_ids = tuple(id(a) for a in (self.agents or []))
@@ -839,14 +866,14 @@ class SwarmRouter(SerializableMixin):
             self.list_all_agents,
             self.director_model_name,
             self.director_settings,
-            self.worker_tools,
+            (
+                None
+                if self.worker_tools is None
+                else tuple(map(id, self.worker_tools))
+            ),
             self.channel,
         )
-        try:
-            config_hash = hash(config)
-        except TypeError:
-            config_hash = hash(repr(config))
-        return (swarm_type, agent_ids, config_hash)
+        return (swarm_type, agent_ids, _freeze(config))
 
     def _create_swarm(
         self,
