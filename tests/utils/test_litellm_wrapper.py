@@ -769,16 +769,26 @@ def test_sol_and_astra_tool_calls_go_to_the_responses_api(
         llm_backend, "select_backend", lambda: backend
     )
     function = {"name": "search", "parameters": {"type": "object"}}
+    forced = {"type": "function", "function": {"name": "search"}}
     llm = LiteLLM(
         model_name=model_name,
         stream=True,
         tools_list_dictionary=[
-            {"type": "function", "function": function}
+            {"type": "function", "function": function},
+            {"type": "function", "function": {"name": "lookup"}},
         ],
+        tool_choice=forced,
     )
 
     params = llm._build_completion_params(task=SIMPLE_TASK)
 
     assert params["model"] == sent_model
     assert ("name" in params["tools"][0]) is flattened
+    assert params["tool_choice"] == (
+        "required" if flattened else forced
+    )
+    assert [
+        tool.get("name") or tool["function"]["name"]
+        for tool in params["tools"]
+    ] == (["search"] if flattened else ["search", "lookup"])
     assert ("stream_options" in params) is not flattened

@@ -1247,7 +1247,8 @@ class LiteLLM:
         OpenAI's GPT Sol and Astra models refuse function tools on Chat
         Completions. litellm reaches the Responses API with the
         openai/responses/ model prefix, but passes tools through unchanged, so
-        each tool is flattened to the Responses shape here.
+        each tool is flattened to the Responses shape here. A tool_choice
+        naming one function goes as "required" with only that tool.
 
         Args:
             params (dict): The completion parameters, changed in place.
@@ -1269,6 +1270,18 @@ class LiteLLM:
             )
             for tool in params["tools"]
         ]
+
+        choice = params.get("tool_choice")
+        if isinstance(choice, dict) and isinstance(
+            choice.get("function"), dict
+        ):
+            name = choice["function"].get("name")
+            params["tools"] = [
+                tool
+                for tool in params["tools"]
+                if tool.get("name") == name
+            ]
+            params["tool_choice"] = "required"
 
     def _build_completion_params(
         self,
