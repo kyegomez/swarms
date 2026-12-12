@@ -697,17 +697,16 @@ class TreeOfThoughts:
         result = self._search(task)
         self.last_result = result
 
-        conversation = Conversation()
-        conversation.add(role="User", content=task)
-        conversation.add(
+        self.conversation.clear()
+        self.conversation.add(role="User", content=task)
+        self.conversation.add(
             role=self.name,
             content=f"Reasoning path:\n{_format_steps(result.steps)}",
         )
-        conversation.add(role=self.name, content=result.answer)
-        self.conversation = conversation
+        self.conversation.add(role=self.name, content=result.answer)
 
         return history_output_formatter(
-            conversation, type=self.output_type
+            self.conversation, type=self.output_type
         )
 
     def _search(self, task: str) -> TreeOfThoughtsResult:

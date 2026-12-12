@@ -95,6 +95,7 @@ class ExpertPanelDiscussion:
         self.agents = agents
         self.moderator = moderator
         self.output_type = output_type
+        self.conversation = Conversation()
 
     def run(self, task: str):
         """
@@ -106,7 +107,8 @@ class ExpertPanelDiscussion:
         Returns:
             list: Formatted conversation history.
         """
-        conversation = Conversation()
+        self.conversation.clear()
+        conversation = self.conversation
 
         if not self.agents or len(self.agents) < 2:
             raise ValueError(
