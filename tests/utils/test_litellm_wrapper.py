@@ -34,7 +34,11 @@ load_dotenv()
 
 from swarms import Agent, SequentialWorkflow
 from swarms.structs.mixture_of_agents import MixtureOfAgents
-from swarms.utils.litellm_wrapper import TASK_TURN_KEY, LiteLLM
+from swarms.utils.litellm_wrapper import (
+    TASK_TURN_KEY,
+    LiteLLM,
+    gemini_output_img_handler,
+)
 
 # ---------------------------------------------------------------------------
 # Provider model names
@@ -737,4 +741,20 @@ def test_gemini_image_reply_is_saved_and_its_path_returned(
         text, path = llm.run("Draw a city").split("\n")
 
     assert text == "A city."
+    assert Path(path).read_bytes() == b"\x89PNG\r\n\x1a\n"
+
+
+def test_padded_image_content_is_stripped_before_saving(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    message = SimpleNamespace(
+        content="  \n data:image/png;base64,iVBORw0KGgo="
+    )
+    response = SimpleNamespace(
+        choices=[SimpleNamespace(message=message)], usage=None
+    )
+
+    path = gemini_output_img_handler(response)
+
     assert Path(path).read_bytes() == b"\x89PNG\r\n\x1a\n"

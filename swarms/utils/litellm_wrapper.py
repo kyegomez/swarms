@@ -107,11 +107,12 @@ def gemini_output_img_handler(response: any):
         "data:image/svg+xml;base64,",
     ]
 
-    if isinstance(response_content, str) and any(
-        response_content.strip().startswith(prefix)
-        for prefix in base64_prefixes
-    ):
-        return save_base64_as_image(base64_data=response_content)
+    if isinstance(response_content, str):
+        stripped = response_content.strip()
+        if any(
+            stripped.startswith(prefix) for prefix in base64_prefixes
+        ):
+            return save_base64_as_image(base64_data=stripped)
 
     images = list(getattr(message, "images", None) or [])
     if getattr(message, "image", None):
