@@ -248,6 +248,7 @@ class PhasedFanOutWorkflow:
         self.output_type = output_type
         self.last_plan: Optional[WorkflowPlan] = None
         self.last_run: Optional[Dict[str, Any]] = None
+        self.conversation = Conversation(name=self.name)
 
         self.reliability_check()
         capture_init(self)
@@ -772,7 +773,8 @@ class PhasedFanOutWorkflow:
         }
         self.last_plan = None
         self.last_run = state
-        conversation = Conversation(name=self.name)
+        self.conversation.clear()
+        conversation = self.conversation
         conversation.add("user", task)
 
         plan = self.plan(task, img)
