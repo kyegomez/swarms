@@ -255,6 +255,10 @@ class IterativeReflectiveExpansion:
         :param task: The problem statement.
         :return: The final solution generated after iterative reasoning.
         """
+        self.conversation.clear()
+        self.conversation.add(role="User", content=task)
+        self.agent.reset()
+
         logger.info(
             f"Starting iterative reflective expansion for problem: {task}"
         )
