@@ -31,6 +31,7 @@ Run:
 
 import json
 import os
+from types import SimpleNamespace
 
 import pytest
 
@@ -489,6 +490,28 @@ class TestToolErrorFeedback:
         # The handler never recorded anything, so the subtask must not be
         # reported as completed on the strength of the call alone.
         assert status_of(agent, "step1") != "completed"
+
+    @pytest.mark.parametrize("summarize", [False, True])
+    def test_mcp_output_is_the_result(self, monkeypatch, summarize):
+        agent = build_agent(tool_call_summary=summarize)
+        side_calls = []
+        # The summary model fails, which must not hide the tool's output.
+        monkeypatch.setattr(
+            agent.llm_manager,
+            "run_side_call",
+            lambda *a, **k: side_calls.append(a) or 1 / 0,
+        )
+        agent.__dict__["mcp_manager"] = SimpleNamespace(
+            execute_tool_calls=lambda *a, **k: [{"result": "SUNNY"}]
+        )
+        results = {}
+
+        agent.autonomous_loop._execute_mcp_calls(
+            [dict(tool_call("get_weather"), id="c1")], results, 1
+        )
+
+        assert "SUNNY" in results["c1"]
+        assert len(side_calls) == summarize
 
 
 # --------------------------------------------------------------------------

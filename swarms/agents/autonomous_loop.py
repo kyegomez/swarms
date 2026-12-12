@@ -1558,11 +1558,16 @@ class AutonomousAgentLoop:
                     name, {}
                 )
 
+            output = None
             try:
-                self.agent.tool_manager.mcp_tool_handling(
-                    response=[call], current_loop=current_loop
+                output = self.agent.mcp_manager.execute_tool_calls(
+                    [call], output_type="dict"
                 )
-                outcome = f"{name} executed via MCP. See the tool output above."
+                outcome = json.dumps(output, indent=2, default=str)
+                if self.agent.print_on:
+                    formatter.print_panel(
+                        outcome, title="MCP Tool Response: 🛠️"
+                    )
             except Exception as error:
                 outcome = _format_tool_error(name, error)
                 if self.agent.verbose:
@@ -1572,6 +1577,19 @@ class AutonomousAgentLoop:
                 role="Tool Executor", content=f"{name}: {outcome}"
             )
             results[call.get("id", "")] = outcome
+
+            if output and self.agent.tool_call_summary is True:
+                try:
+                    summary = self.agent.llm_manager.run_side_call(
+                        self.agent.tool_manager.temp_llm_instance_for_tool_summary(),
+                        self.agent.short_memory.get_str(),
+                        current_loop=current_loop,
+                    )
+                    self.agent.short_memory.add(
+                        role=self.agent.agent_name, content=summary
+                    )
+                except Exception as error:
+                    logger.error(f"MCP tool summary failed: {error}")
 
     def _prewarm_tools_from_plan(
         self, task_description: str, steps: List[Dict]
