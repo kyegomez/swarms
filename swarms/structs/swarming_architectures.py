@@ -37,6 +37,9 @@ def circular_swarm(
         ValueError: If agents or tasks lists are empty.
     """
 
+    if not agents or not tasks:
+        raise ValueError("Agents and tasks lists cannot be empty.")
+
     # Ensure agents is a flat list of Agent objects
     flat_agents = (
         [agent for sublist in agents for agent in sublist]

@@ -146,5 +146,18 @@ def test_grid_swarm_runs_every_task_in_turn_and_keeps_the_list():
             grid_swarm(agents, empty)
 
 
+def test_circular_swarm_rejects_empty_agents_or_tasks():
+    calls = []
+    for agents, tasks in (
+        ([], ["task"]),
+        (_agents(["A"], calls), []),
+        ([[]], ["task"]),
+    ):
+        with pytest.raises(
+            ValueError, match="Agents and tasks lists cannot be empty."
+        ):
+            circular_swarm(agents, tasks)
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
