@@ -234,9 +234,11 @@ class MixtureOfAgents:
             **({"img": img} if img is not None else {}),
         )
 
-        # A failed worker's error is recorded as its answer.
+        # A nested swarm has a name but no agent_name, and a failed worker's error is its answer.
         return {
-            agent.agent_name: (
+            getattr(agent, "agent_name", None)
+            or getattr(agent, "name", None)
+            or str(agent): (
                 agent_answer(agent, fallback=outcome)
                 if isinstance(outcome, Exception)
                 else outcome

@@ -557,6 +557,26 @@ def test_batch_run_returns_one_result_per_task_in_order():
     assert moa.run_batched(["c"]) == ["answer to c"]
 
 
+def test_a_worker_with_only_a_name_records_under_it():
+    class NestedSwarm:
+        name = "Nested"
+        description = "a swarm used as a worker"
+
+        def run(self, task=None, **kwargs):
+            return "nested answer"
+
+    agents, _ = _recording_agents(["Agg"])
+    moa = MixtureOfAgents(
+        agents=[NestedSwarm()], aggregator_agent=agents[0], layers=1
+    )
+    moa.run("Question?")
+
+    assert ("Nested", "nested answer") in [
+        (m["role"], m["content"])
+        for m in moa.conversation.conversation_history
+    ]
+
+
 @pytest.mark.parametrize(
     "max_workers, limit, peak", [(None, 2, 2), (1, None, 1)]
 )
