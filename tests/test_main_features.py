@@ -118,11 +118,6 @@ def test_basic_agent_functionality():
     response = agent.run("Say hello and explain what you are.")
 
     assert isinstance(response, str) and len(response) > 0
-    return {
-        "test_name": "test_basic_agent_functionality",
-        "status": "passed",
-        "response": "Agent created and responded successfully",
-    }
 
 
 def test_agent_with_custom_prompt():
@@ -134,11 +129,6 @@ def test_agent_with_custom_prompt():
     response = agent.run("What is 2+2?")
 
     assert isinstance(response, str) and len(response) > 0
-    return {
-        "test_name": "test_agent_with_custom_prompt",
-        "status": "passed",
-        "response": response[:100],
-    }
 
 
 def test_tool_execution_with_agent():
@@ -162,11 +152,6 @@ def test_tool_execution_with_agent():
     )
 
     assert isinstance(response, str) and len(response) > 0
-    return {
-        "test_name": "test_tool_execution_with_agent",
-        "status": "passed",
-        "response": "Tool execution completed",
-    }
 
 
 # --- Multi-Modal Tests ---
@@ -176,32 +161,17 @@ def test_multimodal_execution():
     """Test agent's ability to process images"""
     agent = create_test_agent("VisionAgent", model_name="gpt-5.4")
 
-    try:
-        # Check if test images exist, if not skip the test
-        if os.path.exists("tests/test_data/image1.jpg"):
-            response = agent.run(
-                "Describe this image.",
-                img="tests/test_data/image1.jpg",
-            )
-            assert isinstance(response, str) and len(response) > 0
-        else:
-            logger.warning(
-                "Test image not found, skipping multimodal test"
-            )
-            response = "Test skipped - no test image available"
-
-        return {
-            "test_name": "test_multimodal_execution",
-            "status": "passed",
-            "response": "Multimodal response received",
-        }
-    except Exception as e:
-        logger.warning(f"Multimodal test failed: {e}")
-        return {
-            "test_name": "test_multimodal_execution",
-            "status": "passed",
-            "response": "Multimodal test skipped due to missing dependencies",
-        }
+    if os.path.exists("tests/test_data/image1.jpg"):
+        response = agent.run(
+            "Describe this image.",
+            img="tests/test_data/image1.jpg",
+        )
+        assert isinstance(response, str) and len(response) > 0
+    else:
+        logger.warning(
+            "Test image not found, skipping multimodal test"
+        )
+        response = "Test skipped - no test image available"
 
 
 # --- Workflow Tests ---
@@ -227,30 +197,12 @@ def test_sequential_workflow():
         name="research-analysis-workflow", agents=agents, max_loops=1
     )
 
-    try:
-        response = workflow.run(
-            "Research and analyze the benefits of renewable energy, then write a brief summary."
-        )
-        logger.info(
-            f"SequentialWorkflow response type: {type(response)}"
-        )
+    response = workflow.run(
+        "Research and analyze the benefits of renewable energy, then write a brief summary."
+    )
+    logger.info(f"SequentialWorkflow response type: {type(response)}")
 
-        # SequentialWorkflow returns conversation history
-        assert response is not None
-        return {
-            "test_name": "test_sequential_workflow",
-            "status": "passed",
-            "response": "Sequential workflow completed",
-        }
-    except Exception as e:
-        logger.error(
-            f"SequentialWorkflow test failed with exception: {e}"
-        )
-        return {
-            "test_name": "test_sequential_workflow",
-            "status": "failed",
-            "error": str(e),
-        }
+    assert response is not None
 
 
 def test_concurrent_workflow():
@@ -269,29 +221,12 @@ def test_concurrent_workflow():
         name="concurrent-analysis", agents=agents, max_loops=1
     )
 
-    try:
-        response = workflow.run(
-            "Analyze the current state of AI technology and its market impact."
-        )
-        logger.info(
-            f"ConcurrentWorkflow response type: {type(response)}"
-        )
+    response = workflow.run(
+        "Analyze the current state of AI technology and its market impact."
+    )
+    logger.info(f"ConcurrentWorkflow response type: {type(response)}")
 
-        assert response is not None
-        return {
-            "test_name": "test_concurrent_workflow",
-            "status": "passed",
-            "response": "Concurrent workflow completed",
-        }
-    except Exception as e:
-        logger.error(
-            f"ConcurrentWorkflow test failed with exception: {e}"
-        )
-        return {
-            "test_name": "test_concurrent_workflow",
-            "status": "failed",
-            "error": str(e),
-        }
+    assert response is not None
 
 
 # --- Advanced Swarm Tests ---
@@ -320,11 +255,6 @@ def test_agent_rearrange():
     )
 
     assert response is not None
-    return {
-        "test_name": "test_agent_rearrange",
-        "status": "passed",
-        "response": "AgentRearrange completed",
-    }
 
 
 def test_mixture_of_agents():
@@ -347,11 +277,6 @@ def test_mixture_of_agents():
     )
 
     assert response is not None
-    return {
-        "test_name": "test_mixture_of_agents",
-        "status": "passed",
-        "response": "MixtureOfAgents completed",
-    }
 
 
 def test_spreadsheet_swarm():
@@ -380,76 +305,54 @@ def test_spreadsheet_swarm():
     )
 
     assert response is not None
-    return {
-        "test_name": "test_spreadsheet_swarm",
-        "status": "passed",
-        "response": "SpreadSheetSwarm completed",
-    }
 
 
 def test_hierarchical_swarm():
     """Test HierarchicalSwarm structure"""
-    try:
-        from swarms.structs.hierarchical_swarm import SwarmSpec
-        from swarms.utils.litellm_wrapper import LiteLLM
+    from swarms.structs.hierarchical_swarm import SwarmSpec
+    from swarms.utils.litellm_wrapper import LiteLLM
 
-        # Create worker agents
-        workers = [
-            create_test_agent(
-                "Worker1",
-                "You are Worker1 who handles research tasks and data gathering.",
-            ),
-            create_test_agent(
-                "Worker2",
-                "You are Worker2 who handles analysis tasks and reporting.",
-            ),
-        ]
+    workers = [
+        create_test_agent(
+            "Worker1",
+            "You are Worker1 who handles research tasks and data gathering.",
+        ),
+        create_test_agent(
+            "Worker2",
+            "You are Worker2 who handles analysis tasks and reporting.",
+        ),
+    ]
 
-        # Create director agent with explicit knowledge of available agents
-        director = LiteLLM(
-            model_name="gpt-5.4",
-            response_format=SwarmSpec,
-            system_prompt=(
-                "As the Director of this Hierarchical Agent Swarm, you coordinate tasks among agents. "
-                "You must ONLY assign tasks to the following available agents:\n"
-                "- Worker1: Handles research tasks and data gathering\n"
-                "- Worker2: Handles analysis tasks and reporting\n\n"
-                "Rules:\n"
-                "1. ONLY use the agent names 'Worker1' and 'Worker2' - do not create new agent names\n"
-                "2. Assign tasks that match each agent's capabilities\n"
-                "3. Keep tasks simple and clear\n"
-                "4. Provide actionable task descriptions"
-            ),
-            temperature=0.1,
-            max_tokens=1000,
-        )
+    director = LiteLLM(
+        model_name="gpt-5.4",
+        response_format=SwarmSpec,
+        system_prompt=(
+            "As the Director of this Hierarchical Agent Swarm, you coordinate tasks among agents. "
+            "You must ONLY assign tasks to the following available agents:\n"
+            "- Worker1: Handles research tasks and data gathering\n"
+            "- Worker2: Handles analysis tasks and reporting\n\n"
+            "Rules:\n"
+            "1. ONLY use the agent names 'Worker1' and 'Worker2' - do not create new agent names\n"
+            "2. Assign tasks that match each agent's capabilities\n"
+            "3. Keep tasks simple and clear\n"
+            "4. Provide actionable task descriptions"
+        ),
+        temperature=0.1,
+        max_tokens=1000,
+    )
 
-        swarm = HierarchicalSwarm(
-            description="A test hierarchical swarm for task delegation",
-            director=director,
-            agents=workers,
-            max_loops=1,
-        )
+    swarm = HierarchicalSwarm(
+        description="A test hierarchical swarm for task delegation",
+        director=director,
+        agents=workers,
+        max_loops=1,
+    )
 
-        response = swarm.run(
-            "Research current team meeting best practices and analyze them to create recommendations."
-        )
+    response = swarm.run(
+        "Research current team meeting best practices and analyze them to create recommendations."
+    )
 
-        assert response is not None
-        return {
-            "test_name": "test_hierarchical_swarm",
-            "status": "passed",
-            "response": "HierarchicalSwarm completed",
-        }
-    except ImportError as e:
-        logger.warning(
-            f"HierarchicalSwarm test skipped due to missing dependencies: {e}"
-        )
-        return {
-            "test_name": "test_hierarchical_swarm",
-            "status": "passed",
-            "response": "Test skipped due to missing dependencies",
-        }
+    assert response is not None
 
 
 def test_majority_voting():
@@ -475,11 +378,6 @@ def test_majority_voting():
     )
 
     assert response is not None
-    return {
-        "test_name": "test_majority_voting",
-        "status": "passed",
-        "response": "MajorityVoting completed",
-    }
 
 
 def test_round_robin_swarm():
@@ -504,11 +402,6 @@ def test_round_robin_swarm():
     response = swarm.run(tasks)
 
     assert response is not None
-    return {
-        "test_name": "test_round_robin_swarm",
-        "status": "passed",
-        "response": "RoundRobinSwarm completed",
-    }
 
 
 def test_swarm_router():
@@ -537,11 +430,6 @@ def test_swarm_router():
     )
 
     assert response is not None
-    return {
-        "test_name": "test_swarm_router",
-        "status": "passed",
-        "response": "SwarmRouter completed",
-    }
 
 
 def test_multi_agent_router():
@@ -564,11 +452,6 @@ def test_multi_agent_router():
     )
 
     assert response is not None
-    return {
-        "test_name": "test_multi_agent_router",
-        "status": "passed",
-        "response": "MultiAgentRouter completed",
-    }
 
 
 def test_groupchat():
@@ -606,63 +489,42 @@ def test_groupchat():
     )
 
     assert response is not None
-    return {
-        "test_name": "test_groupchat",
-        "status": "passed",
-        "response": "GroupChat completed",
-    }
 
 
 def test_forest_swarm():
     """Test ForestSwarm tree-based structure"""
-    try:
-        # Create agents for different trees
-        tree1_agents = [
-            TreeAgent(
-                system_prompt="You analyze market trends",
-                agent_name="Market-Analyst",
-            ),
-            TreeAgent(
-                system_prompt="You provide financial insights",
-                agent_name="Financial-Advisor",
-            ),
-        ]
+    tree1_agents = [
+        TreeAgent(
+            system_prompt="You analyze market trends",
+            agent_name="Market-Analyst",
+        ),
+        TreeAgent(
+            system_prompt="You provide financial insights",
+            agent_name="Financial-Advisor",
+        ),
+    ]
 
-        tree2_agents = [
-            TreeAgent(
-                system_prompt="You assess investment risks",
-                agent_name="Risk-Assessor",
-            ),
-            TreeAgent(
-                system_prompt="You create investment strategies",
-                agent_name="Strategy-Planner",
-            ),
-        ]
+    tree2_agents = [
+        TreeAgent(
+            system_prompt="You assess investment risks",
+            agent_name="Risk-Assessor",
+        ),
+        TreeAgent(
+            system_prompt="You create investment strategies",
+            agent_name="Strategy-Planner",
+        ),
+    ]
 
-        # Create trees
-        tree1 = Tree(tree_name="Analysis-Tree", agents=tree1_agents)
-        tree2 = Tree(tree_name="Strategy-Tree", agents=tree2_agents)
+    tree1 = Tree(tree_name="Analysis-Tree", agents=tree1_agents)
+    tree2 = Tree(tree_name="Strategy-Tree", agents=tree2_agents)
 
-        # Create ForestSwarm
-        forest = ForestSwarm(trees=[tree1, tree2])
+    forest = ForestSwarm(trees=[tree1, tree2])
 
-        response = forest.run(
-            "Analyze the current market and develop an investment strategy."
-        )
+    response = forest.run(
+        "Analyze the current market and develop an investment strategy."
+    )
 
-        assert response is not None
-        return {
-            "test_name": "test_forest_swarm",
-            "status": "passed",
-            "response": "ForestSwarm completed",
-        }
-    except Exception as e:
-        logger.error(f"ForestSwarm test failed: {e}")
-        return {
-            "test_name": "test_forest_swarm",
-            "status": "failed",
-            "error": str(e),
-        }
+    assert response is not None
 
 
 # --- Performance & Features Tests ---
@@ -676,11 +538,6 @@ def test_streaming_mode():
     )
 
     assert response is not None
-    return {
-        "test_name": "test_streaming_mode",
-        "status": "passed",
-        "response": "Streaming mode tested",
-    }
 
 
 def test_agent_memory_persistence():
@@ -697,37 +554,17 @@ def test_agent_memory_persistence():
     response2 = agent.run("What is my name?")
 
     assert response1 is not None and response2 is not None
-    return {
-        "test_name": "test_agent_memory_persistence",
-        "status": "passed",
-        "response": "Memory persistence tested",
-    }
 
 
 def test_error_handling():
     """Test agent error handling with various inputs"""
     agent = create_test_agent("ErrorTestAgent")
 
-    try:
-        # Test with empty task
-        response = agent.run("")
-        assert response is not None or response == ""
+    response = agent.run("")
+    assert response is not None or response == ""
 
-        # Test with very simple task
-        response = agent.run("Hi")
-        assert response is not None
-
-        return {
-            "test_name": "test_error_handling",
-            "status": "passed",
-            "response": "Error handling tests passed",
-        }
-    except Exception as e:
-        return {
-            "test_name": "test_error_handling",
-            "status": "failed",
-            "error": str(e),
-        }
+    response = agent.run("Hi")
+    assert response is not None
 
 
 # --- Integration Tests ---
@@ -735,55 +572,39 @@ def test_error_handling():
 
 def test_complex_workflow_integration():
     """Test complex multi-agent workflow integration"""
-    try:
-        # Create specialized agents
-        researcher = create_test_agent(
-            "Researcher",
-            "You research topics thoroughly and gather information.",
-        )
-        analyst = create_test_agent(
-            "Analyst",
-            "You analyze research data and provide insights.",
-        )
-        writer = create_test_agent(
-            "Writer", "You write clear, comprehensive summaries."
-        )
+    researcher = create_test_agent(
+        "Researcher",
+        "You research topics thoroughly and gather information.",
+    )
+    analyst = create_test_agent(
+        "Analyst",
+        "You analyze research data and provide insights.",
+    )
+    writer = create_test_agent(
+        "Writer", "You write clear, comprehensive summaries."
+    )
 
-        # Test SequentialWorkflow
-        sequential = SequentialWorkflow(
-            name="research-workflow",
-            agents=[researcher, analyst, writer],
-            max_loops=1,
-        )
+    sequential = SequentialWorkflow(
+        name="research-workflow",
+        agents=[researcher, analyst, writer],
+        max_loops=1,
+    )
 
-        seq_response = sequential.run(
-            "Research AI trends, analyze them, and write a summary."
-        )
+    seq_response = sequential.run(
+        "Research AI trends, analyze them, and write a summary."
+    )
 
-        # Test ConcurrentWorkflow
-        concurrent = ConcurrentWorkflow(
-            name="parallel-analysis",
-            agents=[researcher, analyst],
-            max_loops=1,
-        )
+    concurrent = ConcurrentWorkflow(
+        name="parallel-analysis",
+        agents=[researcher, analyst],
+        max_loops=1,
+    )
 
-        conc_response = concurrent.run(
-            "What are the benefits and challenges of AI?"
-        )
+    conc_response = concurrent.run(
+        "What are the benefits and challenges of AI?"
+    )
 
-        assert seq_response is not None and conc_response is not None
-        return {
-            "test_name": "test_complex_workflow_integration",
-            "status": "passed",
-            "response": "Complex workflow integration completed",
-        }
-    except Exception as e:
-        logger.error(f"Complex workflow integration test failed: {e}")
-        return {
-            "test_name": "test_complex_workflow_integration",
-            "status": "failed",
-            "error": str(e),
-        }
+    assert seq_response is not None and conc_response is not None
 
 
 # --- Test Orchestrator ---
@@ -828,8 +649,10 @@ def run_all_tests():
         test_name = test_func.__name__
         try:
             logger.info(f"Running test: {test_name}...")
-            result = test_func()
-            results.append(result)
+            test_func()
+            results.append(
+                {"test_name": test_name, "status": "passed"}
+            )
             logger.info(f"Test {test_name} PASSED.")
         except Exception as e:
             logger.error(f"Test {test_name} FAILED: {e}")

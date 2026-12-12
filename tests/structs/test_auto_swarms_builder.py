@@ -39,7 +39,6 @@ def test_initialization():
         print(f"  - Max loops: {swarm.max_loops}")
         print(f"  - Verbose: {swarm.verbose}")
         print("✓ Initialization test passed")
-        return swarm
     except Exception as e:
         print(f"✗ Initialization test failed: {str(e)}")
         raise
@@ -69,7 +68,6 @@ def test_agent_building():
         print(f"  - Description: {agent.agent_description}")
         print(f"  - Max loops: {agent.max_loops}")
         print("✓ Agent building test passed")
-        return agent
     except Exception as e:
         print(f"✗ Agent building test failed: {str(e)}")
         raise
