@@ -365,6 +365,29 @@ def test_response_format_updated_in_place_without_rebuilding_llm():
     assert all(agent.llm.response_format is None for agent in agents)
 
 
+def test_run_restores_a_response_format_set_on_the_llm():
+    fmt = {"type": "json_object"}
+
+    class LLMAgent(StubAgent):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.llm = SimpleNamespace(response_format=fmt)
+
+    agents = [
+        LLMAgent(f"Trader-{i}", ["11", "14"], "14") for i in range(2)
+    ]
+    market = PredictionMarket(
+        agents=agents, attempts_per_agent=2, seed=0
+    )
+    market.run("Count.", possible_answers=["11", "14"])
+
+    assert all(
+        agent.llm.response_format is fmt
+        and agent.output_schema is None
+        for agent in agents
+    )
+
+
 def test_text_mode_prompts_ask_for_the_lines_the_market_reads():
     prompts: List[str] = []
 
