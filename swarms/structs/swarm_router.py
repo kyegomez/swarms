@@ -106,6 +106,9 @@ SwarmType = Literal[
     "PlannerWorkerSwarm",
 ]
 
+_VALID_SWARM_TYPES = frozenset(get_args(SwarmType))
+_VALID_SWARM_TYPES_STR = ", ".join(get_args(SwarmType))
+
 
 class SwarmRouterConfig(BaseModel):
     """Configuration model for SwarmRouter."""
@@ -410,21 +413,18 @@ class SwarmRouter(SerializableMixin):
                     f"Check the docs for all the swarm types available. {_DOCS_URL}"
                 )
 
-            # Validate swarm type is a valid string
-            valid_swarm_types = get_args(SwarmType)
-
             if not isinstance(self.swarm_type, str):
                 raise SwarmRouterConfigError(
                     f"SwarmRouter: swarm_type must be a string, not {type(self.swarm_type).__name__}. "
-                    f"Valid types are: {', '.join(valid_swarm_types)}. "
+                    f"Valid types are: {_VALID_SWARM_TYPES_STR}. "
                     "Use swarm_type='SequentialWorkflow' (string), NOT SwarmType.SequentialWorkflow. "
                     f"See {_DOCS_URL}"
                 )
 
-            if self.swarm_type not in valid_swarm_types:
+            if self.swarm_type not in _VALID_SWARM_TYPES:
                 raise SwarmRouterConfigError(
                     f"SwarmRouter: Invalid swarm_type '{self.swarm_type}'. "
-                    f"Valid types are: {', '.join(valid_swarm_types)}. "
+                    f"Valid types are: {_VALID_SWARM_TYPES_STR}. "
                     f"See {_DOCS_URL}"
                 )
 
@@ -451,10 +451,13 @@ class SwarmRouter(SerializableMixin):
                         f"strings, got {type(self.fallback_swarms).__name__}."
                     )
                 for fallback in self.fallback_swarms:
-                    if fallback not in valid_swarm_types:
+                    if (
+                        not isinstance(fallback, str)
+                        or fallback not in _VALID_SWARM_TYPES
+                    ):
                         raise SwarmRouterConfigError(
                             f"SwarmRouter fallback_swarms entry {fallback!r} is not a "
-                            f"valid swarm type. Valid types: {', '.join(valid_swarm_types)}"
+                            f"valid swarm type. Valid types: {_VALID_SWARM_TYPES_STR}"
                         )
                 if (
                     "AgentRearrange" in self.fallback_swarms
