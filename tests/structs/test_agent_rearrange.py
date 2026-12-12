@@ -343,6 +343,22 @@ def test_set_custom_flow_validates_immediately():
     assert rearrange.flow == "ResearchAgent -> WriterAgent"
 
 
+def test_run_gives_custom_task_to_named_agent():
+    """custom_tasks hands the named agent its task and rejects other names."""
+    pipeline = _make_pipeline("ResearchAgent", "WriterAgent")
+    custom = {"WriterAgent": "Write a haiku"}
+
+    result = pipeline.run("Research tides", custom_tasks=custom)
+
+    assert result == "WriterAgent:Write a haiku"
+    with pytest.raises(ValueError, match="custom_tasks"):
+        pipeline.run("Research tides", custom_tasks={"Nobody": "x"})
+
+    pipeline.flow = "ResearchAgent, WriterAgent"
+    with pytest.raises(ValueError, match="custom_tasks"):
+        pipeline.run("Research tides", custom_tasks=custom)
+
+
 def test_explain_returns_plan_without_calling_llms():
     """explain(return_str=True) yields a human-readable plan; no LLM calls."""
     agents = create_sample_agents()
