@@ -134,7 +134,8 @@ class MixtureOfAgents:
         self.reliability_check()
 
         self.channel = channel
-        self._reset_conversation()
+        self.conversation = Conversation(channel=channel)
+        self._add_team_roster()
 
         if self.aggregator_agent is None:
             self.aggregator_agent = self.aggregator_agent_setup()
@@ -148,13 +149,16 @@ class MixtureOfAgents:
         capture_init(self)
 
     def _reset_conversation(self) -> None:
-        """Start a fresh shared conversation, re-seeding the team roster.
+        """Empty the shared conversation and add the team roster again.
 
         A reused instance would otherwise carry the previous task's layers
         into the next one's aggregation.
         """
-        self.conversation = Conversation(channel=self.channel)
+        self.conversation.reset()
+        self._add_team_roster()
 
+    def _add_team_roster(self) -> None:
+        """Add the team roster to the shared conversation."""
         list_all_agents(
             agents=self.agents,
             conversation=self.conversation,

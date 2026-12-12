@@ -1392,6 +1392,31 @@ class TestCommsChannelMirror:
         ]
         assert len(channel.messages()) == 2
 
+    def test_reset_seeds_the_history_as_construction_does(
+        self, tmp_path
+    ):
+        from swarms.structs.file_channel import FileChannel
+
+        channel = FileChannel(tmp_path / "run.md")
+        channel.post("User", "Earlier task.")
+        settings = dict(
+            system_prompt="Be brief.",
+            rules="No jargon.",
+            channel=channel,
+        )
+        conv = Conversation(**settings)
+        conv.add("Writer", "An answer.")
+        conv.add("System", "team roster")
+
+        conv.reset()
+
+        assert (
+            conv.conversation_history
+            == Conversation(**settings).conversation_history
+        )
+        assert conv.channel is channel
+        assert len(channel.messages()) == 2
+
 
 def test_truncate_memory_with_tokenizer_keeps_newest(monkeypatch):
     monkeypatch.setattr(

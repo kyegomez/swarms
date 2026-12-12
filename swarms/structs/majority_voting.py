@@ -286,9 +286,7 @@ class MajorityVoting:
         """
 
         # A reused instance would otherwise carry the previous task's votes
-        self.conversation = Conversation(
-            time_enabled=False, channel=self.channel
-        )
+        self.conversation.reset()
 
         self.conversation.add(
             role="user",
@@ -400,9 +398,7 @@ class MajorityVoting:
                 result = await agent.arun(task=turn, messages=prior)
             return agent_answer(agent, fallback=result)
 
-        self.conversation = Conversation(
-            time_enabled=False, channel=self.channel
-        )
+        self.conversation.reset()
         self.conversation.add(role="user", content=task)
 
         for _ in range(self.max_loops):

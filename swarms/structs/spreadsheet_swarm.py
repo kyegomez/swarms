@@ -177,7 +177,7 @@ class SpreadSheetSwarm:
             [agent for agent, _ in agent_task_pairs]
         )
 
-        self.conversation = Conversation()
+        self.conversation.clear()
         for agent, task in agent_task_pairs:
             self.conversation.add(
                 role="User",
@@ -293,7 +293,7 @@ class SpreadSheetSwarm:
         if not self.agents and self.load_path:
             self.load_from_csv()
 
-        self.conversation = Conversation()
+        self.conversation.clear()
         self.conversation.add(role="User", content=task)
 
         for _ in range(self.max_loops):

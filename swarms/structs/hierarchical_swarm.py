@@ -611,9 +611,7 @@ class HierarchicalSwarm:
                 print("\nEnter your task for the hierarchical swarm:")
                 task = input("> ").strip()
 
-            self.conversation = Conversation(
-                time_enabled=False, channel=self.channel
-            )
+            self.conversation.reset()
             self._delivered = {}
             reset_agents((self.director, *self._helpers.values()))
             list_all_agents(
