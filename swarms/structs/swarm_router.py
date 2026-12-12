@@ -271,6 +271,13 @@ class SwarmRouter(SerializableMixin):
         https://docs.swarms.world/api/swarm-router
     """
 
+    _to_dict_exclude = (
+        "_swarm_factory",
+        "_swarm_cache",
+        "workspace",
+        "swarm",
+    )
+
     def __init__(
         self,
         id: Optional[str] = None,
