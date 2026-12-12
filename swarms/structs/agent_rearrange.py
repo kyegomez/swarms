@@ -206,7 +206,13 @@ class AgentRearrange(SerializableMixin):
 
         # Claim agents ensures that the agents are registered and ready to use
         claim_agents(self.agents, channel, self.name)
-        self._reset_conversation()
+        self.conversation = Conversation(
+            time_enabled=True,
+            token_count=False,
+            message_id_on=True,
+            channel=channel,
+        )
+        self._add_team_awareness()
 
         self.workspace = WorkspaceManager(
             self,
@@ -517,14 +523,12 @@ class AgentRearrange(SerializableMixin):
         return self._get_sequential_flow_info()
 
     def _reset_conversation(self) -> None:
-        """Start a fresh shared conversation, re-seeding team awareness."""
-        self.conversation = Conversation(
-            time_enabled=True,
-            token_count=False,
-            message_id_on=True,
-            channel=self.channel,
-        )
+        """Empty the shared conversation and add team awareness again."""
+        self.conversation.reset()
+        self._add_team_awareness()
 
+    def _add_team_awareness(self) -> None:
+        """Add the flow structure to the shared conversation when enabled."""
         if self.team_awareness is True:
             sequential_info = self._get_sequential_flow_info()
             if sequential_info:

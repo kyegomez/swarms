@@ -1348,6 +1348,34 @@ class Conversation:
         self.conversation_history = []
         self._str_cache = None
 
+    def reset(self) -> None:
+        """Empty the history and seed it again as at construction.
+
+        Puts back the system prompt, the rules, the MEMORY.md preamble and
+        the channel's messages, without posting any of them to the channel.
+        Rows given as messages or loaded from a file are not restored.
+        """
+        channel = self.channel
+        self.channel = None
+        self._suppress_memory_md = True
+
+        try:
+            self.clear()
+            self._initialize_new_conversation()
+            self._suppress_memory_md = False
+
+            if self.memory_md_path:
+                self._preload_memory_md()
+
+            if channel is not None:
+                for row in channel.messages():
+                    self.add_in_memory(
+                        row["agent_name"], row["content"]
+                    )
+        finally:
+            self._suppress_memory_md = False
+            self.channel = channel
+
     def to_json(self):
         """Convert the conversation history to a JSON string.
 

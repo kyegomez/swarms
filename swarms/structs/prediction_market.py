@@ -253,7 +253,7 @@ class PredictionMarket:
 
         candidates = self._validate_candidates(possible_answers)
         rng = random.Random(self.seed)
-        self.conversation = Conversation(time_enabled=False)
+        self.conversation.clear()
         self.conversation.add(role="user", content=task)
         saved = {
             id(agent): getattr(agent, "output_schema", None)
