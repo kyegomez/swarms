@@ -97,5 +97,26 @@ def test_usage_sums_every_call_across_runs(monkeypatch):
     }
 
 
+@pytest.mark.parametrize(
+    "verdict, score",
+    [
+        ("This is incorrect.", 0),
+        ("Not good enough", 0),
+        ("The answer looks good.\nFAIL", 0),
+        ("Right on every point.\n**pass**", 1),
+        ("PASS", 1),
+    ],
+)
+def test_return_score_reads_only_the_verdict_line(
+    monkeypatch, verdict, score
+):
+    judge = AgentJudge(
+        agent_name="Judge", model_name="gpt-5.4", return_score=True
+    )
+    monkeypatch.setattr(Agent, "call_llm", lambda *a, **k: verdict)
+    assert "line that says only PASS" in judge.agent.system_prompt
+    assert judge.run(task="The correct value is 5.") == score
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
