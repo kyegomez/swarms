@@ -1818,5 +1818,23 @@ def test_model_name_reaches_every_internal_agent():
         assert models == ["m"] * len(models), swarm_type
 
 
+def test_to_dict_excludes_internal_runtime_state():
+    router = SwarmRouter(
+        agents=create_sample_agents(),
+        swarm_type="SequentialWorkflow",
+    )
+
+    dumped = router.to_dict()
+
+    for name in (
+        "_swarm_factory",
+        "_swarm_cache",
+        "workspace",
+        "swarm",
+    ):
+        assert name not in dumped
+    assert "name" in dumped
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
