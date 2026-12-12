@@ -861,6 +861,32 @@ class TestUsage:
 
         assert swarm.usage["input_tokens"] == 30 + 100 * 5
 
+    @pytest.mark.parametrize("show_dashboard", [False, True])
+    def test_failed_worker_reaches_synthesis(
+        self, monkeypatch, show_dashboard
+    ):
+        self._fake_question_llm(monkeypatch)
+        swarm = self._swarm()
+        swarm.show_dashboard = show_dashboard
+        self._stub_agents(swarm)
+        seen = []
+        swarm.agents["synthesis"].run = lambda *a, messages, **k: (
+            seen.append(str(messages)) or "report"
+        )
+
+        def fail(*args, **kwargs):
+            raise RuntimeError("model down")
+
+        swarm.agents["research"].run = fail
+        swarm.run("task")
+
+        assert "Research-Agent: [WORKER FAILED]" in seen[0]
+        assert "model down" in seen[0]
+        for key in ["analysis", "alternatives", "verification"]:
+            swarm.agents[key].run = fail
+        with pytest.raises(RuntimeError, match="model down"):
+            swarm.run("task")
+
 
 @pytest.mark.parametrize("variant", ["default", "medium", "heavy"])
 def test_workers_get_only_loop_tools_and_their_own(variant):
