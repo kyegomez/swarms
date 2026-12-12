@@ -351,7 +351,7 @@ class AgentJudge:
             ```
         """
         try:
-            self.conversation = Conversation(time_enabled=False)
+            self.conversation.clear()
             self.agent.reset()
 
             # The agent will run in a loop, remembering and updating the conversation context at each step.
