@@ -123,13 +123,14 @@ def split_last_turn(
     separately rather than being duplicated at the end of ``messages``.
 
     The newest turn becomes the task only when someone else spoke it. When
-    the agent about to run produced it (an ``assistant`` turn), the turn
-    stays in the prefix and ``fallback`` becomes the task, so an agent is
-    never handed its own answer as an instruction.
+    the agent about to run produced it (an assistant turn), the turn stays
+    in the prefix and fallback becomes the task, so an agent is never
+    handed its own answer as an instruction.
 
     Args:
         messages: Turns from :func:`messages_for`, oldest first.
-        fallback: Task text used when there are no turns to split.
+        fallback: Task text used when there are no turns, the newest turn
+            is blank, or the newest turn is the agent's own answer.
 
     Returns:
         ``(prior_messages, task)``.
