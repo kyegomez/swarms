@@ -120,7 +120,7 @@ def test_ire_agent_usage_sums_every_call_across_runs(monkeypatch):
     calls = []
 
     def fake_call_llm(self, task=None, *args, **kwargs):
-        calls.append(1)
+        calls.append(str(kwargs["messages"]))
         self._add_usage({"input_tokens": 10, "total_tokens": 12})
         return "Approach A\nScore: 0.9"
 
@@ -132,6 +132,8 @@ def test_ire_agent_usage_sums_every_call_across_runs(monkeypatch):
     first = len(calls)
     assert agent.usage["input_tokens"] == 10 * first
 
-    agent.run("Plan a party")
+    second = agent.run("Plan a party")
     assert len(calls) == 2 * first
     assert agent.usage["total_tokens"] == 12 * len(calls)
+    assert second[0]["content"] == "Plan a party"
+    assert "Plan a picnic" not in str(second) + calls[first]
