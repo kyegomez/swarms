@@ -231,6 +231,10 @@ class MixtureOfAgents:
             max_workers=self.max_workers,
         )
 
+        for output in agent_outputs.values():
+            if isinstance(output, Exception):
+                raise output
+
         # Only the agent's latest message (the answer) is recorded to avoid duplicating history.
         return get_final_agent_answer(
             agents=self.agents, agent_outputs=agent_outputs
@@ -325,9 +329,8 @@ class MixtureOfAgents:
             The formatted mixture output.
 
         Raises:
-            Exception: Whatever the aggregator raised, so a failed run is
-                not mistaken for an answer. A failing worker does not
-                raise; its error is recorded as that worker's answer.
+            Exception: Whatever a worker or the aggregator raised, so a
+                failed run is not mistaken for an answer.
         """
         return self._run(task=task, img=img)
 
@@ -350,7 +353,8 @@ class MixtureOfAgents:
 
         Raises:
             ValueError: If max_concurrency is less than 1.
-            Exception: Whatever the aggregator raised, as ``run`` does.
+            Exception: Whatever a worker or the aggregator raised, as
+                run does.
         """
         if max_concurrency is None:
             max_concurrency = self.max_workers
@@ -365,7 +369,7 @@ class MixtureOfAgents:
                 try:
                     output = await agent.arun(task=prompt, img=img)
                 except Exception as error:
-                    output = error
+                    return agent.agent_name, error
             return agent.agent_name, agent_answer(agent, output)
 
         self._reset_conversation()
@@ -381,6 +385,9 @@ class MixtureOfAgents:
                     *(_answer(a, worker_input) for a in self.agents)
                 )
             )
+            for output in step_output.values():
+                if isinstance(output, Exception):
+                    raise output
 
             for agent_name, agent_output in step_output.items():
                 self.conversation.add(
