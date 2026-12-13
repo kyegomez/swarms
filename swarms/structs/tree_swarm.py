@@ -331,7 +331,8 @@ class TreeAgent(Agent):
                 )
             return similarity >= threshold
 
-        return True  # Return True if keyword match is found
+        # Without an embedding to compare, only a keyword match counts.
+        return keyword_match
 
 
 class Tree:

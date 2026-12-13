@@ -775,3 +775,30 @@ def run_all_tests():
 if __name__ == "__main__":
     success = run_all_tests()
     sys.exit(0 if success else 1)
+
+
+def test_an_agent_without_a_system_prompt_does_not_match_every_task(
+    monkeypatch,
+):
+    def offline(**kwargs):
+        raise ConnectionError("offline")
+
+    monkeypatch.setattr(tree_swarm, "embedding", offline)
+    blank = TreeAgent(agent_name="blank", print_on=False)
+    chef = TreeAgent(
+        agent_name="chef",
+        system_prompt="You are a chef who writes pasta recipes.",
+        print_on=False,
+    )
+
+    assert (
+        blank.is_relevant_for_task("Who has a good pasta recipe?")
+        is False
+    )
+
+    tree = Tree("Experts", [blank, chef])
+    assert (
+        tree.find_relevant_agent("Who has a good pasta recipe?")
+        is chef
+    )
+    assert tree.find_relevant_agent("Can you write a poem?") is None
