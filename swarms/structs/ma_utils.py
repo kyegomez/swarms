@@ -78,7 +78,7 @@ def list_all_agents(
         # Try to get a meaningful description or fallback to system prompt
         agent_desc = getattr(agent, "description", None)
         if not agent_desc:
-            agent_desc = getattr(agent, "system_prompt", "")
+            agent_desc = getattr(agent, "system_prompt", None) or ""
             if len(agent_desc) > 50:
                 agent_desc = agent_desc[:50] + "..."
         all_agents += f"| {agent_name} | {agent_desc} |\n"
