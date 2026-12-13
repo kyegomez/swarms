@@ -181,8 +181,8 @@ class SelfConsistencyAgent:
         """Reject a configuration the agent cannot run.
 
         Raises:
-            ValueError: When num_samples is less than 1, or when preset_agents
-                and aggregator_agent do not agree.
+            ValueError: When num_samples is less than 1, or when
+                preset_agents and aggregator_agent do not agree.
         """
         if self.num_samples < 1:
             raise ValueError(
