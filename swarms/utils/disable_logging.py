@@ -1,6 +1,5 @@
 import logging
 import os
-import warnings
 
 
 def set_logger_level(logger_name: str) -> None:
@@ -21,8 +20,6 @@ def disable_logging():
     The root logger belongs to the application importing swarms, so it is
     left untouched.
     """
-    warnings.filterwarnings("ignore", category=UserWarning)
-
     # disable tensorflow warnings
     os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
 
