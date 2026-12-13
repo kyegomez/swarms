@@ -1004,22 +1004,23 @@ class SwarmRouter(SerializableMixin):
         self.list_agents_to_eachother()
 
         # Config is written at init; overwriting it here would lose it.
-        self.workspace.save_state()
-        self.workspace.save_metadata(
-            execution_result=result,
-            execution_metadata={
-                "task": task if task else None,
-                "status": "completed",
-                "swarm_type": self.active_swarm_type,
-                "fallback_attempts": [
-                    {
-                        "swarm_type": a["swarm_type"],
-                        "error": str(a["error"]),
-                    }
-                    for a in self.fallback_attempts
-                ],
-            },
-        )
+        if self.swarm_workspace_dir:
+            self.workspace.save_state()
+            self.workspace.save_metadata(
+                execution_result=result,
+                execution_metadata={
+                    "task": task if task else None,
+                    "status": "completed",
+                    "swarm_type": self.active_swarm_type,
+                    "fallback_attempts": [
+                        {
+                            "swarm_type": a["swarm_type"],
+                            "error": str(a["error"]),
+                        }
+                        for a in self.fallback_attempts
+                    ],
+                },
+            )
 
         return result
 
