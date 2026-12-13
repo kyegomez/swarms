@@ -127,7 +127,7 @@ class ReasoningAgentRouter:
 
     def reliability_check(self):
 
-        if self.max_loops == 0:
+        if self.max_loops < 1:
             raise ReasoningAgentInitializationError(
                 "ReasoningAgentRouter Error: Max loops must be greater than 0"
             )
