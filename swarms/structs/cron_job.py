@@ -44,7 +44,8 @@ class CronJob:
             else is called directly as ``agent(task)``.
         interval: How often to run, as ``"<number><unit>"`` where unit is one of
             ``second(s)``, ``minute(s)``, ``hour(s)``. For example ``"30seconds"``,
-            ``"10minutes"``, ``"1hour"``. Must be greater than zero.
+            ``"10 minutes"``, ``"1hour"``; a space between number and unit is
+            allowed. Must be greater than zero.
         job_id: Unique identifier. Generated if omitted.
         callback: Optional post-processor, called as
             ``callback(output, task, metadata)`` and returning the value the job
@@ -159,8 +160,8 @@ class CronJob:
         """Parse the interval string and set up the schedule.
 
         Args:
-            interval: String in format "Xunit" where X is a number and unit is
-                     seconds, minutes, or hours (e.g., "5seconds", "10minutes")
+            interval: String in format "Xunit" or "X unit" where X is a number and
+                     unit is seconds, minutes, or hours (e.g., "5seconds", "10 minutes")
 
         Raises:
             CronJobConfigError: If the interval format is invalid or unit is unsupported
