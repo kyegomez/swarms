@@ -82,9 +82,11 @@ class A2AClient:
         self.client.close()
 
     def __enter__(self) -> "A2AClient":
+        """Return the client for use in a with block."""
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:
+        """Close the client when the with block exits."""
         self.close()
 
     def run(self, task: str) -> str:

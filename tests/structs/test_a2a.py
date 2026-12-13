@@ -46,23 +46,10 @@ def test_client_close_and_context_manager_release_the_pool():
 
 
 def test_client_init_failure_closes_the_client(monkeypatch):
-    import httpx
-
     made = []
 
-    class SpyClient(httpx.Client):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            made.append(self)
-            self.ever_closed = False
-
-        def close(self):
-            self.ever_closed = True
-            super().close()
-
-    monkeypatch.setattr(httpx, "Client", SpyClient)
-
     def boom(self, url, card_path):
+        made.append(self.client)
         raise RuntimeError("card unreachable")
 
     monkeypatch.setattr(A2AClient, "_fetch_card", boom)
@@ -70,7 +57,7 @@ def test_client_init_failure_closes_the_client(monkeypatch):
     with raises(RuntimeError, match="card unreachable"):
         A2AClient("http://r", "k")
 
-    assert made[0].ever_closed is True
+    assert made[0].is_closed
 
 
 def test_client_init_options_override_the_defaults():
