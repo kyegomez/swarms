@@ -352,9 +352,7 @@ class MCPDeployer:
                 )
             for key, target in targets.items():
                 self._add(target, key, None)
-            return
-
-        if isinstance(targets, (list, tuple)):
+        elif isinstance(targets, (list, tuple)):
             if tool_name or description:
                 raise ValueError(
                     "tool_name and description apply to a single target; "
@@ -362,9 +360,8 @@ class MCPDeployer:
                 )
             for target in targets:
                 self._add(target, None, None)
-            return
-
-        self._add(targets, tool_name, description)
+        else:
+            self._add(targets, tool_name, description)
 
         if not self.tools:
             raise ValueError("MCPDeployer needs at least one target.")

@@ -136,6 +136,12 @@ def test_unservable_entry_in_list_is_rejected():
         MCPDeployer([EchoAgent(), object()], api_keys=["k"])
 
 
+@pytest.mark.parametrize("targets", [{}, [], ()])
+def test_empty_targets_are_rejected(targets):
+    with pytest.raises(ValueError, match="at least one target"):
+        MCPDeployer(targets, api_keys=["k"])
+
+
 # ----------------------------------------------------------------------
 # Credential extraction and authenticate()
 # ----------------------------------------------------------------------
