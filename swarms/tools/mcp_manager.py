@@ -18,6 +18,7 @@ This module owns every piece of MCP behaviour that used to be inlined in
 
 import asyncio
 import functools
+import html
 import json
 import os
 import re
@@ -367,7 +368,7 @@ class _CallbackRequestHandler(BaseHTTPRequestHandler):
         if self.server.auth_error:
             body = (
                 "<h2>Authorization failed</h2>"
-                f"<p>{self.server.auth_error}</p>"
+                f"<p>{html.escape(self.server.auth_error)}</p>"
             )
             status = 400
         else:
