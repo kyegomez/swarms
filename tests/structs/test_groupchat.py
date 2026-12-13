@@ -24,7 +24,6 @@ import pytest
 from swarms import Agent
 from swarms.structs.groupchat import (
     GroupChat,
-    RESPOND_CHOICE,
     RESPOND_TOOL,
     _extract_args,
 )
@@ -371,17 +370,10 @@ class TestScheduling:
 
         assert "still works" in contents(chat)
 
-    @pytest.mark.parametrize(
-        "agent_kwargs, sent_choice",
-        [({}, RESPOND_CHOICE), ({"reasoning_effort": "low"}, "auto")],
-    )
-    def test_bids_force_respond_and_log_each_reply_when_verbose(
-        self, monkeypatch, agent_kwargs, sent_choice
+    def test_a_prose_bid_is_silent_and_logged_when_verbose(
+        self, monkeypatch
     ):
-        sent = []
-
         def completion(**params):
-            sent.append(params["tool_choice"])
             return litellm.completion(
                 **params, mock_response="Just text."
             )
@@ -399,15 +391,11 @@ class TestScheduling:
                 model_name="gpt-4o-mini",
                 max_loops=1,
                 print_on=False,
-                **agent_kwargs,
             )
             for name in ("A", "B")
         ]
         GroupChat(agents=agents, verbose=True).run("topic")
-        agents[0].run("again")
 
-        assert sent[:2] == [sent_choice, sent_choice]
-        assert sent[-1] == "auto"
         assert "A bid 0.00, returned: 'Just text.'" in str(
             log.mock_calls
         )

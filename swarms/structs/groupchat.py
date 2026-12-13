@@ -21,7 +21,7 @@ unless they have something better to add.
 Key concepts:
 
     RESPOND_TOOL
-        A forced function-calling schema used to make every agent return a
+        A function-calling schema used to make every agent return a
         structured `(score, message)` bid instead of free-form text.
 
     threshold
@@ -71,7 +71,6 @@ from swarms.utils.formatter import formatter
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
-from swarms.tools.tool_choice import forced_tool_choice
 from swarms.utils.litellm_wrapper import LiteLLM
 from swarms.utils.loguru_logger import initialize_logger
 from swarms.telemetry.otel import capture_init, trace_run
@@ -107,8 +106,6 @@ RESPOND_TOOL = {
     },
 }
 
-RESPOND_CHOICE = forced_tool_choice(RESPOND_TOOL)
-
 SCORE_ONLY_TOOL = {
     "type": "function",
     "function": {
@@ -136,10 +133,10 @@ FLOOR_NOTE = (
 
 
 def _extract_args(tool_output: Any) -> Tuple[float, str]:
-    """Parse and normalize a forced ``respond()`` tool call.
+    """Parse and normalize a ``respond()`` tool call.
 
     Args:
-        tool_output: Raw provider output from the forced tool invocation. Some
+        tool_output: Raw provider output from the tool invocation. Some
             providers return a single tool-call dictionary, while others return
             a list of tool-call dictionaries.
 
@@ -352,17 +349,14 @@ class GroupChat(SerializableMixin):
         previous_output_type = getattr(agent, "output_type", None)
         agent.output_type = "final"
         llm = getattr(agent, "llm", None)
-        forced = isinstance(llm, LiteLLM)
-        if forced:
-            previous_tool_choice = llm.tool_choice
+        score_only = (
+            isinstance(llm, LiteLLM)
+            and self.score_only_bids
+            and not floor
+        )
+        if score_only:
             previous_tools = llm.tools_list_dictionary
-            llm.tool_choice = forced_tool_choice(
-                RESPOND_TOOL,
-                llm.reasoning_effort,
-                llm.reasoning_enabled,
-            )
-            if self.score_only_bids and not floor:
-                llm.tools_list_dictionary = [SCORE_ONLY_TOOL]
+            llm.tools_list_dictionary = [SCORE_ONLY_TOOL]
         try:
             # Typed turns let the agent tell its own prior speech from a peer's.
             tool_output = agent.run(
@@ -381,8 +375,7 @@ class GroupChat(SerializableMixin):
             return 0.0, ""
         finally:
             agent.output_type = previous_output_type
-            if forced:
-                llm.tool_choice = previous_tool_choice
+            if score_only:
                 llm.tools_list_dictionary = previous_tools
 
         score, reply = _extract_args(tool_output)

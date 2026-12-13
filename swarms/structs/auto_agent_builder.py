@@ -7,7 +7,6 @@ from swarms.prompts.auto_agent_builder_prompt import (
 from swarms.structs.agent import Agent
 from swarms.structs.execution_utils import batched_run
 from swarms.telemetry.otel import capture_init, trace_run
-from swarms.tools.tool_choice import forced_tool_choice
 from swarms.utils.litellm_wrapper import empty_usage
 from swarms.utils.loguru_logger import initialize_logger
 
@@ -18,7 +17,7 @@ DEFAULT_MODEL_NAME = "gpt-5.4"
 # Alias kept for existing imports now that the text lives in swarms/prompts/
 BUILDER_SYSTEM_PROMPT = AUTO_AGENT_BUILDER_SYSTEM_PROMPT
 
-# Forced tool call, so the provider enforces the shape instead of a JSON parse
+# A tool call, so the provider enforces the shape instead of a JSON parse
 BUILD_AGENTS_TOOL = {
     "type": "function",
     "function": {
@@ -90,7 +89,7 @@ GENERATED_AGENT_FIELDS = (
 
 
 def _extract_agents(tool_output: Any) -> List[Dict[str, str]]:
-    """Parse the roster out of a forced ``build_agents`` tool call.
+    """Parse the roster out of a ``build_agents`` tool call.
 
     Providers return tool calls in two shapes: a plain dict
     ``{"function": {"name", "arguments"}}`` (the MCP-normalized form), or a raw
@@ -99,7 +98,7 @@ def _extract_agents(tool_output: Any) -> List[Dict[str, str]]:
     normalized here so either parses identically.
 
     Args:
-        tool_output: Raw provider output from the forced tool invocation.
+        tool_output: Raw provider output from the tool invocation.
 
     Returns:
         List[Dict[str, str]]: One dict per agent, each carrying exactly
@@ -174,7 +173,7 @@ def _extract_agents(tool_output: Any) -> List[Dict[str, str]]:
 class AutoAgentBuilder:
     """Generate a roster of agents for a task.
 
-    A single builder agent is forced to call ``build_agents`` and answer with a
+    A single builder agent is asked to call ``build_agents`` and answer with a
     roster. What :meth:`run` hands back is controlled by ``return_dict``:
 
     - ``return_dict=False`` (default) — constructed :class:`Agent` objects,
@@ -286,7 +285,7 @@ class AutoAgentBuilder:
         """Build the single agent that produces the roster.
 
         Returns:
-            Agent: A one-loop agent carrying the forced ``build_agents`` schema.
+            Agent: A one-loop agent carrying the ``build_agents`` schema.
         """
         return Agent(
             agent_name=self.name,
@@ -301,9 +300,6 @@ class AutoAgentBuilder:
             top_p=None,
             print_on=False,
             tools_list_dictionary=[BUILD_AGENTS_TOOL],
-            llm_args={
-                "tool_choice": forced_tool_choice(BUILD_AGENTS_TOOL)
-            },
         )
 
     @property
