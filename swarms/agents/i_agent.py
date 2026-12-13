@@ -59,24 +59,26 @@ class IterativeReflectiveExpansion:
         """
         Initialize the Iterative Reflective Expansion engine.
 
-        :param agent: The Swarms agent instance used to perform reasoning tasks.
+        :param agent: The Swarms agent that runs every step; when None, one is built from agent_name, system_prompt and model_name.
         :param max_loops: Maximum number of loops for the reasoning process.
         """
         self.agent_name = agent_name
         self.description = description
-        self.agent = agent
         self.max_loops = max_loops
         self.output_type = output_type
         self.system_prompt = system_prompt
         self.conversation = Conversation()
 
-        self.agent = Agent(
-            agent_name=self.agent_name,
-            system_prompt=self.system_prompt,
-            model_name=model_name,
-            max_loops=1,
-            output_type="final",
-        )
+        if agent is None:
+            agent = Agent(
+                agent_name=self.agent_name,
+                system_prompt=self.system_prompt,
+                model_name=model_name,
+                max_loops=1,
+                output_type="final",
+            )
+
+        self.agent = agent
 
     @property
     def usage(self) -> dict:

@@ -14,6 +14,8 @@ def test_ire_agent_initialization():
 
 def test_ire_agent_custom_initialization():
     """Test IRE agent initialization with custom parameters"""
+    from swarms.structs.agent import Agent
+
     agent = IterativeReflectiveExpansion(
         agent_name="Custom-IRE-Agent",
         description="A custom reasoning agent",
@@ -26,6 +28,9 @@ def test_ire_agent_custom_initialization():
     assert agent.description == "A custom reasoning agent"
     assert agent.max_loops == 3
     assert agent.output_type == "string"
+
+    caller = Agent(agent_name="Caller", output_type="final")
+    assert IterativeReflectiveExpansion(agent=caller).agent is caller
 
 
 def test_ire_agent_execution():
