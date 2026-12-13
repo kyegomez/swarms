@@ -54,42 +54,6 @@ def test_usage_counts_the_single_use_planner_and_judge():
     }
 
 
-def test_planner_request_forces_the_plan_tool(monkeypatch):
-    sent = []
-
-    def capture(**params):
-        sent.append(params)
-        raise RuntimeError("captured")
-
-    monkeypatch.setattr(
-        "swarms.utils.litellm_wrapper.completion", capture
-    )
-    swarm = PlannerWorkerSwarm(agents=[_usage_agent("Worker", 1, 1)])
-
-    with pytest.raises(RuntimeError):
-        swarm._create_planner_agent().llm.run(task="plan")
-
-    assert sent[0]["tool_choice"] == {
-        "type": "function",
-        "function": {"name": "PlannerTaskSpec"},
-    }
-
-
-def test_judge_request_forces_the_verdict_tool():
-    swarm = PlannerWorkerSwarm(agents=[_usage_agent("Worker", 1, 1)])
-
-    with patch(
-        "swarms.structs.planner_worker_swarm.Agent",
-        side_effect=RuntimeError,
-    ) as built, pytest.raises(RuntimeError):
-        swarm._run_judge()
-
-    assert built.call_args.kwargs["llm_args"]["tool_choice"] == {
-        "type": "function",
-        "function": {"name": "CycleVerdict"},
-    }
-
-
 def test_judge_gets_the_goal_and_each_result_once():
     plan = {
         "plan": "p",
