@@ -359,8 +359,9 @@ def test_a_failed_execution_waits_for_the_next_interval():
     "interval",
     [
         "1second",
+        "1 second",
         "5seconds",
-        "1 minute",
+        "1minute",
         "10minutes",
         "1hour",
         "2hours",
