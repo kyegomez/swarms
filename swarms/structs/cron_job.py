@@ -361,7 +361,8 @@ class CronJob:
         for task in tasks:
             output = self._schedule(task, **kwargs)
             outputs.append(output)
-        self.start()
+        if outputs:
+            self.start()
         self._block_forever()
         self._raise_if_stopped_by_errors()
         return outputs
