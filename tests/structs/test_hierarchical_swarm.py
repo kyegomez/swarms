@@ -1572,6 +1572,39 @@ def test_harness_result_reflects_conversation_state(tmp_path):
     assert after["id"] == before["id"]
 
 
+@pytest.mark.parametrize(
+    "max_retries, verdicts, expected_retries",
+    [
+        (0, ["FAIL"], 0),
+        (2, ["FAIL", "FAIL", "FAIL"], 2),
+        (2, ["FAIL", "PASS"], 1),
+    ],
+)
+def test_pge_counts_only_the_retries_that_ran(
+    tmp_path, max_retries, verdicts, expected_retries
+):
+    harness = PlannerGeneratorEvaluator(
+        max_retries_per_step=max_retries,
+        working_directory=str(tmp_path),
+        planner_agent=StubAgent("Planner", ["Step 1: build it"]),
+        generator_agent=StubAgent(
+            "Generator", ["contract"] + ["output"] * len(verdicts)
+        ),
+        evaluator_agent=StubAgent(
+            "Evaluator",
+            ["APPROVED"]
+            + [f"Overall Status: {verdict}" for verdict in verdicts],
+        ),
+    )
+
+    harness.run("Build a thing")
+
+    step_log = harness.last_result.step_logs[0]
+    assert len(step_log["evaluations"]) == len(verdicts)
+    assert step_log["retries"] == expected_retries
+    assert harness.last_result.total_retries == expected_retries
+
+
 def test_director_sends_temperature_and_top_p_only_when_set(
     monkeypatch,
 ):
