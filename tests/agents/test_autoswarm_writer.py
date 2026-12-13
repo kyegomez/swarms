@@ -133,6 +133,17 @@ class TestFormatValue:
         result = _format_value("line1\nline2")
         assert '"""' in result
 
+    def test_triple_quoted_string_round_trips(self):
+        for value in (
+            'Answer briefly.\nAlways end with "done"',
+            'Line one.\nEnd with ""',
+            'Quote """ inside\nand a path C:\\tmp\\',
+            'Write a tagline that\'s as short as "Just do it"',
+        ):
+            literal = _format_value(value)
+            assert literal.startswith('"""')
+            assert ast.literal_eval(literal) == value
+
     def test_bool(self):
         assert _format_value(True) == "True"
         assert _format_value(False) == "False"

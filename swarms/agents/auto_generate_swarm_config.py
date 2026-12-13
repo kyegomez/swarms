@@ -216,9 +216,7 @@ def _format_value(value) -> str:
     if isinstance(value, str):
         # Use triple-quoted string for multi-line or strings with quotes
         if "\n" in value or ('"' in value and "'" in value):
-            escaped = value.replace("\\", "\\\\").replace(
-                '"""', '\\"\\"\\"'
-            )
+            escaped = value.replace("\\", "\\\\").replace('"', '\\"')
             return f'"""{escaped}"""'
         return repr(value)
     if isinstance(value, bool):
