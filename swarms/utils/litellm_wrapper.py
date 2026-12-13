@@ -1369,15 +1369,13 @@ class LiteLLM:
                 self.reasoning_effort
             )
 
-        thinking_budget = (
-            self.thinking_tokens
-            if self.reasoning_enabled is True
-            else None
-        )
-        if thinking_budget is not None:
+        if (
+            self.reasoning_enabled is True
+            and self.thinking_tokens is not None
+        ):
             completion_params["thinking"] = {
                 "type": "enabled",
-                "budget_tokens": thinking_budget,
+                "budget_tokens": self.thinking_tokens,
             }
 
         if self.init_kwargs:
@@ -1393,11 +1391,17 @@ class LiteLLM:
                 completion_params, threshold=16000, target=16000
             )
 
-        if thinking_budget is not None:
+        thinking = completion_params.get("thinking")
+        if (
+            isinstance(thinking, dict)
+            and thinking.get("type") == "enabled"
+            and thinking.get("budget_tokens") is not None
+        ):
+            budget = thinking["budget_tokens"]
             self._apply_anthropic_thinking_constraints(
                 completion_params,
-                threshold=thinking_budget + 1,
-                target=thinking_budget + 1024,
+                threshold=budget + 1,
+                target=budget + 1024,
             )
 
         # Apply request-level caching params (OpenAI keys, 1h TTL header)
