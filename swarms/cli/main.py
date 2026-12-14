@@ -160,7 +160,7 @@ def main() -> None:
             f"Critical error detected: {error}\n\n"
             "Your command could not be processed due to the above error.\n"
             "👉 Please review your arguments, environment settings, and try again.\n"
-            "For more information, run 'swarms help' or visit the documentation:\n"
+            "For more information, run 'swarms --help' or visit the documentation:\n"
             "https://docs.swarms.world/cli/overview\n\n"
             f"[dim]Traceback:[/dim]\n{traceback.format_exc()}",
             title="Fatal Error",

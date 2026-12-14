@@ -865,6 +865,23 @@ class TestMain:
                 main()
             assert exit_info.value.code == 1
 
+    @patch(
+        "swarms.cli.main.setup_argument_parser",
+        side_effect=RuntimeError("boom"),
+    )
+    @patch("swarms.cli.main.formatter")
+    @patch("swarms.cli.main.show_ascii_art")
+    def test_fatal_error_points_to_swarms_help_flag(
+        self, mock_art, mock_formatter, mock_parser
+    ):
+        from swarms.cli.main import main
+
+        with patch("sys.argv", ["swarms", "setup-check"]):
+            with pytest.raises(RuntimeError):
+                main()
+        panel_text = mock_formatter.print_panel.call_args[0][0]
+        assert "run 'swarms --help'" in panel_text
+
     @pytest.mark.parametrize(
         "argv, expected, banner",
         [
