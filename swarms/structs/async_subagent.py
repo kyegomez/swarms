@@ -97,6 +97,11 @@ class SubagentRegistry:
             retry_on=retry_on or [],
         )
 
+        st.status = TaskStatus.RUNNING
+        st.future = self._executor.submit(
+            self._execute_task, st, fail_fast
+        )
+
         with self._lock:
             self._tasks[task_id] = st
 
@@ -104,12 +109,6 @@ class SubagentRegistry:
         logger.info(
             f"[SubagentRegistry] Spawned task {task_id} | agent={agent_name} | depth={depth}"
         )
-
-        st.status = TaskStatus.RUNNING
-        future = self._executor.submit(
-            self._execute_task, st, fail_fast
-        )
-        st.future = future
 
         return task_id
 
