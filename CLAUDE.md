@@ -1148,6 +1148,22 @@ gh pr edit <number> --add-label structs
 - **Never remove a label someone else or a workflow added**, and never remove `ai-generated`.
 - **No permission to label:** a fork contributor without triage rights cannot set labels. Put every label on the first line of the PR body instead, for example `Labels: bug, structs, ai-generated`, so a maintainer can apply them. A PR with neither labels nor this line is triaged last.
 
+### Coding agents: labelling is part of opening the PR (required)
+
+If you are a coding agent (Claude Code, Cursor, Codex or any other), a PR you open is not finished until its labels are on it. Agent-written PRs keep arriving with no labels, so do every step below yourself, on every PR you open, without being asked.
+
+1. **Label in the same command that opens the PR.** Pass the category, each area and `ai-generated` to `gh pr create`. Do not open the PR first and plan to label it later.
+2. **Read the labels back.** Run `gh pr view <number> --json labels --jq '.labels[].name'` and check that all three groups are there. A successful `gh pr create` is not proof.
+3. **Add what is missing through the REST API.** `gh pr edit --add-label` can fail on this repository with a GraphQL "Projects (classic)" error and leave the PR unlabelled, so use:
+   ```bash
+   gh api -X POST repos/kyegomez/swarms/issues/<number>/labels \
+     -f 'labels[]=bug' -f 'labels[]=structs' -f 'labels[]=ai-generated'
+   ```
+4. **Keep the labels true.** When a later push changes another `swarms/` subpackage, add its area label.
+5. **Do not report the PR as opened until step 2 passes.** If you have no permission to label, say so in your report and put the `Labels:` line first in the PR body, as described above.
+
+The same holds for a PR you update on someone's behalf: if it has no labels and you can set them, set them.
+
 ---
 
 ## Contributing: Update the framework docs (required, non-negotiable)
