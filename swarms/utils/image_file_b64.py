@@ -256,6 +256,7 @@ def save_base64_as_image(
         output_dir = os.getcwd()
     os.makedirs(output_dir, exist_ok=True)
 
+    base64_data = "".join(base64_data.split())
     if base64_data.startswith("data:image"):
         try:
             header, encoded_data = base64_data.split(",", 1)
