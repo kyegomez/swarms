@@ -470,7 +470,7 @@ class LiteLLM:
 
         This method merges additional arguments from initialization and runtime into the
         completion parameters dictionary. It handles both dictionary arguments (which are
-        merged directly) and other argument types (which are stored for debugging).
+        merged directly); any other positional arguments are ignored with a warning.
 
         Args:
             completion_params (dict): The completion parameters dictionary to update.
@@ -482,7 +482,7 @@ class LiteLLM:
             Priority order for merging:
             1. Runtime args (if dictionary) - highest priority
             2. Init args (if dictionary) - lower priority
-            3. Other argument types are stored for debugging purposes
+            3. Other argument types are ignored with a warning
         """
         # Process initialization args
         if self.init_args:
@@ -492,8 +492,10 @@ class LiteLLM:
                 # If init_args contains a single dictionary, merge it
                 completion_params.update(self.init_args[0])
             else:
-                # Store other types of init_args for debugging
-                completion_params["init_args"] = self.init_args
+                logger.warning(
+                    "Ignoring positional args that are not a single"
+                    " dict; they cannot be sent to the provider."
+                )
 
         # Process runtime args
         if runtime_args:
@@ -503,8 +505,10 @@ class LiteLLM:
                 # If runtime_args contains a single dictionary, merge it (highest priority)
                 completion_params.update(runtime_args[0])
             else:
-                # Store other types of runtime_args for debugging
-                completion_params["runtime_args"] = runtime_args
+                logger.warning(
+                    "Ignoring positional args that are not a single"
+                    " dict; they cannot be sent to the provider."
+                )
 
     def output_for_tools(self, response: any):
         """
