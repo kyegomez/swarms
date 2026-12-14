@@ -75,7 +75,15 @@ def agent_dir_name(agent_name: str, agent_id: str) -> str:
     uuid_part = str(agent_id or "")
     if uuid_part.startswith("agent-"):
         uuid_part = uuid_part[len("agent-") :]
-    return f"{safe}-{uuid_part[-12:]}"
+    uuid_part = uuid_part[-12:]
+    for char in _INVALID_PATH_CHARS + " _":
+        uuid_part = uuid_part.replace(char, "-")
+    while "--" in uuid_part:
+        uuid_part = uuid_part.replace("--", "-")
+    uuid_part = uuid_part.strip("-")
+    if not uuid_part:
+        return safe
+    return f"{safe}-{uuid_part}"
 
 
 def ensure_workspace_env(verbose: bool = False) -> Optional[str]:
