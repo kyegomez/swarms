@@ -385,6 +385,7 @@ class LiteLLM:
                 ``self.usage``. Defaults to None.
             *args: Additional positional arguments that will be stored and used in run method.
                 If a single dictionary is passed, it will be merged into completion parameters.
+                Any other positional arguments are ignored with a warning.
             **kwargs: Additional keyword arguments that will be stored and used in run method.
                 These will be merged into completion parameters with lower priority than
                 runtime kwargs passed to the run method.
@@ -469,8 +470,8 @@ class LiteLLM:
         Process additional arguments from both initialization and runtime.
 
         This method merges additional arguments from initialization and runtime into the
-        completion parameters dictionary. It handles both dictionary arguments (which are
-        merged directly); any other positional arguments are ignored with a warning.
+        completion parameters dictionary. A single dictionary argument is merged
+        directly; any other positional arguments are ignored with a warning.
 
         Args:
             completion_params (dict): The completion parameters dictionary to update.
