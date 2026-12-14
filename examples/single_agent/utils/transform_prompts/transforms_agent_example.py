@@ -15,7 +15,6 @@ agent = Agent(
     # Enable message transforms for handling context limits
     transforms=TransformConfig(
         enabled=True,
-        method="middle-out",
         model_name="claude-sonnet-4-20250514",
         preserve_system_messages=True,
         preserve_recent_messages=2,
@@ -29,7 +28,6 @@ agent = Agent(
 #     max_loops=1,
 #     transforms={
 #         "enabled": True,
-#         "method": "middle-out",
 #         "model_name": "gpt-5.4",
 #         "preserve_system_messages": True,
 #         "preserve_recent_messages": 3,

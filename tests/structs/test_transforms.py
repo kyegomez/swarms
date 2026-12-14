@@ -133,8 +133,3 @@ def test_compression_drops_system_rows_when_not_preserved(
     result = MessageTransforms(config).transform_messages(messages)
 
     assert result.messages == expected
-
-
-def test_unsupported_method_is_rejected():
-    with pytest.raises(ValueError, match="truncate"):
-        TransformConfig(method="truncate")

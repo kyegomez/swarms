@@ -13,19 +13,11 @@ class TransformConfig:
     """Configuration for message transforms."""
 
     enabled: bool = False
-    method: str = "middle-out"
     max_tokens: Optional[int] = None
     max_messages: Optional[int] = None
     model_name: str = "gpt-4"
     preserve_system_messages: bool = True
     preserve_recent_messages: int = 2
-
-    def __post_init__(self):
-        if self.method != "middle-out":
-            raise ValueError(
-                f"Unsupported transform method {self.method!r}, "
-                "only 'middle-out' is implemented"
-            )
 
 
 @dataclass
@@ -444,7 +436,6 @@ class MessageTransforms:
 
 def create_default_transforms(
     enabled: bool = True,
-    method: str = "middle-out",
     model_name: str = "gpt-4",
 ) -> MessageTransforms:
     """
@@ -452,15 +443,12 @@ def create_default_transforms(
 
     Args:
         enabled: Whether transforms are enabled
-        method: Transform method to use
         model_name: Model name for context limits
 
     Returns:
         Configured MessageTransforms instance
     """
-    config = TransformConfig(
-        enabled=enabled, method=method, model_name=model_name
-    )
+    config = TransformConfig(enabled=enabled, model_name=model_name)
     return MessageTransforms(config)
 
 
