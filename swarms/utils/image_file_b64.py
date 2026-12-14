@@ -280,23 +280,29 @@ def save_base64_as_image(
     filename = f"{uuid.uuid4()}{extension}"
     file_path = os.path.join(output_dir, filename)
 
+    logger.debug(
+        f"Attempting to decode base64 data of length: {len(encoded_data)}"
+    )
+    logger.debug(
+        f"Base64 data (first 100 chars): {encoded_data[:100]}..."
+    )
     try:
-        logger.debug(
-            f"Attempting to decode base64 data of length: {len(encoded_data)}"
-        )
-        logger.debug(
-            f"Base64 data (first 100 chars): {encoded_data[:100]}..."
-        )
-        image_data = base64.b64decode(encoded_data)
-        with open(file_path, "wb") as f:
-            f.write(image_data)
-        logger.info(f"Image saved successfully to: {file_path}")
-        return file_path
-    except Exception as e:
+        image_data = base64.b64decode(encoded_data, validate=True)
+    except ValueError as e:
         logger.error(
             f"Base64 decoding failed. Data length: {len(encoded_data)}"
         )
         logger.error(
             f"First 100 chars of data: {encoded_data[:100]}..."
         )
-        raise IOError(f"Failed to save image: {str(e)}")
+        raise ValueError(f"Invalid base64 image data: {e}") from e
+
+    try:
+        with open(file_path, "wb") as f:
+            f.write(image_data)
+    except OSError as e:
+        logger.error(f"Failed to write image file: {file_path}")
+        raise IOError(f"Failed to save image: {e}") from e
+
+    logger.info(f"Image saved successfully to: {file_path}")
+    return file_path
