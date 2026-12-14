@@ -56,6 +56,7 @@ from swarms.schemas.mcp_schemas import (
 )
 from swarms.structs.agent_roles import agent_roles
 from swarms.structs.autonomous_loop_utils import (
+    get_autonomous_loop_tool_names,
     MAX_PLANNING_ATTEMPTS,
     MAX_SUBTASK_ITERATIONS,
     MAX_SUBTASK_LOOPS,
@@ -82,6 +83,7 @@ from swarms.telemetry.otel import (
 )
 from swarms.tools.base_tool import BaseTool
 from swarms.tools.dynamic_tool_loader import (
+    SEARCH_TOOL_NAME,
     DynamicToolLoader,
 )
 from swarms.tools.mcp_manager import MCPManager
@@ -462,6 +464,13 @@ class Agent:
         if skills_dir is not None:
             self.skills = SkillsManager(skills_dir=skills_dir)
         self._skills_prompt = ""
+        if selected_tools is None:
+            # run_bash executes shell commands, so it runs only when named or with "all".
+            selected_tools = [
+                name
+                for name in get_autonomous_loop_tool_names()
+                if name != "run_bash"
+            ] + [SEARCH_TOOL_NAME]
         self.selected_tools = selected_tools
         self.llm = llm
         self.max_loops = max_loops

@@ -41,7 +41,6 @@ from swarms.structs.autonomous_loop_utils import (
     grep_tool,
     list_directory_tool,
     glob_tool,
-    is_tool_selected,
     read_file_tool,
     respond_to_user_tool,
     run_bash_tool,
@@ -296,14 +295,25 @@ class AutonomousAgentLoop:
             # Add planning tools to tools_list_dictionary
             planning_tools = get_autonomous_planning_tools()
 
-            planning_tools = [
-                tool
-                for tool in planning_tools
-                if is_tool_selected(
-                    self.agent.selected_tools,
-                    tool.get("function", {}).get("name", ""),
+            # Filter planning tools if selected_tools is not "all"
+            if (
+                self.agent.selected_tools != "all"
+                and self.agent.selected_tools is not None
+            ):
+                logger.info(
+                    f"Filtering autonomous looper tools to: {self.agent.selected_tools}"
                 )
-            ]
+                filtered_tools = []
+                for tool in planning_tools:
+                    tool_name = tool.get("function", {}).get(
+                        "name", ""
+                    )
+                    if tool_name in self.agent.selected_tools:
+                        filtered_tools.append(tool)
+                planning_tools = filtered_tools
+                logger.info(
+                    f"Filtered to {len(planning_tools)} tools: {[t.get('function', {}).get('name', '') for t in planning_tools]}"
+                )
 
             # Opt-in; the old thinking_tokens check was always true.
             if not getattr(self.agent, "think_tool", False):
@@ -444,11 +454,18 @@ class AutonomousAgentLoop:
                 ),
             }
 
-            planning_tool_handlers = {
-                name: handler
-                for name, handler in all_planning_tool_handlers.items()
-                if is_tool_selected(self.agent.selected_tools, name)
-            }
+            # Filter tool handlers if selected_tools is not "all"
+            if (
+                self.agent.selected_tools != "all"
+                and self.agent.selected_tools is not None
+            ):
+                planning_tool_handlers = {
+                    k: v
+                    for k, v in all_planning_tool_handlers.items()
+                    if k in self.agent.selected_tools
+                }
+            else:
+                planning_tool_handlers = all_planning_tool_handlers
 
             # Add handoff tool handler if handoffs are configured
             if exists(self.agent.handoffs):

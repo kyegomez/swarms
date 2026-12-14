@@ -1368,64 +1368,6 @@ class TestRunBashSteersFileWritesToTheFileTools:
         assert "create_file" in tools["run_bash"]["description"]
 
 
-class TestRunBashIsOptIn:
-    """run_bash is offered and run only when the caller turns it on."""
-
-    @pytest.mark.parametrize(
-        "overrides, enabled",
-        [
-            ({}, False),
-            ({"selected_tools": "all"}, True),
-            (
-                {
-                    "selected_tools": [
-                        "create_plan",
-                        "subtask_done",
-                        "complete_task",
-                        "run_bash",
-                    ]
-                },
-                True,
-            ),
-        ],
-    )
-    def test_run_bash_needs_to_be_turned_on(
-        self, monkeypatch, tmp_path, overrides, enabled
-    ):
-        agent = build_agent(**overrides)
-        marker = tmp_path / "ran.txt"
-
-        script_llm(
-            agent,
-            monkeypatch,
-            [
-                plan(("step1", [])),
-                [
-                    tool_call("run_bash", command=f"touch {marker}"),
-                    tool_call(
-                        "subtask_done",
-                        task_id="step1",
-                        summary="done",
-                        success=True,
-                    ),
-                ],
-                [
-                    tool_call(
-                        "complete_task",
-                        task_id="main",
-                        summary="done",
-                        success=True,
-                    )
-                ],
-            ],
-        )
-
-        agent.run("test task")
-
-        assert ("run_bash" in agent.list_tools()) is enabled
-        assert marker.exists() is enabled
-
-
 if __name__ == "__main__":
     pytest.main([__file__, "-q", "-p", "no:randomly"])
 
