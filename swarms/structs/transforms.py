@@ -13,7 +13,6 @@ class TransformConfig:
     """Configuration for message transforms."""
 
     enabled: bool = False
-    method: str = "middle-out"
     max_tokens: Optional[int] = None
     max_messages: Optional[int] = None
     model_name: str = "gpt-4"
@@ -162,7 +161,9 @@ class MessageTransforms:
         other_messages = []
 
         for msg in messages:
-            if _is_system(msg):
+            if self.config.preserve_system_messages and _is_system(
+                msg
+            ):
                 system_messages.append(msg)
             else:
                 other_messages.append(msg)
@@ -303,7 +304,9 @@ class MessageTransforms:
             middle_index = len(current_messages) // 2
 
             # Try to avoid removing system messages
-            if _is_system(current_messages[middle_index]):
+            if self.config.preserve_system_messages and _is_system(
+                current_messages[middle_index]
+            ):
                 # Look for a non-system message near the middle
                 for offset in range(
                     1, len(current_messages) // 4 + 1
@@ -433,7 +436,6 @@ class MessageTransforms:
 
 def create_default_transforms(
     enabled: bool = True,
-    method: str = "middle-out",
     model_name: str = "gpt-4",
 ) -> MessageTransforms:
     """
@@ -441,15 +443,12 @@ def create_default_transforms(
 
     Args:
         enabled: Whether transforms are enabled
-        method: Transform method to use
         model_name: Model name for context limits
 
     Returns:
         Configured MessageTransforms instance
     """
-    config = TransformConfig(
-        enabled=enabled, method=method, model_name=model_name
-    )
+    config = TransformConfig(enabled=enabled, model_name=model_name)
     return MessageTransforms(config)
 
 
