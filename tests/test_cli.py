@@ -578,6 +578,37 @@ class TestRunAutoswarm:
         mock_run.assert_called_once_with("Write a haiku about rain")
 
 
+class TestShowModelInfo:
+    @pytest.mark.parametrize(
+        "streaming, expected",
+        [(True, "✓"), (False, "—"), (None, "—")],
+    )
+    def test_streaming_row_reads_native_streaming(
+        self, streaming, expected
+    ):
+        from rich.console import Console
+
+        from swarms.cli.models import show_model_info
+
+        info = {
+            "supports_response_schema": True,
+            "supports_native_streaming": streaming,
+        }
+        console = Console(record=True, width=120)
+        with patch(
+            "swarms.utils.llm_backend.get_model_info",
+            return_value=info,
+            create=True,
+        ):
+            show_model_info(console, "some-model")
+        streaming_line = next(
+            line
+            for line in console.export_text().splitlines()
+            if "Streaming" in line
+        )
+        assert expected in streaming_line
+
+
 class TestHandleInit:
     def test_existing_env_keeps_its_entries(
         self, tmp_path, monkeypatch

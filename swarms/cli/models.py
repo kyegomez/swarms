@@ -255,11 +255,7 @@ def show_model_info(console: Console, name: str) -> None:
         ),
         (
             "Streaming",
-            (
-                "✓"
-                if info.get("supports_response_schema") is not None
-                else "—"
-            ),
+            "✓" if info.get("supports_native_streaming") else "—",
         ),
     ]
     for label, value in rows:
