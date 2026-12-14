@@ -20,6 +20,13 @@ class TransformConfig:
     preserve_system_messages: bool = True
     preserve_recent_messages: int = 2
 
+    def __post_init__(self):
+        if self.method != "middle-out":
+            raise ValueError(
+                f"Unsupported transform method {self.method!r}, "
+                "only 'middle-out' is implemented"
+            )
+
 
 @dataclass
 class TransformResult:
@@ -162,7 +169,9 @@ class MessageTransforms:
         other_messages = []
 
         for msg in messages:
-            if _is_system(msg):
+            if self.config.preserve_system_messages and _is_system(
+                msg
+            ):
                 system_messages.append(msg)
             else:
                 other_messages.append(msg)
@@ -303,7 +312,9 @@ class MessageTransforms:
             middle_index = len(current_messages) // 2
 
             # Try to avoid removing system messages
-            if _is_system(current_messages[middle_index]):
+            if self.config.preserve_system_messages and _is_system(
+                current_messages[middle_index]
+            ):
                 # Look for a non-system message near the middle
                 for offset in range(
                     1, len(current_messages) // 4 + 1
