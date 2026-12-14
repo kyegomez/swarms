@@ -119,6 +119,19 @@ class TestSetupArgumentParser:
         args = parser.parse_args(["agent", "--task", "do something"])
         assert args.task == "do something"
 
+    @pytest.mark.parametrize(
+        "flags, expected",
+        [
+            ([], True),
+            (["--concurrent"], True),
+            (["--no-concurrent"], False),
+        ],
+    )
+    def test_concurrent_flag_can_be_turned_off(self, flags, expected):
+        parser = self.setup_argument_parser()
+        args = parser.parse_args(["load-markdown", *flags])
+        assert args.concurrent is expected
+
     def test_no_interactive_flag(self):
         parser = self.setup_argument_parser()
         args = parser.parse_args(["agent", "--no-interactive"])
