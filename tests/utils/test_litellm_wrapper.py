@@ -792,3 +792,25 @@ def test_sol_and_astra_tool_calls_go_to_the_responses_api(
         for tool in params["tools"]
     ] == (["search"] if flattened else ["search", "lookup"])
     assert ("stream_options" in params) is not flattened
+
+
+class TestCacheRequestHeaders:
+    def test_callers_extra_headers_are_not_mutated(self):
+        llm = LiteLLM(
+            model_name="gpt-5.4-mini",
+            prompt_caching=True,
+            cache_config={"override": True, "ttl": "1h"},
+        )
+        caller_headers = {"x-request-id": "r-1"}
+        params = {
+            "model": "gpt-5.4-mini",
+            "extra_headers": caller_headers,
+        }
+
+        llm._apply_cache_request_params(params)
+
+        assert caller_headers == {"x-request-id": "r-1"}
+        assert params["extra_headers"]["anthropic-beta"] == (
+            "extended-cache-ttl-2025-04-11"
+        )
+        assert params["extra_headers"]["x-request-id"] == "r-1"
