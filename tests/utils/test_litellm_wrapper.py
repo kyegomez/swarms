@@ -18,9 +18,9 @@ without a key (Groq, Grok, Gemini) the tests verify that:
   - The call reaches the provider and fails on auth, NOT on bad parameters
     (proving the request payload is well-formed)
 
-Still uncovered by any assertion, from the dropped script: streaming via
-``arun``, ``batched_run``, tool calling, vision support detection, direct-URL
-image handling, and image message preparation.
+Still uncovered by any assertion, from the dropped script:
+batched_run, tool calling, vision support detection, direct-URL image
+handling, and image message preparation.
 """
 
 import asyncio
