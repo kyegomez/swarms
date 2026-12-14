@@ -290,10 +290,10 @@ def handle_init(args: argparse.Namespace) -> None:
         )
     console.print()
 
-    # ── Step 4: Write .env ───────────────────────────────────────────────────
+    # ── Step 5: Write .env ───────────────────────────────────────────────────
     console.print(
         Rule(
-            "[bold red]Step 4 — Writing Project Files[/bold red]",
+            "[bold red]Step 5 — Writing Project Files[/bold red]",
             style="dim red",
         )
     )
@@ -336,10 +336,10 @@ def handle_init(args: argparse.Namespace) -> None:
     )
     console.print()
 
-    # ── Step 5: Validate ─────────────────────────────────────────────────────
+    # ── Step 6: Validate ─────────────────────────────────────────────────────
     console.print(
         Rule(
-            "[bold red]Step 5 — Validating Setup[/bold red]",
+            "[bold red]Step 6 — Validating Setup[/bold red]",
             style="dim red",
         )
     )
