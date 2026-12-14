@@ -13,6 +13,7 @@ from swarms.schemas.agent_errors import AgentToolExecutionError
 from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.autonomous_loop_utils import (
     get_autonomous_loop_tool_names,
+    is_tool_selected,
 )
 from swarms.tools.base_tool import BaseTool
 from swarms.tools.dynamic_tool_loader import (
@@ -376,16 +377,11 @@ class ToolManager:
         if agent.tool_loader is not None:
             builtins.append(SEARCH_TOOL_NAME)
         if agent.max_loops == "auto":
-            loop_names = get_autonomous_loop_tool_names()
-            if (
-                agent.selected_tools != "all"
-                and agent.selected_tools is not None
-            ):
-                loop_names = [
-                    name
-                    for name in loop_names
-                    if name in agent.selected_tools
-                ]
+            loop_names = [
+                name
+                for name in get_autonomous_loop_tool_names()
+                if is_tool_selected(agent.selected_tools, name)
+            ]
             if not getattr(agent, "think_tool", False):
                 loop_names = [
                     name for name in loop_names if name != "think"

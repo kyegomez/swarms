@@ -432,7 +432,7 @@ class TestAutonomousLoopIntegration:
         assert SEARCH_TOOL_NAME in first_turn
 
     def test_worker_tools_are_deferred(self, monkeypatch):
-        agent = self._auto()
+        agent = self._auto(selected_tools="all")
         script(
             agent,
             monkeypatch,

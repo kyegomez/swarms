@@ -2065,7 +2065,7 @@ class TestListTools:
         loop_tools = [
             name
             for name in get_autonomous_loop_tool_names()
-            if name != "think"
+            if name not in ("think", "run_bash")
         ]
         assert agent.list_tools() == ["_weather", *loop_tools]
 

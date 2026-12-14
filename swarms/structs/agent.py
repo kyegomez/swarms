@@ -249,8 +249,9 @@ class Agent:
             Available tools: "create_plan", "think", "subtask_done", "complete_task", "respond_to_user",
             "create_file", "update_file", "read_file", "list_directory", "delete_file", "run_bash",
             "create_sub_agent", "assign_task".
-            Defaults to "all" (all tools enabled). Pass a list of tool names to restrict tools, or "all"
-            for unrestricted access. Use this to control which tools the agent can use during autonomous execution.
+            Defaults to None, which enables every tool except run_bash. Pass "all" to enable every tool,
+            run_bash included, or a list of tool names to enable only those. run_bash executes shell
+            commands with the process's permissions, so it is offered only when asked for.
         prompt_caching (bool): Enable provider-side prompt caching. When True, ephemeral
             cache_control breakpoints are added to the stable prefix of each request (system
             prompt, tools, and the last message) so it is cached and re-billed at a discount.
@@ -448,7 +449,7 @@ class Agent:
         use_cases: Optional[List[Dict[str, Any]]] = None,
         marketplace_prompt_id: Optional[str] = None,
         skills_dir: Optional[str] = None,
-        selected_tools: Optional[Union[str, List[str]]] = "all",
+        selected_tools: Optional[Union[str, List[str]]] = None,
         context_compression: Optional[bool] = None,
         persistent_memory: bool = False,
         messages: Optional[List[Dict[str, Any]]] = None,

@@ -31,7 +31,7 @@ import re as _re
 import subprocess
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Union
 
 from loguru import logger
 
@@ -654,6 +654,34 @@ def get_autonomous_loop_tool_names() -> List[str]:
     ]
 
 
+# Built-in tools left out of the default set; a caller turns them on by name or with "all".
+OPT_IN_TOOLS = frozenset({"run_bash"})
+
+
+def is_tool_selected(
+    selected_tools: Optional[Union[str, List[str]]], tool_name: str
+) -> bool:
+    """Say whether the autonomous loop offers a built-in tool.
+
+    Args:
+        selected_tools: The agent's selected_tools: "all", a list of
+            tool names, or None for the default set.
+        tool_name: The name of the built-in tool.
+
+    Returns:
+        bool: True when the tool is offered. The default set holds
+        every built-in tool except run_bash, which is offered only
+        when it is named or when selected_tools is "all".
+    """
+    if selected_tools == "all":
+        return True
+
+    if selected_tools is None:
+        return tool_name not in OPT_IN_TOOLS
+
+    return tool_name in selected_tools
+
+
 # Tool handlers.
 
 
@@ -1057,7 +1085,11 @@ _BASH_MAX_LENGTH = 512
 
 
 def _check_bash_command(command: str) -> str | None:
-    """Return a rejection reason if *command* matches a dangerous pattern, else None."""
+    """Return a rejection reason if command matches a dangerous pattern, else None.
+
+    A best-effort filter against accidental damage, not a security
+    boundary: an equivalent command written another way is not caught.
+    """
     if len(command) > _BASH_MAX_LENGTH:
         if "<<" in command or ">" in command:
             # A heredoc or redirect this long is a file being written through
@@ -1097,7 +1129,7 @@ def run_bash_tool(
     Returns:
         str: Command stdout and stderr, or error message
     """
-    # --- Security: reject commands that match known-dangerous patterns --------
+    # Best-effort filter against accidents; it does not make untrusted input safe.
     rejection = _check_bash_command(command)
     if rejection:
         logger.warning(

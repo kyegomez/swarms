@@ -218,7 +218,7 @@ agent = Agent(
 agent.run("Research the top 5 vector databases and write compare.md")
 ```
 
-Restrict the built-in set with `selected_tools` (default `"all"`):
+Restrict the built-in set with `selected_tools`. The default (`None`) enables every built-in tool except `run_bash`; pass `"all"` or name `"run_bash"` to turn shell execution on:
 
 ```python
 agent = Agent(
@@ -228,9 +228,9 @@ agent = Agent(
 )
 ```
 
-Inspect the full list at runtime with `agent.get_all_selected_tools()`.
+Inspect the full list at runtime with `agent.list_tools()`.
 
-⚠️ **`run_bash` and `delete_file` are real.** In autonomous mode the agent can modify and delete files and execute shell commands. Scope `selected_tools` and set `WORKSPACE_DIR` deliberately.
+⚠️ **`run_bash` and `delete_file` are real.** In autonomous mode the agent can modify and delete files, and with `run_bash` turned on it executes shell commands with your process's permissions. The `run_bash` blocklist is a best-effort guard, not a sandbox: turn it on only for trusted tasks, scope `selected_tools` and set `WORKSPACE_DIR` deliberately.
 
 ---
 
@@ -631,7 +631,7 @@ agent = Agent(
 - `verbose=True` — full internal logging
 - `show_tool_execution_output=True` — raw tool returns
 - `output_type="all"` — the complete conversation instead of just the final message
-- `agent.get_all_selected_tools()` — the autonomous tool roster
+- `agent.list_tools()` — every tool the agent can call, autonomous tools included
 - `agent.short_memory.return_history_as_string()` — dump the conversation
 
 ---
