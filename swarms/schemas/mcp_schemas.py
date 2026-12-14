@@ -10,13 +10,6 @@ MCPAuthType = Literal[
     "custom",
 ]
 
-MCPTransportType = Literal[
-    "streamable_http",
-    "sse",
-    "stdio",
-    "auto",
-]
-
 
 class MCPOAuthConfig(BaseModel):
     """

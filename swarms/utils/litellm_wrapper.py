@@ -1217,10 +1217,6 @@ class LiteLLM:
         messages.append(self._build_vision_message(task, image))
         return messages
 
-    # Backwards-compatible aliases: both providers now share one code path.
-    anthropic_vision_processing = vision_processing
-    openai_vision_processing = vision_processing
-
     def check_if_model_supports_vision(self, img: str = None):
         """
         Warn when the backend cannot confirm that the model accepts images.
