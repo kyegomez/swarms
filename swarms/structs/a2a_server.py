@@ -20,6 +20,8 @@ RPC_PATH = "/a2a"
 AGENT_VERSION = "1.0.0"
 TEXT_MODES = ("text/plain",)
 
+PARSE_ERROR = -32700
+INVALID_REQUEST = -32600
 VERSION_NOT_SUPPORTED = -32009
 METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
@@ -107,7 +109,14 @@ class A2AServer(MCPDeployer):
         Returns:
             JSONResponse: The tool output as an agent message, or a JSON-RPC error.
         """
-        body = await request.json()
+        try:
+            body = await request.json()
+        except ValueError:
+            return self._rpc_error(None, PARSE_ERROR, "Parse error")
+        if not isinstance(body, dict):
+            return self._rpc_error(
+                None, INVALID_REQUEST, "Invalid Request"
+            )
         rpc_id = body.get("id")
 
         version = self.protocol_version
