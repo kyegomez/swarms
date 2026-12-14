@@ -1422,14 +1422,14 @@ class LiteLLM:
         if self.usage_hook is not None:
             self.usage_hook(call_usage)
 
-    def _record_usage(self, response: any, stream: bool) -> None:
+    def _record_usage(self, response: any) -> None:
         """Add the provider-reported token counts of one response to ``self.usage``.
 
         A stream's usage arrives in its final chunk and is recorded by
         :meth:`_track_streaming_usage` as the stream is consumed; a
         response without a ``usage`` block is skipped.
         """
-        if stream or response is None:
+        if response is None:
             return
         self._accumulate_usage(usage_from_response(response))
         choices = _field(response, "choices") or []
@@ -1490,7 +1490,7 @@ class LiteLLM:
                 return False
         return True
 
-    def _process_response(self, response: any, stream: bool):
+    def _process_response(self, response: any):
         """
         Route a completion response to the right output handler based on
         streaming, tools, reasoning, return_all, and model type.
@@ -1502,7 +1502,7 @@ class LiteLLM:
             return None
 
         # Streaming: hand back the generator, with usage recorded as it drains
-        if stream:
+        if self.stream:
             return self._track_streaming_usage(response)
 
         # Before the reasoning branch: reasoning models still emit tool_calls, which would be dropped.
@@ -1614,11 +1614,15 @@ class LiteLLM:
                 )
                 self.last_request = retry_params
                 response = completion(**retry_params)
-            stream = bool(completion_params.get("stream"))
-            if not stream:
-                self.last_response = response
-            self._record_usage(response, stream)
-            return self._process_response(response, stream)
+            if completion_params.get("stream") and response:
+                return self._track_streaming_usage(response)
+            self.last_response = response
+            self._record_usage(response)
+            processor = self
+            if self.stream:
+                processor = copy.copy(self)
+                processor.stream = False
+            return processor._process_response(response)
         except (
             *self._NETWORK_ERRORS,
             llm_backend.APIConnectionError,
@@ -1677,14 +1681,16 @@ class LiteLLM:
                 )
                 self.last_request = retry_params
                 response = await acompletion(**retry_params)
-            stream = bool(completion_params.get("stream"))
-            if not stream:
-                self.last_response = response
-            self._record_usage(response, stream)
             # An async stream needs an async generator around it.
-            if stream and response:
+            if completion_params.get("stream") and response:
                 return self._atrack_streaming_usage(response)
-            return self._process_response(response, stream)
+            self.last_response = response
+            self._record_usage(response)
+            processor = self
+            if self.stream:
+                processor = copy.copy(self)
+                processor.stream = False
+            return processor._process_response(response)
         except (
             *self._NETWORK_ERRORS,
             llm_backend.APIConnectionError,
