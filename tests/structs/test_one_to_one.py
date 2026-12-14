@@ -49,6 +49,22 @@ def test_one_to_one_loops_alternate():
     assert "Receiver got:" in seen
 
 
+def test_one_to_one_same_agent_never_gets_its_own_answer_as_task():
+    solo = EchoAgent("Solo")
+
+    one_to_one(solo, solo, "hello", max_loops=2, output_type="dict")
+
+    for call, previous in zip(solo.calls[1:], solo.calls):
+        assert call["task"] != f"Solo got: {previous['task']}"
+    own = [
+        m
+        for m in solo.calls[1]["messages"]
+        if m["role"] == "assistant"
+        and m["content"] == "Solo got: hello"
+    ]
+    assert len(own) == 1
+
+
 def test_one_to_one_rejects_empty_task():
     with pytest.raises(ValueError):
         one_to_one(EchoAgent("A"), EchoAgent("B"), "")
