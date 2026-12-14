@@ -1,9 +1,13 @@
+import json
 import os
 
 import pytest
 
 from swarms import Agent
-from swarms.structs.safe_loading import SafeLoaderUtils
+from swarms.structs.safe_loading import (
+    SafeLoaderUtils,
+    SafeStateManager,
+)
 
 
 class _StubLLM:
@@ -105,3 +109,20 @@ def test_credentials_stay_off_disk_and_load_keeps_the_callers(
     restored = _agent(tmp_path, "loader", llm_api_key="mine")
     restored.load(path)
     assert restored.llm_api_key == "mine"
+
+
+def test_save_state_accepts_a_bare_filename(tmp_path, monkeypatch):
+    """A path with no directory part saves into the current directory."""
+
+    class _Plain:
+        def __init__(self):
+            self.name = "plain"
+
+    monkeypatch.chdir(tmp_path)
+
+    SafeStateManager.save_state(_Plain(), "state.json")
+
+    assert (
+        json.loads((tmp_path / "state.json").read_text())["name"]
+        == "plain"
+    )
