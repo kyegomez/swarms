@@ -1136,20 +1136,24 @@ class TestOAuthPlumbing:
             f"http://127.0.0.1:{port}/callback"
         )
         server.start()
+        pages = []
 
         def hit():
             time.sleep(0.2)
             try:
                 urllib.request.urlopen(
-                    f"http://127.0.0.1:{port}/callback?error=access_denied"
+                    f"http://127.0.0.1:{port}/callback?error=<script>x</script>"
                 ).read()
-            except urllib.error.HTTPError:
-                pass
+            except urllib.error.HTTPError as e:
+                pages.append(e.read().decode())
 
-        threading.Thread(target=hit, daemon=True).start()
+        hitter = threading.Thread(target=hit, daemon=True)
+        hitter.start()
         with pytest.raises(AgentMCPConnectionError) as excinfo:
             server.wait(timeout=15)
-        assert "access_denied" in str(excinfo.value)
+        hitter.join(5)
+        assert "<script>x</script>" in str(excinfo.value)
+        assert "<p>&lt;script&gt;x&lt;/script&gt;</p>" in pages[0]
 
     def test_callback_server_times_out(self):
         port = _free_port()
