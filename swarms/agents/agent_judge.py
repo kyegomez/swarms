@@ -226,7 +226,7 @@ class AgentJudge:
         return total_usage(self)
 
     def reliability_check(self):
-        if self.max_loops == 0 or self.max_loops is None:
+        if self.max_loops is None or self.max_loops < 1:
             raise ValueError(
                 f"AgentJudge: {self.agent_name} max_loops must be greater than 0"
             )
