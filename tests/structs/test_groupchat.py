@@ -24,7 +24,6 @@ import pytest
 from swarms import Agent
 from swarms.structs.groupchat import (
     GroupChat,
-    RESPOND_CHOICE,
     RESPOND_TOOL,
     _extract_args,
 )
@@ -161,6 +160,8 @@ class TestExtractArgs:
     def test_score_is_clamped_into_range(self):
         assert _extract_args(respond_call(1.7, "m"))[0] == 1.0
         assert _extract_args(respond_call(-0.5, "m"))[0] == 0.0
+        for score in (float("nan"), float("inf"), float("-inf")):
+            assert _extract_args(respond_call(score, "m"))[0] == 0.0
 
     def test_non_numeric_score_defaults_to_zero(self):
         call = {
@@ -324,24 +325,26 @@ class TestScheduling:
         assert len(roles(chat)) == 4
 
     def test_recency_penalty_passes_the_floor_around(self):
-        agent_a = ScriptedAgent(
-            "A", [(0.8, f"a{i}") for i in range(3)]
-        )
-        agent_b = ScriptedAgent(
-            "B", [(0.7, f"b{i}") for i in range(3)]
-        )
-        chat = make_chat(
-            [agent_a, agent_b],
-            max_loops=4,
-            threshold=0.5,
-            recency_penalty=0.3,
-            recency_window=1,
-        )
-        chat.run("debate")
+        # Window 1 hands turn 2 to B; window 0 adds no penalty, so A keeps it.
+        for window, expected in [(1, "ABA"), (0, "AAA")]:
+            agent_a = ScriptedAgent(
+                "A", [(0.8, f"a{i}") for i in range(3)]
+            )
+            agent_b = ScriptedAgent(
+                "B", [(0.7, f"b{i}") for i in range(3)]
+            )
+            chat = make_chat(
+                [agent_a, agent_b],
+                max_loops=4,
+                threshold=0.5,
+                recency_penalty=0.3,
+                recency_window=window,
+            )
+            chat.run("debate")
+            assert roles(chat) == ["User", *expected]
 
-        # A wins turn 1; penalized to 0.5 on turn 2 so B's 0.7 takes
-        # the floor; on turn 3 the penalty has moved to B and A wins.
-        assert roles(chat) == ["User", "A", "B", "A"]
+        with pytest.raises(ValueError):
+            make_chat([agent_a, agent_b], recency_window=-1)
 
     def test_string_form_bids_still_speak(self):
         """End to end over the repr path: the exact configuration that
@@ -367,17 +370,10 @@ class TestScheduling:
 
         assert "still works" in contents(chat)
 
-    @pytest.mark.parametrize(
-        "agent_kwargs, sent_choice",
-        [({}, RESPOND_CHOICE), ({"reasoning_effort": "low"}, "auto")],
-    )
-    def test_bids_force_respond_and_log_each_reply_when_verbose(
-        self, monkeypatch, agent_kwargs, sent_choice
+    def test_a_prose_bid_is_silent_and_logged_when_verbose(
+        self, monkeypatch
     ):
-        sent = []
-
         def completion(**params):
-            sent.append(params["tool_choice"])
             return litellm.completion(
                 **params, mock_response="Just text."
             )
@@ -395,15 +391,11 @@ class TestScheduling:
                 model_name="gpt-4o-mini",
                 max_loops=1,
                 print_on=False,
-                **agent_kwargs,
             )
             for name in ("A", "B")
         ]
         GroupChat(agents=agents, verbose=True).run("topic")
-        agents[0].run("again")
 
-        assert sent[:2] == [sent_choice, sent_choice]
-        assert sent[-1] == "auto"
         assert "A bid 0.00, returned: 'Just text.'" in str(
             log.mock_calls
         )

@@ -1,13 +1,13 @@
-from typing import Callable, Union, List
+from typing import Callable, List, Union
 
 from swarms.structs.agent import Agent
 from swarms.structs.context_utils import agent_answer
 from swarms.structs.conversation import Conversation
 from swarms.structs.deep_discussion import one_on_one_debate
+from swarms.structs.usage_utils import total_usage
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
-from swarms.structs.usage_utils import total_usage
 
 
 class OneOnOneDebate:
@@ -26,7 +26,8 @@ class OneOnOneDebate:
         Initialize the one-on-one debate structure.
 
         Args:
-            max_loops (int): The number of conversational turns (each agent speaks per loop).
+            max_loops (int): The total number of turns.
+                The agents alternate, starting with the first agent.
             agents (list[Agent]): A list containing exactly two Agent instances who will debate.
             img (str, optional): An optional image input to be passed to each agent's run method.
             output_type (str): The format for the output conversation history.
@@ -94,6 +95,7 @@ class ExpertPanelDiscussion:
         self.agents = agents
         self.moderator = moderator
         self.output_type = output_type
+        self.conversation = Conversation()
 
     def run(self, task: str):
         """
@@ -105,7 +107,7 @@ class ExpertPanelDiscussion:
         Returns:
             list: Formatted conversation history.
         """
-        conversation = Conversation()
+        self.conversation.clear()
 
         if not self.agents or len(self.agents) < 2:
             raise ValueError(
@@ -144,7 +146,7 @@ class ExpertPanelDiscussion:
                 self.moderator,
                 fallback=self.moderator.run(task=moderator_prompt),
             )
-            conversation.add(
+            self.conversation.add(
                 self.moderator.agent_name, moderator_response
             )
 
@@ -154,10 +156,12 @@ class ExpertPanelDiscussion:
                 expert_response = agent_answer(
                     expert, fallback=expert.run(task=expert_prompt)
                 )
-                conversation.add(expert.agent_name, expert_response)
+                self.conversation.add(
+                    expert.agent_name, expert_response
+                )
 
             # Moderator synthesizes and asks follow-up
-            panel = conversation.conversation_history[
+            panel = self.conversation.conversation_history[
                 -len(self.agents) :
             ]
             transcript = "\n\n".join(
@@ -171,12 +175,14 @@ class ExpertPanelDiscussion:
                 self.moderator,
                 fallback=self.moderator.run(task=synthesis_prompt),
             )
-            conversation.add(self.moderator.agent_name, synthesis)
+            self.conversation.add(
+                self.moderator.agent_name, synthesis
+            )
 
             current_topic = synthesis
 
         return history_output_formatter(
-            conversation=conversation, type=self.output_type
+            conversation=self.conversation, type=self.output_type
         )
 
     @property

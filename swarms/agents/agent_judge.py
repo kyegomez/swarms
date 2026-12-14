@@ -8,6 +8,7 @@ from swarms.structs.context_utils import (
     messages_for,
 )
 from swarms.structs.conversation import Conversation
+from swarms.structs.usage_utils import total_usage
 from swarms.utils.generate_id import generate_id
 
 # Prompt functions.
@@ -131,7 +132,7 @@ class AgentJudge:
 
     The AgentJudge acts as a quality control mechanism, providing objective assessments
     and feedback on various types of content, decisions, or outputs. It's based on research
-    in LLM-based evaluation systems and can maintain context across multiple evaluations.
+    in LLM-based evaluation systems and carries context across the loops of one run.
 
     This implementation supports both single task evaluation and batch processing with
     iterative refinement capabilities.
@@ -219,8 +220,13 @@ class AgentJudge:
 
         self.reliability_check()
 
+    @property
+    def usage(self) -> dict:
+        """Provider token usage summed over the judge's calls."""
+        return total_usage(self)
+
     def reliability_check(self):
-        if self.max_loops == 0 or self.max_loops is None:
+        if self.max_loops is None or self.max_loops < 1:
             raise ValueError(
                 f"AgentJudge: {self.agent_name} max_loops must be greater than 0"
             )
@@ -268,7 +274,7 @@ class AgentJudge:
                 - Factual accuracy assessment
 
         Raises:
-            ValueError: If no task is provided.
+            AgentJudgeExecutionError: If the underlying evaluation call fails.
 
         Example:
             ```python
@@ -322,7 +328,8 @@ class AgentJudge:
 
         This method runs the evaluation multiple times (up to max_loops) to build
         context and provide iterative feedback. Each iteration uses the previous
-        response as context for the next evaluation.
+        response as context for the next evaluation. Each call starts on a
+        new conversation, so earlier runs are not shown to the judge.
 
         Args:
             task (str, optional): The response from another LLM or agent to be evaluated.
@@ -344,6 +351,9 @@ class AgentJudge:
             ```
         """
         try:
+            self.conversation.clear()
+            self.agent.reset()
+
             # The agent will run in a loop, remembering and updating the conversation context at each step.
             self.conversation.add(role="user", content=task)
             for _ in range(self.max_loops):
@@ -383,8 +393,8 @@ class AgentJudge:
             tasks (Optional[List[str]]): A list of tasks (strings) to be evaluated.
 
         Returns:
-            List[List[str]]: A list where each element is the list of evaluation responses
-                             for the corresponding task.
+            List[Union[str, int]]: Each task's evaluation as a string, or
+                its 0/1 score when return_score is True.
         """
         outputs = []
         for task in tasks:

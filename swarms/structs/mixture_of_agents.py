@@ -14,11 +14,11 @@ from swarms.structs.comms_channel import (
     claim_agents,
 )
 from swarms.structs.conversation import Conversation
-from swarms.structs.execution_utils import (
-    batched_run,
-    run_concurrently,
+from swarms.structs.execution_utils import batched_run
+from swarms.structs.ma_utils import (
+    check_duplicate_agent_names,
+    list_all_agents,
 )
-from swarms.structs.ma_utils import list_all_agents
 from swarms.structs.multi_agent_exec import run_agents_concurrently
 from swarms.telemetry.otel import (
     capture_init,
@@ -134,7 +134,8 @@ class MixtureOfAgents:
         self.reliability_check()
 
         self.channel = channel
-        self._reset_conversation()
+        self.conversation = Conversation(channel=channel)
+        self._add_team_roster()
 
         if self.aggregator_agent is None:
             self.aggregator_agent = self.aggregator_agent_setup()
@@ -148,13 +149,16 @@ class MixtureOfAgents:
         capture_init(self)
 
     def _reset_conversation(self) -> None:
-        """Start a fresh shared conversation, re-seeding the team roster.
+        """Empty the shared conversation and add the team roster again.
 
         A reused instance would otherwise carry the previous task's layers
         into the next one's aggregation.
         """
-        self.conversation = Conversation(channel=self.channel)
+        self.conversation.reset()
+        self._add_team_roster()
 
+    def _add_team_roster(self) -> None:
+        """Add the team roster to the shared conversation."""
         list_all_agents(
             agents=self.agents,
             conversation=self.conversation,
@@ -167,15 +171,18 @@ class MixtureOfAgents:
         """Validate required configuration before the workflow starts.
 
         Raises:
-            ValueError: If the worker-agent list is empty, the aggregator
-                prompt is missing, or ``layers`` is falsy.
+            ValueError: If the worker-agent list is None or empty, two
+                workers share a name, the aggregator prompt is missing,
+                or layers is falsy.
         """
         logger.info(
             "Checking the reliability of the Mixture of Agents class."
         )
 
-        if len(self.agents) == 0:
+        if not self.agents:
             raise ValueError("No agents provided.")
+
+        check_duplicate_agent_names(self.agents)
 
         if not self.aggregator_system_prompt:
             raise ValueError("No aggregator system prompt provided.")
@@ -425,19 +432,22 @@ class MixtureOfAgents:
         Returns:
             A list of formatted responses, one per task.
         """
-        return batched_run(self.run, tasks)
+        return self.batch_run(tasks)
 
-    def run_concurrently(self, tasks: List[str]) -> List[str]:
-        """Run multiple tasks concurrently through this mixture.
+    def batch_run(
+        self, tasks: List[str], *args: Any, **kwargs: Any
+    ) -> List[Any]:
+        """Run tasks one after another through this mixture.
 
         Args:
-            tasks: Tasks to submit to the mixture in parallel.
+            tasks: Tasks to execute in order.
+            *args: Extra positional arguments passed to run.
+            **kwargs: Extra keyword arguments passed to run.
 
         Returns:
-            A list of formatted responses, one per task, in the order the
-            tasks were given.
+            A list of formatted responses, one per task, in task order.
         """
-        return run_concurrently(self.run, tasks)
+        return batched_run(self.run, tasks, *args, **kwargs)
 
     @property
     def usage(self) -> dict:

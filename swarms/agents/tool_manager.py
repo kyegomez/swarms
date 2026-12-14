@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from swarms.agents.autonomous_loop import _format_tool_error
 from swarms.prompts.handoffs_prompt import get_handoffs_prompt
 from swarms.schemas.agent_errors import AgentToolExecutionError
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.autonomous_loop_utils import (
     get_autonomous_loop_tool_names,
 )
@@ -36,6 +37,22 @@ If there are any errors or issues, highlight them prominently.
 Tool Output:
 {output}
 """
+
+
+def bind_tool_to_agent(tool: Any, agent_name: str) -> Any:
+    """Give a tool that acts as its agent, such as a MessageBoard tool, the agent's name.
+
+    Args:
+        tool: A tool callable. One with a bind_agent hook is bound.
+        agent_name: The name of the agent that holds the tool.
+
+    Returns:
+        Any: The bound tool, or the tool unchanged when it has no hook.
+    """
+    bind_agent = getattr(tool, "bind_agent", None)
+    if callable(bind_agent):
+        return bind_agent(agent_name)
+    return tool
 
 
 def _name(tool_call: Any) -> Optional[str]:
@@ -78,6 +95,11 @@ class ToolManager:
             BaseTool: The executor, also stored on agent.tool_struct.
         """
         agent = self.agent
+        if agent.tools:
+            agent.tools = [
+                bind_tool_to_agent(tool, agent.agent_name)
+                for tool in agent.tools
+            ]
         agent.tool_struct = BaseTool(
             tools=agent.tools, verbose=agent.verbose
         )
@@ -176,16 +198,22 @@ class ToolManager:
 
         Returns:
             Dict[str, Any]: The registry built from agent.handoffs.
+
+        Raises:
+            ValueError: If two different handoff agents share a name.
         """
         handoffs = self.agent.handoffs
         if isinstance(handoffs, dict):
             return handoffs
-        if isinstance(handoffs, (list, tuple)):
-            return {
-                getattr(target, "agent_name", str(target)): target
-                for target in handoffs
-            }
-        return {}
+        if not isinstance(handoffs, (list, tuple)):
+            return {}
+
+        check_duplicate_agent_names(handoffs, allow_repeats=True)
+
+        return {
+            getattr(target, "agent_name", str(target)): target
+            for target in handoffs
+        }
 
     def handoff_task_tool(
         self, handoffs: List[Dict[str, str]]
@@ -247,6 +275,10 @@ class ToolManager:
 
         # Keep registered handoff and MCP schemas; drop deferred user tools and tool_search, which schemas() re-adds.
         dropped = set(loader.deferred_names) | {SEARCH_TOOL_NAME}
+        previous = agent.tool_loader
+        if previous is not None:
+            dropped |= set(previous.deferred_names)
+            dropped |= set(previous.loaded_names)
         preserved = [
             schema
             for schema in agent.tools_list_dictionary or []
@@ -525,7 +557,17 @@ class ToolManager:
             )
 
         if exists(agent.tools):
-            output = self.tool_execution_retry(response, loop_count)
+            try:
+                output = self.tool_execution_retry(
+                    response, loop_count
+                )
+            except AgentToolExecutionError as error:
+                # Answer each unanswered call with the error, so the model sees why it failed.
+                for call in turn_calls:
+                    turn_results.setdefault(
+                        call["id"], f"Error: {error}"
+                    )
+                raise
             agent.short_memory.map_batch_results(
                 turn_calls,
                 output,
@@ -539,8 +581,11 @@ class ToolManager:
                     f"LLM returned None response in loop {loop_count}, skipping MCP tool handling"
                 )
             else:
-                self.mcp_tool_handling(
+                results = self.mcp_tool_handling(
                     response=response, current_loop=loop_count
+                )
+                self._map_mcp_results(
+                    turn_calls, results, turn_results
                 )
 
         agent.short_memory.flush_tool_results(
@@ -591,9 +636,17 @@ class ToolManager:
                 )
 
         if exists(agent.tools):
-            output = await self.atool_execution_retry(
-                response, loop_count
-            )
+            try:
+                output = await self.atool_execution_retry(
+                    response, loop_count
+                )
+            except AgentToolExecutionError as error:
+                # Answer each unanswered call with the error, so the model sees why it failed.
+                for call in turn_calls:
+                    turn_results.setdefault(
+                        call["id"], f"Error: {error}"
+                    )
+                raise
             agent.short_memory.map_batch_results(
                 turn_calls,
                 output,
@@ -607,8 +660,11 @@ class ToolManager:
                     f"LLM returned None response in loop {loop_count}, skipping MCP tool handling"
                 )
             else:
-                await self.amcp_tool_handling(
+                results = await self.amcp_tool_handling(
                     response=response, current_loop=loop_count
+                )
+                self._map_mcp_results(
+                    turn_calls, results, turn_results
                 )
 
         agent.short_memory.flush_tool_results(
@@ -980,13 +1036,16 @@ class ToolManager:
 
     def mcp_tool_handling(
         self, response: Any, current_loop: Optional[int] = 0
-    ) -> None:
+    ) -> Optional[list]:
         """
         Execute the MCP tool calls in a response and record a summary.
 
         Args:
             response: The model response holding MCP tool calls.
             current_loop: The current loop number, used when printing.
+
+        Returns:
+            Optional[list]: One result per tool call, in call order, or None when there were none.
 
         Raises:
             AgentMCPConnectionError: If no MCP server could be reached.
@@ -1017,6 +1076,7 @@ class ToolManager:
             agent.short_memory.add(
                 role=agent.agent_name, content=summary
             )
+            return tool_response
         except Exception as e:
             logger.error(
                 f"Error in MCP tool handling for {agent.agent_name}: {e} Traceback: {traceback.format_exc()}"
@@ -1070,13 +1130,16 @@ class ToolManager:
 
     async def amcp_tool_handling(
         self, response: Any, current_loop: Optional[int] = 0
-    ) -> None:
+    ) -> Optional[list]:
         """
         Await the MCP tool calls in a response and record a summary.
 
         Args:
             response: The model response holding MCP tool calls.
             current_loop: The current loop number, used when printing.
+
+        Returns:
+            Optional[list]: One result per tool call, in call order, or None when there were none.
 
         Raises:
             AgentMCPConnectionError: If no MCP server could be reached.
@@ -1109,11 +1172,32 @@ class ToolManager:
             agent.short_memory.add(
                 role=agent.agent_name, content=summary
             )
+            return tool_response
         except Exception as e:
             logger.error(
                 f"Error in MCP tool handling for {agent.agent_name}: {e} Traceback: {traceback.format_exc()}"
             )
             raise
+
+    @staticmethod
+    def _map_mcp_results(
+        turn_calls: list, results: Optional[list], turn_results: dict
+    ) -> None:
+        """Record each MCP result under the id of the call it answers.
+
+        Args:
+            turn_calls: Tool calls recorded this turn.
+            results: The MCP results, one per call MCP ran, in call order.
+            turn_results: Results keyed by tool call id, updated in place.
+        """
+        # MCP ran every call except tool_search ones; a result already recorded wins.
+        calls = [
+            c for c in turn_calls if c["name"] != SEARCH_TOOL_NAME
+        ]
+        for call, result in zip(calls, results or []):
+            turn_results.setdefault(
+                call["id"], format_data_structure(result)
+            )
 
     def _record_mcp_response(self, tool_response: Any) -> bool:
         """Add an MCP tool response to memory and print it.

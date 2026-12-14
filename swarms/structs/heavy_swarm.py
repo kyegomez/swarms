@@ -1,6 +1,7 @@
 import concurrent.futures
 import json
 import traceback
+from contextlib import nullcontext
 from typing import Dict, List, Optional
 
 from swarms.agents.heavy_swarm_agents import (
@@ -12,15 +13,17 @@ from swarms.prompts.heavy_swarm_prompts import (
     grok_schema,
     schema,
 )
-from swarms.structs.agent import reset_agents
+from swarms.structs.agent import Agent, reset_agents
 from swarms.structs.context_utils import messages_for
 from swarms.structs.conversation import Conversation
 from swarms.structs.serialization import SerializableMixin
-from swarms.tools.tool_choice import forced_tool_choice
 from swarms.tools.tool_type import tool_type
 from swarms.utils.formatter import formatter
 from swarms.utils.get_cpu_cores import max_workers_95_percent
-from swarms.utils.heavy_swarm_dashboard import HeavySwarmDashboard
+from swarms.utils.heavy_swarm_dashboard import (
+    AgentProgressTracker,
+    HeavySwarmDashboard,
+)
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
@@ -66,7 +69,6 @@ class HeavySwarm(SerializableMixin):
             name (str): Name identifier for the swarm instance
             description (str): Description of the swarm's purpose
             agents (Dict[str, Agent]): Dictionary of specialized agent instances (created internally)
-            timeout (int): Maximum execution time per agent in seconds
             question_agent_model_name (str): Model name for question generation
             worker_model_name (str): Model name for specialized worker agents
             verbose (bool): Enable detailed logging output
@@ -107,7 +109,6 @@ class HeavySwarm(SerializableMixin):
             "A swarm of agents that can analyze a task and generate "
             "specialized questions for each agent role"
         ),
-        timeout: int = 900,
         question_agent_model_name: str = "gpt-5.4",
         worker_model_name: str = "gpt-5.4",
         verbose: bool = False,
@@ -125,7 +126,6 @@ class HeavySwarm(SerializableMixin):
             name (str, optional): Identifier name for the swarm instance. Defaults to "HeavySwarm".
             description (str, optional): Description of the swarm's purpose and capabilities.
                 Defaults to standard description.
-            timeout (int, optional): Maximum execution time per agent in seconds. Defaults to 300.
             question_agent_model_name (str, optional): Language model for
                 question generation. Defaults to "gpt-5.4".
             worker_model_name (str, optional): Language model for specialized
@@ -161,7 +161,6 @@ class HeavySwarm(SerializableMixin):
         """
         self.name = name
         self.description = description
-        self.timeout = timeout
         self.question_agent_model_name = question_agent_model_name
         self.worker_model_name = worker_model_name
         self.verbose = verbose
@@ -194,12 +193,12 @@ class HeavySwarm(SerializableMixin):
         Display comprehensive swarm configuration information in a rich dashboard format.
 
         This method creates and displays a professionally styled information table containing
-        all key swarm configuration parameters including models, timeouts, and operational
+        all key swarm configuration parameters including models and operational
         settings. The display uses Swarms-inspired styling with red headers and borders.
 
         The dashboard includes:
         - Swarm identification (name, description)
-        - Execution parameters (timeout, loops per agent)
+        - Execution parameters (loops per agent)
         - Model configurations (question and worker models)
         - Performance settings (max workers, aggregation strategy)
 
@@ -216,7 +215,6 @@ class HeavySwarm(SerializableMixin):
         self.dashboard.show_config(
             name=self.name,
             description=self.description,
-            timeout=self.timeout,
             question_model=self.question_agent_model_name,
             worker_model=self.worker_model_name,
             max_workers=self.max_workers,
@@ -460,7 +458,7 @@ class HeavySwarm(SerializableMixin):
                                 update_stage("summarizing")
                                 final_result = (
                                     self._synthesize_results(
-                                        original_task=loop_task,
+                                        original_task=task,
                                         questions=questions,
                                         agent_results=agent_results,
                                     )
@@ -471,7 +469,7 @@ class HeavySwarm(SerializableMixin):
                             self.dashboard.show_synthesis_complete()
                         else:
                             final_result = self._synthesize_results(
-                                original_task=loop_task,
+                                original_task=task,
                                 questions=questions,
                                 agent_results=agent_results,
                             )
@@ -582,559 +580,140 @@ class HeavySwarm(SerializableMixin):
             variant=self.variant,
         )
 
+    def _worker_keys(self) -> List[str]:
+        """List the variant's worker keys in roster order.
+
+        Returns:
+            List[str]: One key per worker question in the variant's schema.
+        """
+        active_schema = {
+            "heavy": grok_heavy_schema,
+            "medium": grok_schema,
+        }.get(self.variant, schema)
+        required = active_schema[0]["function"]["parameters"][
+            "required"
+        ]
+
+        return [
+            key.removesuffix("_question")
+            for key in required
+            if key.endswith("_question")
+        ]
+
     def _execute_agents_parallel(
         self, questions: Dict, agents: Dict, img: Optional[str] = None
     ) -> Dict[str, str]:
-        """
-        Execute the 4 specialized agents in TRUE parallel using concurrent.futures.
+        """Run every worker on its question in parallel.
+
+        With show_dashboard on, each worker gets a dashboard progress row.
+        With it off, the progress calls do nothing.
 
         Args:
-            questions (Dict): Generated questions for each agent
-            agents (Dict): Dictionary of specialized agents
-            img (str, optional): Image input if needed
+            questions (Dict): The generated questions, one per worker.
+            agents (Dict): The swarm's agents, keyed by role.
+            img (Optional[str]): Image input passed to every worker.
 
         Returns:
-            Dict[str, str]: Results from each agent
+            Dict[str, str]: Each worker's answer or error, keyed by role.
         """
+        keys = self._worker_keys()
+        workers = [
+            (key, agents[key], questions.get(f"{key}_question", ""))
+            for key in keys
+        ]
+        labels = {
+            key: (
+                f"Agent {number}"
+                if self.show_dashboard and self.variant == "default"
+                else key.capitalize()
+            )
+            for number, key in enumerate(keys, start=1)
+        }
 
         if self.show_dashboard:
-            return self._execute_agents_with_dashboard(
-                questions, agents, img
+            tracker_context = self.dashboard.agent_progress_tracker(
+                [(labels[key], key, "white", "") for key in keys]
             )
         else:
-            return self._execute_agents_basic(questions, agents, img)
-
-    def _execute_agents_basic(
-        self, questions: Dict, agents: Dict, img: Optional[str] = None
-    ) -> Dict[str, str]:
-        """
-        Execute specialized agents in parallel without dashboard visualization.
-
-        This method provides the core agent execution functionality using concurrent.futures
-        for true parallel processing. It executes the four specialized agents simultaneously
-        to maximize efficiency while providing basic error handling and timeout management.
-
-        The execution process:
-        1. Prepare agent tasks with their respective specialized questions
-        2. Submit all tasks to ThreadPoolExecutor for parallel execution
-        3. Collect results as agents complete their work
-        4. Handle timeouts and exceptions gracefully
-        5. Log results to conversation history
-
-        Args:
-            questions (Dict): Generated questions containing keys:
-                - research_question: Question for Research Agent
-                - analysis_question: Question for Analysis Agent
-                - alternatives_question: Question for Alternatives Agent
-                - verification_question: Question for Verification Agent
-            agents (Dict): Dictionary of specialized agent instances from create_agents()
-            img (str, optional): Image input for agents that support visual analysis.
-                Defaults to None.
-
-        Returns:
-            Dict[str, str]: Results from each agent execution with keys:
-                - 'research': Research Agent output
-                - 'analysis': Analysis Agent output
-                - 'alternatives': Alternatives Agent output
-                - 'verification': Verification Agent output
-
-        Note:
-            This method uses ThreadPoolExecutor with max_workers limit for parallel execution.
-            Each agent runs independently and results are collected as they complete.
-            Timeout and exception handling ensure robustness even if individual agents fail.
-        """
-
-        # Define agent execution tasks
-        def execute_agent(agent_info):
-            agent_type, agent, question = agent_info
-            try:
-                result = agent.run(question, img=img)
-
-                self.conversation.add(
-                    role=agent.agent_name,
-                    content=result,
-                    category="output",
-                )
-                return agent_type, result
-            except Exception as e:
-                self._log(
-                    "ERROR",
-                    f"❌ Error in {agent_type} Agent: {str(e)} Traceback: {traceback.format_exc()}",
-                )
-                return agent_type, f"Error: {str(e)}"
-
-        # Prepare agent tasks
-        if self.variant == "heavy":
-            heavy_keys = [
-                ("Harper", "harper"),
-                ("Benjamin", "benjamin"),
-                ("Lucas", "lucas"),
-                ("Olivia", "olivia"),
-                ("James", "james"),
-                ("Charlotte", "charlotte"),
-                ("Henry", "henry"),
-                ("Mia", "mia"),
-                ("William", "william"),
-                ("Sebastian", "sebastian"),
-                ("Jack", "jack"),
-                ("Owen", "owen"),
-                ("Luna", "luna"),
-                ("Elizabeth", "elizabeth"),
-                ("Noah", "noah"),
-            ]
-            agent_tasks = [
-                (
-                    name,
-                    agents[key],
-                    questions.get(f"{key}_question", ""),
-                )
-                for name, key in heavy_keys
-            ]
-        elif self.variant == "medium":
-            agent_tasks = [
-                (
-                    "Harper",
-                    agents["harper"],
-                    questions.get("harper_question", ""),
-                ),
-                (
-                    "Benjamin",
-                    agents["benjamin"],
-                    questions.get("benjamin_question", ""),
-                ),
-                (
-                    "Lucas",
-                    agents["lucas"],
-                    questions.get("lucas_question", ""),
-                ),
-            ]
-        else:
-            agent_tasks = [
-                (
-                    "Research",
-                    agents["research"],
-                    questions.get("research_question", ""),
-                ),
-                (
-                    "Analysis",
-                    agents["analysis"],
-                    questions.get("analysis_question", ""),
-                ),
-                (
-                    "Alternatives",
-                    agents["alternatives"],
-                    questions.get("alternatives_question", ""),
-                ),
-                (
-                    "Verification",
-                    agents["verification"],
-                    questions.get("verification_question", ""),
-                ),
-            ]
-
-        # Execute agents in parallel using ThreadPoolExecutor
-        results = {}
-        with ContextThreadPoolExecutor(
-            max_workers=self.max_workers
-        ) as executor:
-            # Submit all agent tasks
-            future_to_agent = {
-                executor.submit(execute_agent, task): task[0]
-                for task in agent_tasks
-            }
-
-            # Collect results as they complete
-            for future in concurrent.futures.as_completed(
-                future_to_agent
-            ):
-                agent_type = future_to_agent[future]
-                try:
-                    agent_name, result = future.result(
-                        timeout=self.timeout
-                    )
-                    results[agent_name.lower()] = result
-                except concurrent.futures.TimeoutError:
-                    self._log(
-                        "ERROR",
-                        f"⏰ Timeout for {agent_type} Agent after {self.timeout}s",
-                    )
-                    results[agent_type.lower()] = (
-                        f"Timeout after {self.timeout} seconds"
-                    )
-                except Exception as e:
-                    self._log(
-                        "ERROR",
-                        f"❌ Exception in {agent_type} Agent: {str(e)}",
-                    )
-                    results[agent_type.lower()] = (
-                        f"Exception: {str(e)}"
-                    )
-
-        return results
-
-    def _execute_agents_with_dashboard(
-        self, questions: Dict, agents: Dict, img: Optional[str] = None
-    ) -> Dict[str, str]:
-        """
-        Execute specialized agents in parallel with rich dashboard visualization and progress tracking.
-
-        This method provides an enhanced user experience by displaying real-time progress bars
-        and status updates for each agent execution. It combines the efficiency of parallel
-        processing with professional dashboard visualization using Rich console styling.
-
-        Dashboard Features:
-        - Individual progress bars for each of the 4 specialized agents
-        - Real-time status updates with professional Swarms-inspired styling
-        - Animated dots and progress indicators for visual engagement
-        - Color-coded status messages (red for processing, white for completion)
-        - Completion summary with mission accomplished messaging
-
-        Progress Phases for Each Agent:
-        1. INITIALIZING: Agent setup and preparation
-        2. PROCESSING QUERY: Question analysis and processing
-        3. EXECUTING: Core agent execution with animated indicators
-        4. GENERATING RESPONSE: Response formulation and completion
-        5. COMPLETE: Successful execution confirmation
-
-        Args:
-            questions (Dict): Generated specialized questions containing:
-                - research_question: Comprehensive information gathering query
-                - analysis_question: Pattern recognition and insight analysis query
-                - alternatives_question: Creative solutions and options exploration query
-                - verification_question: Validation and feasibility assessment query
-            agents (Dict): Dictionary of specialized agent instances with keys:
-                - research, analysis, alternatives, verification
-            img (str, optional): Image input for agents supporting visual analysis.
-                Defaults to None.
-
-        Returns:
-            Dict[str, str]: Comprehensive results from agent execution:
-                - Keys correspond to agent types (research, analysis, alternatives, verification)
-                - Values contain detailed agent outputs and analysis
-
-        Note:
-            This method requires show_dashboard=True in the HeavySwarm configuration.
-            It provides the same parallel execution as _execute_agents_basic but with
-            enhanced visual feedback and professional presentation.
-        """
-
-        # Agent configurations with professional styling
-        if self.variant == "heavy":
-            agent_configs = [
-                (
-                    "Harper",
-                    "harper",
-                    "white",
-                    "Crafting narrative and storytelling angles",
-                ),
-                (
-                    "Benjamin",
-                    "benjamin",
-                    "white",
-                    "Analyzing data, finance and economics",
-                ),
-                (
-                    "Lucas",
-                    "lucas",
-                    "white",
-                    "Building code and technical solutions",
-                ),
-                (
-                    "Olivia",
-                    "olivia",
-                    "white",
-                    "Exploring literature, arts and culture",
-                ),
-                (
-                    "James",
-                    "james",
-                    "white",
-                    "Examining history, politics and philosophy",
-                ),
-                (
-                    "Charlotte",
-                    "charlotte",
-                    "white",
-                    "Applying math, statistics and logic",
-                ),
-                (
-                    "Henry",
-                    "henry",
-                    "white",
-                    "Engineering and innovation analysis",
-                ),
-                (
-                    "Mia",
-                    "mia",
-                    "white",
-                    "Biology, health and medicine perspective",
-                ),
-                (
-                    "William",
-                    "william",
-                    "white",
-                    "Business strategy and entrepreneurship",
-                ),
-                (
-                    "Sebastian",
-                    "sebastian",
-                    "white",
-                    "Physics, astronomy and hard sciences",
-                ),
-                (
-                    "Jack",
-                    "jack",
-                    "white",
-                    "Psychology and human behavior insights",
-                ),
-                (
-                    "Owen",
-                    "owen",
-                    "white",
-                    "Environment and global systems view",
-                ),
-                (
-                    "Luna",
-                    "luna",
-                    "white",
-                    "Space exploration and futurism lens",
-                ),
-                (
-                    "Elizabeth",
-                    "elizabeth",
-                    "white",
-                    "Ethics, policy and critical thinking",
-                ),
-                (
-                    "Noah",
-                    "noah",
-                    "white",
-                    "Long-term innovation and systems thinking",
-                ),
-            ]
-        elif self.variant == "medium":
-            agent_configs = [
-                (
-                    "Harper",
-                    "harper",
-                    "white",
-                    "Gathering evidence and " "verifying facts",
-                ),
-                (
-                    "Benjamin",
-                    "benjamin",
-                    "white",
-                    "Applying rigorous logic " "and verification",
-                ),
-                (
-                    "Lucas",
-                    "lucas",
-                    "white",
-                    "Exploring creative angles " "and blind spots",
-                ),
-            ]
-        else:
-            agent_configs = [
-                (
-                    "Agent 1",
-                    "research",
-                    "white",
-                    "Gathering comprehensive " "research data",
-                ),
-                (
-                    "Agent 2",
-                    "analysis",
-                    "white",
-                    "Analyzing patterns and " "generating insights",
-                ),
-                (
-                    "Agent 3",
-                    "alternatives",
-                    "white",
-                    "Exploring creative solutions "
-                    "and alternatives",
-                ),
-                (
-                    "Agent 4",
-                    "verification",
-                    "white",
-                    "Validating findings and " "checking feasibility",
-                ),
-            ]
+            tracker_context = nullcontext(
+                AgentProgressTracker(None, {})
+            )
 
         results = {}
 
-        with self.dashboard.agent_progress_tracker(
-            agent_configs
-        ) as tracker:
+        with tracker_context as tracker:
 
-            def execute_agent_with_progress(agent_info):
-                agent_type, agent_key, agent, question = agent_info
+            def execute_agent(
+                key: str, agent: Agent, question: str
+            ) -> str:
+                """Run one worker and report its progress.
+
+                Args:
+                    key (str): The worker's role key.
+                    agent (Agent): The worker agent.
+                    question (str): The worker's question.
+
+                Returns:
+                    str: The worker's answer, or the error it raised.
+                """
+                label = labels[key]
                 try:
-                    tracker.initializing(agent_key, agent_type)
-                    tracker.processing(agent_key, agent_type)
-                    tracker.executing(agent_key, agent_type)
+                    tracker.initializing(key, label)
+                    tracker.processing(key, label)
+                    tracker.executing(key, label)
 
                     result = agent.run(question, img=img)
 
-                    tracker.responding(agent_key, agent_type)
-
+                    tracker.responding(key, label)
                     self.conversation.add(
                         role=agent.agent_name,
                         content=result,
                         category="output",
                     )
+                    tracker.complete(key, label)
 
-                    tracker.complete(agent_key, agent_type)
-
-                    return agent_type, result
+                    return result
 
                 except Exception as e:
-                    tracker.error(agent_key, agent_type)
+                    tracker.error(key, label)
                     self._log(
                         "ERROR",
-                        f"❌ Error in {agent_type} Agent: {str(e)} Traceback: {traceback.format_exc()}",
+                        f"❌ Error in {label} Agent: {str(e)} Traceback: {traceback.format_exc()}",
                     )
-                    return agent_type, f"Error: {str(e)}"
+                    return f"Error: {str(e)}"
 
-            # Prepare agent tasks with keys
-            if self.variant == "heavy":
-                heavy_keys = [
-                    ("Harper", "harper"),
-                    ("Benjamin", "benjamin"),
-                    ("Lucas", "lucas"),
-                    ("Olivia", "olivia"),
-                    ("James", "james"),
-                    ("Charlotte", "charlotte"),
-                    ("Henry", "henry"),
-                    ("Mia", "mia"),
-                    ("William", "william"),
-                    ("Sebastian", "sebastian"),
-                    ("Jack", "jack"),
-                    ("Owen", "owen"),
-                    ("Luna", "luna"),
-                    ("Elizabeth", "elizabeth"),
-                    ("Noah", "noah"),
-                ]
-                agent_tasks = [
-                    (
-                        name,
-                        key,
-                        agents[key],
-                        questions.get(f"{key}_question", ""),
-                    )
-                    for name, key in heavy_keys
-                ]
-            elif self.variant == "medium":
-                agent_tasks = [
-                    (
-                        "Harper",
-                        "harper",
-                        agents["harper"],
-                        questions.get("harper_question", ""),
-                    ),
-                    (
-                        "Benjamin",
-                        "benjamin",
-                        agents["benjamin"],
-                        questions.get("benjamin_question", ""),
-                    ),
-                    (
-                        "Lucas",
-                        "lucas",
-                        agents["lucas"],
-                        questions.get("lucas_question", ""),
-                    ),
-                ]
-            else:
-                agent_tasks = [
-                    (
-                        "Agent 1",
-                        "research",
-                        agents["research"],
-                        questions.get("research_question", ""),
-                    ),
-                    (
-                        "Agent 2",
-                        "analysis",
-                        agents["analysis"],
-                        questions.get("analysis_question", ""),
-                    ),
-                    (
-                        "Agent 3",
-                        "alternatives",
-                        agents["alternatives"],
-                        questions.get(
-                            "alternatives_question",
-                            "",
-                        ),
-                    ),
-                    (
-                        "Agent 4",
-                        "verification",
-                        agents["verification"],
-                        questions.get(
-                            "verification_question",
-                            "",
-                        ),
-                    ),
-                ]
-
-            # Execute agents in parallel
             with ContextThreadPoolExecutor(
                 max_workers=self.max_workers
             ) as executor:
-                # Submit all agent tasks
-                future_to_agent = {
+                future_to_key = {
                     executor.submit(
-                        execute_agent_with_progress, task
-                    ): task[1]
-                    for task in agent_tasks
+                        execute_agent, key, agent, question
+                    ): key
+                    for key, agent, question in workers
                 }
 
-                # Collect results as they complete
                 for future in concurrent.futures.as_completed(
-                    future_to_agent
+                    future_to_key
                 ):
-                    agent_key = future_to_agent[future]
+                    key = future_to_key[future]
                     try:
-                        agent_name, result = future.result(
-                            timeout=self.timeout
-                        )
-                        results[
-                            agent_name.lower()
-                            .replace("🔍 ", "")
-                            .replace("📊 ", "")
-                            .replace("⚡ ", "")
-                            .replace("✅ ", "")
-                        ] = result
-                    except concurrent.futures.TimeoutError:
-                        tracker.timeout(agent_key, agent_key)
-                        results[agent_key] = (
-                            f"Timeout after {self.timeout} seconds"
-                        )
+                        results[key] = future.result()
                     except Exception as e:
-                        tracker.error(agent_key, agent_key)
-                        results[agent_key] = f"Exception: {str(e)}"
+                        tracker.error(key, labels[key])
+                        self._log(
+                            "ERROR",
+                            f"❌ Exception in {labels[key]} Agent: {str(e)}",
+                        )
+                        results[key] = f"Exception: {str(e)}"
 
-        # Show completion summary
-        agent_count = (
-            15
-            if self.variant == "heavy"
-            else 3 if self.variant == "medium" else 4
-        )
-        synth_label = (
-            "Grok"
-            if self.variant == "heavy"
-            else (
-                "Captain Swarm"
-                if self.variant == "medium"
-                else "synthesis"
+        if self.show_dashboard:
+            synth_label = {
+                "heavy": "Grok",
+                "medium": "Captain Swarm",
+            }.get(self.variant, "synthesis")
+            self.dashboard.show_execution_complete(
+                len(keys), synth_label
             )
-        )
-        self.dashboard.show_execution_complete(
-            agent_count, synth_label
-        )
 
         return results
 
@@ -1357,7 +936,7 @@ class HeavySwarm(SerializableMixin):
 
         # Create the prompt for question generation
         if self.variant == "heavy":
-            prompt = f"""
+            prompt = """
         System: Grok task decomposer. Generate 15 non-overlapping domain-specific questions via function tool.
 
         Specialists:
@@ -1383,19 +962,17 @@ class HeavySwarm(SerializableMixin):
         - Ambiguity notes only in "thinking" field (≤60 words)
         - Each question must leverage the specialist's unique domain expertise
 
-        Task: {task}
-
         Use generate_grok_heavy_questions function only.
         """
             active_schema = grok_heavy_schema
         elif self.variant == "medium":
-            prompt = f"""
+            prompt = """
         System: Grok task decomposer. Generate 3 non-overlapping domain-specific questions via function tool.
 
         Specialists:
-        - Harper (Creative Writing & Storytelling): narrative framing, metaphors, human storytelling angles
-        - Benjamin (Data, Finance & Economics): quantitative data, financial modeling, economic implications
-        - Lucas (Coding, Programming & Technical): technical implementation, algorithms, systems architecture
+        - Harper (Research & Facts): evidence gathering, fact verification against primary sources, data with provenance
+        - Benjamin (Logic, Math & Code): step-by-step reasoning, mathematical and computational verification, stress-testing assumptions
+        - Lucas (Creative & Divergent Thinking): contrarian views, blind spots and hidden assumptions, novel solutions
 
         Requirements:
         - Each question ≤40 words, domain-specific, action-oriented
@@ -1403,13 +980,11 @@ class HeavySwarm(SerializableMixin):
         - Ambiguity notes only in "thinking" field (≤60 words)
         - Each question must leverage the specialist's unique domain expertise
 
-        Task: {task}
-
         Use generate_grok_questions function only.
         """
             active_schema = grok_schema
         else:
-            prompt = f"""
+            prompt = """
         System: Technical task analyzer. Generate 4 non-overlapping analytical questions via function tool.
 
         Roles:
@@ -1423,8 +998,6 @@ class HeavySwarm(SerializableMixin):
         - No duplication across roles. No meta text in questions
         - Ambiguity notes only in "thinking" field (≤40 words)
         - Focus on systematic methodology and quantitative analysis
-
-        Task: {task}
 
         Use generate_specialized_questions function only.
         """
@@ -1445,7 +1018,6 @@ class HeavySwarm(SerializableMixin):
             tools_list_dictionary=active_schema,
             max_tokens=max_tokens,
             top_p=None,  # Anthropic rejects temperature and top_p together
-            tool_choice=forced_tool_choice(active_schema[0]),
             usage_hook=self._add_question_usage,
         )
 
@@ -1515,18 +1087,9 @@ class HeavySwarm(SerializableMixin):
         if "error" in result:
             return {"error": result["error"]}
 
-        active_schema = {
-            "heavy": grok_heavy_schema,
-            "medium": grok_schema,
-        }.get(self.variant, schema)
-        required = active_schema[0]["function"]["parameters"][
-            "required"
-        ]
-
         return {
-            key: result.get(key, "")
-            for key in required
-            if key.endswith("_question")
+            f"{key}_question": result.get(f"{key}_question", "")
+            for key in self._worker_keys()
         }
 
     def get_questions_as_list(

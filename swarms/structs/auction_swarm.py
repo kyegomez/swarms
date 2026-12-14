@@ -56,6 +56,7 @@ from swarms.structs.agent import Agent, reset_agents
 from swarms.structs.conversation import Conversation
 from swarms.structs.multi_agent_exec import run_agents_concurrently
 from swarms.structs.serialization import SerializableMixin
+from swarms.utils.finite_float import finite_float
 from swarms.utils.formatter import formatter
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
@@ -160,14 +161,10 @@ def _extract_bid(tool_output: Any) -> Tuple[float, float]:
     if not isinstance(args, dict):
         return 0.0, 1.0
 
-    try:
-        confidence = float(args.get("confidence", 0.0))
-    except (TypeError, ValueError):
-        confidence = 0.0
-    try:
-        estimated_cost = float(args.get("estimated_cost", 1.0))
-    except (TypeError, ValueError):
-        estimated_cost = 1.0
+    confidence = finite_float(args.get("confidence", 0.0))
+    estimated_cost = finite_float(args.get("estimated_cost", 1.0))
+    if confidence is None or estimated_cost is None:
+        return 0.0, 1.0
 
     confidence = max(0.0, min(1.0, confidence))
     estimated_cost = max(MIN_ESTIMATED_COST, estimated_cost)

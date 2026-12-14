@@ -192,7 +192,7 @@ class AutonomousAgentLoop:
             return False
 
         # compact() already re-seeded short_memory, do not mirror the summary twice
-        self._transcript = Conversation()
+        self._transcript.clear()
         self._say_user(
             "[Compressed Memory Summary]\n"
             "Earlier turns were compressed to stay within the "
@@ -281,7 +281,7 @@ class AutonomousAgentLoop:
         try:
 
             # Cleared before seeding, or the opening turn is lost.
-            self._transcript = Conversation()
+            self._transcript.clear()
             self._transcript.conversation_history.extend(
                 messages or []
             )
@@ -1092,6 +1092,7 @@ class AutonomousAgentLoop:
                                 return self.agent._generate_final_summary(
                                     streaming_callback=streaming_callback,
                                     messages=self._transcript.to_messages(),
+                                    task=task,
                                 )
                         else:
                             # Handle regular tool execution
@@ -1283,7 +1284,8 @@ class AutonomousAgentLoop:
                 )
 
             return self.agent._generate_final_summary(
-                streaming_callback=streaming_callback
+                streaming_callback=streaming_callback,
+                task=task,
             )
 
         except Exception as error:

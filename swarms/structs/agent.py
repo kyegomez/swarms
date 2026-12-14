@@ -26,7 +26,6 @@ from pydantic import BaseModel, ValidationError
 from swarms.agents.agent_marketplace_handler import (
     AgentMarketplaceHandler,
 )
-from swarms.agents.ape_agent import auto_generate_prompt
 from swarms.agents.autonomous_loop import AutonomousAgentLoop
 from swarms.agents.context_compressor import ContextCompressor
 from swarms.agents.llm_manager import (
@@ -39,6 +38,9 @@ from swarms.prompts.autonomous_agent_prompt import (
     get_autonomous_agent_prompt,
 )
 from swarms.prompts.max_loop_prompt import generate_reasoning_prompt
+from swarms.prompts.prompt_generator_optimizer import (
+    OPENAI_PROMPT_GENERATOR_SYS_PROMPT,
+)
 from swarms.prompts.react_base_prompt import REACT_SYS_PROMPT
 from swarms.prompts.safety_prompt import SAFETY_PROMPT
 from swarms.schemas.agent_errors import (
@@ -54,6 +56,7 @@ from swarms.schemas.mcp_schemas import (
 )
 from swarms.structs.agent_roles import agent_roles
 from swarms.structs.autonomous_loop_utils import (
+    get_autonomous_loop_tool_names,
     MAX_PLANNING_ATTEMPTS,
     MAX_SUBTASK_ITERATIONS,
     MAX_SUBTASK_LOOPS,
@@ -80,6 +83,7 @@ from swarms.telemetry.otel import (
 )
 from swarms.tools.base_tool import BaseTool
 from swarms.tools.dynamic_tool_loader import (
+    SEARCH_TOOL_NAME,
     DynamicToolLoader,
 )
 from swarms.tools.mcp_manager import MCPManager
@@ -156,6 +160,23 @@ def _threadsafe_callback(
     return call
 
 
+class _StreamClosed(BaseException):
+    """Stops a run_stream run once its reader has closed the stream.
+
+    A BaseException, so the run's error handling and fallback models let it pass.
+    """
+
+
+# Credentials the agent keeps in memory but never saves or returns from to_dict.
+CREDENTIAL_ATTRIBUTES = (
+    "llm_api_key",
+    "mcp_api_key",
+    "mcp_authorization_token",
+    "mcp_headers",
+    "mcp_oauth",
+)
+
+
 class Agent:
     """
     Agent is the backbone to connect LLMs with tools and long term memory. Agent also provides the ability to
@@ -181,7 +202,7 @@ class Agent:
         autosave (bool): Autosave the state
         context_length (Optional[int]): The model's input window in tokens. Defaults to 128000. None looks it up from the model.
         context_compression (Optional[bool]): Summarise the history once it reaches 90 percent of context_length. Defaults to None, which turns it on only when max_loops is "auto".
-        transforms (Optional[Union[TransformConfig, dict]]): Message transformation configuration for handling context limits
+        transforms (Optional[Union[TransformConfig, dict, MessageTransforms]]): Message transformation configuration for handling context limits
         user_name (str): The user name
         long_term_memory (BaseVectorDatabase): The long term memory
         fallback_model_name (str): A single fallback model, folded into fallback_models
@@ -230,8 +251,9 @@ class Agent:
             Available tools: "create_plan", "think", "subtask_done", "complete_task", "respond_to_user",
             "create_file", "update_file", "read_file", "list_directory", "delete_file", "run_bash",
             "create_sub_agent", "assign_task".
-            Defaults to "all" (all tools enabled). Pass a list of tool names to restrict tools, or "all"
-            for unrestricted access. Use this to control which tools the agent can use during autonomous execution.
+            Defaults to None, which enables every tool except run_bash. Pass "all" to enable every tool,
+            run_bash included, or a list of tool names to enable only those. run_bash executes shell
+            commands with the process's permissions, so it is offered only when asked for.
         prompt_caching (bool): Enable provider-side prompt caching. When True, ephemeral
             cache_control breakpoints are added to the stable prefix of each request (system
             prompt, tools, and the last message) so it is cached and re-billed at a discount.
@@ -353,7 +375,9 @@ class Agent:
         saved_state_path: Optional[str] = None,
         autosave: Optional[bool] = False,
         context_length: Optional[int] = 128000,
-        transforms: Optional[Union[TransformConfig, dict]] = None,
+        transforms: Optional[
+            Union[TransformConfig, dict, MessageTransforms]
+        ] = None,
         user_name: Optional[str] = "Human",
         long_term_memory: Optional[Union[Callable, Any]] = None,
         fallback_model_name: Optional[str] = None,
@@ -427,7 +451,7 @@ class Agent:
         use_cases: Optional[List[Dict[str, Any]]] = None,
         marketplace_prompt_id: Optional[str] = None,
         skills_dir: Optional[str] = None,
-        selected_tools: Optional[Union[str, List[str]]] = "all",
+        selected_tools: Optional[Union[str, List[str]]] = None,
         context_compression: Optional[bool] = None,
         persistent_memory: bool = False,
         messages: Optional[List[Dict[str, Any]]] = None,
@@ -440,6 +464,13 @@ class Agent:
         if skills_dir is not None:
             self.skills = SkillsManager(skills_dir=skills_dir)
         self._skills_prompt = ""
+        if selected_tools is None:
+            # run_bash executes shell commands, so it runs only when named or with "all".
+            selected_tools = [
+                name
+                for name in get_autonomous_loop_tool_names()
+                if name != "run_bash"
+            ] + [SEARCH_TOOL_NAME]
         self.selected_tools = selected_tools
         self.llm = llm
         self.max_loops = max_loops
@@ -627,8 +658,13 @@ class Agent:
         elif isinstance(transforms, dict):
             config = TransformConfig(**transforms)
             self.transforms = MessageTransforms(config)
+        elif isinstance(transforms, MessageTransforms):
+            self.transforms = transforms
         else:
-            pass
+            raise TypeError(
+                "transforms must be a TransformConfig, dict or "
+                f"MessageTransforms, not {type(transforms).__name__}"
+            )
 
         self.fallback_models = list(fallback_models or [])
         if not self.fallback_models and fallback_model_name:
@@ -943,49 +979,30 @@ class Agent:
             img=img
         )
 
-    def check_if_no_prompt_then_autogenerate(self, task: str = None):
-        """
-        Checks if auto_generate_prompt is enabled and generates a prompt by combining agent name, description and system prompt if available.
-        Falls back to task if all other fields are missing.
+    def check_if_no_prompt_then_autogenerate(
+        self, task: Optional[str] = None
+    ) -> None:
+        """Auto-generate a system prompt when auto_generate_prompt is enabled.
 
         Args:
-            task (str, optional): The task to use as a fallback if name, description and system prompt are missing. Defaults to None.
+            task: Fallback text used when agent details are missing.
         """
-        if self.auto_generate_prompt is True:
-            # Collect all available prompt components
-            components = []
+        if not self.auto_generate_prompt:
+            return
 
-            if self.agent_name:
-                components.append(self.agent_name)
+        parts = (
+            self.agent_name,
+            self.agent_description,
+            self.system_prompt,
+        )
+        prompt_source = " ".join(p for p in parts if p) or task or ""
 
-            if self.agent_description:
-                components.append(self.agent_description)
-
-            if self.system_prompt:
-                components.append(self.system_prompt)
-
-            # If no components available, fall back to task
-            if not components and task:
-                logger.warning(
-                    "No agent details found. Using task as fallback for prompt generation."
-                )
-                self.system_prompt = auto_generate_prompt(
-                    task=task, model=self.llm
-                )
-            else:
-                # Combine all available components
-                combined_prompt = " ".join(components)
-                logger.info(
-                    f"Auto-generating prompt from: {', '.join(components)}"
-                )
-                self.system_prompt = auto_generate_prompt(
-                    combined_prompt, self.llm
-                )
-                self.short_memory.add(
-                    role="System", content=self.system_prompt
-                )
-
-            logger.info("Auto-generated prompt successfully.")
+        self.system_prompt = self.llm.run(
+            task=f"{OPENAI_PROMPT_GENERATOR_SYS_PROMPT} \n\n Task: {prompt_source}"
+        )
+        self.short_memory.add(
+            role="System", content=self.system_prompt
+        )
 
     def _check_stopping_condition(self, response: str) -> bool:
         """Check if the stopping condition is met."""
@@ -1476,6 +1493,7 @@ class Agent:
         self,
         streaming_callback: Optional[Callable[[str], None]] = None,
         messages: Optional[List[dict]] = None,
+        task: Optional[Union[str, Any]] = None,
     ) -> Any:
         """
         Generate a comprehensive final summary of the autonomous task execution.
@@ -1486,6 +1504,8 @@ class Agent:
                 the summary is requested against the real conversation - with
                 its tool calls and tool results intact - rather than against a
                 flattened string rendering of it.
+            task: The task this run was given, shown as the original task
+                in the fallback summary.
 
         Returns:
             Any: The conversation shaped by output_type.
@@ -1534,7 +1554,7 @@ class Agent:
             # If complete_task wasn't called, generate summary manually
             comprehensive_summary = f"""Task Execution Summary
 
-Original Task: {self.short_memory.conversation_history[0].get('content', 'N/A') if self.short_memory.conversation_history else 'N/A'}
+Original Task: {task if task is not None else 'N/A'}
 
 Subtask Breakdown:
 """
@@ -1983,15 +2003,12 @@ Subtask Breakdown:
             task (Optional[str]): The task to be performed. Defaults to None.
             img (Optional[str]): The image to be processed. Defaults to None.
         """
-        try:
-            return self.run(
-                task=task,
-                img=img,
-                *args,
-                **kwargs,
-            )
-        except Exception as error:
-            self._handle_run_error(error)
+        return self.run(
+            task=task,
+            img=img,
+            *args,
+            **kwargs,
+        )
 
     def receive_message(
         self, agent_name: str, task: str, *args, **kwargs
@@ -2277,6 +2294,8 @@ Subtask Breakdown:
             state["short_memory"] = (
                 self.short_memory.conversation_history
             )
+            for name in CREDENTIAL_ATTRIBUTES:
+                state.pop(name, None)
 
             with open(temp_path, "w") as f:
                 json.dump(state, f, indent=4, default=str)
@@ -2662,9 +2681,10 @@ Subtask Breakdown:
             Dict[str, Any]: A dictionary representation of the class attributes.
         """
 
-        # The llm object is not serializable
+        # The llm object is not serializable, and credentials stay private.
         dict_copy = self.__dict__.copy()
-        dict_copy.pop("llm", None)
+        for name in ("llm", *CREDENTIAL_ATTRIBUTES):
+            dict_copy.pop(name, None)
 
         return {
             attr_name: self._serialize_attr(attr_name, attr_value)
@@ -2682,11 +2702,6 @@ Subtask Breakdown:
         return yaml.dump(
             self.to_dict(), indent=indent, *args, **kwargs
         )
-
-    def to_toml(self, *args, **kwargs):
-        import toml
-
-        return toml.dumps(self.to_dict(), *args, **kwargs)
 
     def model_dump_json(self):
         """
@@ -2731,24 +2746,6 @@ Subtask Breakdown:
         return (
             f"Model saved to {agent_workspace}/{self.agent_name}.yaml"
         )
-
-    def _stream_with_tool_collection(
-        self, stream, tool_calls_out: list
-    ):
-        """Yield every chunk unchanged while assembling delta.tool_calls fragments.
-
-        See :meth:`swarms.agents.llm_manager.LLMManager.stream_with_tool_collection`.
-        """
-        return self.llm_manager.stream_with_tool_collection(
-            stream, tool_calls_out
-        )
-
-    def _extract_thinking_from_stream(self, stream):
-        """Yield content chunks, flushing any reasoning chunks to a panel first.
-
-        See :meth:`swarms.agents.llm_manager.LLMManager.extract_thinking_from_stream`.
-        """
-        return self.llm_manager.extract_thinking_from_stream(stream)
 
     def call_llm(
         self,
@@ -3232,6 +3229,8 @@ Subtask Breakdown:
         Tool-call results are fed back into the loop automatically (same as a normal
         run); the tokens from each subsequent LLM turn are also streamed through.
 
+        Closing the generator early stops the run at its next token.
+
         Args:
             task: The prompt / task string.
             img:  Optional image path or base64 string for vision models.
@@ -3250,8 +3249,11 @@ Subtask Breakdown:
         token_queue: queue.Queue = queue.Queue()
         _DONE = object()
         _exc: list = [None]
+        closed = threading.Event()
 
         def _on_token(token):
+            if closed.is_set():
+                raise _StreamClosed
             if isinstance(token, str) and token:
                 token_queue.put(token)
             elif isinstance(token, dict):
@@ -3260,6 +3262,7 @@ Subtask Breakdown:
                     token_queue.put(t)
 
         original_streaming_on = self.streaming_on
+        original_llm_stream = getattr(self.llm, "stream", None)
         self.streaming_on = True
 
         def _run_thread():
@@ -3270,6 +3273,10 @@ Subtask Breakdown:
                     streaming_callback=_on_token,
                     **kwargs,
                 )
+            except _StreamClosed:
+                # Cut off mid-response, the model call left llm.stream on.
+                if original_llm_stream is not None:
+                    self.llm.stream = original_llm_stream
             except Exception as exc:
                 _exc[0] = exc
             finally:
@@ -3279,13 +3286,16 @@ Subtask Breakdown:
         thread = threading.Thread(target=_run_thread, daemon=True)
         thread.start()
 
-        while True:
-            item = token_queue.get()
-            if item is _DONE:
-                break
-            yield item
-
-        thread.join()
+        try:
+            while True:
+                item = token_queue.get()
+                if item is _DONE:
+                    break
+                yield item
+        finally:
+            # Bounded, so a run that sends no further token cannot hang the reader.
+            closed.set()
+            thread.join(timeout=0.5)
 
         if _exc[0] is not None:
             raise _exc[0]
@@ -3354,7 +3364,8 @@ Subtask Breakdown:
         **kwargs,
     ):
         """
-        Run a batch of tasks, one after another.
+        Run a batch of tasks, one after another, each on a fresh
+        conversation so no task sees another task or its answer.
 
         Args:
             tasks (List[str]): List of tasks to run.
@@ -3367,22 +3378,20 @@ Subtask Breakdown:
             List[Any]: List of results from each task execution.
         """
         # Index imgs rather than zip: zip rebound imgs and raised when it was None.
-        if imgs is None:
-            return [
-                self.run(task=task, *args, **kwargs) for task in tasks
-            ]
-
-        if len(imgs) != len(tasks):
+        if imgs is not None and len(imgs) != len(tasks):
             raise ValueError(
                 f"run_batched got {len(tasks)} tasks and {len(imgs)} images; "
                 "pass one image per task, or omit imgs entirely. Zipping them "
                 "would silently drop the extras."
             )
 
-        return [
-            self.run(task=task, img=img, *args, **kwargs)
-            for task, img in zip(tasks, imgs)
-        ]
+        results = []
+        for index, task in enumerate(tasks):
+            self.reset()
+            if imgs is not None:
+                kwargs["img"] = imgs[index]
+            results.append(self.run(task=task, *args, **kwargs))
+        return results
 
     def talk_to(
         self, agent: Any, task: str, img: str = None, *args, **kwargs

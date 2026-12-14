@@ -9,10 +9,14 @@ from pydantic import BaseModel, Field, ValidationError
 
 from swarms.prompts.phased_fan_out_workflow_prompts import (
     PHASED_FAN_OUT_WORKFLOW_LEAD_PROMPT,
+)
+from swarms.prompts.phased_fan_out_workflow_prompts import (
     PHASED_FAN_OUT_WORKFLOW_SIZE_GUIDELINES as SIZE_GUIDELINES,
 )
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
+from swarms.structs.ma_blocks import find_agent_by_name
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
@@ -244,6 +248,7 @@ class PhasedFanOutWorkflow:
         self.output_type = output_type
         self.last_plan: Optional[WorkflowPlan] = None
         self.last_run: Optional[Dict[str, Any]] = None
+        self.conversation = Conversation(name=self.name)
 
         self.reliability_check()
         capture_init(self)
@@ -268,9 +273,7 @@ class PhasedFanOutWorkflow:
             raise ValueError("max_retries must be 0 or more")
         if self.max_plan_attempts < 1:
             raise ValueError("max_plan_attempts must be at least 1")
-        names = [agent.agent_name for agent in self.agents]
-        if len(names) != len(set(names)):
-            raise ValueError("Predefined agents need unique names")
+        check_duplicate_agent_names(self.agents)
         if not self.agents and not self.allow_inline_agents:
             raise ValueError(
                 "Give predefined agents or allow inline agents"
@@ -294,10 +297,10 @@ class PhasedFanOutWorkflow:
         Returns:
             Agent: A new agent instance.
         """
-        for agent in self.agents:
-            if agent.agent_name == name:
-                return fresh_agent(agent)
-        spec = next(a for a in plan.inline_agents if a.name == name)
+        try:
+            return fresh_agent(find_agent_by_name(self.agents, name))
+        except ValueError:
+            spec = find_agent_by_name(plan.inline_agents, name)
         return Agent(
             agent_name=spec.name,
             system_prompt=spec.system_prompt,
@@ -770,7 +773,8 @@ class PhasedFanOutWorkflow:
         }
         self.last_plan = None
         self.last_run = state
-        conversation = Conversation(name=self.name)
+        self.conversation.clear()
+        conversation = self.conversation
         conversation.add("user", task)
 
         plan = self.plan(task, img)

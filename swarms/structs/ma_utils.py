@@ -1,11 +1,22 @@
 import random
 from typing import Any, Callable, Dict, List, Optional, Union
 
-
 from swarms.prompts.collaborative_prompts import (
     get_multi_agent_collaboration_prompt_one,
 )
 from swarms.utils.litellm_wrapper import LiteLLM
+
+models = [
+    "anthropic/claude-sonnet-5-5",
+    "openai/gpt-6-luna",
+    "groq/openai/gpt-oss-120b",
+    "openai/gpt-5.6-sol",
+    "openai/gpt-5.6-terra",
+    "openai/gpt-6.1-sol",
+    "openai/gpt-5.4",
+    "groq/openai/gpt-oss-20b",
+    "openai/gpt-5.6-luna",
+]
 
 
 def list_all_agents(
@@ -67,7 +78,7 @@ def list_all_agents(
         # Try to get a meaningful description or fallback to system prompt
         agent_desc = getattr(agent, "description", None)
         if not agent_desc:
-            agent_desc = getattr(agent, "system_prompt", "")
+            agent_desc = getattr(agent, "system_prompt", None) or ""
             if len(agent_desc) > 50:
                 agent_desc = agent_desc[:50] + "..."
         all_agents += f"| {agent_name} | {agent_desc} |\n"
@@ -93,19 +104,6 @@ def list_all_agents(
         return all_agents
 
     return all_agents
-
-
-models = [
-    "anthropic/claude-sonnet-5-5",
-    "openai/gpt-6-luna",
-    "groq/openai/gpt-oss-120b",
-    "openai/gpt-5.6-sol",
-    "openai/gpt-5.6-terra",
-    "openai/gpt-6.1-sol",
-    "openai/gpt-5.4",
-    "groq/openai/gpt-oss-20b",
-    "openai/gpt-5.6-luna",
-]
 
 
 def set_random_models_for_agents(
@@ -170,7 +168,8 @@ def create_agent_map(
     if not agents:
         raise ValueError("Agents list cannot be empty")
 
-    agent_map: Dict[str, Union[Callable, Any]] = {}
+    names: List[str] = []
+
     for agent in agents:
         name = (
             getattr(agent, "agent_name", None)
@@ -181,12 +180,48 @@ def create_agent_map(
             raise TypeError(
                 f"Agent {agent!r} lacks required name attribute (agent_name, name, or __name__)"
             )
+        names.append(name)
 
-        if name in agent_map:
+    check_duplicate_agent_names(names)
+
+    return dict(zip(names, agents))
+
+
+def check_duplicate_agent_names(
+    agents: List[Any], allow_repeats: bool = False
+) -> None:
+    """Raise ValueError when two agents in a list share a name.
+
+    An agent's name is its agent_name, or its name when it has no
+    agent_name, as a nested swarm does. A string is taken as the name
+    itself.
+
+    Args:
+        agents: The agents, or agent names, given to a multi-agent structure.
+        allow_repeats: Allow the same agent to be listed more than once.
+
+    Returns:
+        None.
+
+    Raises:
+        ValueError: Two agents in the list share a name.
+    """
+    owners: Dict[str, Any] = {}
+
+    for agent in agents:
+        name = (
+            agent
+            if isinstance(agent, str)
+            else getattr(agent, "agent_name", None)
+            or getattr(agent, "name", None)
+        )
+
+        if name in owners and not (
+            allow_repeats and owners[name] is agent
+        ):
             raise ValueError(
-                f"Duplicate agent name {name!r}: agent map requires unique "
-                f"agent_name values, but at least two agents share this name."
+                f"Duplicate agent name {name!r}: give each agent "
+                "its own agent_name."
             )
-        agent_map[name] = agent
 
-    return agent_map
+        owners[name] = agent

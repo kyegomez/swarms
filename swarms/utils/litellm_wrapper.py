@@ -17,6 +17,7 @@ for various input modalities and output formats.
 """
 
 import copy
+import re
 import traceback
 from typing import Any, Callable, List, Optional, Union
 
@@ -39,6 +40,11 @@ _VISION_MODELS = set()
 
 # Marks the user's task turn, where images go; removed before the request is sent.
 TASK_TURN_KEY = "swarms_task_turn"
+
+# OpenAI models that accept function tools only on the Responses API.
+_RESPONSES_ONLY_TOOL_MODELS = re.compile(
+    r"^(?:openai/)?(gpt-[\d.]+-(?:sol|astra).*)$"
+)
 
 
 def _model_supports_vision(model: str) -> bool:
@@ -721,6 +727,14 @@ class LiteLLM:
                 self._attach_images(prepared, images, task_turn)
             if self.prompt_caching and prepared:
                 self._apply_prompt_caching(prepared)
+            if (
+                prepared
+                and prepared[-1].get("role") == "assistant"
+                and self._needs_closing_user_turn()
+            ):
+                prepared.append(
+                    {"role": "user", "content": "Continue."}
+                )
             return prepared
 
         messages = base
@@ -829,6 +843,41 @@ class LiteLLM:
         """
         name = (self.model_name or "").lower()
         return "claude" in name or "anthropic" in name
+
+    def _is_gemini_model(self) -> bool:
+        """
+        Whether the configured model is a Google Gemini model, on any route,
+        such as "gemini/...", "vertex_ai/gemini-..." or "openrouter/google/gemini-...".
+
+        Returns:
+            bool: True for a Gemini model name.
+        """
+        return "gemini" in (self.model_name or "").lower()
+
+    def _needs_closing_user_turn(self) -> bool:
+        """
+        Whether a request that ends on the model's own turn needs a user turn after it.
+
+        Gemini 3.5+ rejects such a request, and so do Claude models without
+        assistant prefill (Claude 4.6 and later). Older Claude models keep the
+        trailing turn as a prefill.
+
+        Returns:
+            bool: True for Gemini, and for a Claude model the LLM backend
+            does not list as supporting assistant prefill.
+        """
+        if self._is_gemini_model():
+            return True
+
+        if not self._is_anthropic_model():
+            return False
+
+        try:
+            model_info = llm_backend.get_model_info(self.model_name)
+        except Exception:
+            return True
+
+        return not model_info.get("supports_assistant_prefill")
 
     def _cache_control_value(self) -> dict:
         """
@@ -1168,10 +1217,6 @@ class LiteLLM:
         messages.append(self._build_vision_message(task, image))
         return messages
 
-    # Backwards-compatible aliases: both providers now share one code path.
-    anthropic_vision_processing = vision_processing
-    openai_vision_processing = vision_processing
-
     def check_if_model_supports_vision(self, img: str = None):
         """
         Warn when the backend cannot confirm that the model accepts images.
@@ -1188,6 +1233,51 @@ class LiteLLM:
         logger.warning(
             f"Can't confirm that {self.model_name} accepts images, sending the image anyway."
         )
+
+    def _route_tools_through_responses_api(
+        self, params: dict
+    ) -> None:
+        """
+        Send a tool call to OpenAI's Responses API for the models that need it.
+
+        OpenAI's GPT Sol and Astra models refuse function tools on Chat
+        Completions. litellm reaches the Responses API with the
+        openai/responses/ model prefix, but passes tools through unchanged, so
+        each tool is flattened to the Responses shape here. A tool_choice
+        naming one function goes as "required" with only that tool.
+
+        Args:
+            params (dict): The completion parameters, changed in place.
+        """
+        match = _RESPONSES_ONLY_TOOL_MODELS.match(
+            self.model_name or ""
+        )
+        if match is None or llm_backend.select_backend() != "litellm":
+            return
+
+        params["model"] = f"openai/responses/{match.group(1)}"
+        # The Responses API always reports usage and rejects this option.
+        params.pop("stream_options", None)
+        params["tools"] = [
+            (
+                {"type": "function", **tool["function"]}
+                if isinstance(tool.get("function"), dict)
+                else tool
+            )
+            for tool in params["tools"]
+        ]
+
+        choice = params.get("tool_choice")
+        if isinstance(choice, dict) and isinstance(
+            choice.get("function"), dict
+        ):
+            name = choice["function"].get("name")
+            params["tools"] = [
+                tool
+                for tool in params["tools"]
+                if tool.get("name") == name
+            ]
+            params["tool_choice"] = "required"
 
     def _build_completion_params(
         self,
@@ -1259,6 +1349,7 @@ class LiteLLM:
                     "parallel_tool_calls": self.parallel_tool_calls,
                 }
             )
+            self._route_tools_through_responses_api(completion_params)
 
         if self.functions is not None:
             completion_params["functions"] = self.functions

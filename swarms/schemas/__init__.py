@@ -24,6 +24,15 @@ from swarms.schemas.planner_worker_schemas import (
     PlannerTaskStatus,
     TaskPriority,
 )
+from swarms.schemas.prediction_market_schemas import (
+    Attempt,
+    Belief,
+    Buy,
+    MarketResult,
+    SolverOutput,
+    Trade,
+    TraderOutput,
+)
 
 __all__ = [
     "MCPConnection",
@@ -44,4 +53,11 @@ __all__ = [
     "PlannerTaskSpec",
     "PlannerTaskStatus",
     "TaskPriority",
+    "Attempt",
+    "Belief",
+    "Buy",
+    "MarketResult",
+    "SolverOutput",
+    "Trade",
+    "TraderOutput",
 ]

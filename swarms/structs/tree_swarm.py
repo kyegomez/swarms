@@ -1,17 +1,18 @@
 import uuid
 from collections import Counter
 from datetime import datetime, timezone
+from functools import lru_cache
 from typing import Any, List, Optional
 
-from swarms.utils.llm_backend import embedding
 from pydantic import BaseModel, Field
 
-from swarms.structs.execution_utils import batched_run
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
-from swarms.tools.dynamic_tool_loader import _tokenize
-from swarms.utils.loguru_logger import initialize_logger
+from swarms.structs.execution_utils import batched_run
 from swarms.structs.usage_utils import total_usage
+from swarms.tools.dynamic_tool_loader import _tokenize
+from swarms.utils.llm_backend import embedding
+from swarms.utils.loguru_logger import initialize_logger
 
 logger = initialize_logger(log_folder="tree_swarm")
 
@@ -29,6 +30,32 @@ def extract_keywords(prompt: str, top_n: int = 5) -> List[str]:
     """
     word_counts = Counter(_tokenize(prompt))
     return [word for word, _ in word_counts.most_common(top_n)]
+
+
+@lru_cache(maxsize=128)
+def _cached_embedding(
+    model_name: str, text: str
+) -> tuple[float, ...]:
+    """Embed one text with one model, reusing earlier successful results.
+
+    Args:
+        model_name: The embedding model to call.
+        text: The text to embed.
+
+    Returns:
+        The embedding vector as a tuple.
+    """
+    response = embedding(model=model_name, input=[text])
+
+    item = (
+        response.data[0] if getattr(response, "data", None) else None
+    )
+    if hasattr(item, "embedding"):
+        return tuple(item.embedding)
+    if isinstance(item, dict) and "embedding" in item:
+        return tuple(item["embedding"])
+
+    raise ValueError(f"Unexpected response structure: {response}")
 
 
 def cosine_similarity(vec1: List[float], vec2: List[float]) -> float:
@@ -194,32 +221,9 @@ class TreeAgent(Agent):
             List[float]: Embedding vector
         """
         try:
-            response = embedding(
-                model=self.embedding_model_name, input=[text]
+            return list(
+                _cached_embedding(self.embedding_model_name, text)
             )
-            if self.verbose:
-                logger.info(f"Embedding type: {type(response)}")
-            # litellm returns more than one response shape
-            if hasattr(response, "data") and response.data:
-                if hasattr(response.data[0], "embedding"):
-                    return response.data[0].embedding
-                elif (
-                    isinstance(response.data[0], dict)
-                    and "embedding" in response.data[0]
-                ):
-                    return response.data[0]["embedding"]
-                else:
-                    if self.verbose:
-                        logger.error(
-                            f"Unexpected response structure: {response.data[0]}"
-                        )
-                    return [0.0] * 1536
-            else:
-                if self.verbose:
-                    logger.error(
-                        f"Unexpected response structure: {response}"
-                    )
-                return [0.0] * 1536
         except Exception as e:
             if self.verbose:
                 logger.error(f"Error getting embedding: {e}")
@@ -255,7 +259,11 @@ class TreeAgent(Agent):
         self, task: str, img: str = None, *args, **kwargs
     ) -> Any:
         """
-        Execute a task and log the input and output.
+        Run a task on a fresh conversation, logging input and output.
+
+        Each task starts from the agent's system prompt, so an earlier
+        task routed to this agent is neither sent to the model nor
+        returned in the result.
 
         Args:
             task (str): The task to execute
@@ -275,6 +283,7 @@ class TreeAgent(Agent):
             logger.info(f"Running task on {self.agent_name}: {task}")
             logger.debug(f"Input Log: {input_log.json()}")
 
+        self.reset()
         result = self.run(task=task, img=img, *args, **kwargs)
 
         output_log = AgentLogOutput(
@@ -484,34 +493,30 @@ class ForestSwarm:
 
         Returns:
             Any: The result of the task after it has been processed by the agents
+
+        Raises:
+            Exception: Anything the selected tree or agent raises, so a
+                failed run surfaces instead of coming back as None
         """
-        try:
-            if self.verbose:
-                logger.info(
-                    f"Running task across MultiAgentTreeStructure: {task}"
+        if self.verbose:
+            logger.info(
+                f"Running task across MultiAgentTreeStructure: {task}"
+            )
+        relevant_tree = self.find_relevant_tree(task)
+        if relevant_tree:
+            agent = relevant_tree.find_relevant_agent(task)
+            if agent:
+                result = agent.run_task(
+                    task, img=img, *args, **kwargs
                 )
-            relevant_tree = self.find_relevant_tree(task)
-            if relevant_tree:
-                agent = relevant_tree.find_relevant_agent(task)
-                if agent:
-                    result = agent.run_task(
-                        task, img=img, *args, **kwargs
-                    )
-                    relevant_tree.log_tree_execution(
-                        task, agent, result
-                    )
-                    return result
-            else:
-                if self.verbose:
-                    logger.error(
-                        "Task could not be completed: No relevant agent or tree found."
-                    )
-                return "No relevant agent found to handle this task."
-        except Exception as error:
+                relevant_tree.log_tree_execution(task, agent, result)
+                return result
+        else:
             if self.verbose:
                 logger.error(
-                    f"Error detected in the ForestSwarm, check your inputs and try again ;) {error}"
+                    "Task could not be completed: No relevant agent or tree found."
                 )
+            return "No relevant agent found to handle this task."
 
     def batched_run(
         self,

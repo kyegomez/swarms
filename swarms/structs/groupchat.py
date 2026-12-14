@@ -21,7 +21,7 @@ unless they have something better to add.
 Key concepts:
 
     RESPOND_TOOL
-        A forced function-calling schema used to make every agent return a
+        A function-calling schema used to make every agent return a
         structured `(score, message)` bid instead of free-form text.
 
     threshold
@@ -64,12 +64,13 @@ from swarms.structs.comms_channel import (
     claim_agents,
 )
 from swarms.structs.conversation import Conversation
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.serialization import SerializableMixin
+from swarms.utils.finite_float import finite_float
 from swarms.utils.formatter import formatter
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
-from swarms.tools.tool_choice import forced_tool_choice
 from swarms.utils.litellm_wrapper import LiteLLM
 from swarms.utils.loguru_logger import initialize_logger
 from swarms.telemetry.otel import capture_init, trace_run
@@ -105,8 +106,6 @@ RESPOND_TOOL = {
     },
 }
 
-RESPOND_CHOICE = forced_tool_choice(RESPOND_TOOL)
-
 SCORE_ONLY_TOOL = {
     "type": "function",
     "function": {
@@ -134,10 +133,10 @@ FLOOR_NOTE = (
 
 
 def _extract_args(tool_output: Any) -> Tuple[float, str]:
-    """Parse and normalize a forced ``respond()`` tool call.
+    """Parse and normalize a ``respond()`` tool call.
 
     Args:
-        tool_output: Raw provider output from the forced tool invocation. Some
+        tool_output: Raw provider output from the tool invocation. Some
             providers return a single tool-call dictionary, while others return
             a list of tool-call dictionaries.
 
@@ -186,10 +185,7 @@ def _extract_args(tool_output: Any) -> Tuple[float, str]:
     if not isinstance(args, dict):
         return 0.0, ""
 
-    try:
-        score = float(args.get("score", 0.0))
-    except (TypeError, ValueError):
-        score = 0.0
+    score = finite_float(args.get("score", 0.0)) or 0.0
     message = str(args.get("message", "")).strip()
     return max(0.0, min(1.0, score)), message
 
@@ -245,7 +241,7 @@ class GroupChat(SerializableMixin):
                 spoke within the last ``recency_window`` turns. Discourages a
                 single agent from monologuing. Set to ``0.0`` to disable.
             recency_window: How many of the most recent speakers are subject to
-                ``recency_penalty``.
+                the recency penalty. Set to 0 to disable.
             output_type: Format passed to ``history_output_formatter``.
             verbose: Whether to emit internal log messages and print each
                 posted message as a panel to stdout.
@@ -258,7 +254,8 @@ class GroupChat(SerializableMixin):
                 the winner writes a reply, at one extra call per turn.
 
         Raises:
-            ValueError: If fewer than two agents are provided.
+            ValueError: If fewer than two agents are provided, two
+                agents share a name, or recency_window is negative.
         """
         self.name = name
         self.description = description
@@ -272,15 +269,20 @@ class GroupChat(SerializableMixin):
         self.auto_equip = auto_equip
         self.score_only_bids = score_only_bids
 
+        if self.recency_window < 0:
+            raise ValueError("recency_window must be 0 or more.")
+
+        # agents may be None, the documented error is ValueError not TypeError
+        if self.agents is None or len(self.agents) < 2:
+            raise ValueError("GroupChat requires at least 2 agents.")
+
+        check_duplicate_agent_names(self.agents)
+
         self.channel = channel
         claim_agents(self.agents, channel, self.name)
         self.conversation = Conversation(
             time_enabled=False, channel=channel
         )
-
-        # agents may be None, the documented error is ValueError not TypeError
-        if self.agents is None or len(self.agents) < 2:
-            raise ValueError("GroupChat requires at least 2 agents.")
 
         if self.auto_equip:
             self._ensure_respond_tool()
@@ -347,17 +349,14 @@ class GroupChat(SerializableMixin):
         previous_output_type = getattr(agent, "output_type", None)
         agent.output_type = "final"
         llm = getattr(agent, "llm", None)
-        forced = isinstance(llm, LiteLLM)
-        if forced:
-            previous_tool_choice = llm.tool_choice
+        score_only = (
+            isinstance(llm, LiteLLM)
+            and self.score_only_bids
+            and not floor
+        )
+        if score_only:
             previous_tools = llm.tools_list_dictionary
-            llm.tool_choice = forced_tool_choice(
-                RESPOND_TOOL,
-                llm.reasoning_effort,
-                llm.reasoning_enabled,
-            )
-            if self.score_only_bids and not floor:
-                llm.tools_list_dictionary = [SCORE_ONLY_TOOL]
+            llm.tools_list_dictionary = [SCORE_ONLY_TOOL]
         try:
             # Typed turns let the agent tell its own prior speech from a peer's.
             tool_output = agent.run(
@@ -376,8 +375,7 @@ class GroupChat(SerializableMixin):
             return 0.0, ""
         finally:
             agent.output_type = previous_output_type
-            if forced:
-                llm.tool_choice = previous_tool_choice
+            if score_only:
                 llm.tools_list_dictionary = previous_tools
 
         score, reply = _extract_args(tool_output)
@@ -545,9 +543,7 @@ class GroupChat(SerializableMixin):
         )
         self._log("info", f"[{self.name}] initial task: {task}")
 
-        self.conversation = Conversation(
-            time_enabled=False, channel=self.channel
-        )
+        self.conversation.reset()
 
         self._post(
             sender="User",
@@ -557,9 +553,7 @@ class GroupChat(SerializableMixin):
         )
         last_sender, last_message = "User", task
 
-        recent: "deque[str]" = deque(
-            maxlen=max(1, self.recency_window)
-        )
+        recent: "deque[str]" = deque(maxlen=self.recency_window)
         message_count = 1  # the user task counts as the first message
 
         while message_count < self.max_loops:

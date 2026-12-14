@@ -29,8 +29,8 @@ are monkeypatched per-test to route through a ``MockTransport``:
 
 Constructing a real ``swarms.Agent`` works fully offline (no LLM call happens
 until ``.run()``), so the ``Agent`` integration tests below build real agents
-via ``Agent(agent_name=..., model_name="gpt-4o-mini", persistent_memory=False,
-print_on=False)``. ``.run()`` is never called anywhere in this file.
+via Agent(agent_name=..., model_name="gpt-5.4-mini", persistent_memory=False,
+print_on=False). run() is never called anywhere in this file.
 
 Run:
     cd /Users/swarms_wd/Desktop/research/swarms
@@ -42,6 +42,7 @@ import json
 import httpx
 import pytest
 
+import swarms
 from swarms import Agent
 from swarms.agents.agent_marketplace_handler import (
     AgentMarketplaceHandler,
@@ -52,7 +53,6 @@ from swarms.agents.agent_marketplace_handler import (
 )
 from swarms.schemas import agent_errors as schema_errors
 from swarms.schemas.agent_errors import AgentInitializationError
-from swarms.structs import agent as agent_module
 
 API_KEY = "test-swarms-api-key"
 
@@ -599,7 +599,7 @@ class TestAddPrompt:
 def make_offline_agent(**overrides):
     kwargs = dict(
         agent_name=DEFAULT_AGENT_NAME,
-        model_name="gpt-4o-mini",
+        model_name="gpt-5.4-mini",
         persistent_memory=False,
         print_on=False,
     )
@@ -889,7 +889,7 @@ class TestAgentIntegration:
 
         install_get_transport(monkeypatch, handler)
         agent = Agent(
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             persistent_memory=False,
             print_on=False,
             marketplace_prompt_id="ctor-prompt-id",
@@ -912,7 +912,7 @@ class TestAgentIntegration:
         install_post_transport(monkeypatch, handler)
         agent = Agent(
             agent_name="AutoPublishAgent",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             persistent_memory=False,
             print_on=False,
             publish_to_marketplace=True,
@@ -938,7 +938,7 @@ class TestAgentIntegration:
         Agent(
             agent_name="Reviewer",
             system_prompt="You review Python code.",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             persistent_memory=False,
             print_on=False,
             publish_to_marketplace=True,
@@ -946,7 +946,7 @@ class TestAgentIntegration:
         )
 
         loaded = Agent(
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             persistent_memory=False,
             print_on=False,
             marketplace_prompt_id="round-trip",
@@ -1024,12 +1024,12 @@ class TestAgentErrorHierarchy:
     @pytest.mark.parametrize(
         "class_name", ["AgentError"] + ERROR_CLASS_NAMES
     )
-    def test_importable_from_schemas_and_structs_agent_same_object(
+    def test_importable_from_schemas_and_swarms_same_object(
         self, class_name
     ):
         from_schemas = getattr(schema_errors, class_name)
-        from_structs = getattr(agent_module, class_name)
-        assert from_schemas is from_structs
+        from_swarms = getattr(swarms, class_name)
+        assert from_schemas is from_swarms
 
     def test_agent_initialization_error_used_by_publish(self):
         # Sanity check that the handler actually raises the schema class,

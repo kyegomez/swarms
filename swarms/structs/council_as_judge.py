@@ -223,7 +223,6 @@ class CouncilAsAJudge:
         description: str = "Evaluates task responses across multiple dimensions",
         model_name: str = "gpt-5.4",
         output_type: str = "final",
-        cache_size: int = 128,
         random_model_name: bool = False,
         max_loops: int = 1,
         aggregation_model_name: str = "gpt-5.4",
@@ -238,8 +237,6 @@ class CouncilAsAJudge:
             description (str): Description of the council's purpose
             model_name (str): Name of the model to use for evaluations
             output_type (str): Type of output to return
-            cache_size (int): Size of the LRU cache for prompts
-            max_workers (int): Maximum number of worker threads for parallel execution
             random_model_name (bool): Whether to use random model names
             max_loops (int): Maximum number of loops for agents
             aggregation_model_name (str): Model name for the aggregator agent
@@ -249,7 +246,6 @@ class CouncilAsAJudge:
         self.description = description
         self.model_name = model_name
         self.output_type = output_type
-        self.cache_size = cache_size
         self.random_model_name = random_model_name
         self.max_loops = max_loops
         self.aggregation_model_name = aggregation_model_name
@@ -278,38 +274,6 @@ class CouncilAsAJudge:
 
         if self.random_model_name:
             self.model_name = set_random_models_for_agents()
-
-        self.concurrent_setup()
-
-    def concurrent_setup(self):
-
-        # Configure caching
-        self._configure_caching(self.cache_size)
-
-    def _configure_caching(self, cache_size: int) -> None:
-        """
-        Configure caching for frequently used functions.
-
-        Args:
-            cache_size (int): Size of the LRU cache
-        """
-        # Update cache sizes for cached functions
-        judge_system_prompt.cache_info = (
-            lambda: None
-        )  # Reset cache info
-        build_judge_prompt.cache_info = lambda: None
-        aggregator_system_prompt.cache_info = lambda: None
-
-        # Set new cache sizes
-        judge_system_prompt.__wrapped__.__wrapped__ = lru_cache(
-            maxsize=cache_size
-        )(judge_system_prompt.__wrapped__)
-        build_judge_prompt.__wrapped__.__wrapped__ = lru_cache(
-            maxsize=cache_size
-        )(build_judge_prompt.__wrapped__)
-        aggregator_system_prompt.__wrapped__.__wrapped__ = lru_cache(
-            maxsize=cache_size
-        )(aggregator_system_prompt.__wrapped__)
 
     def _create_judges(self) -> Dict[str, Agent]:
         """

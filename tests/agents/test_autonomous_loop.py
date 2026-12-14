@@ -59,7 +59,7 @@ def build_agent(**overrides):
     """Build a real, offline agent configured for the autonomous loop."""
     kwargs = dict(
         agent_name="AutoLoopTestAgent",
-        model_name="gpt-4o-mini",
+        model_name="gpt-5.4-mini",
         max_loops="auto",
         persistent_memory=False,
         context_compression=False,
@@ -635,7 +635,7 @@ class TestModelFailureMovesToTheFallbackModel:
     ):
         from swarms.schemas.agent_errors import AgentLLMError
 
-        agent = build_agent(fallback_models=["gpt-4o"])
+        agent = build_agent(fallback_models=["gpt-5.4"])
         script = [
             plan(("step1", [])),
             [
@@ -661,7 +661,7 @@ class TestModelFailureMovesToTheFallbackModel:
             calls.append(agent.model_name)
             count = calls.count(agent.model_name)
             if (
-                agent.model_name == "gpt-4o-mini"
+                agent.model_name == "gpt-5.4-mini"
                 and count > calls_before_failure
             ):
                 raise AgentLLMError("provider down")
@@ -672,7 +672,7 @@ class TestModelFailureMovesToTheFallbackModel:
         output = agent.run("test task")
 
         assert "fallback answer" in str(output)
-        assert calls.count("gpt-4o-mini") == calls_before_failure + 1
+        assert calls.count("gpt-5.4-mini") == calls_before_failure + 1
 
 
 # --------------------------------------------------------------------------
@@ -1513,6 +1513,37 @@ class TestFinalSummaryShape:
         result = agent.run("test task")
 
         assert isinstance(result, list)
+
+    def test_fallback_summary_names_the_task_not_the_system_prompt(
+        self, monkeypatch
+    ):
+        agent = build_agent(
+            system_prompt="You are a careful analyst."
+        )
+        script_llm(
+            agent,
+            monkeypatch,
+            [
+                plan(("step1", [])),
+                [
+                    tool_call(
+                        "subtask_done",
+                        task_id="step1",
+                        summary="done",
+                        success=True,
+                    )
+                ],
+                "plain summary without complete_task",
+            ],
+        )
+
+        agent.run("count the open invoices")
+
+        summary = agent.short_memory.conversation_history[-1][
+            "content"
+        ]
+        assert "Original Task: count the open invoices\n" in summary
+        assert "careful analyst" not in summary
 
 
 class TestIterationLimitsAreConfigurable:

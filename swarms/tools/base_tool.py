@@ -1,4 +1,5 @@
 import json
+from collections.abc import Iterator
 from typing import Any, Callable, Dict, List, Optional, Union
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -334,58 +335,15 @@ class BaseTool(BaseModel):
             raise ToolValidationError("Output must be a string")
 
         if self.function_map is None:
-            self._log_if_verbose(
-                "warning",
-                "Function map is None, cannot validate function names",
-            )
             return False
 
         try:
-            self._log_if_verbose(
-                "debug",
-                f"Validating output string: {output[:100]}...",
-            )
-
-            # Parse the output as JSON
-            try:
-                data = json.loads(output)
-            except json.JSONDecodeError:
-                self._log_if_verbose(
-                    "debug", "Output is not valid JSON"
-                )
-                return False
-
-            # Check if the output matches the expected schema
-            if (
+            data = json.loads(output)
+            return (
                 data.get("type") == "function"
-                and "function" in data
-                and "name" in data["function"]
-            ):
-                # Check if the function name matches any name in the function map
-                function_name = data["function"]["name"]
-                if function_name in self.function_map:
-                    self._log_if_verbose(
-                        "debug",
-                        f"Valid function call for {function_name}",
-                    )
-                    return True
-                else:
-                    self._log_if_verbose(
-                        "debug",
-                        f"Function {function_name} not found in function map",
-                    )
-                    return False
-            else:
-                self._log_if_verbose(
-                    "debug",
-                    "Output does not match expected function call schema",
-                )
-                return False
-
-        except Exception as e:
-            self._log_if_verbose(
-                "error", f"Error validating output: {e}"
+                and data["function"]["name"] in self.function_map
             )
+        except Exception:
             return False
 
     def convert_funcs_into_tools(self) -> None:
@@ -510,15 +468,11 @@ class BaseTool(BaseModel):
         if not callable(func):
             raise ToolValidationError("Input must be callable")
 
-        if func.__doc__ is not None and func.__doc__.strip():
-            self._log_if_verbose(
-                "debug", f"Function {func.__name__} has documentation"
+        if not (func.__doc__ or "").strip():
+            raise ToolDocumentationError(
+                f"Function {func.__name__} does not have documentation"
             )
-            return True
-        else:
-            error_msg = f"Function {func.__name__} does not have documentation"
-            self._log_if_verbose("error", error_msg)
-            raise ToolDocumentationError(error_msg)
+        return True
 
     def check_func_if_have_type_hints(self, func: callable) -> bool:
         """
@@ -547,17 +501,11 @@ class BaseTool(BaseModel):
         if not callable(func):
             raise ToolValidationError("Input must be callable")
 
-        if func.__annotations__ and len(func.__annotations__) > 0:
-            self._log_if_verbose(
-                "debug", f"Function {func.__name__} has type hints"
-            )
-            return True
-        else:
-            error_msg = (
+        if not func.__annotations__:
+            raise ToolTypeHintError(
                 f"Function {func.__name__} does not have type hints"
             )
-            self._log_if_verbose("error", error_msg)
-            raise ToolTypeHintError(error_msg)
+        return True
 
     def find_function_name(
         self, func_name: str
@@ -591,20 +539,9 @@ class BaseTool(BaseModel):
                 "Tools must be set before searching for functions"
             )
 
-        self._log_if_verbose(
-            "debug", f"Searching for function: {func_name}"
-        )
-
         for func in self.tools:
             if func.__name__ == func_name:
-                self._log_if_verbose(
-                    "debug", f"Found function: {func_name}"
-                )
                 return func
-
-        self._log_if_verbose(
-            "debug", f"Function {func_name} not found"
-        )
         return None
 
     def multiple_functions_to_dict(
@@ -851,119 +788,80 @@ class BaseTool(BaseModel):
 
         return function_calls
 
+    def _iter_openai_tool_calls(
+        self, response: Dict[str, Any]
+    ) -> Iterator[Dict[str, Any]]:
+        """Yield each tool call in an OpenAI API response, in order.
+
+        Args:
+            response: API response dictionary.
+
+        Returns:
+            Iterator[Dict[str, Any]]: The response itself when it is a
+            function call, then each function call in
+            choices[].message.tool_calls, then each one in a root
+            tool_calls list.
+        """
+        if (
+            response.get("type") == "function"
+            and "function" in response
+        ):
+            yield response
+
+        for choice in response.get("choices", []):
+            for tool_call in choice.get("message", {}).get(
+                "tool_calls", []
+            ):
+                if tool_call.get("type") == "function":
+                    yield tool_call
+
+        if "tool_calls" in response:
+            tool_calls = response["tool_calls"]
+            if isinstance(tool_calls, list):
+                for tool_call in tool_calls:
+                    if tool_call.get("type") == "function":
+                        yield tool_call
+
     def _extract_openai_function_calls(
         self, response: Dict[str, Any]
     ) -> List[Dict[str, Any]]:
-        """Extract function calls from OpenAI API response format."""
+        """Extract function calls from an OpenAI API response.
+
+        Args:
+            response: API response dictionary.
+
+        Returns:
+            List[Dict[str, Any]]: The name, parsed arguments, id and type
+            of each function call, in response order.
+        """
         function_calls = []
 
         try:
-            # Check if the response itself is a single function call object
-            if (
-                response.get("type") == "function"
-                and "function" in response
-            ):
-                function_info = response.get("function", {})
+            for tool_call in self._iter_openai_tool_calls(response):
+                function_info = tool_call.get("function", {})
                 name = function_info.get("name")
-                arguments_str = function_info.get("arguments", "{}")
+                arguments = function_info.get("arguments", "{}")
 
-                if name:
-                    try:
-                        # Parse arguments JSON string
-                        arguments = (
-                            json.loads(arguments_str)
-                            if isinstance(arguments_str, str)
-                            else arguments_str
-                        )
+                if not name:
+                    continue
 
-                        function_calls.append(
-                            {
-                                "name": name,
-                                "arguments": arguments,
-                                "id": response.get("id"),
-                                "type": "openai",
-                            }
-                        )
-                    except json.JSONDecodeError as e:
-                        self._log_if_verbose(
-                            "error",
-                            f"Failed to parse arguments for {name}: {e}",
-                        )
+                try:
+                    if isinstance(arguments, str):
+                        arguments = json.loads(arguments)
 
-            # Check for choices[].message.tool_calls format
-            choices = response.get("choices", [])
-            for choice in choices:
-                message = choice.get("message", {})
-                tool_calls = message.get("tool_calls", [])
-
-                for tool_call in tool_calls:
-                    if tool_call.get("type") == "function":
-                        function_info = tool_call.get("function", {})
-                        name = function_info.get("name")
-                        arguments_str = function_info.get(
-                            "arguments", "{}"
-                        )
-
-                        if name:
-                            try:
-                                # Parse arguments JSON string
-                                arguments = (
-                                    json.loads(arguments_str)
-                                    if isinstance(arguments_str, str)
-                                    else arguments_str
-                                )
-
-                                function_calls.append(
-                                    {
-                                        "name": name,
-                                        "arguments": arguments,
-                                        "id": tool_call.get("id"),
-                                        "type": "openai",
-                                    }
-                                )
-                            except json.JSONDecodeError as e:
-                                self._log_if_verbose(
-                                    "error",
-                                    f"Failed to parse arguments for {name}: {e}",
-                                )
-
-            # Also check for direct tool_calls in response root (array of function calls)
-            if "tool_calls" in response:
-                tool_calls = response["tool_calls"]
-                if isinstance(tool_calls, list):
-                    for tool_call in tool_calls:
-                        if tool_call.get("type") == "function":
-                            function_info = tool_call.get(
-                                "function", {}
-                            )
-                            name = function_info.get("name")
-                            arguments_str = function_info.get(
-                                "arguments", "{}"
-                            )
-
-                            if name:
-                                try:
-                                    arguments = (
-                                        json.loads(arguments_str)
-                                        if isinstance(
-                                            arguments_str, str
-                                        )
-                                        else arguments_str
-                                    )
-
-                                    function_calls.append(
-                                        {
-                                            "name": name,
-                                            "arguments": arguments,
-                                            "id": tool_call.get("id"),
-                                            "type": "openai",
-                                        }
-                                    )
-                                except json.JSONDecodeError as e:
-                                    self._log_if_verbose(
-                                        "error",
-                                        f"Failed to parse arguments for {name}: {e}",
-                                    )
+                    function_calls.append(
+                        {
+                            "name": name,
+                            "arguments": arguments,
+                            "id": tool_call.get("id"),
+                            "type": "openai",
+                        }
+                    )
+                except json.JSONDecodeError as e:
+                    self._log_if_verbose(
+                        "error",
+                        f"Failed to parse arguments for {name}: {e}",
+                    )
 
         except Exception as e:
             self._log_if_verbose(

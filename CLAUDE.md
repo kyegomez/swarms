@@ -88,7 +88,7 @@ swarms/
 │   │   ├── graph_workflow.py
 │   │   ├── swarm_router.py      # Single-entry-point router
 │   │   ├── mixture_of_agents.py
-│   │   ├── hiearchical_swarm.py
+│   │   ├── hierarchical_swarm.py
 │   │   ├── groupchat.py
 │   │   ├── majority_voting.py
 │   │   ├── council_as_judge.py
@@ -149,7 +149,7 @@ print(result)
 | `temperature` | float or None | `None` | Sampling temperature; omitted from requests when unset |
 | `max_tokens` | int | `16384` | Max tokens per LLM call. `None` looks up the model's own output limit |
 | `reasoning_effort` | str | `None` | `"low"`, `"medium"`, `"high"` for reasoning models |
-| `thinking_tokens` | int | `None` | Extended thinking budget (Claude) |
+| `thinking_tokens` | int | `1024` | Extended thinking budget (Claude) |
 | `output_type` | str | `"str-all-except-first"` | How to format returned output |
 | `mcp_url` | str | `None` | MCP server URL to load tools from |
 | `handoffs` | list | `None` | Agents this agent can hand off to |
@@ -159,7 +159,7 @@ print(result)
 ### Autonomous loop (`max_loops="auto"`)
 
 When `max_loops="auto"` the agent runs a plan→execute→reflect loop until it decides it is done. It automatically gets access to:
-- A `think` tool (disabled when `thinking_tokens` is set)
+- A `think` tool, when `think_tool=True` (off by default)
 - A `grep` tool for searching files (v12)
 - Bash / file tools if configured
 
@@ -259,16 +259,16 @@ agent = Agent(
 
 ### Conversation.compact()
 
-Manually collapse history to a single summary; creates a timestamped archive before rewriting:
+Manually collapse history to a single summary. When `memory_md_path` is set and MEMORY.md holds interactions, it archives them with a timestamp before resetting the file:
 
 ```python
 from swarms.structs.conversation import Conversation
 
-conv = Conversation(agent_name="MyAgent", system_prompt="You are helpful.")
+conv = Conversation(system_prompt="You are helpful.")
 conv.add("user", "Tell me about X")
 conv.add("assistant", "X is ...")
 
-# Collapse history, archive the full log
+# Collapse history to one summary
 conv.compact(summary="User asked about X. Assistant explained X.")
 ```
 
@@ -457,7 +457,7 @@ result = pipeline.run("Build a Python function that validates email addresses.")
 Full directed-acyclic-graph (DAG) execution. Nodes are agents; edges are dependencies. Topological sort ensures correct order. Supports per-node callbacks and token streaming.
 
 ```python
-from swarms import Agent, GraphWorkflow, Node, Edge, NodeType
+from swarms import Agent, GraphWorkflow
 
 # Build agents
 analyst  = Agent(agent_name="Analyst",  model_name="gpt-5.4-mini", max_loops=1)
@@ -467,17 +467,16 @@ publisher = Agent(agent_name="Publisher", model_name="gpt-5.4-mini", max_loops=1
 
 # Build graph
 wf = GraphWorkflow()
-wf.add_node(Node(id="analyst",   type=NodeType.AGENT, agent=analyst))
-wf.add_node(Node(id="writer",    type=NodeType.AGENT, agent=writer))
-wf.add_node(Node(id="reviewer",  type=NodeType.AGENT, agent=reviewer))
-wf.add_node(Node(id="publisher", type=NodeType.AGENT, agent=publisher))
+# Each node's id is its agent's agent_name
+for agent in [analyst, writer, reviewer, publisher]:
+    wf.add_node(agent)
 
-wf.add_edge(Edge(source="analyst",  target="writer"))
-wf.add_edge(Edge(source="writer",   target="reviewer"))
-wf.add_edge(Edge(source="reviewer", target="publisher"))
+wf.add_edge(analyst, writer)
+wf.add_edge(writer, reviewer)
+wf.add_edge(reviewer, publisher)
 
-wf.set_entry_points(["analyst"])
-wf.set_end_points(["publisher"])
+wf.set_entry_points(["Analyst"])
+wf.set_end_points(["Publisher"])
 
 # Run with callbacks
 def on_done(node_name: str, result: str) -> None:
@@ -486,20 +485,11 @@ def on_done(node_name: str, result: str) -> None:
 results = wf.run(
     task="Produce a market report on AI chips.",
     on_node_complete=on_done,          # fires after each node
-    streaming_callback=lambda tok: print(tok, end="", flush=True),
+    streaming_callback=lambda node_id, tok: print(tok, end="", flush=True),
 )
 ```
 
-**Diamond / fan-out fan-in pattern:**
-
-```python
-# analyst feeds both writer AND researcher concurrently,
-# then editor combines both outputs
-wf.add_edge(Edge(source="analyst",    target="writer"))
-wf.add_edge(Edge(source="analyst",    target="researcher"))
-wf.add_edge(Edge(source="writer",     target="editor"))
-wf.add_edge(Edge(source="researcher", target="editor"))
-```
+For a diamond (fan-out, then fan-in), see "Pattern: GraphWorkflow with fan-out / fan-in" below.
 
 **When to use:** Complex dependency graphs, fan-out/fan-in patterns, when you need precise control over which agents depend on which.
 
@@ -544,7 +534,6 @@ result = router.run("Write a blog post about transformer architectures.")
 | `"RoundRobin"` | Round-robin task distribution |
 | `"PlannerWorkerSwarm"` | Planner + worker delegation |
 | `"LLMCouncil"` | LLM-based council decisions |
-| `"AutoSwarmBuilder"` | Auto-configures everything |
 
 ---
 
@@ -583,17 +572,10 @@ result = moa.run("What are the best practices for securing a Kubernetes cluster?
 
 ### HierarchicalSwarm
 
-A director agent breaks the task into subtasks and delegates them to worker agents. Workers report back; director synthesises.
+A director agent breaks the task into subtasks and delegates them to worker agents. Workers report back; director synthesises. The swarm builds its own director from `director_model_name`, with the structured-output schema it needs to give orders.
 
 ```python
 from swarms import Agent, HierarchicalSwarm
-
-director = Agent(
-    agent_name="Director",
-    agent_description="Breaks complex tasks into subtasks and delegates them.",
-    model_name="gpt-5.4",
-    max_loops=1,
-)
 
 workers = [
     Agent(agent_name="DataWorker",    model_name="gpt-5.4-mini", max_loops=1),
@@ -602,7 +584,7 @@ workers = [
 ]
 
 swarm = HierarchicalSwarm(
-    director=director,
+    director_model_name="gpt-5.4",
     agents=workers,
     max_loops=2,
 )
@@ -615,7 +597,7 @@ result = swarm.run("Produce a comprehensive competitive analysis of the AI chip 
 
 ### GroupChat
 
-A turn-based groupchat with one speaker per turn. Each turn, all agents privately bid via a forced `respond(score, message)` tool call with a self-rated desire to speak (0..1) and the reply they would give. The single highest bidder whose score clears `threshold` (after subtracting `recency_penalty` for agents that spoke within `recency_window` turns) takes the floor and has its message posted. The chat ends when no agent bids above `threshold` for a turn (a conversational lull), or when `max_loops` total messages have been posted.
+A turn-based groupchat with one speaker per turn. Each turn, all agents privately bid via a `respond(score, message)` tool call with a self-rated desire to speak (0..1) and the reply they would give. The single highest bidder whose score clears `threshold` (after subtracting `recency_penalty` for agents that spoke within `recency_window` turns) takes the floor and has its message posted. The chat ends when no agent bids above `threshold` for a turn (a conversational lull), or when `max_loops` total messages have been posted.
 
 ```python
 from swarms import Agent
@@ -684,37 +666,26 @@ result = mv.run("Is Python or Rust better for building a high-performance web se
 
 ### CouncilAsAJudge
 
-A council of agents each deliberate, then a judge agent makes the final ruling based on the council's reasoning.
+Judges built inside the class score a response on six dimensions (accuracy, helpfulness, harmlessness, coherence, conciseness, instruction adherence), then an aggregator writes the final report. It takes model names, not agents.
 
 ```python
-from swarms import Agent, CouncilAsAJudge
+from swarms import CouncilAsAJudge
 
-council = [
-    Agent(agent_name="Expert-Security", model_name="gpt-5.4", max_loops=1),
-    Agent(agent_name="Expert-Privacy",  model_name="gpt-5.4", max_loops=1),
-    Agent(agent_name="Expert-Legal",    model_name="gpt-5.4", max_loops=1),
-]
-
-judge = Agent(
-    agent_name="Judge",
-    system_prompt="Given the council's analysis, deliver a final verdict.",
-    model_name="gpt-5.4",
-    max_loops=1,
+council = CouncilAsAJudge(
+    model_name="gpt-5.4",              # the dimension judges
+    aggregation_model_name="gpt-5.4",  # the aggregator
 )
-
-council_swarm = CouncilAsAJudge(
-    agents=council,
-    judge=judge,
-    max_loops=1,
+result = council.run(
+    "Task: Should we store user biometric data on-device only?\n"
+    "Response: Yes. On-device storage keeps the raw data off our servers."
 )
-result = council_swarm.run("Should we store user biometric data on-device only?")
 ```
 
 ---
 
 ### DebateWithJudge
 
-Two or more agents argue opposing positions for multiple rounds. A judge delivers a verdict at the end.
+A pro agent and a con agent argue opposing positions for multiple rounds. A judge delivers a verdict at the end.
 
 ```python
 from swarms import Agent, DebateWithJudge
@@ -730,8 +701,9 @@ judge = Agent(
 )
 
 debate = DebateWithJudge(
-    agents=[pro, con],
-    judge=judge,
+    pro_agent=pro,
+    con_agent=con,
+    judge_agent=judge,
     max_loops=3,   # 3 rounds of argument
 )
 result = debate.run("Motion: Open-source LLMs will surpass closed-source models by 2027.")
@@ -741,16 +713,14 @@ result = debate.run("Motion: Open-source LLMs will surpass closed-source models 
 
 ### HeavySwarm
 
-Intensive multi-loop analysis. Each agent runs for many loops on the problem, producing deep reasoning. Best for research-grade analysis.
+A question agent writes a question for each of four worker agents (research, analysis, alternatives, verification), and a synthesis agent combines their answers into one report. Best for research-grade analysis.
 
 ```python
 from swarms import HeavySwarm
 
 swarm = HeavySwarm(
-    num_agents=4,
-    model_name="gpt-5.4",
-    loops_per_agent=5,       # each agent reasons for 5 loops
-    show_output=True,
+    question_agent_model_name="gpt-5.4",
+    worker_model_name="gpt-5.4",
 )
 result = swarm.run("Derive a novel approach to solving the alignment problem in AI.")
 ```
@@ -769,7 +739,7 @@ result = router.run("Deep analysis: implications of AGI on global labour markets
 
 ### RoundRobinSwarm
 
-Distributes tasks to agents in a fixed rotation. Each agent handles every Nth task.
+Every agent takes a turn on the task, in a fixed order, and each agent sees the turns before it. `max_loops` sets how many times the whole roster goes around, so one `run` makes `len(agents) * max_loops` agent calls.
 
 ```python
 from swarms import Agent, RoundRobinSwarm
@@ -781,9 +751,7 @@ agents = [
 
 rr = RoundRobinSwarm(agents=agents, max_loops=1)
 
-tasks = ["Task A", "Task B", "Task C", "Task D", "Task E", "Task F"]
-for task in tasks:
-    result = rr.run(task)
+result = rr.run("Draft, critique and refine a launch announcement.")
 ```
 
 ---
@@ -815,7 +783,7 @@ result = swarm.run("Build a complete go-to-market strategy for a B2B SaaS produc
 
 ### AutoSwarmBuilder
 
-Pass a high-level description of the task — the framework automatically creates the agents, assigns roles, and runs the appropriate swarm architecture.
+Pass a high-level description of the task. With `auto_execute=True` (or `run(task, execute=True)`), the builder creates the agents, assigns roles, picks a swarm architecture and runs it.
 
 ```python
 from swarms import AutoSwarmBuilder
@@ -824,9 +792,12 @@ builder = AutoSwarmBuilder(
     name="MarketResearchSwarm",
     description="A swarm that produces comprehensive market research reports",
     max_loops=2,
+    auto_execute=True,
 )
 result = builder.run("Research the electric vehicle market and identify growth opportunities.")
 ```
+
+Without either flag, `run` only designs the swarm and returns a spec, chosen by `swarm_type`: `"return-agents"` (the default, agent specifications), `"return-swarm-router-config"` (the full router config) or `"return-agents-objects"` (built `Agent` objects that have not run).
 
 **When to use:** Rapid prototyping, when you don't know yet which structure fits, or when you want the LLM to decide.
 
@@ -846,8 +817,8 @@ from swarms.structs.multi_agent_exec import (
 results = run_agents_concurrently(agents=agents, task="Summarise the news today.")
 
 # Different task per agent
-task_map = {agent: task for agent, task in zip(agents, tasks)}
-results = run_agents_with_different_tasks(task_map)
+pairs = list(zip(agents, tasks))  # (agent, task) tuples
+results = run_agents_with_different_tasks(pairs)
 
 # Async version
 import asyncio
@@ -910,12 +881,13 @@ result = agent.run("Use the available tools to complete the task.")
 Fetch tools manually:
 
 ```python
-from swarms.tools.mcp_client_tools import get_mcp_tools_sync, aget_mcp_tools
+from swarms.tools import MCPManager
 
-tools = get_mcp_tools_sync(server_url="http://localhost:8000/sse")
+manager = MCPManager(mcp_url="http://localhost:8000/sse")
+tools = manager.get_tools()  # OpenAI function schemas
 
 import asyncio
-tools = asyncio.run(aget_mcp_tools(server_url="http://localhost:8000/sse"))
+tools = asyncio.run(manager.aget_tools())
 ```
 
 ---
@@ -929,7 +901,6 @@ from swarms.structs.conversation import Conversation
 
 conv = Conversation(
     system_prompt="You are a helpful assistant.",
-    agent_name="MyAgent",      # keys MEMORY.md to this name
     time_enabled=True,         # include ISO timestamps in history
 )
 
@@ -939,15 +910,8 @@ conv.add("assistant", "4.")
 # Get history as string (includes timestamps in v12)
 history_str = conv.return_history_as_string()
 
-# Compact + archive
+# Collapse history to one summary
 conv.compact(summary="User asked basic arithmetic. Answer: 4.")
-
-# Pass to an agent
-agent = Agent(
-    agent_name="MyAgent",
-    model_name="gpt-5.4",
-    # agent reads MEMORY.md automatically when persistent_memory=True
-)
 ```
 
 ---
@@ -1051,8 +1015,9 @@ agents = [
 workflow = ConcurrentWorkflow(agents=agents)
 results = workflow.run("What is the most important unsolved problem in mathematics?")
 
-for agent_name, answer in results.items():
-    print(f"\n=== {agent_name} ===\n{answer}")
+# One message per agent; role is the agent's name
+for message in results:
+    print(f"\n=== {message['role']} ===\n{message['content']}")
 ```
 
 ### Pattern: Human-in-the-loop with AgentRearrange
@@ -1076,7 +1041,7 @@ result = finisher.run(f"Revise this draft based on the feedback.\n\nDraft:\n{dra
 ### Pattern: GraphWorkflow with fan-out / fan-in
 
 ```python
-from swarms import Agent, GraphWorkflow, Node, Edge, NodeType
+from swarms import Agent, GraphWorkflow
 
 ingestion = Agent(agent_name="Ingestion", model_name="gpt-5.4-mini", max_loops=1)
 branch_a  = Agent(agent_name="BranchA",   model_name="gpt-5.4-mini", max_loops=1)
@@ -1085,12 +1050,12 @@ merger    = Agent(agent_name="Merger",    model_name="gpt-5.4",      max_loops=1
 
 wf = GraphWorkflow()
 for a in [ingestion, branch_a, branch_b, merger]:
-    wf.add_node(Node(id=a.agent_name, type=NodeType.AGENT, agent=a))
+    wf.add_node(a)
 
-wf.add_edge(Edge(source="Ingestion", target="BranchA"))
-wf.add_edge(Edge(source="Ingestion", target="BranchB"))
-wf.add_edge(Edge(source="BranchA",   target="Merger"))
-wf.add_edge(Edge(source="BranchB",   target="Merger"))
+wf.add_edge(ingestion, branch_a)
+wf.add_edge(ingestion, branch_b)
+wf.add_edge(branch_a, merger)
+wf.add_edge(branch_b, merger)
 
 wf.set_entry_points(["Ingestion"])
 wf.set_end_points(["Merger"])
@@ -1141,16 +1106,80 @@ These markers are also what labels a PR or issue `ai-generated`, so never strip 
 
 ---
 
-## Contributing: Update the framework docs (required)
+## Contributing: Label every PR (required, all contributors)
 
-The docs site lives in a separate repo, [The-Swarm-Corporation/swarms-framework-docs](https://github.com/The-Swarm-Corporation/swarms-framework-docs). Every change to the framework that users can see must come with a matching docs update there:
+Every PR must carry labels that say what kind of change it is and which part of the framework it touches. This applies to every contributor: maintainers and fork contributors, people and AI agents alike. An unlabelled PR cannot be filtered or triaged, so add the labels yourself when you open the PR. Do not leave them to a workflow: the labelling workflows do not always run.
 
+A PR needs a label from each of these groups:
+
+| Group | Labels | How to pick it |
+|---|---|---|
+| Category | `bug`, `enhancement`, `performance`, `tech-debt`, `documentation`, `tests` | One, from the WARP `TYPE` in the title (table below) |
+| Area | `structs`, `agents`, `tools`, `utils`, `prompts`, `telemetry`, `memory`, `models`, `artifacts` | One for each `swarms/` subpackage the PR changes, as mapped in `.github/labeler.yml`. A PR that changes nothing under `swarms/` has none |
+| Authorship | `ai-generated` | Required when an AI agent wrote any part of the PR |
+
+Pick the category from the WARP `TYPE` in the title:
+
+| WARP `TYPE` | Category label |
+|---|---|
+| `FIX` | `bug` |
+| `FEAT` | `enhancement` |
+| `PERF` | `performance` |
+| `REFACTOR`, `CHORE` | `tech-debt` |
+| `DOCS` | `documentation` |
+| `TEST` | `tests` |
+
+Pass every label when you create the PR:
+
+```bash
+gh pr create --title '[FIX][Agent._run][Raise AgentLLMError after retry exhaustion]' \
+  --label bug --label structs --label ai-generated
+```
+
+After the PR is open, check that every group is present and add any label that is missing:
+
+```bash
+gh pr view <number> --json labels --jq '.labels[].name'
+gh pr edit <number> --add-label structs
+```
+
+- **Use existing labels only.** Do not create a new label for one PR; list them with `gh label list`.
+- **One category per PR.** A PR that needs two is doing two things and should be split.
+- **Never remove a label someone else or a workflow added**, and never remove `ai-generated`.
+- **No permission to label:** a fork contributor without triage rights cannot set labels. Put every label on the first line of the PR body instead, for example `Labels: bug, structs, ai-generated`, so a maintainer can apply them. A PR with neither labels nor this line is triaged last.
+
+### Coding agents: labelling is part of opening the PR (required)
+
+If you are a coding agent (Claude Code, Cursor, Codex or any other), a PR you open is not finished until its labels are on it. Agent-written PRs keep arriving with no labels, so do every step below yourself, on every PR you open, without being asked.
+
+1. **Label in the same command that opens the PR.** Pass the category, each area and `ai-generated` to `gh pr create`. Do not open the PR first and plan to label it later.
+2. **Read the labels back.** Run `gh pr view <number> --json labels --jq '.labels[].name'` and check that all three groups are there. A successful `gh pr create` is not proof.
+3. **Add what is missing through the REST API.** `gh pr edit --add-label` can fail on this repository with a GraphQL "Projects (classic)" error and leave the PR unlabelled, so use:
+   ```bash
+   gh api -X POST repos/kyegomez/swarms/issues/<number>/labels \
+     -f 'labels[]=bug' -f 'labels[]=structs' -f 'labels[]=ai-generated'
+   ```
+4. **Keep the labels true.** When a later push changes another `swarms/` subpackage, add its area label.
+5. **Do not report the PR as opened until step 2 passes.** If you have no permission to label, say so in your report and put the `Labels:` line first in the PR body, as described above.
+
+The same holds for a PR you update on someone's behalf: if it has no labels and you can set them, set them.
+
+---
+
+## Contributing: Update the framework docs (required, non-negotiable)
+
+The docs site lives in a separate repo, [The-Swarm-Corporation/swarms-framework-docs](https://github.com/The-Swarm-Corporation/swarms-framework-docs). **Every PR that affects a public-facing parameter or method, or that could make any page of the docs wrong or incomplete, must come with its own PR to swarms-framework-docs.** This is non-negotiable: a framework PR without its docs PR will not be merged.
+
+It applies to every one of these:
+
+- **New methods and parameters:** every new public method, function or parameter, however small.
 - **New features:** a new class, structure, function or module gets its own page, or a section on the page it belongs to.
 - **Input parameters:** an added, removed or renamed parameter, or a changed default.
 - **Output:** a changed return value, return type or output format.
+- **Behaviour:** a change in what a documented method does, raises or sends to the model.
 - **Removals and renames:** delete or rename the page, and add a redirect in `docs.json` so old links still work.
 
-Open the docs PR alongside the framework PR and link each from the other. If the docs can't change until the framework PR merges, open a docs issue that links the framework PR instead, and link that issue from the framework PR. Changes users can't see, such as tests or a refactor that keeps the same API, need no docs update.
+Open the docs PR at the same time as the framework PR and link each from the other. If the docs must wait for the framework PR to merge, still open the docs PR now; it is held until the framework PR merges. A docs issue in place of a PR does not count. Only changes users cannot see, such as tests, comments, or a refactor that keeps the same API and behaviour, need no docs PR, and the framework PR should say so.
 
 The docs are a Mintlify site: pages are `.mdx` files and the navigation is in `docs.json`. Run `mint broken-links` and `mint validate` in the docs repo before opening the PR.
 

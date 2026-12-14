@@ -19,7 +19,6 @@ This directory contains examples demonstrating tool integration for single agent
 ### Solana Tools
 - [solana_tool/](solana_tool/) - Solana blockchain integration
   - [solana_tool.py](solana_tool/solana_tool.py) - Solana tool implementation
-  - [solana_tool_test.py](solana_tool/solana_tool_test.py) - Solana tool testing
 
 ### Structured Outputs
 - [structured_outputs/](structured_outputs/) - Structured output examples

@@ -1,5 +1,7 @@
 import sys
 
+import pytest
+
 from swarms.structs import tree_swarm
 from swarms.structs.tree_swarm import (
     TreeAgent,
@@ -11,7 +13,6 @@ from swarms.structs.tree_swarm import (
     extract_keywords,
     cosine_similarity,
 )
-
 
 # Test Results Tracking
 test_results = {"passed": 0, "failed": 0, "total": 0}
@@ -637,6 +638,82 @@ def test_a_tree_agent_built_with_name_can_run_a_task(monkeypatch):
     assert agent.run_task("Which equities should I pick?") == "ANSWER"
     assert agent.agent_name == "Stock Analyst"
     assert agent.agent_description == "Analyses stocks"
+
+
+def test_each_batched_task_starts_the_agent_on_a_fresh_conversation(
+    monkeypatch,
+):
+    def offline(**kwargs):
+        raise ConnectionError("offline")
+
+    monkeypatch.setattr(tree_swarm, "embedding", offline)
+    tax = TreeAgent(
+        agent_name="tax",
+        system_prompt="You are a tax expert who files corporate taxes.",
+        max_loops=1,
+        print_on=False,
+    )
+    sent = []
+
+    def fake_llm(task=None, *args, **kwargs):
+        sent.append(str(kwargs.get("messages")))
+        return f"answer {len(sent)}"
+
+    tax.call_llm = fake_llm
+    forest = ForestSwarm(trees=[Tree("Experts", [tax])])
+
+    results = forest.batched_run(
+        ["File my corporate taxes", "Estimate my quarterly taxes"]
+    )
+
+    assert "corporate" not in sent[1]
+    assert "corporate" not in results[1]
+    assert "answer 1" not in results[1]
+    assert "answer 2" in results[1]
+
+
+def test_a_failing_agent_raises_instead_of_returning_none(
+    monkeypatch,
+):
+    def offline(**kwargs):
+        raise ConnectionError("offline")
+
+    monkeypatch.setattr(tree_swarm, "embedding", offline)
+    tax = TreeAgent(
+        agent_name="tax",
+        system_prompt="You are a tax expert who files corporate taxes.",
+        print_on=False,
+    )
+
+    def broken(task=None, *args, **kwargs):
+        raise RuntimeError("model 401")
+
+    tax.run = broken
+    forest = ForestSwarm(trees=[Tree("Experts", [tax])])
+
+    with pytest.raises(RuntimeError, match="model 401"):
+        forest.run("File my corporate taxes")
+
+
+def test_each_text_is_embedded_once_per_model(monkeypatch):
+    sent = []
+
+    def flaky(model=None, input=None, **kwargs):
+        sent.append(model)
+        if len(sent) == 1:
+            raise ConnectionError("offline")
+        return type("R", (), {"data": [{"embedding": [1.0]}]})()
+
+    monkeypatch.setattr(tree_swarm, "embedding", flaky)
+    agent = TreeAgent(agent_name="a", embedding_model_name="m1")
+    text = "embed-once cache check"
+
+    assert agent._get_embedding(text) == [0.0] * 1536
+    assert agent._get_embedding(text) == [1.0]
+    assert agent._get_embedding(text) == [1.0]
+    agent.embedding_model_name = "m2"
+    assert agent._get_embedding(text) == [1.0]
+    assert sent == ["m1", "m1", "m2"]
 
 
 def run_all_tests():

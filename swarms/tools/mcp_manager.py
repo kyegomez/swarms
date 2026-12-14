@@ -18,6 +18,7 @@ This module owns every piece of MCP behaviour that used to be inlined in
 
 import asyncio
 import functools
+import html
 import json
 import os
 import re
@@ -367,7 +368,7 @@ class _CallbackRequestHandler(BaseHTTPRequestHandler):
         if self.server.auth_error:
             body = (
                 "<h2>Authorization failed</h2>"
-                f"<p>{self.server.auth_error}</p>"
+                f"<p>{html.escape(self.server.auth_error)}</p>"
             )
             status = 400
         else:
@@ -492,12 +493,17 @@ async def _discover_token_endpoint(
             )
             if pr.status_code == 200:
                 servers = pr.json().get("authorization_servers") or []
+                listed = []
                 for auth_server in servers:
                     auth_server = str(auth_server).rstrip("/")
-                    candidates.insert(
-                        0,
-                        f"{auth_server}/.well-known/oauth-authorization-server",
-                    )
+                    for document in (
+                        "oauth-authorization-server",
+                        "openid-configuration",
+                    ):
+                        listed.append(
+                            f"{auth_server}/.well-known/{document}"
+                        )
+                candidates = list(dict.fromkeys(listed + candidates))
         except Exception:
             pass
 
@@ -1191,15 +1197,12 @@ class MCPManager:
             lines = []
             for item in results:
                 header = f"{item.get('tool')} @ {item.get('server')}"
+                payload = item.get("error") or item.get("result")
+                if not isinstance(payload, str):
+                    payload = json.dumps(payload, default=str)
                 if item.get("is_error"):
-                    lines.append(
-                        f"{header} -> ERROR: {item.get('error')}"
-                    )
-                else:
-                    payload = item.get("result")
-                    if not isinstance(payload, str):
-                        payload = json.dumps(payload, default=str)
-                    lines.append(f"{header} -> {payload}")
+                    payload = f"ERROR: {payload}"
+                lines.append(f"{header} -> {payload}")
             return "\n\n".join(lines)
         return results
 

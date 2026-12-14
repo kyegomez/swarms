@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from swarms.structs.conversation import Conversation
 from swarms.structs.ma_blocks import find_agent_by_name
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.utils.formatter import formatter
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
@@ -162,6 +163,7 @@ class MultiAgentRouter:
         self.system_prompt = system_prompt
         self.skip_null_tasks = skip_null_tasks
         self.agents = list(agents) if agents else []
+        check_duplicate_agent_names(self.agents)
         self.conversation = Conversation()
 
         router_system_prompt = ""
@@ -235,9 +237,13 @@ class MultiAgentRouter:
             None: The conversation is mutated in place.
 
         Raises:
-            ValueError: If the boss selected an agent name that is not
-                registered with this router.
+            ValueError: If the boss selected no agent, or an agent name
+                that is not registered with this router.
         """
+        if not boss_response_str["handoffs"]:
+            raise ValueError(
+                "The boss selected no agent for this task"
+            )
 
         handoff_agent_name = boss_response_str["handoffs"][0][
             "agent_name"
@@ -368,7 +374,13 @@ class MultiAgentRouter:
             # Get boss decision using function calling
             boss_response_str = self.function_caller.run(task)
 
-            boss_response_str = json.loads(boss_response_str)
+            try:
+                boss_response_str = json.loads(boss_response_str)
+            except json.JSONDecodeError as e:
+                raise ValueError(
+                    f"MultiAgentRouter {self.name!r}: boss model {self.model!r} "
+                    f"replied with something that isn't JSON: {str(boss_response_str)[:200]!r}"
+                ) from e
 
             if self.print_on:
                 formatter.print_panel(

@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Union
 from swarms.structs.agent import Agent
 from swarms.structs.context_utils import run_on_conversation
 from swarms.structs.conversation import Conversation
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
@@ -41,12 +42,16 @@ def one_to_one(
             the requested format.
 
     Raises:
-        ValueError: If sender, receiver, or task is empty.
+        ValueError: If sender, receiver, or task is empty, or two
+            different agents share an agent_name.
     """
     if not sender or not receiver or not task:
         raise ValueError(
             "Sender, receiver, and task cannot be empty."
         )
+    check_duplicate_agent_names(
+        [sender, receiver], allow_repeats=True
+    )
 
     conversation = Conversation()
     conversation.add(role="User", content=task)
@@ -89,7 +94,14 @@ class OneToOne:
             name: Name of the communication pattern
             description: Description of the communication pattern's purpose
             output_type: Type of output format, one of 'dict', 'list', 'string', 'json', 'yaml', etc.
+
+        Raises:
+            ValueError: If two different agents share an agent_name.
         """
+        check_duplicate_agent_names(
+            [sender, receiver], allow_repeats=True
+        )
+
         self.sender = sender
         self.receiver = receiver
         self.name = name
