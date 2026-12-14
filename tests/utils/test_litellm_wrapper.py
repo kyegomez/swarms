@@ -23,6 +23,9 @@ Still uncovered by any assertion, from the dropped script: streaming via
 image handling, and image message preparation.
 """
 
+import asyncio
+from types import SimpleNamespace
+
 import pytest
 from dotenv import load_dotenv
 
@@ -30,7 +33,7 @@ load_dotenv()
 
 from swarms import Agent, SequentialWorkflow
 from swarms.structs.mixture_of_agents import MixtureOfAgents
-from swarms.utils import llm_backend
+from swarms.utils import litellm_wrapper, llm_backend
 from swarms.utils.litellm_wrapper import TASK_TURN_KEY, LiteLLM
 
 # ---------------------------------------------------------------------------
@@ -735,6 +738,64 @@ def test_prepare_messages_adds_the_continue_turn_when_needed(
     assert messages[-1]["role"] == last_role
     if last_role == "user":
         assert messages[-1]["content"] == "Continue."
+
+
+@pytest.mark.parametrize("instance_stream", [False, True])
+def test_run_handles_the_response_by_the_call_time_stream(
+    monkeypatch, instance_stream
+):
+    chunk = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                delta=SimpleNamespace(content="4"),
+                finish_reason="stop",
+            )
+        ],
+        model="gpt-4o",
+        usage=None,
+    )
+    reply = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(content="4", tool_calls=None),
+                finish_reason="stop",
+            )
+        ],
+        model="gpt-4o",
+        usage=None,
+    )
+
+    async def achunks():
+        yield chunk
+
+    monkeypatch.setattr(
+        litellm_wrapper,
+        "completion",
+        lambda **params: iter([chunk]) if params["stream"] else reply,
+    )
+
+    async def fake_acompletion(**params):
+        return achunks() if params["stream"] else reply
+
+    monkeypatch.setattr(
+        litellm_wrapper, "acompletion", fake_acompletion
+    )
+
+    llm = LiteLLM(model_name="gpt-4o", stream=instance_stream)
+    call_stream = not instance_stream
+
+    async def arun_drained(**kwargs):
+        out = await llm.arun(SIMPLE_TASK, **kwargs)
+        return [c async for c in out] if call_stream else out
+
+    sync_out = llm.run(SIMPLE_TASK, stream=call_stream)
+    if call_stream:
+        sync_out = list(sync_out)
+    async_out = asyncio.run(arun_drained(stream=call_stream))
+
+    expected = [chunk] if call_stream else "4"
+    assert sync_out == expected
+    assert async_out == expected
 
 
 @pytest.mark.parametrize(
