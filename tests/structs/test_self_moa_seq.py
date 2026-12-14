@@ -222,7 +222,7 @@ def test_run_method_success(basic_seq, mock_agents):
     proposer, aggregator = mock_agents
 
     # Configure mocks
-    proposer.run.return_value = "Generated sample"
+    proposer.run.side_effect = ["Sample A", "Sample B", "Sample C"]
     aggregator.run.return_value = "Aggregated result"
 
     with patch.object(basic_seq, "proposer", proposer), patch.object(
@@ -242,6 +242,8 @@ def test_run_method_success(basic_seq, mock_agents):
         assert result["task"] == "Test task"
         assert len(result["all_samples"]) == 3
         assert result["final_output"] == "Aggregated result"
+        prompt = aggregator.run.call_args.args[0]
+        assert prompt.count("Sample A") == 1
 
 
 # ============================================================================
