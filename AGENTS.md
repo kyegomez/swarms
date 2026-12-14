@@ -42,6 +42,7 @@ print(agent.run("Summarise the current state of LLM research."))
   - `ai-generated` when an agent wrote any part of it.
 
   For example `gh pr create --label bug --label structs --label ai-generated`. Without permission to label (a fork without triage rights), put the labels on the first line of the PR body instead, for example `Labels: bug, structs, ai-generated`. Never remove a label.
+- Required of every coding agent: a PR you open is not finished until its labels are on it. Label it in the `gh pr create` command itself, then read the labels back with `gh pr view <number> --json labels --jq '.labels[].name'`. If one is missing, add it with `gh api -X POST repos/kyegomez/swarms/issues/<number>/labels -f 'labels[]=structs'`, because `gh pr edit --add-label` can fail on this repository. Do not report the PR as opened until the category, every area and `ai-generated` are there.
 - Format with `black --line-length 70` and lint with `ruff check .`.
 - Write clean, readable code: a docstring on every public class, function and method (a short phrase, then `Args` and `Returns`), type hints on every parameter and return value, and blank lines between methods and between the steps inside a function.
 - Never use backticks in a docstring, anywhere in the repo. Write names as plain words: no single or double backticks and no Sphinx roles such as `` :meth:`close` ``.
