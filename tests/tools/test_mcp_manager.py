@@ -819,6 +819,12 @@ class TestToolExecution:
 
     def test_no_tool_calls_returns_empty(self, open_manager):
         assert open_manager.execute_tool_calls("just text") == []
+        assert (
+            open_manager.execute_tool_calls(
+                "just text", output_type="str"
+            )
+            == ""
+        )
 
     def test_execution_without_servers_raises(self):
         with pytest.raises(AgentMCPConnectionError):
