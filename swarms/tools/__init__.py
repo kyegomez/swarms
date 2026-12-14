@@ -18,14 +18,8 @@ from swarms.tools.pydantic_to_json import (
     multi_base_model_to_openai_function,
 )
 from swarms.tools.tool_registry import ToolStorage, tool_registry
-from swarms.tools.tool_utils import (
-    scrape_tool_func_docs,
-    tool_find_by_name,
-)
 
 __all__ = [
-    "scrape_tool_func_docs",
-    "tool_find_by_name",
     "_remove_a_key",
     "base_model_to_openai_function",
     "multi_base_model_to_openai_function",
