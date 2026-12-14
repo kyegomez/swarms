@@ -308,7 +308,9 @@ class TestHandleRunAgents:
             mock_err.assert_called_once()
             assert "File Error" in mock_err.call_args[0][0]
 
-    @patch("swarms.cli.commands.AgentLoader.load_agents_from_yaml")
+    @patch(
+        "swarms.structs.agent_loader.AgentLoader.load_agents_from_yaml"
+    )
     def test_runs_agents_from_yaml(self, mock_create, tmp_path):
         yaml_file = tmp_path / "agents.yaml"
         yaml_file.write_text("agents: []")
@@ -321,7 +323,9 @@ class TestHandleRunAgents:
             yaml_file=str(yaml_file), return_type="run_swarm"
         )
 
-    @patch("swarms.cli.commands.AgentLoader.load_agents_from_yaml")
+    @patch(
+        "swarms.structs.agent_loader.AgentLoader.load_agents_from_yaml"
+    )
     def test_handles_api_key_error(self, mock_create, tmp_path):
         yaml_file = tmp_path / "agents.yaml"
         yaml_file.write_text("agents: []")
@@ -338,7 +342,9 @@ class TestHandleRunAgents:
             mock_err.assert_called_once()
             assert "API Key" in mock_err.call_args[0][0]
 
-    @patch("swarms.cli.commands.AgentLoader.load_agents_from_yaml")
+    @patch(
+        "swarms.structs.agent_loader.AgentLoader.load_agents_from_yaml"
+    )
     def test_handles_context_length_error(
         self, mock_create, tmp_path
     ):
@@ -452,7 +458,7 @@ class TestHandleAgent:
             ["agent", "--name", "A", "--description", "d"]
             + ["--system-prompt", "s"]
         )
-        with patch("swarms.cli.commands.Agent") as mock_agent, patch(
+        with patch("swarms.structs.agent.Agent") as mock_agent, patch(
             "swarms.cli.commands.show_error"
         ) as mock_err, pytest.raises(SystemExit) as exit_info:
             self.handle_agent(args)
@@ -525,7 +531,9 @@ class TestRunAutoswarm:
     @patch(
         "swarms.agents.auto_generate_swarm_config.write_autoswarm_file"
     )
-    @patch("swarms.cli.commands.generate_swarm_config")
+    @patch(
+        "swarms.agents.auto_generate_swarm_config.generate_swarm_config"
+    )
     def test_no_run_skips_execution(
         self, mock_gen, mock_write, tmp_path
     ):
@@ -564,7 +572,7 @@ class TestRunAutoswarm:
             config["swarm_architecture"] = swarm_architecture
 
         with patch(
-            "swarms.cli.commands.generate_swarm_config",
+            "swarms.agents.auto_generate_swarm_config.generate_swarm_config",
             return_value=config,
         ), patch(
             "swarms.structs.swarm_router.SwarmRouter.run"
@@ -889,3 +897,16 @@ class TestMain:
         assert mock_art.called is banner
         if argv:
             assert out == f"swarms {check_swarms_version()}\n"
+
+    def test_cli_commands_defers_heavy_imports(self):
+        import swarms.cli.commands as commands
+
+        for symbol in (
+            "auto_chat_agent",
+            "generate_swarm_config",
+            "Agent",
+            "AgentLoader",
+            "HeavySwarm",
+            "LLMCouncil",
+        ):
+            assert not hasattr(commands, symbol)
