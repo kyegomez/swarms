@@ -785,6 +785,22 @@ class TestCLIUtils:
         passed, _, message = check_swarms_api_key()
         assert passed and expected in message
 
+    def test_failed_workspace_check_recommends_workspace_dir(self):
+        from swarms.cli import utils
+
+        with patch.object(
+            utils,
+            "check_workspace_dir",
+            return_value=(False, "✗", "WORKSPACE_DIR is not set"),
+        ), patch.object(utils, "console") as mock_console:
+            assert utils.run_setup_check() is False
+        printed = " ".join(
+            str(c.args[0])
+            for c in mock_console.print.call_args_list
+            if c.args
+        )
+        assert "Set WORKSPACE_DIR environment variable" in printed
+
 
 # ===========================================================================
 # 12. show_ascii_art smoke test
