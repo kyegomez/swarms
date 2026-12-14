@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 import swarms
+from swarms.structs.ma_utils import list_all_agents
 
 
 @pytest.mark.parametrize(
@@ -22,3 +23,11 @@ def test_structures_reject_agents_that_share_a_name(build):
 
     with pytest.raises(ValueError, match="Duplicate agent name"):
         build(twins)
+
+
+def test_list_all_agents_survives_a_none_system_prompt():
+    solo = SimpleNamespace(agent_name="Solo", system_prompt=None)
+
+    listing = list_all_agents([solo])
+
+    assert "| Solo |  |" in listing
