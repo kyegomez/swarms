@@ -81,8 +81,8 @@ class SerializableMixin:
     def _serialize_attr(self, attr_name: str, attr_value: Any) -> Any:
         """
         Serialize a single attribute by attempting the following:
-        - If it's callable, serialize its name and docstring.
         - If it exposes `to_dict`, recurse into that.
+        - If it's callable, serialize its name and docstring.
         - If it's JSON serializable, return as-is.
         - Otherwise, return a placeholder marking it as non-serializable.
 
@@ -94,10 +94,10 @@ class SerializableMixin:
             Any: A serializable representation of the attribute.
         """
         try:
-            if callable(attr_value):
-                return self._serialize_callable(attr_value)
             if hasattr(attr_value, "to_dict"):
                 return attr_value.to_dict()
+            if callable(attr_value):
+                return self._serialize_callable(attr_value)
             # Test if JSON serializable
             json.dumps(attr_value)
             return attr_value

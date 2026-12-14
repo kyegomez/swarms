@@ -47,6 +47,8 @@ def test_default_initialization():
     assert seq.max_tokens == 2000
     assert seq.num_samples == 30
     assert seq.verbose is True
+    aggregator = seq.to_dict()["aggregator"]
+    assert aggregator["agent_name"] == seq.aggregator.agent_name
 
 
 def test_custom_initialization():
