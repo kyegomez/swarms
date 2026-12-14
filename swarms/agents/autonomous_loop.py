@@ -27,7 +27,10 @@ from typing import Any, Callable, Dict, List, Optional, Union
 from loguru import logger
 
 from swarms.prompts.handoffs_prompt import get_handoffs_prompt
-from swarms.schemas.agent_errors import AgentLLMError
+from swarms.schemas.agent_errors import (
+    AgentLLMError,
+    AgentToolExecutionError,
+)
 from swarms.structs.autonomous_loop_utils import (
     assign_task_tool,
     cancel_sub_agent_tasks_tool,
@@ -1074,13 +1077,18 @@ class AutonomousAgentLoop:
                                         logger.warning(
                                             f"Direct tool execution failed, using retry mechanism: {e}"
                                         )
-                                    self.agent.tool_manager.tool_execution_retry(
-                                        regular_tool_calls,
-                                        subtask_iterations,
-                                    )
+                                    try:
+                                        tool_output = self.agent.tool_manager.tool_execution_retry(
+                                            regular_tool_calls,
+                                            subtask_iterations,
+                                        )
+                                    except (
+                                        AgentToolExecutionError
+                                    ) as retry_error:
+                                        tool_output = f"tool execution failed: {retry_error}"
                                     self._map_batch_results(
                                         regular_tool_calls,
-                                        f"tool execution failed: {e}",
+                                        tool_output,
                                         turn_results,
                                     )
 

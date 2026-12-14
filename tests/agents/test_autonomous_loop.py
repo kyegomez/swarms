@@ -1697,3 +1697,74 @@ class TestRunStreamUsesTheAutonomousLoop:
 
         assert len(calls) == 3
         assert status_of(agent, "step1") == "completed"
+
+
+class TestToolExecutionRetryOutput:
+
+    @pytest.mark.parametrize(
+        "failures, expected",
+        [
+            (1, "ANSWER-42"),
+            (99, "failed to execute tools"),
+        ],
+    )
+    def test_the_model_sees_what_the_retry_returned(
+        self, monkeypatch, failures, expected
+    ):
+        from swarms.tools.base_tool import BaseTool
+
+        agent = build_agent(tools=[lookup])
+        script_llm(
+            agent,
+            monkeypatch,
+            [
+                plan(("step1", [])),
+                [
+                    {
+                        **tool_call("lookup", query="ANSWER-42"),
+                        "id": "call_1",
+                    }
+                ],
+                [
+                    tool_call(
+                        "subtask_done",
+                        task_id="step1",
+                        summary="d",
+                        success=True,
+                    )
+                ],
+                [
+                    tool_call(
+                        "complete_task",
+                        task_id="main",
+                        summary="d",
+                        success=True,
+                    )
+                ],
+            ],
+        )
+        real = BaseTool.execute_function_calls_from_api_response
+        attempts = []
+
+        def flaky(self, response, *args, **kwargs):
+            attempts.append(response)
+            if len(attempts) <= failures:
+                raise RuntimeError("transient tool error")
+            return real(self, response, *args, **kwargs)
+
+        monkeypatch.setattr(
+            BaseTool,
+            "execute_function_calls_from_api_response",
+            flaky,
+        )
+
+        agent.run("demo")
+
+        results = [
+            m["content"]
+            for m in agent.autonomous_loop._transcript.to_messages()
+            if m.get("tool_call_id") == "call_1"
+        ]
+        assert len(attempts) > 1
+        assert len(results) == 1
+        assert expected in results[0]
