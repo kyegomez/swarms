@@ -1,24 +1,10 @@
 """
 Shared context handling for multi-agent structures.
 
-Every structure that runs several agents against one shared conversation hits
-the same two problems, and each used to solve them separately - or not at all.
-
-**Re-sending what an agent already has.** Handing an agent the whole shared
-conversation on each invocation puts that history into the agent's own memory,
-so the next invocation sends it again on top of what the agent already holds.
-Context then grows exponentially across loops, and the agent sees its own
-output twice - the second time mislabelled as something the user said.
-:func:`new_context_for` sends only what is new.
-
-**Recording a transcript instead of an answer.** ``Agent.run`` honours the
-agent's ``output_type``, which defaults to ``"str-all-except-first"`` - the
-agent's *entire* conversation, not its answer. Writing that into the shared
-conversation re-injects everything the agent was given, which every later agent
-then reads. :func:`agent_answer` takes the final message instead.
-
-Both functions are deliberately stateless: the caller owns the cursor dict, so
-a structure can reset it per task without this module tracking anything.
+new_context_for sends only messages an agent has not already received, so
+shared history is not copied into the agent's memory and resent. agent_answer
+keeps the final message, since Agent.run's default output is the whole
+conversation. The caller owns the cursor dict and resets it per task.
 """
 
 from typing import Any, Dict, List, Optional
@@ -30,7 +16,6 @@ NO_NEW_MESSAGES = (
     "previous response."
 )
 
-# Structure bookkeeping rows, not turns any agent took, so never rendered
 _STRUCTURE_ROLES = frozenset({"system"})
 
 _USER_ROLES = frozenset({"user", "human"})
@@ -66,11 +51,7 @@ def messages_for(
         bookkeeping (system rows such as team rosters) is omitted - it
         belongs in a system prompt, not in the conversation body.
 
-    Example:
-        >>> messages_for("Writer", conversation)
-        [{'role': 'user', 'content': 'draft it', 'swarms_task_turn': True},
-         {'role': 'assistant', 'content': 'here is a draft'},
-         {'role': 'user', 'content': 'Editor: needs a stronger opening'}]
+
     """
     history = (
         getattr(conversation, "conversation_history", None) or []
@@ -137,12 +118,17 @@ def split_last_turn(
     """
     if not messages:
         return [], fallback
+
     # A blank newest turn would reach Agent.run as an empty task, which it rejects
     last = messages[-1]
+
+    # If the newest turn is blank, return the previous turns and the fallback
     if not str(last["content"]).strip():
         return messages[:-1], fallback
+
     if last["role"] == "assistant":
         return messages, fallback
+
     return messages[:-1], last["content"]
 
 
@@ -174,11 +160,6 @@ def new_context_for(
 
     Returns:
         The new messages, rendered as ``"role: content"`` lines.
-
-    Example:
-        >>> delivered = {}
-        >>> new_context_for("Writer", conversation, delivered)
-        'User: draft it\\n\\nEditor: needs a stronger opening'
     """
     history = (
         getattr(conversation, "conversation_history", None) or []
@@ -256,12 +237,14 @@ def get_final_agent_answer(
         The same mapping with transcripts replaced by answers.
     """
     answers = dict(agent_outputs)
+
     for agent in agents:
         name = getattr(agent, "agent_name", None)
         if name in answers:
             answers[name] = agent_answer(
                 agent, fallback=answers[name]
             )
+
     return answers
 
 
