@@ -578,6 +578,36 @@ class TestRunAutoswarm:
         mock_run.assert_called_once_with("Write a haiku about rain")
 
 
+class TestHandleTips:
+    @pytest.mark.parametrize(
+        "category, exits", [("PRO", False), ("nope", True)]
+    )
+    def test_all_with_category_is_case_insensitive_and_validated(
+        self, category, exits
+    ):
+        from swarms.cli.commands import handle_tips
+        from swarms.cli.tips import TIP_CATEGORIES
+
+        args = make_args(
+            command="tips", category=category, all_tips=True, count=1
+        )
+        with patch(
+            "swarms.cli.commands.console"
+        ) as mock_console, patch(
+            "swarms.cli.commands.show_error"
+        ) as mock_error:
+            if exits:
+                with pytest.raises(SystemExit) as exit_info:
+                    handle_tips(args)
+                assert exit_info.value.code == 1
+                assert "Valid:" in mock_error.call_args[0][1]
+            else:
+                handle_tips(args)
+                assert mock_console.print.call_count == 1 + len(
+                    TIP_CATEGORIES["pro"]
+                )
+
+
 class TestHandleInit:
     def test_existing_env_keeps_its_entries(
         self, tmp_path, monkeypatch
