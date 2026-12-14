@@ -899,11 +899,7 @@ class PlannerGeneratorEvaluator:
                         )
                         break
                     else:
-                        retry_count += 1
-                        total_retries += 1
-                        step_log["retries"] = retry_count
-
-                        if retry_count > self.max_retries_per_step:
+                        if retry_count >= self.max_retries_per_step:
                             logger.warning(
                                 f"Step {step_number} failed after "
                                 f"{self.max_retries_per_step} retries, advancing"
@@ -916,6 +912,10 @@ class PlannerGeneratorEvaluator:
                                 ),
                             )
                             break
+
+                        retry_count += 1
+                        total_retries += 1
+                        step_log["retries"] = retry_count
 
                         # Use evaluation feedback for next attempt
                         feedback = report.raw_evaluation
