@@ -1014,7 +1014,7 @@ class MCPManager:
                 logger.info(
                     f"MCP [{self.agent_name}]: response contained no tool calls."
                 )
-            return [] if output_type != "json" else "[]"
+            return self.format_results([], output_type=output_type)
 
         if not self._tool_routes:
             await self.aget_tools()
