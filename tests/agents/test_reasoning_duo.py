@@ -29,6 +29,20 @@ def _duo(monkeypatch, max_loops=1, **kwargs):
     return duo, calls
 
 
+@pytest.mark.parametrize("override", [None, "claude-sonnet-4-6"])
+def test_a_single_model_name_is_shared_unless_overridden(
+    override: str | None,
+) -> None:
+    models = ["gpt-5.4"]
+    duo = ReasoningDuo(
+        model_names=models, reasoning_model_name=override
+    )
+
+    assert duo.reasoning_agent.model_name == (override or "gpt-5.4")
+    assert duo.main_agent.model_name == "gpt-5.4"
+    assert models == ["gpt-5.4"]
+
+
 def test_the_two_agents_have_distinct_names(monkeypatch):
     """A shared name made both agents the same speaker in the conversation."""
     duo, _ = _duo(monkeypatch)
