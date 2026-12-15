@@ -130,7 +130,7 @@ class SequentialWorkflow:
             **kwargs: Additional keyword arguments.
 
         Raises:
-            ValueError: If the agents list is None or empty, or if max_loops is set to 0.
+            ValueError: If the agents list is None or empty, or if max_loops is less than 1.
         """
         self.id = id
         self.name = name
@@ -194,13 +194,13 @@ class SequentialWorkflow:
         Validates the workflow configuration and prepares agents for execution.
 
         Raises:
-            ValueError: If the agents list is None or empty, or if max_loops is set to 0.
+            ValueError: If the agents list is None or empty, or if max_loops is less than 1.
         """
         if self.agents is None or len(self.agents) == 0:
             raise ValueError("Agents list cannot be None or empty")
 
-        if self.max_loops == 0:
-            raise ValueError("max_loops cannot be 0")
+        if self.max_loops is None or self.max_loops < 1:
+            raise ValueError("max_loops must be greater than 0")
 
         if self.drift_max_retries < 0:
             raise ValueError(
