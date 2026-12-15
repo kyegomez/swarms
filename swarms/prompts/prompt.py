@@ -5,6 +5,7 @@ from typing import Callable, List
 
 from pydantic import (
     BaseModel,
+    ConfigDict,
     Field,
     constr,
     model_validator,
@@ -201,8 +202,6 @@ class Prompt(BaseModel):
         with open(file_path, "w") as file:
             json.dump(self.model_dump(), file)
 
-    class Config:
-        """Pydantic configuration for better JSON serialization."""
-
-        use_enum_values = True
-        arbitrary_types_allowed = True
+    model_config = ConfigDict(
+        use_enum_values=True, arbitrary_types_allowed=True
+    )

@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 from loguru import logger
 from pydantic import (
     BaseModel,
+    ConfigDict,
     Field,
     ValidationError,
     model_validator,
@@ -255,8 +256,7 @@ class SwarmRouterConfig(BaseModel):
             )
         return self
 
-    class Config:
-        arbitrary_types_allowed = True
+    model_config = ConfigDict(arbitrary_types_allowed=True)
 
 
 class AutoSwarmBuilder:

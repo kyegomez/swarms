@@ -15,8 +15,11 @@ from typing import (
     Union,
 )
 
-from pydantic import BaseModel, Field
-from pydantic.version import VERSION as PYDANTIC_VERSION
+from pydantic import BaseModel, Field, TypeAdapter
+from pydantic._internal._typing_extra import (
+    eval_type_lenient as evaluate_forwardref,
+)
+from pydantic.json_schema import JsonSchemaValue
 from typing_extensions import Annotated, Literal, get_args, get_origin
 
 from swarms.utils.docstring_parser import parse
@@ -31,117 +34,44 @@ __all__ = (
     "evaluate_forwardref",
 )
 
-PYDANTIC_V1 = PYDANTIC_VERSION.startswith("1.")
-
 logger = getLogger(__name__)
 
 
-if not PYDANTIC_V1:
-    from pydantic import TypeAdapter
-    from pydantic._internal._typing_extra import (
-        eval_type_lenient as evaluate_forwardref,
-    )
-    from pydantic.json_schema import JsonSchemaValue
+def type2schema(t: Any) -> JsonSchemaValue:
+    """Convert a type to a JSON schema
 
-    def type2schema(t: Any) -> JsonSchemaValue:
-        """Convert a type to a JSON schema
+    Args:
+        t (Type): The type to convert
 
-        Args:
-            t (Type): The type to convert
-
-        Returns:
-            JsonSchemaValue: The JSON schema
-        """
-        return TypeAdapter(t).json_schema()
-
-    def model_dump(model: BaseModel) -> Dict[str, Any]:
-        """Convert a pydantic model to a dict
-
-        Args:
-            model (BaseModel): The model to convert
-
-        Returns:
-            Dict[str, Any]: The dict representation of the model
-
-        """
-        return model.model_dump()
-
-    def model_dump_json(model: BaseModel) -> str:
-        """Convert a pydantic model to a JSON string
-
-        Args:
-            model (BaseModel): The model to convert
-
-        Returns:
-            str: The JSON string representation of the model
-        """
-        return model.model_dump_json()
+    Returns:
+        JsonSchemaValue: The JSON schema
+    """
+    return TypeAdapter(t).json_schema()
 
 
-# Remove this once we drop support for pydantic 1.x
-else:  # pragma: no cover
-    from pydantic import schema_of
-    from pydantic.typing import (
-        evaluate_forwardref as evaluate_forwardref,  # type: ignore[no-redef]
-    )
+def model_dump(model: BaseModel) -> Dict[str, Any]:
+    """Convert a pydantic model to a dict
 
-    JsonSchemaValue = Dict[str, Any]  # type: ignore[misc]
+    Args:
+        model (BaseModel): The model to convert
 
-    def type2schema(t: Any) -> JsonSchemaValue:
-        """Convert a type to a JSON schema
+    Returns:
+        Dict[str, Any]: The dict representation of the model
 
-        Args:
-            t (Type): The type to convert
+    """
+    return model.model_dump()
 
-        Returns:
-            JsonSchemaValue: The JSON schema
-        """
-        if PYDANTIC_V1:
-            if t is None:
-                return {"type": "null"}
-            elif get_origin(t) is Union:
-                return {
-                    "anyOf": [type2schema(tt) for tt in get_args(t)]
-                }
-            elif get_origin(t) in [Tuple, tuple]:
-                prefixItems = [type2schema(tt) for tt in get_args(t)]
-                return {
-                    "maxItems": len(prefixItems),
-                    "minItems": len(prefixItems),
-                    "prefixItems": prefixItems,
-                    "type": "array",
-                }
 
-        d = schema_of(t)
-        if "title" in d:
-            d.pop("title")
-        if "description" in d:
-            d.pop("description")
+def model_dump_json(model: BaseModel) -> str:
+    """Convert a pydantic model to a JSON string
 
-        return d
+    Args:
+        model (BaseModel): The model to convert
 
-    def model_dump(model: BaseModel) -> Dict[str, Any]:
-        """Convert a pydantic model to a dict
-
-        Args:
-            model (BaseModel): The model to convert
-
-        Returns:
-            Dict[str, Any]: The dict representation of the model
-
-        """
-        return model.dict()
-
-    def model_dump_json(model: BaseModel) -> str:
-        """Convert a pydantic model to a JSON string
-
-        Args:
-            model (BaseModel): The model to convert
-
-        Returns:
-            str: The JSON string representation of the model
-        """
-        return model.json()
+    Returns:
+        str: The JSON string representation of the model
+    """
+    return model.model_dump_json()
 
 
 def get_typed_annotation(
