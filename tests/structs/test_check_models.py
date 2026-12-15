@@ -125,7 +125,7 @@ def test_concurrent_callers_fetch_a_cold_cache_once(monkeypatch):
     def get(self, url):
         _Client.calls += 1
         if _Client.calls == 1:
-            second_fetch.wait(timeout=1)
+            second_fetch.wait(timeout=0.2)
         else:
             second_fetch.set()
         return _Response(_Client.data)
