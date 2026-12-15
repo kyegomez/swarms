@@ -917,5 +917,13 @@ def test_usage_sums_builder_calls_and_executed_agents(monkeypatch):
     }
 
 
+@pytest.mark.parametrize("max_loops", [0, -1, None])
+def test_auto_swarm_builder_rejects_non_positive_max_loops(max_loops):
+    with pytest.raises(
+        ValueError, match="max_loops must be greater than 0"
+    ):
+        AutoSwarmBuilder(max_loops=max_loops)
+
+
 if __name__ == "__main__":
     run_all_tests()

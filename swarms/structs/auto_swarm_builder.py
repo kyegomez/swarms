@@ -335,12 +335,12 @@ class AutoSwarmBuilder:
         """Validate the AutoSwarmBuilder configuration.
 
         Raises:
-            ValueError: If max_loops is 0, max_agents is non-positive when
+            ValueError: If max_loops is less than 1, max_agents is non-positive when
                 set, or max_json_repair_attempts is negative.
         """
-        if self.max_loops == 0:
+        if self.max_loops is None or self.max_loops < 1:
             raise ValueError(
-                f"AutoSwarmBuilder: {self.name} max_loops cannot be 0"
+                f"AutoSwarmBuilder: {self.name} max_loops must be greater than 0"
             )
 
         if self.max_agents is not None and self.max_agents <= 0:

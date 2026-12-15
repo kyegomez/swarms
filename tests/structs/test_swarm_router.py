@@ -1836,5 +1836,20 @@ def test_to_dict_excludes_internal_runtime_state():
     assert "name" in dumped
 
 
+@pytest.mark.parametrize("max_loops", [0, -1, None])
+def test_swarm_router_rejects_non_positive_max_loops(max_loops):
+    from swarms.structs.swarm_router import SwarmRouterConfigError
+
+    with pytest.raises(
+        SwarmRouterConfigError,
+        match="max_loops must be greater than 0",
+    ):
+        SwarmRouter(
+            agents=create_sample_agents(),
+            swarm_type="SequentialWorkflow",
+            max_loops=max_loops,
+        )
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

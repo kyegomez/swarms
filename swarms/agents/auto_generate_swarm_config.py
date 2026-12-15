@@ -349,9 +349,9 @@ def write_autoswarm_file(
                 max_loops_val = int(max_loops)
             except (ValueError, TypeError):
                 raise ValueError(type_error)
-            if max_loops_val == 0:
+            if max_loops_val < 1:
                 raise ValueError(
-                    "swarm_architecture.max_loops cannot be 0"
+                    "swarm_architecture.max_loops must be greater than 0"
                 )
             router_lines.append(f"    max_loops={max_loops_val},")
         router_lines.append(")")

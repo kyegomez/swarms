@@ -343,7 +343,7 @@ class TestGeneratedFileCreatesRealSwarmRouter:
         assert ns["swarm"].max_loops == 1
 
     def test_swarm_max_loops_rejects_bool_and_zero(self):
-        for value in (True, False, 0):
+        for value in (True, False, 0, -1):
             swarm_arch = {
                 **SAMPLE_CONFIG["swarm_architecture"],
                 "max_loops": value,

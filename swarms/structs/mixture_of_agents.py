@@ -173,7 +173,7 @@ class MixtureOfAgents:
         Raises:
             ValueError: If the worker-agent list is None or empty, two
                 workers share a name, the aggregator prompt is missing,
-                or layers is falsy.
+                or layers is None or less than 1.
         """
         logger.info(
             "Checking the reliability of the Mixture of Agents class."
@@ -187,8 +187,8 @@ class MixtureOfAgents:
         if not self.aggregator_system_prompt:
             raise ValueError("No aggregator system prompt provided.")
 
-        if not self.layers:
-            raise ValueError("No layers provided.")
+        if self.layers is None or self.layers < 1:
+            raise ValueError("layers must be greater than 0.")
 
         logger.info("Reliability check passed.")
         logger.info("Mixture of Agents class is ready for use.")

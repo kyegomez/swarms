@@ -445,9 +445,9 @@ class SwarmRouter(SerializableMixin):
                 )
 
             # Validate max_loops
-            if self.max_loops == 0:
+            if self.max_loops is None or self.max_loops < 1:
                 raise SwarmRouterConfigError(
-                    "SwarmRouter: max_loops cannot be 0. "
+                    "SwarmRouter: max_loops must be greater than 0. "
                     f"Check the docs for all the max_loops available. {_DOCS_URL}"
                 )
 

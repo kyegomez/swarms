@@ -659,3 +659,12 @@ def test_default_aggregator_model_is_not_retired():
         .default
     )
     assert default == "claude-sonnet-5-5"
+
+
+@pytest.mark.parametrize("layers", [0, -1, None])
+def test_mixture_of_agents_rejects_non_positive_layers(layers):
+    agents, _ = _recording_agents(["W1"])
+    with pytest.raises(
+        ValueError, match="layers must be greater than 0"
+    ):
+        MixtureOfAgents(agents=agents, layers=layers)
