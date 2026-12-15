@@ -64,15 +64,6 @@ def _model_supports_vision(model: str) -> bool:
     return False
 
 
-class LiteLLMException(Exception):
-    """
-    Custom exception raised for LiteLLM-specific errors.
-
-    This exception is used to handle errors that occur during LLM operations,
-    such as API failures, invalid responses, or configuration issues.
-    """
-
-
 class NetworkConnectionError(Exception):
     """
     Exception raised when network connectivity issues are detected.
@@ -1624,11 +1615,6 @@ class LiteLLM:
             llm_backend.Timeout,
         ) as network_error:
             self._raise_network_error(network_error)
-        except LiteLLMException as error:
-            logger.error(
-                f"Error in LiteLLM run: {error} Traceback: {traceback.format_exc()}"
-            )
-            raise
         except Exception as error:
             logger.error(
                 f"Unexpected error in LiteLLM run: {error} Traceback: {traceback.format_exc()}"
@@ -1689,11 +1675,6 @@ class LiteLLM:
             llm_backend.Timeout,
         ) as network_error:
             self._raise_network_error(network_error)
-        except LiteLLMException as error:
-            logger.error(
-                f"Error in LiteLLM arun: {error} Traceback: {traceback.format_exc()}"
-            )
-            raise
         except Exception as error:
             logger.error(
                 f"Unexpected error in LiteLLM arun: {error} Traceback: {traceback.format_exc()}"
