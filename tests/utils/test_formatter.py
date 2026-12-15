@@ -202,5 +202,24 @@ def test_streaming_panel_raises_a_stream_error_after_showing_it():
     assert "[Error: stream reset by peer]" in output
 
 
+def test_plan_tree_shows_a_step_whose_priority_is_none():
+    """A step whose priority is None is shown, not raised on."""
+    formatter = Formatter(md=False)
+    steps = [
+        {
+            "step_id": "s1",
+            "description": "Collect the data",
+            "priority": None,
+        }
+    ]
+
+    with formatter.console.capture() as capture:
+        formatter.print_plan_tree("Analyse sales", steps)
+
+    output = capture.get()
+    assert "s1" in output
+    assert "Collect the data" in output
+
+
 if __name__ == "__main__":
     test_formatter()

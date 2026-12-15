@@ -762,7 +762,7 @@ class Formatter:
         for step in steps:
             step_id = step.get("step_id", "")
             description = step.get("description", "")
-            priority = step.get("priority", "medium").lower()
+            priority = (step.get("priority") or "medium").lower()
             dependencies = step.get("dependencies", [])
 
             priority_color = priority_colors.get(priority, "white")
