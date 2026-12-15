@@ -103,6 +103,15 @@ def test_import_swarms_loads_neither_library():
     assert out.stdout.split()[-2:] == ["False", "False"]
 
 
+def test_litellm_telemetry_is_off_once_loaded(monkeypatch):
+    litellm = importlib.import_module("litellm")
+    monkeypatch.setattr(litellm, "telemetry", True)
+    monkeypatch.setattr(llm_backend, "BACKEND", "litellm")
+    monkeypatch.setattr(llm_backend, "_module", None)
+
+    assert llm_backend.backend_module().telemetry is False
+
+
 class TestOptionsPerCall:
     def _sent(self):
         llm = LiteLLM(
