@@ -10,12 +10,14 @@ from swarms.structs.agent_loader import (
     load_agents_from_markdown,
 )
 from swarms.structs.agent_rearrange import AgentRearrange
+from swarms.structs.agent_router import AgentRouter
 from swarms.structs.agentmail_channel import AgentMailChannel
 from swarms.structs.async_subagent import (
     SubagentRegistry,
     SubagentTask,
     TaskStatus,
 )
+from swarms.structs.auction_swarm import AuctionSwarm
 from swarms.structs.auto_agent_builder import (
     AutoAgentBuilder,
 )
@@ -134,6 +136,8 @@ __all__ = [
     "GroupChat",
     "MajorityVoting",
     "AgentRearrange",
+    "AgentRouter",
+    "AuctionSwarm",
     "PlannerWorkerSwarm",
     "PredictionMarket",
     "RoundRobinSwarm",
