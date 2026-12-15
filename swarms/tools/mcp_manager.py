@@ -1362,7 +1362,10 @@ class MCPManager:
         client-credentials grant is in use — both of those become headers).
         """
         oauth = connection.oauth
-        if oauth is None:
+        if (
+            oauth is None
+            or self._resolve_auth_type(connection) != "oauth"
+        ):
             return None
         if _resolve_secret(oauth.access_token):
             return None
