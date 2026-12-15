@@ -18,6 +18,7 @@ one to fail, so every method logs and returns ``None`` on error.
 import contextlib
 import json
 import os
+import re
 import uuid
 from datetime import datetime
 from typing import Any, Dict, Optional, Sequence
@@ -31,6 +32,9 @@ CONVERSATION_FILENAME = "conversation_history.json"
 
 _INVALID_PATH_CHARS = '<>:"/\\|?*'
 _MAX_NAME_LEN = 100
+_SEPARATOR_RUN = re.compile(
+    "[" + re.escape(_INVALID_PATH_CHARS + " _-") + "]+"
+)
 
 
 def sanitize_name(name: str) -> str:
@@ -65,25 +69,14 @@ def agent_dir_name(agent_name: str, agent_id: str) -> str:
     Returns:
         str: The directory name, e.g. ``"my-agent-a1b2c3d4e5f6"``.
     """
-    safe = (agent_name or "agent").lower()
-    for char in _INVALID_PATH_CHARS + " _":
-        safe = safe.replace(char, "-")
-    while "--" in safe:
-        safe = safe.replace("--", "-")
+    safe = _SEPARATOR_RUN.sub("-", (agent_name or "agent").lower())
     safe = safe.strip("-")[:_MAX_NAME_LEN] or "agent"
 
     uuid_part = str(agent_id or "")
     if uuid_part.startswith("agent-"):
         uuid_part = uuid_part[len("agent-") :]
-    uuid_part = uuid_part[-12:]
-    for char in _INVALID_PATH_CHARS + " _":
-        uuid_part = uuid_part.replace(char, "-")
-    while "--" in uuid_part:
-        uuid_part = uuid_part.replace("--", "-")
-    uuid_part = uuid_part.strip("-")
-    if not uuid_part:
-        return safe
-    return f"{safe}-{uuid_part}"
+    uuid_part = _SEPARATOR_RUN.sub("-", uuid_part[-12:]).strip("-")
+    return f"{safe}-{uuid_part}" if uuid_part else safe
 
 
 def ensure_workspace_env(verbose: bool = False) -> Optional[str]:
