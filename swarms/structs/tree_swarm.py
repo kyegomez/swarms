@@ -281,7 +281,7 @@ class TreeAgent(Agent):
         )
         if self.verbose:
             logger.info(f"Running task on {self.agent_name}: {task}")
-            logger.debug(f"Input Log: {input_log.json()}")
+            logger.debug(f"Input Log: {input_log.model_dump_json()}")
 
         self.reset()
         result = self.run(task=task, img=img, *args, **kwargs)
@@ -295,7 +295,9 @@ class TreeAgent(Agent):
             logger.info(
                 f"Task result from {self.agent_name}: {result}"
             )
-            logger.debug(f"Output Log: {output_log.json()}")
+            logger.debug(
+                f"Output Log: {output_log.model_dump_json()}"
+            )
 
         return result
 
@@ -420,7 +422,7 @@ class Tree:
             logger.info(
                 f"Tree '{self.tree_name}' executed task with agent '{selected_agent.agent_name}'"
             )
-            logger.debug(f"Tree Log: {tree_log.json()}")
+            logger.debug(f"Tree Log: {tree_log.model_dump_json()}")
 
 
 class ForestSwarm:
