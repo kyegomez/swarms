@@ -1836,5 +1836,70 @@ def test_to_dict_excludes_internal_runtime_state():
     assert "name" in dumped
 
 
+def test_run_skips_autosave_when_disabled():
+    """With autosave off, _run does not call save_state or save_metadata."""
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    router = SwarmRouter(
+        agents=[SimpleNamespace(agent_name="A")],
+        swarm_type="SequentialWorkflow",
+        autosave=False,
+    )
+    router._create_swarm = lambda *a, **kw: SimpleNamespace(
+        run=lambda **kw: "ok", agent_rearrange=None
+    )
+    router.workspace.save_state = MagicMock(wraps=router.workspace.save_state)
+    router.workspace.save_metadata = MagicMock(
+        wraps=router.workspace.save_metadata
+    )
+
+    result = router.run("hello")
+
+    assert result == "ok"
+    assert router.swarm_workspace_dir is None
+    router.workspace.save_state.assert_not_called()
+    router.workspace.save_metadata.assert_not_called()
+
+
+def test_run_saves_state_and_metadata_when_autosave_enabled(
+    tmp_path, monkeypatch
+):
+    """With autosave on, _run calls save_state and save_metadata with expected metadata."""
+    from pathlib import Path
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path))
+    router = SwarmRouter(
+        agents=[SimpleNamespace(agent_name="A")],
+        swarm_type="SequentialWorkflow",
+        autosave=True,
+    )
+    router._create_swarm = lambda *a, **kw: SimpleNamespace(
+        run=lambda **kw: "ok", agent_rearrange=None
+    )
+    router.workspace.save_state = MagicMock(wraps=router.workspace.save_state)
+    router.workspace.save_metadata = MagicMock(
+        wraps=router.workspace.save_metadata
+    )
+
+    result = router.run("hello")
+
+    assert result == "ok"
+    assert router.swarm_workspace_dir is not None
+    router.workspace.save_state.assert_called_once()
+    router.workspace.save_metadata.assert_called_once()
+    metadata = router.workspace.save_metadata.call_args.kwargs[
+        "execution_metadata"
+    ]
+    assert metadata["status"] == "completed"
+    assert metadata["task"] == "hello"
+    assert metadata["swarm_type"] == "SequentialWorkflow"
+    assert isinstance(metadata["fallback_attempts"], list)
+    assert (Path(router.swarm_workspace_dir) / "state.json").exists()
+    assert (Path(router.swarm_workspace_dir) / "metadata.json").exists()
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
