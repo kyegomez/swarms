@@ -250,7 +250,7 @@ class CouncilAsAJudge:
         self.max_loops = max_loops
         self.aggregation_model_name = aggregation_model_name
         self.judge_agent_model_name = judge_agent_model_name
-        self.max_workers = max(1, int(os.cpu_count() * 0.75))
+        self.max_workers = max(1, int((os.cpu_count() or 1) * 0.75))
 
         self.reliability_check()
 
