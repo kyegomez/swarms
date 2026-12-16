@@ -41,8 +41,9 @@ def _print_result(
     Print a command's result in a red panel and return it, or print a
     warning and return None when it is empty.
 
-    ``body`` defaults to ``str(result)``, and ``success`` to
-    "<label> completed successfully!".
+    A given body is parsed as Rich markup; by default it is the
+    result text, escaped so it prints as written. The success line
+    defaults to "<label> completed successfully!".
     """
     if not result:
         console.print(
