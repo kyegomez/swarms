@@ -420,6 +420,20 @@ class TestHandleLoadMarkdown:
 # ===========================================================================
 
 
+class TestPrintResult:
+    def test_model_output_is_printed_as_written(self):
+        from rich.console import Console
+
+        from swarms.cli import commands
+
+        console = Console(record=True, width=100, color_system=None)
+        answer = "arr[i], arr[j] = arr[j], arr[i] ends with [/INST]"
+        with patch.object(commands, "console", console):
+            commands._print_result(answer, label="X", title="T")
+
+        assert answer in console.export_text()
+
+
 class TestHandleAgent:
     @pytest.fixture(autouse=True)
     def _import(self):
