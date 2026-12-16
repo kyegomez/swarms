@@ -106,6 +106,13 @@ def test_reserved_slots_validation():
     ):
         SelfMoASeq(window_size=6, reserved_slots=6)
 
+    seq = SelfMoASeq(window_size=6, reserved_slots=0)
+    assert seq.reserved_slots == 0
+    with pytest.raises(
+        ValueError, match="reserved_slots must be at least 0"
+    ):
+        SelfMoASeq(window_size=6, reserved_slots=-1)
+
 
 def test_temperature_validation():
     """Test temperature parameter validation."""
