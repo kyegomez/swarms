@@ -37,6 +37,7 @@ See [`FREE_MCP_SERVERS.md`](FREE_MCP_SERVERS.md) for the full catalog of public 
 | [`mcp_with_local_tools.py`](mcp_with_local_tools.py) | MCP tools *plus* your own tool schemas on one agent |
 | [`tools_list_dictionary.py`](tools_list_dictionary.py) | The raw `tools_list_dictionary` schema format MCP tools are converted into |
 | [`finance_agent_mcp.py`](finance_agent_mcp.py) | A realistic finance agent backed by an MCP server |
+| [`battle_training_arena.py`](battle_training_arena.py) | battle.training arena over MCP — keyless read-only tour + `--self-test`, agent mode with write actions gated behind explicit ask |
 
 ## Run one
 
