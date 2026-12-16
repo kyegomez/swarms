@@ -126,6 +126,18 @@ print(f"The answer is {result}")
     )
 
 
+def test_plan_tree_shows_a_none_priority_as_medium():
+    formatter = Formatter(md=False)
+    steps = [
+        {"step_id": "s1", "description": "Do it", "priority": None}
+    ]
+
+    with formatter.console.capture() as capture:
+        formatter.print_plan_tree("Plan", steps)
+
+    assert "🟡 s1" in capture.get()
+
+
 def _director_panel(**kwargs) -> str:
     """Render the director panel and return it as plain text."""
     formatter = Formatter(md=False)
