@@ -117,6 +117,8 @@ class SelfMoASeq(SerializableMixin):
         """
         if self.window_size < 2:
             raise ValueError("window_size must be at least 2")
+        if self.reserved_slots < 0:
+            raise ValueError("reserved_slots must be at least 0")
         if self.reserved_slots >= self.window_size:
             raise ValueError(
                 "reserved_slots must be less than window_size"
