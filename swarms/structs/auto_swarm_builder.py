@@ -13,14 +13,14 @@ from pydantic import (
     model_validator,
 )
 
-from swarms.structs.execution_utils import batched_run
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
+from swarms.structs.execution_utils import batched_run
 from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.multi_agent_exec import get_agents_info
 from swarms.structs.swarm_router import SwarmRouter, SwarmType
-from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
 from swarms.telemetry.otel import capture_init, trace_run
+from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
 
 load_dotenv()
 
