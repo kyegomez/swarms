@@ -845,7 +845,7 @@ def create_swarm_agent(
                     title="Agent Execution Results",
                     success=f"Agent '{name}' completed the task successfully!",
                     body=f"[bold]Agent Name:[/bold] {rich_escape(name)}\n"
-                    f"[bold]Model:[/bold] {rich_escape(model_name)}\n"
+                    f"[bold]Model:[/bold] {rich_escape(str(model_name))}\n"
                     f"[bold]Task:[/bold] {rich_escape(task)}\n"
                     f"[bold]Result:[/bold]\n{rich_escape(str(result))}",
                 )
