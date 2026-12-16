@@ -1,6 +1,5 @@
 import functools
 import inspect
-from logging import getLogger
 from typing import (
     Any,
     Callable,
@@ -23,18 +22,9 @@ from pydantic.json_schema import JsonSchemaValue
 from typing_extensions import Annotated, Literal, get_args, get_origin
 
 from swarms.utils.docstring_parser import parse
+from swarms.utils.loguru_logger import logger
 
 T = TypeVar("T")
-
-__all__ = (
-    "JsonSchemaValue",
-    "model_dump",
-    "model_dump_json",
-    "type2schema",
-    "evaluate_forwardref",
-)
-
-logger = getLogger(__name__)
 
 
 def type2schema(t: Any) -> JsonSchemaValue:
@@ -47,31 +37,6 @@ def type2schema(t: Any) -> JsonSchemaValue:
         JsonSchemaValue: The JSON schema
     """
     return TypeAdapter(t).json_schema()
-
-
-def model_dump(model: BaseModel) -> Dict[str, Any]:
-    """Convert a pydantic model to a dict
-
-    Args:
-        model (BaseModel): The model to convert
-
-    Returns:
-        Dict[str, Any]: The dict representation of the model
-
-    """
-    return model.model_dump()
-
-
-def model_dump_json(model: BaseModel) -> str:
-    """Convert a pydantic model to a JSON string
-
-    Args:
-        model (BaseModel): The model to convert
-
-    Returns:
-        str: The JSON string representation of the model
-    """
-    return model.model_dump_json()
 
 
 def get_typed_annotation(
@@ -424,7 +389,7 @@ def get_openai_function_schema_from_func(
         )
     )
 
-    result = model_dump(function)
+    result = function.model_dump()
     if defs:
         result["function"]["parameters"]["$defs"] = defs
     return result
