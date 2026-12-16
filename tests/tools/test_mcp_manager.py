@@ -349,6 +349,22 @@ class TestAuthResolution:
         )
         assert manager._build_oauth_provider(connection) is None
 
+    @pytest.mark.parametrize(
+        "auth_type", ["api_key", "bearer", "custom", "none"]
+    )
+    def test_default_oauth_skipped_for_non_oauth_auth_type(
+        self, auth_type
+    ):
+        manager = MCPManager(
+            mcp_config={
+                "url": "https://x/mcp",
+                "auth_type": auth_type,
+            },
+            oauth=MCPOAuthConfig(scopes=["mcp:tools"]),
+        )
+        connection = manager.connections[0]
+        assert manager._build_oauth_provider(connection) is None
+
     def test_oauth_provider_built_for_authorization_code(self):
         manager = MCPManager()
         connection = MCPConnection(
