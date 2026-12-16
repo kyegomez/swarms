@@ -3,7 +3,6 @@ import re
 import traceback
 from typing import Any, List, Optional, Type, get_args
 
-from dotenv import load_dotenv
 from loguru import logger
 from pydantic import (
     BaseModel,
@@ -21,8 +20,6 @@ from swarms.structs.multi_agent_exec import get_agents_info
 from swarms.structs.swarm_router import SwarmRouter, SwarmType
 from swarms.telemetry.otel import capture_init, trace_run
 from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
-
-load_dotenv()
 
 swarm_types = [
     "return-agents",
