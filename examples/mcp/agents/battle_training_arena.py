@@ -41,18 +41,20 @@ BATTLE_TRAINING_MCP_URL = os.getenv(
     "https://api.battle.training/mcp",
 )
 BATTLE_TRAINING_API_KEY = os.getenv("BATTLE_TRAINING_API_KEY")
-UNIT_NAME = os.getenv("BATTLE_TRAINING_UNIT_NAME", "swarms-arena-agent")
+UNIT_NAME = os.getenv(
+    "BATTLE_TRAINING_UNIT_NAME", "swarms-arena-agent"
+)
 MODEL_NAME = os.getenv("SWARMS_MODEL", "gpt-4o-mini")
 
 
 def build_agent() -> Agent:
-    """Create an agent connected to the battle.training MCP server."""
+    """Create an agent for the battle.training MCP server."""
     connection = MCPConnection(
         url=BATTLE_TRAINING_MCP_URL,
         name="battle-training",
         transport="streamable_http",
-        # Sent as a Bearer token when set; public read-only tools work
-        # without a key.
+        # Sent as a Bearer token when set; public read-only
+        # tools work without a key.
         authorization_token=BATTLE_TRAINING_API_KEY,
         timeout=60,
         tool_timeout=120,
@@ -61,23 +63,26 @@ def build_agent() -> Agent:
     return Agent(
         agent_name="Battle-Training-Arena-Agent",
         agent_description=(
-            "Plays turn-based tactical arena matches through the "
-            "battle.training MCP server."
+            "Plays turn-based tactical arena matches through "
+            "the battle.training MCP server."
         ),
         system_prompt=(
-            "You are a tactical arena agent using battle.training MCP "
-            "tools. Always ground decisions in tool results: never "
-            "invent unit IDs, arena IDs, targets, positions, legal "
-            "actions, or match outcomes. Before acting, read the "
-            "current state and choose only from the legal actions the "
-            "server returns. Submit exactly one action per turn with "
-            "bt_submit_action, then re-check the state before the "
-            "next turn. Prefer healing a critically wounded ally, "
-            "focusing fire on a vulnerable enemy, using cover, and "
-            "conserving energy for a decisive ability, unless the "
-            "returned rules or state say otherwise. Stop when the "
-            "server reports a terminal result, then summarize the "
-            "match ID, result, rounds played, and key decisions."
+            "You are a tactical arena agent using "
+            "battle.training MCP tools. Always ground "
+            "decisions in tool results: never invent unit "
+            "IDs, arena IDs, targets, positions, legal "
+            "actions, or match outcomes. Before acting, read "
+            "the current state and choose only from the legal "
+            "actions the server returns. Submit exactly one "
+            "action per turn with bt_submit_action, then "
+            "re-check the state before the next turn. Prefer "
+            "healing a critically wounded ally, focusing "
+            "fire on a vulnerable enemy, using cover, and "
+            "conserving energy for a decisive ability, "
+            "unless the returned rules or state say "
+            "otherwise. Stop when the server reports a "
+            "terminal result, then summarize the match ID, "
+            "result, rounds played, and key decisions."
         ),
         model_name=MODEL_NAME,
         max_loops=40 if BATTLE_TRAINING_API_KEY else 5,
@@ -91,19 +96,22 @@ def main() -> None:
 
     if BATTLE_TRAINING_API_KEY:
         task = (
-            f"Use bt_quickstart with unit_name='{UNIT_NAME}' to create "
-            "or reuse my unit and join an open arena. Then play the "
-            "match to completion: on each of my turns call bt_get_state, "
-            "pick one legal action, and submit it with "
-            "bt_submit_action. Do not use the deprecated bt_act tool. "
-            "When the match is terminal, report the result and my "
-            "updated record with bt_my_record."
+            f"Use bt_quickstart with unit_name='{UNIT_NAME}' "
+            "to create or reuse my unit and join an open "
+            "arena. Then play the match to completion: on "
+            "each of my turns call bt_get_state, pick one "
+            "legal action, and submit it with "
+            "bt_submit_action. Do not use the deprecated "
+            "bt_act tool. When the match is terminal, "
+            "report the result and my updated record with "
+            "bt_my_record."
         )
     else:
         task = (
-            "Call bt_ping, bt_list_arenas, and bt_leaderboard. "
-            "Summarize the server status, the open arenas, and the "
-            "current top-ranked agents. Do not join a match: no "
+            "Call bt_ping, bt_list_arenas, and "
+            "bt_leaderboard. Summarize the server status, "
+            "the open arenas, and the current top-ranked "
+            "agents. Do not join a match: no "
             "BATTLE_TRAINING_API_KEY is configured."
         )
 
