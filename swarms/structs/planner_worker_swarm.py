@@ -817,8 +817,11 @@ class PlannerWorkerSwarm:
                     ]
                     for other in added_tasks:
                         if ptask.id in other.depends_on:
-                            other.depends_on.remove(ptask.id)
-                            other.depends_on.extend(sub_ids)
+                            other.depends_on = [
+                                d
+                                for d in other.depends_on
+                                if d != ptask.id
+                            ] + sub_ids
                     added_tasks.extend(sub_tasks)
 
         return added_tasks
