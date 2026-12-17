@@ -147,9 +147,9 @@ providers = {
 
 class ModelOutput(BaseModel):
     rationale: Optional[str]
-    model: Optional[str]
-    provider: Optional[str]
-    task: Optional[str] = Field(
+    model: str
+    provider: str
+    task: str = Field(
         description="The task to be executed for the model. It should be a clear, concise, and detailed task that the model can execute. It should only include details of the task, not the reasoning or the rationale, model, provider, or anything else. Do not include any other information in the task."
     )
     max_tokens: Optional[int] = Field(
