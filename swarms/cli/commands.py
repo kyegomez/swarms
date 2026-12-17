@@ -1458,7 +1458,7 @@ def handle_tips(args: argparse.Namespace) -> None:
         --all           Show every tip in the (optionally filtered) pool.
     """
     from swarms.cli.tips import (
-        TIP_CATEGORIES,
+        _all_tips,
         list_categories,
         render_random_tips,
         render_tip,
@@ -1472,8 +1472,9 @@ def handle_tips(args: argparse.Namespace) -> None:
         if show_all:
             categories = [category] if category else list_categories()
             for cat in categories:
+                tip_bodies = _all_tips(cat)
                 console.print(f"\n[bold red]── {cat} ──[/bold red]")
-                for tip_body in TIP_CATEGORIES[cat]:
+                for tip_body in tip_bodies:
                     console.print(render_tip(body=tip_body))
             return
 
