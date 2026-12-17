@@ -78,7 +78,15 @@ def route_command(args: argparse.Namespace) -> None:
         "agent": handle_agent,
         "chat": handle_chat,
         "upgrade": lambda args: subprocess.run(
-            ["pip", "install", "--upgrade", "swarms"], check=True
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "install",
+                "--upgrade",
+                "swarms",
+            ],
+            check=True,
         ),
         "autoswarm": handle_autoswarm,
         "setup-check": lambda args: run_setup_check(
