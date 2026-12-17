@@ -248,6 +248,10 @@ class TestRunConcurrently:
         with pytest.raises(threading.BrokenBarrierError):
             run_concurrently(meet, list("abcd"), max_workers=1)
 
+    def test_zero_max_workers_raises(self):
+        with pytest.raises(ValueError, match="max_workers"):
+            run_concurrently(plain, ["a"], max_workers=0)
+
     def test_matches_batched_run_results(self):
         tasks = [str(i) for i in range(10)]
         assert run_concurrently(plain, tasks) == batched_run(
