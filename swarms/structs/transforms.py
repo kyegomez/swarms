@@ -259,13 +259,16 @@ class MessageTransforms:
         Returns:
             Compressed messages
         """
+        if target_count <= 0:
+            return []
+
         if len(messages) <= target_count:
             return messages
 
         # Keep first half and last half
         keep_count = target_count // 2
         first_half = messages[:keep_count]
-        last_half = messages[-keep_count:]
+        last_half = messages[-keep_count:] if keep_count > 0 else []
 
         # Combine first half, last half, and if odd number, add the middle message
         result = first_half + last_half

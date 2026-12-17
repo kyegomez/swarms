@@ -133,3 +133,26 @@ def test_compression_drops_system_rows_when_not_preserved(
     result = MessageTransforms(config).transform_messages(messages)
 
     assert result.messages == expected
+
+
+@pytest.mark.parametrize(
+    "target_count, expected_indices",
+    [
+        (0, []),
+        (1, [2]),
+        (2, [0, 4]),
+        (3, [0, 2, 4]),
+    ],
+)
+def test_middle_out_compress_target_counts(
+    target_count, expected_indices
+):
+    messages = [
+        {"role": "user", "content": f"msg {i}"} for i in range(5)
+    ]
+    transformer = MessageTransforms(TransformConfig(enabled=True))
+
+    result = transformer._middle_out_compress(messages, target_count)
+
+    assert result == [messages[i] for i in expected_indices]
+    assert len(result) == target_count
