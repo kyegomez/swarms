@@ -3847,26 +3847,13 @@ class GraphWorkflow:
 
         # Add conversation info if available
         if self.conversation:
-            try:
-                if hasattr(self.conversation, "history"):
-                    summary["conversation"] = {
-                        "available": True,
-                        "message_count": len(
-                            self.conversation.history
-                        ),
-                        "type": str(type(self.conversation)),
-                    }
-                else:
-                    summary["conversation"] = {
-                        "available": True,
-                        "message_count": "unknown",
-                        "type": str(type(self.conversation)),
-                    }
-            except Exception as e:
-                summary["conversation"] = {
-                    "available": True,
-                    "error": str(e),
-                }
+            summary["conversation"] = {
+                "available": True,
+                "message_count": len(
+                    self.conversation.conversation_history
+                ),
+                "type": str(type(self.conversation)),
+            }
         else:
             summary["conversation"] = {"available": False}
 
