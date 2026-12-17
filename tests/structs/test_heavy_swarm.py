@@ -929,6 +929,7 @@ def test_worker_answers_are_recorded_in_role_order(monkeypatch):
         question_agent_model_name=MODEL,
     )
     roles = ["research", "analysis", "alternatives", "verification"]
+    swarm.max_workers = len(roles)
     monkeypatch.setattr(
         swarm,
         "execute_question_generation",
