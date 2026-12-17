@@ -180,8 +180,8 @@ class AgentJudge:
         run(task: str = None, img: str = None) -> List[str]:
             Executes evaluation in a loop with context building, collecting responses.
 
-        run_batched(tasks: List[str] = None, imgs: List[str] = None) -> List[str]:
-            Executes batch evaluation of tasks with corresponding images.
+        run_batched(tasks: List[str]) -> List[str]:
+            Runs the judge on each task in turn.
     """
 
     def __init__(
@@ -384,13 +384,13 @@ class AgentJudge:
 
     def run_batched(
         self,
-        tasks: Optional[List[str]] = None,
+        tasks: List[str],
     ):
         """
         Runs the agent judge on a batch of tasks.
 
         Args:
-            tasks (Optional[List[str]]): A list of tasks (strings) to be evaluated.
+            tasks (List[str]): A list of tasks (strings) to be evaluated.
 
         Returns:
             List[Union[str, int]]: Each task's evaluation as a string, or
