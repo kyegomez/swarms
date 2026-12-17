@@ -180,7 +180,7 @@ def get_image_base64(image_source: str) -> str:
     Raises:
         requests.HTTPError: If fetching the image from a URL fails.
         FileNotFoundError: If the local image file does not exist.
-        ValueError: If the base64 string is invalid.
+        ValueError: If the base64 string is invalid, or a URL image is larger than _MAX_IMAGE_BYTES.
 
     Example:
         >>> # From file path
