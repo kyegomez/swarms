@@ -7,7 +7,7 @@ Keeps the orchestration class in swarms/structs/heavy_swarm.py free
 of prompt imports and per-role boilerplate.
 """
 
-from typing import Dict, List, Literal, Optional, Tuple
+from typing import Callable, Dict, List, Literal, Optional, Tuple
 
 
 from swarms.prompts.heavy_swarm_prompts import (
@@ -38,8 +38,6 @@ from swarms.prompts.heavy_swarm_prompts import (
     WILLIAM_PROMPT,
 )
 from swarms.structs.agent import Agent
-from swarms.tools.tool_type import tool_type
-
 
 # (key, agent_name, agent_description, system_prompt, is_leader)
 AgentSpec = Tuple[str, str, str, str, bool]
@@ -252,7 +250,7 @@ def _build_agent(
     description: str,
     system_prompt: str,
     model_name: str,
-    tools: Optional[tool_type] = None,
+    tools: Optional[List[Callable]] = None,
     is_leader: bool = False,
     worker_prints_on: bool = False,
 ) -> Agent:
@@ -287,7 +285,7 @@ _SPECS_BY_VARIANT: Dict[str, List[AgentSpec]] = {
 def build_heavy_swarm_agents(
     *,
     model_name: str,
-    tools: Optional[tool_type] = None,
+    tools: Optional[List[Callable]] = None,
     worker_prints_on: bool = False,
     variant: SwarmVariant = "default",
 ) -> Dict[str, Agent]:
