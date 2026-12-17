@@ -14,7 +14,7 @@ class BatchAgentExecutionError(Exception):
 
 def batch_agent_execution(
     agents: List[Union[Agent, Callable]],
-    tasks: Optional[List[str]] = None,
+    tasks: List[str],
     imgs: Optional[List[str]] = None,
     max_workers: Optional[int] = None,
 ):
@@ -34,21 +34,18 @@ def batch_agent_execution(
         BatchAgentExecutionError: On batch setup/run errors.
         ValueError: On length mismatch between agents, tasks, imgs.
     """
-    try:
+    if len(agents) != len(tasks):
+        raise ValueError(
+            "Number of agents must match number of tasks"
+        )
 
+    if imgs is not None and len(imgs) != len(agents):
+        raise ValueError("Number of imgs must match number of agents")
+
+    try:
         logger.info(
             f"Executing {len(agents)} agents on {len(tasks)} tasks"
         )
-
-        if len(agents) != len(tasks):
-            raise ValueError(
-                "Number of agents must match number of tasks"
-            )
-
-        if imgs is not None and len(imgs) != len(agents):
-            raise ValueError(
-                "Number of imgs must match number of agents"
-            )
 
         img_list = [
             imgs[index] if imgs is not None else None
