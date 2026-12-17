@@ -7,7 +7,10 @@ from pydantic import BaseModel, Field
 
 from swarms.tools.py_func_to_openai_func_str import (
     convert_multiple_functions_to_openai_function_schema,
+    get_missing_annotations,
     get_openai_function_schema_from_func,
+    get_required_params,
+    get_typed_signature,
 )
 from swarms.tools.pydantic_to_json import (
     base_model_to_openai_function,
@@ -476,10 +479,10 @@ class BaseTool(BaseModel):
 
     def check_func_if_have_type_hints(self, func: callable) -> bool:
         """
-        Check if a function has proper type hints.
+        Check that every required parameter of a function has a type hint.
 
-        This method validates that a function has type annotations,
-        which are required for reliable tool execution and schema generation.
+        Parameters with a default and the return type may be left
+        unannotated, as get_openai_function_schema_from_func allows.
 
         Args:
             func (callable): The function to check
@@ -489,7 +492,7 @@ class BaseTool(BaseModel):
 
         Raises:
             ToolValidationError: If func is not callable
-            ToolTypeHintError: If function lacks type hints
+            ToolTypeHintError: If a required parameter lacks a type hint
 
         Examples:
             >>> def typed_func(x: int) -> str:
@@ -501,9 +504,14 @@ class BaseTool(BaseModel):
         if not callable(func):
             raise ToolValidationError("Input must be callable")
 
-        if not func.__annotations__:
+        signature = get_typed_signature(func)
+        missing, _ = get_missing_annotations(
+            signature, get_required_params(signature)
+        )
+        if missing:
             raise ToolTypeHintError(
-                f"Function {func.__name__} does not have type hints"
+                f"Function {func.__name__} has no type hints for: "
+                f"{', '.join(sorted(missing))}"
             )
         return True
 
