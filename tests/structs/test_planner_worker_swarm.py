@@ -85,3 +85,50 @@ def test_worker_pool_defaults_to_one_worker_per_agent():
             WorkerPool(agents, None, None, max_workers=3).max_workers
             == 3
         )
+
+
+def test_sub_planned_task_keeps_its_place_in_the_dependency_chain():
+    def plan(*tasks):
+        return {
+            "plan": "p",
+            "tasks": [
+                {
+                    "title": t,
+                    "description": "d",
+                    "priority": p,
+                    "depends_on_titles": deps,
+                }
+                for t, p, deps in tasks
+            ],
+        }
+
+    judge = MagicMock(usage={})
+    judge.run.return_value = "not a verdict"
+    swarm = PlannerWorkerSwarm(
+        agents=[_usage_agent("Worker", 1, 1)],
+        max_planner_depth=2,
+        max_workers=1,
+    )
+    main_plan = plan(
+        ("Setup", 0, []),
+        ("Build", 3, ["Setup"]),
+        ("Ship", 1, ["Build"]),
+    )
+    sub_plan = plan(("Build 1", 1, []), ("Build 2", 1, ["Build 1"]))
+
+    with patch(
+        "swarms.structs.planner_worker_swarm.Agent",
+        side_effect=[
+            _usage_agent("Planner", 1, 1, main_plan),
+            _usage_agent("SubPlanner", 1, 1, sub_plan),
+            judge,
+        ],
+    ):
+        swarm.run("Launch")
+
+    order = [
+        m["content"].split("]")[0].removeprefix("[Task: ")
+        for m in swarm.conversation.conversation_history
+        if m["role"] == "Worker"
+    ]
+    assert order == ["Setup", "Build 1", "Build 2", "Ship"]

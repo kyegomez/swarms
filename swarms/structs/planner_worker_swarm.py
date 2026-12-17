@@ -799,13 +799,26 @@ class PlannerWorkerSwarm:
         if depth < self.max_planner_depth - 1:
             for ptask in list(added_tasks):
                 if ptask.priority == TaskPriority.CRITICAL:
-                    self.task_queue.cancel(ptask.id)
                     sub_tasks = self._run_planner(
                         task=f"Decompose this task into smaller subtasks:\n\n{ptask.description}",
                         depth=depth + 1,
                         parent_task_id=ptask.id,
                         img=img,
                     )
+                    if not sub_tasks:
+                        continue
+                    self.task_queue.cancel(ptask.id)
+                    for sub_task in sub_tasks:
+                        sub_task.depends_on.extend(ptask.depends_on)
+                    sub_ids = [
+                        t.id
+                        for t in sub_tasks
+                        if t.status != PlannerTaskStatus.CANCELLED
+                    ]
+                    for other in added_tasks:
+                        if ptask.id in other.depends_on:
+                            other.depends_on.remove(ptask.id)
+                            other.depends_on.extend(sub_ids)
                     added_tasks.extend(sub_tasks)
 
         return added_tasks
