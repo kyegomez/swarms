@@ -26,6 +26,8 @@ _SECTION_HEADERS = (
     "attributes:",
 )
 
+_PARAM_HEADERS = ("args:", "arguments:", "parameters:", "attributes:")
+
 _PARAM_RE = re.compile(r"^(\w+)\s*(?:\([^)]*\))?\s*:\s*(.+)$")
 
 
@@ -85,13 +87,6 @@ def parse(docstring: str) -> DocstringInfo:
         indent = len(line) - len(line.lstrip())
         lowered = stripped.lower()
 
-        if not in_args_section:
-            if lowered.startswith(
-                ("args:", "arguments:", "parameters:")
-            ):
-                in_args_section = True
-            continue
-
         # Checked before the parameter pattern, which a wrapped line with a colon would match
         if current_param is not None and indent > param_indent:
             current_param = DocstringParam(
@@ -101,7 +96,14 @@ def parse(docstring: str) -> DocstringInfo:
             continue
 
         if lowered.startswith(_SECTION_HEADERS):
-            break
+            if current_param:
+                params.append(current_param)
+                current_param = None
+            in_args_section = lowered.startswith(_PARAM_HEADERS)
+            continue
+
+        if not in_args_section:
+            continue
 
         param_match = _PARAM_RE.match(stripped)
         if param_match:
