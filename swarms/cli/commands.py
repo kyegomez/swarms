@@ -5,7 +5,7 @@ import getpass
 import os
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from dotenv import set_key
 from rich.markup import escape as rich_escape
@@ -13,10 +13,6 @@ from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
 
-from swarms.agents.auto_chat_agent import auto_chat_agent
-from swarms.agents.auto_generate_swarm_config import (
-    generate_swarm_config,
-)
 from swarms.cli.parser import DEFAULT_HEAVY_SWARM_MODEL
 from swarms.cli.utils import (
     COLORS,
@@ -24,10 +20,9 @@ from swarms.cli.utils import (
     console,
     show_error,
 )
-from swarms.structs.agent import Agent
-from swarms.structs.agent_loader import AgentLoader
-from swarms.structs.heavy_swarm import HeavySwarm
-from swarms.structs.llm_council import LLMCouncil
+
+if TYPE_CHECKING:
+    from swarms.structs.agent import Agent
 
 
 def _print_result(
@@ -485,6 +480,8 @@ def handle_run_agents(args: argparse.Namespace) -> None:
                 init_task,
                 description="Creating agents...",
             )
+            from swarms.structs.agent_loader import AgentLoader
+
             result = AgentLoader().load_agents_from_yaml(
                 yaml_file=args.yaml_file,
                 return_type="run_swarm",
@@ -562,7 +559,7 @@ def handle_run_agents(args: argparse.Namespace) -> None:
 
 def load_markdown_agents(
     file_path: str, concurrent: bool = True, **kwargs: Any
-) -> List[Agent]:
+) -> List["Agent"]:
     """
     Load agents from markdown files with enhanced visual feedback.
 
@@ -613,6 +610,8 @@ def load_markdown_agents(
                 init_task,
                 description="Initializing agent loader...",
             )
+            from swarms.structs.agent_loader import AgentLoader
+
             loader = AgentLoader()
 
             # Load agents
@@ -814,6 +813,8 @@ def create_swarm_agent(
             agent_config = {
                 k: v for k, v in agent_config.items() if v is not None
             }
+
+            from swarms.structs.agent import Agent
 
             agent = Agent(**agent_config)
 
@@ -1022,6 +1023,8 @@ def handle_chat(args: argparse.Namespace) -> Optional[Agent]:
             "[dim white]  ·  other options: claude-opus-4-6, gpt-4o, gemini/gemini-2.0-flash[/dim white]\n"
         )
 
+        from swarms.agents.auto_chat_agent import auto_chat_agent
+
         # Create and run the chat agent (no progress spinner to avoid blocking input)
         result = auto_chat_agent(
             name=name,
@@ -1079,6 +1082,7 @@ def run_autoswarm(
         Exception: If swarm generation fails, displays formatted error message.
     """
     from swarms.agents.auto_generate_swarm_config import (
+        generate_swarm_config,
         write_autoswarm_file,
     )
 
@@ -1144,6 +1148,8 @@ def run_autoswarm(
                 },
                 default_flow_style=False,
             )
+            from swarms.structs.agent_loader import AgentLoader
+
             AgentLoader().load_agents_from_yaml(
                 yaml_string=yaml_string,
                 return_type="run_swarm",
@@ -1249,6 +1255,8 @@ def run_llm_council(task: str, verbose: bool = True) -> Optional[Any]:
                 init_task,
                 description="Creating LLM Council with default members...",
             )
+            from swarms.structs.llm_council import LLMCouncil
+
             council = LLMCouncil(verbose=verbose)
 
             # Update progress
@@ -1367,6 +1375,8 @@ def run_heavy_swarm(
                 init_task,
                 description="Creating HeavySwarm with specialized agents...",
             )
+            from swarms.structs.heavy_swarm import HeavySwarm
+
             swarm = HeavySwarm(
                 loops_per_agent=loops_per_agent,
                 question_agent_model_name=question_agent_model_name,
