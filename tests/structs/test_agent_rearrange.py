@@ -985,6 +985,44 @@ def test_sequential_awareness_sent_only_with_team_awareness():
             ) is team_awareness
 
 
+@pytest.mark.parametrize("team_awareness", [False, True])
+def test_streamed_sequential_awareness_follows_team_awareness(
+    team_awareness,
+):
+    agents, calls = _recording_agents(["A", "B"])
+    prompts_seen = []
+    for agent in agents:
+
+        async def _stream(
+            task=None, messages=None, _agent=agent, **kw
+        ):
+            prompts_seen.append(_agent.system_prompt)
+            yield _agent.run(task=task, messages=messages)
+
+        agent.arun_stream = _stream
+
+    list(
+        AgentRearrange(
+            agents=agents,
+            flow="A -> B",
+            max_loops=1,
+            team_awareness=team_awareness,
+        ).run_stream("go")
+    )
+
+    assert len(calls) == 2
+    for call in calls:
+        system_text = " ".join(
+            m["content"]
+            for m in call["messages"]
+            if m["role"] == "system"
+        )
+        assert (
+            "Sequential awareness" in system_text
+        ) is team_awareness
+    assert prompts_seen == ["You are A.", "You are B."]
+
+
 def test_awareness_delivered_per_agent_as_system_message():
     """Awareness rides in the message list, not the agent's system_prompt.
 
