@@ -792,3 +792,28 @@ def test_sol_and_astra_tool_calls_go_to_the_responses_api(
         for tool in params["tools"]
     ] == (["search"] if flattened else ["search", "lookup"])
     assert ("stream_options" in params) is not flattened
+@pytest.mark.parametrize("task", [None, ""])
+def test_vision_message_without_task_omits_the_text_block(task):
+    llm = LiteLLM(model_name=OPENAI_MODEL, system_prompt=SIMPLE_PROMPT)
+
+    message = llm._build_vision_message(task, "https://example.com/a.png")
+
+    assert message["role"] == "user"
+    assert [block["type"] for block in message["content"]] == [
+        "image_url"
+    ]
+    assert (
+        message["content"][0]["image_url"]["url"]
+        == "https://example.com/a.png"
+    )
+
+
+def test_prepare_messages_without_task_sends_images_only():
+    llm = LiteLLM(model_name=OPENAI_MODEL, system_prompt=SIMPLE_PROMPT)
+
+    messages = llm._prepare_messages(img="https://example.com/a.png")
+
+    assert messages[-1]["role"] == "user"
+    assert [block["type"] for block in messages[-1]["content"]] == [
+        "image_url"
+    ]
