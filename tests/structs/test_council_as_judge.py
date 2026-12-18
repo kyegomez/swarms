@@ -1,5 +1,6 @@
 import asyncio
 import inspect
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -156,3 +157,11 @@ def test_construction_leaves_the_prompt_builders_intact():
     ):
         assert builder.cache_info().maxsize == 128
         inspect.signature(builder)
+
+
+def test_construction_when_the_cpu_count_is_unknown(monkeypatch):
+    monkeypatch.setattr(os, "cpu_count", lambda: None)
+
+    council = CouncilAsAJudge()
+
+    assert council.max_workers == 1
