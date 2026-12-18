@@ -101,13 +101,13 @@ class SqliteChannel(CommsChannel):
         if agent_name is not None:
             sql += " AND agent_name = ?"
             params.append(agent_name)
-        sql += " ORDER BY id DESC" if limit else " ORDER BY id"
-        if limit:
+        sql += " ORDER BY id DESC" if limit is not None else " ORDER BY id"
+        if limit is not None:
             sql += " LIMIT ?"
             params.append(int(limit))
         with self._lock:
             found = self.conn.execute(sql, params).fetchall()
-        if limit:
+        if limit is not None:
             found.reverse()
         return [
             {"id": i, "agent_name": r, "content": c, "created_at": t}
