@@ -345,7 +345,7 @@ class ModelRouter:
         except Exception as e:
             raise RuntimeError(f"Batch execution failed: {str(e)}")
 
-    def __call__(self, task: str, *args, **kwargs):
+    def __call__(self, task: str):
         """
         Make the class callable to directly execute tasks.
 
@@ -355,7 +355,7 @@ class ModelRouter:
         Returns:
             str: Model output
         """
-        return self.run(task, *args, **kwargs)
+        return self.run(task)
 
     def __batch_call__(self, tasks: list):
         """
