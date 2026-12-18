@@ -815,13 +815,19 @@ class AutonomousAgentLoop:
                                         TypeError,
                                     ) as parse_error:
                                         # Report back, do not abort.
-                                        self.agent.short_memory.add(
-                                            role="Tool Executor",
-                                            content=_format_tool_error(
+                                        parse_note = (
+                                            _format_tool_error(
                                                 function_name,
                                                 parse_error,
-                                            ),
+                                            )
                                         )
+                                        self.agent.short_memory.add(
+                                            role="Tool Executor",
+                                            content=parse_note,
+                                        )
+                                        turn_results[
+                                            tool_call.get("id", "")
+                                        ] = parse_note
                                         if self.agent.verbose:
                                             logger.warning(
                                                 f"Could not parse arguments for {function_name}: {parse_error}"
@@ -1250,14 +1256,15 @@ class AutonomousAgentLoop:
                                 f"Error in subtask execution loop: {e}"
                             )
                         # Without this the next prompt is identical.
-                        self.agent.short_memory.add(
-                            role="Tool Executor",
-                            content=(
-                                f"ERROR: the previous step failed with "
-                                f"{type(e).__name__}: {e}. Adjust your "
-                                "approach before retrying."
-                            ),
+                        step_error = (
+                            f"ERROR: the previous step failed with "
+                            f"{type(e).__name__}: {e}. Adjust your "
+                            "approach before retrying."
                         )
+                        self.agent.short_memory.add(
+                            role="Tool Executor", content=step_error
+                        )
+                        self._transcript.add("user", step_error)
 
                 if not subtask_done:
                     # Failed, not pending; pending would re-run it.
