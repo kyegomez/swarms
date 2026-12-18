@@ -8,6 +8,7 @@ Run with: pytest tests/test_cli.py -v
 
 import argparse
 import re
+import sys
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -280,7 +281,15 @@ class TestRouteCommand:
         args = make_args(command="upgrade")
         self.route_command(args)
         mock_run.assert_called_once_with(
-            ["pip", "install", "--upgrade", "swarms"], check=True
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "install",
+                "--upgrade",
+                "swarms",
+            ],
+            check=True,
         )
 
 
