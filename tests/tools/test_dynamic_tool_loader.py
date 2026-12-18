@@ -955,10 +955,25 @@ class TestSelectedToolsInteraction:
                 "read_file",
             ],
         )
-        script(
+        seen = script(
             agent,
             monkeypatch,
             [
+                [
+                    tool_call(
+                        "create_plan",
+                        task_description="t",
+                        steps=[
+                            {
+                                "step_id": "s1",
+                                "description": "proceed as needed",
+                                "priority": "high",
+                                "dependencies": [],
+                            }
+                        ],
+                    )
+                ],
+                [tool_call(SEARCH_TOOL_NAME, query="read file")],
                 [
                     tool_call(
                         "complete_task",
@@ -966,12 +981,14 @@ class TestSelectedToolsInteraction:
                         summary="d",
                         success=True,
                     )
-                ]
+                ],
             ],
         )
         agent.run("demo")
 
-        assert "read_file" in agent.tool_loader.deferred_names
+        assert "read_file" not in seen[1]
+        assert "read_file" in seen[2], "tool_search had no handler"
+        assert "read_file" in agent.tool_loader.loaded_names
         assert "run_bash" not in agent.tool_loader.deferred_names
         assert "run_bash" not in exposed(agent)
 

@@ -466,6 +466,11 @@ class AutonomousAgentLoop:
                     k: v
                     for k, v in all_planning_tool_handlers.items()
                     if k in self.agent.selected_tools
+                    # The loader always shows the model tool_search.
+                    or (
+                        k == SEARCH_TOOL_NAME
+                        and self.agent.dynamic_tools
+                    )
                 }
             else:
                 planning_tool_handlers = all_planning_tool_handlers
