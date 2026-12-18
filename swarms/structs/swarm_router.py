@@ -195,10 +195,10 @@ class SwarmRouter(SerializableMixin):
             Defaults to None (no fallback: the primary swarm's error
             propagates unchanged).
         output_type (OutputType, optional): How the final swarm output is
-            formatted. Defaults to "dict-all-except-first".
+            formatted. Defaults to "dict".
         multi_agent_collab_prompt (bool, optional): Append the multi-agent
             collaboration prompt to every agent's system prompt. Defaults to
-            True.
+            False.
         list_all_agents (bool, optional): When True, every agent is told
             about every other agent at start of run. Defaults to False.
         conversation (Any, optional): Pre-existing conversation object to seed
