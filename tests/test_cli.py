@@ -894,17 +894,13 @@ class TestCLIUtils:
         assert "Missing dependencies: networkx" in out
         assert "pip install -U swarms" in out
 
-    def test_failed_workspace_check_shows_workspace_dir_hint(
-        self, capsys
+    def test_missing_workspace_dir_shows_hint(
+        self, monkeypatch, tmp_path, capsys
     ):
         from swarms.cli.utils import run_setup_check
 
-        failed = (False, "✗", "WORKSPACE_DIR is not set")
-        with patch(
-            "swarms.cli.utils.check_workspace_dir",
-            return_value=failed,
-        ):
-            run_setup_check()
+        monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path / "missing"))
+        run_setup_check()
         assert "Set WORKSPACE_DIR" in capsys.readouterr().out
 
 
