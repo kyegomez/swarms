@@ -140,11 +140,14 @@ class SpreadSheetSwarm:
             KeyError: If the rows have no agent_name or task column.
         """
         with open(self.load_path, newline="") as file:
-            for row in csv.DictReader(file):
-                self.agent_tasks[row["agent_name"]] = row["task"]
+            tasks = {
+                row["agent_name"]: row["task"]
+                for row in csv.DictReader(file)
+            }
         self.agents.extend(
             AgentLoader().load_agents_from_csv(self.load_path)
         )
+        self.agent_tasks.update(tasks)
         logger.info(f"Loaded {len(self.agents)} agent configurations")
 
     def load_from_csv(self):
