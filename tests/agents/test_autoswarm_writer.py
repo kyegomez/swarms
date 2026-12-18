@@ -885,3 +885,38 @@ swarm_architecture:
         # Router
         assert ns["swarm"].name == "Data-Analysis-Pipeline"
         assert ns["swarm"].swarm_type == "SequentialWorkflow"
+
+
+def test_yaml_repair_keeps_colons_inside_values():
+    import yaml
+
+    from swarms.agents.auto_generate_swarm_config import (
+        parse_yaml_from_swarm_markdown,
+    )
+
+    reply = (
+        "```yaml\n"
+        "agents:\n"
+        "  - agent_name:Researcher\n"
+        '    system_prompt: "Cite https://arxiv.org and meet at 10:30."\n'
+        "    max_loops:1\n"
+        "  - agent_name: Writer\n"
+        "    system_prompt: |\n"
+        "      Read the guide first.\n"
+        "      https://docs.swarms.world/en/latest/\n"
+        "```"
+    )
+
+    config = yaml.safe_load(parse_yaml_from_swarm_markdown(reply))
+
+    agent = config["agents"][0]
+    assert agent["agent_name"] == "Researcher"
+    assert agent["max_loops"] == 1
+    assert (
+        agent["system_prompt"]
+        == "Cite https://arxiv.org and meet at 10:30."
+    )
+    assert config["agents"][1]["system_prompt"] == (
+        "Read the guide first.\n"
+        "https://docs.swarms.world/en/latest/"
+    )

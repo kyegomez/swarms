@@ -25,10 +25,16 @@ def prepare_yaml_for_parsing(raw_yaml: str) -> str:
         r"(\b\w+\b):\s*-\s*", r"\1:\n  - ", raw_yaml
     )  # Fix "key: - value" to "key:\n  - value"
 
-    # Ensure proper spacing after colons
+    # Ensure a space after each key's colon. Only keys at the start
+    # of a line (or of a list item) are touched, so colons inside
+    # values such as URLs and times stay as they are, and a URL at
+    # the start of a line in a block scalar is not a key.
     fixed_yaml = re.sub(
-        r"(\S):(\S)", r"\1: \2", fixed_yaml
-    )  # Ensure space after colons
+        r"^(\s*(?:-\s+)?[\w-]+):(?=\S)(?!//)",
+        r"\1: ",
+        fixed_yaml,
+        flags=re.MULTILINE,
+    )
 
     # Remove trailing spaces before newlines
     fixed_yaml = re.sub(r"\s+\n", "\n", fixed_yaml)
