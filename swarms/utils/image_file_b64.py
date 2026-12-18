@@ -97,6 +97,7 @@ def _is_safe_url(url: str) -> bool:
 
 
 _MAX_REDIRECTS = 5
+_MAX_IMAGE_BYTES = 20 * 1024 * 1024
 
 
 @lru_cache(maxsize=32)
@@ -107,7 +108,9 @@ def _fetch_image_url(url: str) -> bytes:
     URLs only: file paths stay uncached so a mutated file is still re-read.
     The guard sits inside the cache on purpose -- a hit makes no request, and
     lru_cache does not memoize the raise, so a blocked URL fails every call.
-    Entries are bounded by count, not bytes: 32 images retained at most.
+    Entries are bounded by count and size: 32 images of at most
+    _MAX_IMAGE_BYTES each, read in chunks so a larger body is never
+    downloaded in full.
     Redirects are followed here rather than by requests, so every hop
     passes the guard, up to _MAX_REDIRECTS hops.
     """
@@ -117,13 +120,20 @@ def _fetch_image_url(url: str) -> bytes:
             raise ValueError(
                 f"Blocked URL '{target}': only external HTTP/HTTPS URLs are permitted."
             )
-        response = requests.get(
-            target, timeout=30, allow_redirects=False
-        )
-        if not response.is_redirect:
-            response.raise_for_status()
-            return response.content
-        target = urljoin(target, response.headers["location"])
+        with requests.get(
+            target, timeout=30, allow_redirects=False, stream=True
+        ) as response:
+            if not response.is_redirect:
+                response.raise_for_status()
+                data = bytearray()
+                for chunk in response.iter_content(65536):
+                    data += chunk
+                    if len(data) > _MAX_IMAGE_BYTES:
+                        raise ValueError(
+                            f"Image at '{url}' is larger than {_MAX_IMAGE_BYTES} bytes."
+                        )
+                return bytes(data)
+            target = urljoin(target, response.headers["location"])
     raise ValueError(
         f"Too many redirects fetching '{url}' (limit {_MAX_REDIRECTS})."
     )
@@ -170,7 +180,7 @@ def get_image_base64(image_source: str) -> str:
     Raises:
         requests.HTTPError: If fetching the image from a URL fails.
         FileNotFoundError: If the local image file does not exist.
-        ValueError: If the base64 string is invalid.
+        ValueError: If the base64 string is invalid, or a URL image is larger than _MAX_IMAGE_BYTES.
 
     Example:
         >>> # From file path

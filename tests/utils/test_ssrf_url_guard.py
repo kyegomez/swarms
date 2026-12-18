@@ -22,7 +22,6 @@ import pytest
 from swarms.utils import image_file_b64
 from swarms.utils.image_file_b64 import _ip_is_blocked, _is_safe_url
 
-
 ########################################################
 # Must be blocked
 ########################################################
@@ -138,17 +137,29 @@ def _clear_image_url_cache():
     image_file_b64._fetch_image_url.cache_clear()
 
 
+class _StreamedResp:
+    content = b"\xff\xd8\xff\xe0fake-jpeg-bytes"
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return None
+
+    def raise_for_status(self):
+        return None
+
+    def iter_content(self, chunk_size=1):
+        yield self.content
+
+
 def _stub_fetch(monkeypatch, gets, safe=True):
     """Patch the guard and requests.get, recording every GET."""
 
-    class _Resp:
-        content = b"\xff\xd8\xff\xe0fake-jpeg-bytes"
+    class _Resp(_StreamedResp):
         is_redirect = False
 
-        def raise_for_status(self):
-            return None
-
-    def _get(url, timeout=None, allow_redirects=True):
+    def _get(url, timeout=None, allow_redirects=True, stream=False):
         gets.append(url)
         return _Resp()
 
@@ -238,17 +249,12 @@ def test_redirect_targets_pass_the_guard(
     start = "http://93.184.215.14/cat.jpg"
     gets = []
 
-    class _Resp:
-        content = b"\xff\xd8\xff\xe0fake-jpeg-bytes"
-
+    class _Resp(_StreamedResp):
         def __init__(self, url):
             self.is_redirect = url == start
             self.headers = {"location": location}
 
-        def raise_for_status(self):
-            return None
-
-    def _get(url, timeout=None, allow_redirects=True):
+    def _get(url, timeout=None, allow_redirects=True, stream=False):
         assert allow_redirects is False
         gets.append(url)
         return _Resp(url)
@@ -263,3 +269,27 @@ def test_redirect_targets_pass_the_guard(
         uri = image_file_b64.get_image_base64(start)
         assert uri.startswith("data:image/jpeg;base64,")
         assert gets == [start, followed]
+
+
+def test_oversized_image_stops_downloading_and_is_not_cached(
+    monkeypatch,
+):
+    gets = []
+    pulled = []
+    _stub_fetch(monkeypatch, gets)
+    monkeypatch.setattr(image_file_b64, "_MAX_IMAGE_BYTES", 10)
+
+    def _endless(self, chunk_size=1):
+        while True:
+            pulled.append(chunk_size)
+            yield b"\0" * 4
+
+    monkeypatch.setattr(_StreamedResp, "iter_content", _endless)
+
+    url = "https://example.com/huge.jpg"
+    for _ in range(2):
+        with pytest.raises(ValueError, match="larger than 10 bytes"):
+            image_file_b64.get_image_base64(url)
+
+    assert len(pulled) == 6
+    assert len(gets) == 2
