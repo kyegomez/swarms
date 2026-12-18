@@ -111,6 +111,32 @@ def test_server_missing_version_header_is_version_not_supported():
     assert reply.json()["error"]["code"] == -32009
 
 
+@mark.parametrize("raw", [b"{not json", b"", b"\xff"])
+def test_server_malformed_json_returns_parse_error(raw):
+    headers = {"a2a-version": "1.0", "x-api-key": "k"}
+    reply = SERVER.post("/a2a", content=raw, headers=headers)
+    assert reply.status_code == 200
+    payload = reply.json()
+    assert payload["jsonrpc"] == "2.0"
+    assert payload["id"] is None
+    assert payload["error"]["code"] == -32700
+
+
+@mark.parametrize("raw", [b"[]", b'"x"', b"123", b"true", b"null"])
+def test_server_non_object_json_returns_invalid_request(raw):
+    headers = {
+        "a2a-version": "1.0",
+        "x-api-key": "k",
+        "content-type": "application/json",
+    }
+    reply = SERVER.post("/a2a", content=raw, headers=headers)
+    assert reply.status_code == 200
+    payload = reply.json()
+    assert payload["jsonrpc"] == "2.0"
+    assert payload["id"] is None
+    assert payload["error"]["code"] == -32600
+
+
 def test_server_init_options_override_the_defaults():
     skill = {
         "id": "shout",
