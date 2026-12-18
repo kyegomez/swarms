@@ -639,6 +639,7 @@ class HeavySwarm(SerializableMixin):
             )
 
         results = {}
+        failures = []
 
         with tracker_context as tracker:
 
@@ -679,6 +680,7 @@ class HeavySwarm(SerializableMixin):
                         "ERROR",
                         f"❌ Error in {label} Agent: {str(e)} Traceback: {traceback.format_exc()}",
                     )
+                    failures.append(e)
                     return f"Error: {str(e)}"
 
             with ContextThreadPoolExecutor(
@@ -704,6 +706,9 @@ class HeavySwarm(SerializableMixin):
                             f"❌ Exception in {labels[key]} Agent: {str(e)}",
                         )
                         results[key] = f"Exception: {str(e)}"
+
+        if failures:
+            raise failures[0]
 
         if self.show_dashboard:
             synth_label = {
