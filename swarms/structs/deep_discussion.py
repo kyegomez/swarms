@@ -1,4 +1,4 @@
-from typing import Callable, Union
+from typing import Callable, Optional, Union
 
 from swarms.structs.agent import Agent, reset_agents
 from swarms.structs.context_utils import agent_answer
@@ -11,7 +11,7 @@ from swarms.utils.history_output_formatter import (
 def one_on_one_debate(
     max_loops: int = 1,
     task: str = None,
-    agents: list[Union[Agent, Callable]] = None,
+    agents: Optional[list[Union[Agent, Callable]]] = None,
     img: str = None,
     output_type: str = "str-all-except-first",
 ) -> list:
@@ -39,11 +39,12 @@ def one_on_one_debate(
               The format depends on the output_type argument.
 
     Raises:
-        ValueError: If the agents list does not contain exactly two Agent instances.
+        ValueError: If agents is missing, empty, or does not contain exactly
+            two Agent instances.
     """
     conversation = Conversation()
 
-    if len(agents) != 2:
+    if not agents or len(agents) != 2:
         raise ValueError(
             "There must be exactly two agents in the dialogue."
         )
