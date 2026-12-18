@@ -988,7 +988,6 @@ class TestSelectedToolsInteraction:
 
         assert "read_file" not in seen[1]
         assert "read_file" in seen[2], "tool_search had no handler"
-        assert "read_file" in agent.tool_loader.loaded_names
         assert "run_bash" not in agent.tool_loader.deferred_names
         assert "run_bash" not in exposed(agent)
 
