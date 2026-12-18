@@ -2,7 +2,7 @@ import concurrent.futures
 import json
 import traceback
 from contextlib import nullcontext
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
 from swarms.agents.heavy_swarm_agents import (
     SwarmVariant,
@@ -17,7 +17,6 @@ from swarms.structs.agent import Agent, reset_agents
 from swarms.structs.context_utils import messages_for
 from swarms.structs.conversation import Conversation
 from swarms.structs.serialization import SerializableMixin
-from swarms.tools.tool_type import tool_type
 from swarms.utils.formatter import formatter
 from swarms.utils.get_cpu_cores import max_workers_95_percent
 from swarms.utils.heavy_swarm_dashboard import (
@@ -115,7 +114,7 @@ class HeavySwarm(SerializableMixin):
         show_dashboard: bool = False,
         agent_prints_on: bool = False,
         output_type: str = "dict-all-except-first",
-        worker_tools: Optional[tool_type] = None,
+        worker_tools: Optional[List[Callable]] = None,
         max_loops: Optional[int] = 1,
         variant: SwarmVariant = "default",
     ) -> None:
@@ -137,7 +136,7 @@ class HeavySwarm(SerializableMixin):
                 output printing. Defaults to False.
             output_type (str, optional): Output format type for conversation
                 history. Defaults to "dict-all-except-first".
-            worker_tools (tool_type, optional): Tools available to worker
+            worker_tools (List[Callable], optional): Tools available to worker
                 agents for enhanced functionality. Defaults to None.
             max_loops (int, optional): Maximum number of execution loops for
                 the entire swarm. Each loop builds upon previous results for
