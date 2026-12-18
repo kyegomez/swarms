@@ -60,6 +60,7 @@ streamable-HTTP endpoint; prefer it when available.
 | **Cloudflare Docs** | `https://docs.mcp.cloudflare.com/mcp` | Cloudflare product documentation |
 | **Hugging Face** | `https://huggingface.co/mcp` | Search models / datasets / Spaces (optional HF token unlocks more) |
 | **Context7** | `https://mcp.context7.com/mcp` | Up-to-date docs for thousands of libraries (rate-limited without a free key) |
+| **Health Vietnam** | `https://healthvietnam.com/mcp` | Read-only WHO Asia-Pacific clinical calculators, multilingual medical guides, and healthcare directory (educational, non-diagnostic) |
 
 ```python
 # Example: repo-scoped documentation assistant via GitMCP
