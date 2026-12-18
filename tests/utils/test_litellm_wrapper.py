@@ -23,6 +23,10 @@ Still uncovered by any assertion, from the dropped script: streaming via
 image handling, and image message preparation.
 """
 
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
 import pytest
 from dotenv import load_dotenv
 
@@ -31,7 +35,11 @@ load_dotenv()
 from swarms import Agent, SequentialWorkflow
 from swarms.structs.mixture_of_agents import MixtureOfAgents
 from swarms.utils import llm_backend
-from swarms.utils.litellm_wrapper import TASK_TURN_KEY, LiteLLM
+from swarms.utils.litellm_wrapper import (
+    TASK_TURN_KEY,
+    LiteLLM,
+    gemini_output_img_handler,
+)
 
 # ---------------------------------------------------------------------------
 # Provider model names
@@ -792,3 +800,55 @@ def test_sol_and_astra_tool_calls_go_to_the_responses_api(
         for tool in params["tools"]
     ] == (["search"] if flattened else ["search", "lookup"])
     assert ("stream_options" in params) is not flattened
+
+
+@pytest.mark.parametrize(
+    "image_field",
+    [
+        {"image": {"url": "data:image/png;base64,iVBORw0KGgo="}},
+        {
+            "images": [
+                {
+                    "type": "image_url",
+                    "image_url": {
+                        "url": "data:image/png;base64,iVBORw0KGgo="
+                    },
+                }
+            ]
+        },
+    ],
+)
+def test_gemini_image_reply_is_saved_and_its_path_returned(
+    image_field, tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    message = SimpleNamespace(content="A city.", **image_field)
+    response = SimpleNamespace(
+        choices=[SimpleNamespace(message=message)], usage=None
+    )
+    llm = LiteLLM(model_name="gemini/gemini-2.5-flash-image")
+
+    with patch(
+        "swarms.utils.litellm_wrapper.completion",
+        return_value=response,
+    ):
+        text, path = llm.run("Draw a city").split("\n")
+
+    assert text == "A city."
+    assert Path(path).read_bytes() == b"\x89PNG\r\n\x1a\n"
+
+
+def test_padded_image_content_is_stripped_before_saving(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    message = SimpleNamespace(
+        content="  \n data:image/png;base64,iVBORw0KGgo="
+    )
+    response = SimpleNamespace(
+        choices=[SimpleNamespace(message=message)], usage=None
+    )
+
+    path = gemini_output_img_handler(response)
+
+    assert Path(path).read_bytes() == b"\x89PNG\r\n\x1a\n"
