@@ -473,6 +473,9 @@ class Agent:
             ] + [SEARCH_TOOL_NAME]
         self.selected_tools = selected_tools
         self.llm = llm
+        if dynamic_loops is True:
+            logger.info("Dynamic loops enabled")
+            max_loops = "auto"
         self.max_loops = max_loops
         self.stopping_condition = stopping_condition
         self.loop_interval = loop_interval
@@ -687,7 +690,6 @@ class Agent:
 
         self.setup_config()
 
-        # Resolved after setup_config, which can switch max_loops to "auto"
         if self.context_compression is None:
             self.context_compression = self.max_loops == "auto"
         self._context_compressor = (
@@ -954,11 +956,6 @@ class Agent:
         self.marketplace.load_prompt()
 
     def setup_config(self):
-        # The max_loops will be set dynamically if the dynamic_loop
-        if self.dynamic_loops is True:
-            logger.info("Dynamic loops enabled")
-            self.max_loops = "auto"
-
         # The default is False, so an "is not None" check gave every agent the preset.
         if self.preset_stopping_token:
             self.stopping_token = "<DONE>"
