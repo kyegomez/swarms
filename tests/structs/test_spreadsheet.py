@@ -452,24 +452,20 @@ def test_csv_rows_take_agent_loader_columns_and_agent_defaults(
     assert swarm.agent_tasks == {"a1": "t1"}
 
 
-def test_load_from_nonexistent_csv(temp_workspace):
-    """Test loading from non-existent CSV file."""
-    agent = Agent(
-        agent_name="test_agent",
-        system_prompt="Test prompt",
-        model_name="gpt-5.4",
-        max_loops=1,
-    )
-
-    swarm = SpreadSheetSwarm(
-        agents=[agent],
-        load_path="nonexistent_file.csv",
-    )
-
-    # Error is caught and logged, not raised
-    swarm._load_from_csv()
-    # Should still have the original agent
-    assert len(swarm.agents) == 1
+def test_run_from_config_raises_when_the_csv_cannot_be_loaded(
+    tmp_path, temp_workspace
+):
+    """A missing file or a CSV with no task column raises and loads no agents."""
+    no_task = tmp_path / "no_task.csv"
+    no_task.write_text("agent_name,system_prompt\na1,p\n")
+    for path, error in [
+        (tmp_path / "missing.csv", FileNotFoundError),
+        (no_task, KeyError),
+    ]:
+        swarm = SpreadSheetSwarm(load_path=str(path))
+        with pytest.raises(error):
+            swarm.run_from_config()
+        assert swarm.agents == []
 
 
 def test_save_to_csv_creates_file(temp_workspace):
