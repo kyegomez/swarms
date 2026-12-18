@@ -1,12 +1,12 @@
 """
-Run Kimi K3 locally with Ollama.
+Run Kimi K3 through the local Ollama client using cloud inference.
 
-The same single-agent example as the OpenRouter version, but served by a local
-Ollama model — the only change is the ``model_name`` string. This is the "run
-locally with Ollama" step from the "Getting Started with Kimi K3 in Swarms"
-tutorial.
+Unlike a fully local model, ``kimi-k3:cloud`` sends inference requests to
+Ollama's cloud service. Internet access and an Ollama account are required;
+usage limits or charges may apply. Do not use this example for offline
+inference. See https://docs.ollama.com/cloud for details.
 
-Pull and serve the model first:
+Sign in to Ollama and run the model first:
     ollama run kimi-k3:cloud
 
 Then run:
@@ -22,7 +22,7 @@ agent = Agent(
         "You are a sharp research analyst. Answer clearly, cite the key "
         "trade-offs, and state any assumptions you make."
     ),
-    model_name="ollama/kimi-k3:cloud",  # local via Ollama; no API key needed
+    model_name="ollama/kimi-k3:cloud",  # cloud inference via Ollama
     max_loops=1,
     reasoning_effort="low",
 )
