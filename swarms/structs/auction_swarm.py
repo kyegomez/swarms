@@ -344,12 +344,10 @@ class AuctionSwarm(SerializableMixin):
         tool_outputs = run_agents_concurrently(
             [_BidWrapper(agent) for agent in self.agents],
             task=task,
-            return_agent_output_dict=True,
         )
 
         bids = []
-        for agent in self.agents:
-            tool_output = tool_outputs.get(agent.agent_name)
+        for agent, tool_output in zip(self.agents, tool_outputs):
             if isinstance(tool_output, Exception):
                 self._log(
                     "warning",
