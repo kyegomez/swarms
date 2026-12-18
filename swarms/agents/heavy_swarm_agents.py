@@ -1,14 +1,4 @@
-"""Agent factories for HeavySwarm.
-
-This module owns every Agent specification used by HeavySwarm — the
-default 5-agent layout, the 4-agent Grok variant, and the 16-agent Grok
-Heavy variant — plus a single build_heavy_swarm_agents dispatcher.
-Keeps the orchestration class in swarms/structs/heavy_swarm.py free
-of prompt imports and per-role boilerplate.
-"""
-
 from typing import Callable, Dict, List, Literal, Optional, Tuple
-
 
 from swarms.prompts.heavy_swarm_prompts import (
     ALTERNATIVES_AGENT_PROMPT,
