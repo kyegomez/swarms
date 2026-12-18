@@ -10,6 +10,7 @@ from swarms.prompts.agent_acknowledgement_prompt import (
 from swarms.structs.agent import Agent
 from swarms.structs.agent_rearrange import AgentRearrange
 from swarms.structs.comms_channel import CommsChannel
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
@@ -93,7 +94,7 @@ class SequentialWorkflow:
         verbose: bool = False,
         drift_detection: bool = False,
         drift_threshold: float = 0.75,
-        drift_model: str = "claude-sonnet-4-5",
+        drift_model: str = "claude-sonnet-5-5",
         drift_max_retries: int = 3,
         channel: Optional[CommsChannel] = None,
         *args,
@@ -120,7 +121,7 @@ class SequentialWorkflow:
             drift_threshold (float, optional): Minimum alignment score (0–1) to consider output acceptable.
                 A warning is logged when the score falls below this value. Defaults to 0.75.
             drift_model (str, optional): Model used by the drift detection judge agent.
-                Defaults to "claude-sonnet-4-5".
+                Defaults to "claude-sonnet-5-5".
             drift_max_retries (int, optional): Maximum number of pipeline reruns when the
                 drift score stays below drift_threshold. Once exhausted the last output is
                 returned with a warning instead of rerunning forever. 0 disables reruns, so
@@ -129,7 +130,7 @@ class SequentialWorkflow:
             **kwargs: Additional keyword arguments.
 
         Raises:
-            ValueError: If the agents list is None or empty, or if max_loops is set to 0.
+            ValueError: If the agents list is None or empty, or if max_loops is less than 1.
         """
         self.id = id
         self.name = name
@@ -193,13 +194,13 @@ class SequentialWorkflow:
         Validates the workflow configuration and prepares agents for execution.
 
         Raises:
-            ValueError: If the agents list is None or empty, or if max_loops is set to 0.
+            ValueError: If the agents list is None or empty, or if max_loops is less than 1.
         """
         if self.agents is None or len(self.agents) == 0:
             raise ValueError("Agents list cannot be None or empty")
 
-        if self.max_loops == 0:
-            raise ValueError("max_loops cannot be 0")
+        if self.max_loops is None or self.max_loops < 1:
+            raise ValueError("max_loops must be greater than 0")
 
         if self.drift_max_retries < 0:
             raise ValueError(
@@ -226,6 +227,10 @@ class SequentialWorkflow:
                  Returns an empty string if no valid agent names are found.
         """
         if self.agents:
+            check_duplicate_agent_names(
+                self.agents, allow_repeats=True
+            )
+
             agent_names = []
             for agent in self.agents:
                 try:
@@ -266,9 +271,7 @@ class SequentialWorkflow:
         budget is spent.
         """
         for attempt in range(self.drift_max_retries + 1):
-            self.drift_agent.short_memory = (
-                self.drift_agent.short_memory_init()
-            )
+            self.drift_agent.reset()
             try:
                 raw = self.drift_agent.run(
                     f"Original task: {task}\n\nFinal output: {result}"

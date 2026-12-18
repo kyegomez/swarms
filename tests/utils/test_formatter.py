@@ -1,3 +1,7 @@
+from types import SimpleNamespace
+
+import pytest
+
 from swarms.utils.formatter import Formatter
 
 
@@ -122,6 +126,18 @@ print(f"The answer is {result}")
     )
 
 
+def test_plan_tree_shows_a_none_priority_as_medium():
+    formatter = Formatter(md=False)
+    steps = [
+        {"step_id": "s1", "description": "Do it", "priority": None}
+    ]
+
+    with formatter.console.capture() as capture:
+        formatter.print_plan_tree("Plan", steps)
+
+    assert "🟡 s1" in capture.get()
+
+
 def _director_panel(**kwargs) -> str:
     """Render the director panel and return it as plain text."""
     formatter = Formatter(md=False)
@@ -182,6 +198,40 @@ def test_director_panel_does_not_parse_markup_in_a_task():
     )
 
     assert "[scalability]" in output
+
+
+def test_hierarchy_shows_a_worker_whose_description_is_none():
+    agents = [
+        SimpleNamespace(agent_name="W1", agent_description=None),
+        SimpleNamespace(name="W2", description=None),
+        SimpleNamespace(agent_name="W3", agent_description="Writes"),
+    ]
+    formatter = Formatter(md=False)
+    with formatter.console.capture() as capture:
+        formatter.display_hierarchy(
+            "Director", "gpt-5.4", agents, "S"
+        )
+
+    output = capture.get()
+    assert "W1" in output and "W2" in output
+    assert "W3 - Writes" in output
+    assert output.count(" - ") == 1
+
+
+def test_streaming_panel_raises_a_stream_error_after_showing_it():
+    formatter = Formatter(md=False)
+
+    def stream():
+        yield "The capital of France is"
+        raise ConnectionError("stream reset by peer")
+
+    with formatter.console.capture() as capture:
+        with pytest.raises(ConnectionError, match="stream reset"):
+            formatter.print_streaming_panel(stream())
+
+    output = capture.get()
+    assert "The capital of France is" in output
+    assert "[Error: stream reset by peer]" in output
 
 
 if __name__ == "__main__":

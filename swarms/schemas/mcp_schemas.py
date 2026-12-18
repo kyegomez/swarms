@@ -1,6 +1,6 @@
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 MCPAuthType = Literal[
     "none",
@@ -10,13 +10,6 @@ MCPAuthType = Literal[
     "custom",
 ]
 
-MCPTransportType = Literal[
-    "streamable_http",
-    "sse",
-    "stdio",
-    "auto",
-]
-
 
 class MCPOAuthConfig(BaseModel):
     """
@@ -24,19 +17,19 @@ class MCPOAuthConfig(BaseModel):
 
     Three flavours are supported:
 
-    1. ``grant_type="authorization_code"`` (default) — the interactive browser
+    1. grant_type="authorization_code" (default) — the interactive browser
        flow described by the MCP authorization spec. PKCE and RFC 7591 dynamic
-       client registration are handled by the MCP SDK, so ``client_id`` is
+       client registration are handled by the MCP SDK, so client_id is
        optional. Tokens are cached on disk so the browser prompt only happens
        once.
-    2. ``grant_type="client_credentials"`` — a headless machine-to-machine
-       flow. Requires ``client_id``/``client_secret``. The token endpoint is
-       discovered from the server's ``/.well-known/oauth-authorization-server``
-       metadata unless ``token_url`` is given.
-    3. ``access_token=...`` — a token you already obtained elsewhere. No flow
+    2. grant_type="client_credentials" — a headless machine-to-machine
+       flow. Requires client_id/client_secret. The token endpoint is
+       discovered from the server's /.well-known/oauth-authorization-server
+       metadata unless token_url is given.
+    3. access_token=... — a token you already obtained elsewhere. No flow
        is run; the token is simply sent as a bearer credential.
 
-    Any string field may use ``"env:MY_VAR"`` or ``"${MY_VAR}"`` to read the
+    Any string field may use "env:MY_VAR" or "${MY_VAR}" to read the
     value from the environment instead of hardcoding a secret.
     """
 
@@ -103,9 +96,9 @@ class MCPOAuthConfig(BaseModel):
         description="Seconds to wait for the user to complete the browser flow.",
     )
 
-    class Config:
-        arbitrary_types_allowed = True
-        extra = "allow"
+    model_config = ConfigDict(
+        arbitrary_types_allowed=True, extra="allow"
+    )
 
 
 class MCPConnection(BaseModel):
@@ -180,6 +173,6 @@ class MCPConnection(BaseModel):
         description="Environment variables for the 'stdio' command",
     )
 
-    class Config:
-        arbitrary_types_allowed = True
-        extra = "allow"
+    model_config = ConfigDict(
+        arbitrary_types_allowed=True, extra="allow"
+    )

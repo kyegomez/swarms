@@ -72,7 +72,6 @@ python comprehensive_demo.py --demo finance
 
 | File | Description | Complexity |
 |------|-------------|------------|
-| `test_parallel_processing_example.py` | Comprehensive parallel processing patterns | ⭐⭐ Intermediate |
 | `test_graphworlfolw_validation.py` | Workflow validation and error handling | ⭐⭐ Intermediate |
 
 ## 🎯 Key Features Demonstrated

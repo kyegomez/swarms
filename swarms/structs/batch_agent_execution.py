@@ -1,5 +1,4 @@
 import concurrent.futures
-import os
 import traceback
 from typing import Callable, List, Optional, Union
 
@@ -9,15 +8,12 @@ from swarms.structs.agent import Agent
 from swarms.utils.formatter import formatter
 
 
-class BatchAgentExecutionError(Exception):
-    pass
-
-
 def batch_agent_execution(
     agents: List[Union[Agent, Callable]],
-    tasks: Optional[List[str]] = None,
+    tasks: List[str],
     imgs: Optional[List[str]] = None,
-    max_workers: int = max(1, int(os.cpu_count() * 0.9)),
+    max_workers: Optional[int] = None,
+    verbose: bool = False,
 ):
     """
     Concurrently execute agents (or callables) on tasks (with optional images).
@@ -26,30 +22,24 @@ def batch_agent_execution(
         agents (List[Agent|Callable]): Agents/callables to run.
         tasks (List[str]): Tasks (one per agent).
         imgs (List[str], optional): Images for agents; None for no images.
-        max_workers (int): Thread pool size.
+        max_workers (int, optional): Thread pool size; None for one thread per agent.
+        verbose (bool): When True, print the run panel and log a batch failure. Defaults to False.
 
     Returns:
-        List[Any]: Results (aligned to agents, None if exception).
-
-    Raises:
-        BatchAgentExecutionError: On batch setup/run errors.
-        ValueError: On length mismatch between agents, tasks, imgs.
+        List[Any]: Results (aligned to agents, the exception if that agent raised).
     """
-    try:
+    if len(agents) != len(tasks):
+        raise ValueError(
+            "Number of agents must match number of tasks"
+        )
 
+    if imgs is not None and len(imgs) != len(agents):
+        raise ValueError("Number of imgs must match number of agents")
+
+    try:
         logger.info(
             f"Executing {len(agents)} agents on {len(tasks)} tasks"
         )
-
-        if len(agents) != len(tasks):
-            raise ValueError(
-                "Number of agents must match number of tasks"
-            )
-
-        if imgs is not None and len(imgs) != len(agents):
-            raise ValueError(
-                "Number of imgs must match number of agents"
-            )
 
         img_list = [
             imgs[index] if imgs is not None else None
@@ -63,9 +53,13 @@ def batch_agent_execution(
 
         results = [None] * len(agents)
 
-        formatter.print_panel(
-            f"Executing {len(agents)} agents on {len(tasks)} tasks using {max_workers} workers"
-        )
+        if max_workers is None:
+            max_workers = max(1, len(agents))
+
+        if verbose:
+            formatter.print_panel(
+                f"Executing {len(agents)} agents on {len(tasks)} tasks using {max_workers} workers"
+            )
 
         with concurrent.futures.ThreadPoolExecutor(
             max_workers=max_workers
@@ -86,14 +80,17 @@ def batch_agent_execution(
                 try:
                     results[index] = future.result()
                 except Exception as e:
+                    results[index] = e
                     logger.error(
                         f"Task failed for agent {names[index]}: {e}"
                     )
 
         return results
     except Exception as e:
-        log = f"Batch agent execution failed Error: {str(e)} Traceback: {traceback.format_exc()}"
-
-        logger.error(log)
-
-        raise BatchAgentExecutionError(log)
+        if verbose:
+            logger.error(
+                f"Batch agent execution failed Error: {str(e)} Traceback: {traceback.format_exc()}"
+            )
+        raise Exception(
+            f"Batch agent execution failed Error: {str(e)}"
+        )

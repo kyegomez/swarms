@@ -5,7 +5,7 @@ from swarms.structs.agent import Agent
 
 @pytest.fixture
 def round_robin_swarm():
-    agents = [Agent(name=f"Agent{i}") for i in range(3)]
+    agents = [Agent(agent_name=f"Agent{i}") for i in range(3)]
     return RoundRobinSwarm(agents=agents, verbose=True, max_loops=2)
 
 
@@ -20,7 +20,6 @@ def test_run(round_robin_swarm):
     task = "test_task"
     result = round_robin_swarm.run(task)
     assert result == task
-    assert round_robin_swarm.index == 0
 
 
 def test_prior_turns_are_typed_not_flattened_into_the_task():
@@ -136,3 +135,15 @@ def test_run_returns_the_answer_not_the_turn_prompt(monkeypatch):
         message["content"]
         for message in swarm.conversation.conversation_history[1:]
     ] == ["A-out", "B-out", "A-out", "B-out"]
+
+
+def test_rejects_two_agents_with_one_name():
+    class _Named:
+        def __init__(self, name):
+            self.agent_name = name
+
+    shared = _Named("R")
+    with pytest.raises(ValueError, match="Duplicate agent name"):
+        RoundRobinSwarm(agents=[shared, _Named("R")])
+
+    RoundRobinSwarm(agents=[shared, shared])

@@ -9,6 +9,7 @@ import ast
 import os
 import tempfile
 
+import pytest
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -19,7 +20,6 @@ from swarms.agents.auto_generate_swarm_config import (
     _slugify,
     write_autoswarm_file,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -132,6 +132,17 @@ class TestFormatValue:
     def test_multiline_string(self):
         result = _format_value("line1\nline2")
         assert '"""' in result
+
+    def test_triple_quoted_string_round_trips(self):
+        for value in (
+            'Answer briefly.\nAlways end with "done"',
+            'Line one.\nEnd with ""',
+            'Quote """ inside\nand a path C:\\tmp\\',
+            'Write a tagline that\'s as short as "Just do it"',
+        ):
+            literal = _format_value(value)
+            assert literal.startswith('"""')
+            assert ast.literal_eval(literal) == value
 
     def test_bool(self):
         assert _format_value(True) == "True"
@@ -330,6 +341,19 @@ class TestGeneratedFileCreatesRealSwarmRouter:
         ns = _exec_generated_code(source)
 
         assert ns["swarm"].max_loops == 1
+
+    def test_swarm_max_loops_rejects_bool_and_zero(self):
+        for value in (True, False, 0, -1):
+            swarm_arch = {
+                **SAMPLE_CONFIG["swarm_architecture"],
+                "max_loops": value,
+            }
+            config = {
+                **SAMPLE_CONFIG,
+                "swarm_architecture": swarm_arch,
+            }
+            with pytest.raises(ValueError):
+                _generate_file(config=config)
 
     def test_swarm_has_all_agents(self):
         from swarms.structs.agent import Agent
@@ -541,7 +565,7 @@ class TestFileOutput:
 
 class TestCLIAutoswarmArgs:
     def test_output_flag_short(self):
-        from swarms.cli.main import setup_argument_parser
+        from swarms.cli.parser import setup_argument_parser
 
         parser = setup_argument_parser()
         args = parser.parse_args(
@@ -550,7 +574,7 @@ class TestCLIAutoswarmArgs:
                 "--task",
                 "test",
                 "--model",
-                "gpt-4",
+                "gpt-5.4",
                 "-o",
                 "out.py",
             ]
@@ -558,7 +582,7 @@ class TestCLIAutoswarmArgs:
         assert args.output == "out.py"
 
     def test_output_flag_long(self):
-        from swarms.cli.main import setup_argument_parser
+        from swarms.cli.parser import setup_argument_parser
 
         parser = setup_argument_parser()
         args = parser.parse_args(
@@ -567,7 +591,7 @@ class TestCLIAutoswarmArgs:
                 "--task",
                 "test",
                 "--model",
-                "gpt-4",
+                "gpt-5.4",
                 "--output",
                 "out.py",
             ]
@@ -575,7 +599,7 @@ class TestCLIAutoswarmArgs:
         assert args.output == "out.py"
 
     def test_no_run_flag(self):
-        from swarms.cli.main import setup_argument_parser
+        from swarms.cli.parser import setup_argument_parser
 
         parser = setup_argument_parser()
         args = parser.parse_args(
@@ -584,14 +608,14 @@ class TestCLIAutoswarmArgs:
                 "--task",
                 "test",
                 "--model",
-                "gpt-4",
+                "gpt-5.4",
                 "--no-run",
             ]
         )
         assert args.no_run is True
 
     def test_output_dir_flag_short(self):
-        from swarms.cli.main import setup_argument_parser
+        from swarms.cli.parser import setup_argument_parser
 
         parser = setup_argument_parser()
         args = parser.parse_args(
@@ -600,7 +624,7 @@ class TestCLIAutoswarmArgs:
                 "--task",
                 "test",
                 "--model",
-                "gpt-4",
+                "gpt-5.4",
                 "-d",
                 "/tmp/out",
             ]
@@ -608,7 +632,7 @@ class TestCLIAutoswarmArgs:
         assert args.output_dir == "/tmp/out"
 
     def test_output_dir_flag_long(self):
-        from swarms.cli.main import setup_argument_parser
+        from swarms.cli.parser import setup_argument_parser
 
         parser = setup_argument_parser()
         args = parser.parse_args(
@@ -617,7 +641,7 @@ class TestCLIAutoswarmArgs:
                 "--task",
                 "test",
                 "--model",
-                "gpt-4",
+                "gpt-5.4",
                 "--output-dir",
                 "/tmp/out",
             ]
@@ -625,18 +649,18 @@ class TestCLIAutoswarmArgs:
         assert args.output_dir == "/tmp/out"
 
     def test_defaults(self):
-        from swarms.cli.main import setup_argument_parser
+        from swarms.cli.parser import setup_argument_parser
 
         parser = setup_argument_parser()
         args = parser.parse_args(
-            ["autoswarm", "--task", "test", "--model", "gpt-4"]
+            ["autoswarm", "--task", "test", "--model", "gpt-5.4"]
         )
         assert args.output is None
         assert args.output_dir is None
         assert args.no_run is False
 
     def test_all_flags_combined(self):
-        from swarms.cli.main import setup_argument_parser
+        from swarms.cli.parser import setup_argument_parser
 
         parser = setup_argument_parser()
         args = parser.parse_args(
@@ -645,7 +669,7 @@ class TestCLIAutoswarmArgs:
                 "--task",
                 "do stuff",
                 "--model",
-                "gpt-4",
+                "gpt-5.4",
                 "-o",
                 "my_file.py",
                 "-d",
@@ -654,7 +678,7 @@ class TestCLIAutoswarmArgs:
             ]
         )
         assert args.task == "do stuff"
-        assert args.model == "gpt-4"
+        assert args.model == "gpt-5.4"
         assert args.output == "my_file.py"
         assert args.output_dir == "/tmp/out"
         assert args.no_run is True

@@ -16,7 +16,6 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [agent_router_examples/](multi_agent/agent_router_examples/) | Agent routing and routing patterns |
 | [asb/](multi_agent/asb/) | Auto Swarm Builder (ASB) examples and implementations |
 | [batched_grid_workflow/](multi_agent/batched_grid_workflow/) | Batched grid workflow examples |
-| [caching_examples/](multi_agent/caching_examples/) | Agent caching examples |
 | [concurrent_examples/](multi_agent/concurrent_examples/) | Concurrent processing and parallel execution examples |
 | [council/](multi_agent/council/) | Council pattern examples with judge evaluation |
 | [council_of_judges/](multi_agent/council_of_judges/) | Council of judges pattern implementations |
@@ -27,7 +26,7 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [graphworkflow_examples/](multi_agent/graphworkflow_examples/) | Graph workflow and graph-based processing examples |
 | [groupchat/](multi_agent/groupchat/) | Asynchronous self-selecting group chat examples where agents independently decide whether to respond |
 | [heavy_swarm_examples/](multi_agent/heavy_swarm_examples/) | Heavy swarm implementations for complex tasks |
-| [hiearchical_swarm/](multi_agent/hiearchical_swarm/) | Hierarchical swarm structures and patterns |
+| [hierarchical_swarm/](multi_agent/hierarchical_swarm/) | Hierarchical swarm structures and patterns |
 | [council/llm_council/](multi_agent/council/llm_council/) | LLM Council collaboration patterns |
 | [majority_voting/](multi_agent/majority_voting/) | Majority voting and consensus examples |
 | [mar/](multi_agent/mar/) | Multi-agent rearrangement examples |
@@ -55,6 +54,7 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [capabilities/rag/](single_agent/capabilities/rag/) | Retrieval-augmented generation with Pinecone and Qdrant |
 | [capabilities/vision/](single_agent/capabilities/vision/) | Vision and multimodal agents, batch image processing |
 | [capabilities/streaming/](single_agent/capabilities/streaming/) | Token streaming, streaming with tools and loops |
+| [capabilities/output_schema/](single_agent/capabilities/output_schema/) | Validated Pydantic output with `output_schema` |
 | [capabilities/prompt_caching/](single_agent/capabilities/prompt_caching/) | Provider-side prompt caching (Anthropic, OpenAI) |
 | [reasoning/](single_agent/reasoning/) | Reasoning agents: judges, consistency, iterative, reasoning duo/router |
 | [autonomy/autonomous_agents/](single_agent/autonomy/autonomous_agents/) | Autonomous loops, sub-agents, `run_bash` looper |
@@ -77,7 +77,6 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [claude_as_a_tool.py](tools/claude_as_a_tool.py) | Claude model integration as a tool |
 | [exa_search_agent.py](tools/exa_search/exa_search_agent.py) | Exa search integration |
 | [exa_search_agent_quant.py](tools/exa_search/exa_search_agent_quant.py) | Exa search with quantitative analysis |
-| [exa_search_test.py](tools/exa_search/exa_search_test.py) | Exa search testing examples |
 | [firecrawl_agents_example.py](tools/firecrawl_agents_example.py) | Firecrawl integration |
 | [base_tool_examples/](tools/base_tool_examples/) | Base tool implementation examples |
 | [base_tool_examples.py](tools/base_tool_examples/base_tool_examples.py) | Base tool examples |
@@ -165,7 +164,7 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [agent_with_speech.py](voice_agents/agent_with_speech.py) | Speech-enabled agent implementation |
 | [debate_with_speech.py](voice_agents/debate_with_speech.py) | Multi-agent debate with speech capabilities |
 | [google_calendar_agent.py](voice_agents/google_calendar_agent.py) | Google Calendar integration with voice agent |
-| [hiearchical_speech_swarm.py](voice_agents/hiearchical_speech_swarm.py) | Hierarchical speech swarm implementation |
+| [hierarchical_speech_swarm.py](voice_agents/hierarchical_speech_swarm.py) | Hierarchical speech swarm implementation |
 | [run_auto_agent_with_speech.py](voice_agents/run_auto_agent_with_speech.py) | Autonomous agent with terminal access and streaming TTS |
 
 ### Marketplace
@@ -184,7 +183,7 @@ This directory contains comprehensive examples demonstrating various capabilitie
 |---------|-------------|
 | [guides/](guides/) | Comprehensive guides and tutorials including demos, generation length blog, geo guesser agent, graph workflow guide, hackathon examples, hierarchical marketing team, nano banana Jarvis agent, smart database, web scraper agents, workshops, x402 examples, and workshop examples (840_update, 850_workshop) |
 | [README.md](guides/README.md) | Guides documentation |
-| [hiearchical_marketing_team.py](guides/hiearchical_marketing_team.py) | Hierarchical marketing team example |
+| [hierarchical_marketing_team.py](guides/hierarchical_marketing_team.py) | Hierarchical marketing team example |
 | [840_update/](guides/840_update/) | Update examples from version 8.4.0 including agent rearrange, auto swarm builder, and fallback examples |
 | [850_workshop/](guides/850_workshop/) | Workshop examples from version 8.5.0 including MOA, peer review, and concurrent examples |
 | [880_update_changelog_examples/](guides/880_update_changelog_examples/) | Changelog examples showcasing new features including marketplace integration, multi-agent structures, workflow orchestration, voice agents, evaluation & debate, routing, and autosaving |
@@ -219,21 +218,12 @@ This directory contains comprehensive examples demonstrating various capabilitie
 
 | Example | Description |
 |---------|-------------|
-| [utils/](utils/) | Utility functions and helper implementations including agent loader, communication examples, concurrent wrappers, miscellaneous utilities, and telemetry |
+| [utils/](utils/) | Utility functions and helper implementations including agent loader, concurrent wrappers, and telemetry |
 | [README.md](utils/README.md) | Utils documentation |
 | [agent_loader/](utils/agent_loader/) | Agent loading utilities |
-| [communication_examples/](utils/communication_examples/) | Agent communication patterns including DuckDB, Pulsar, Redis, and SQLite |
 | [fetch_prompt.py](utils/fetch_prompt.py) | Prompt fetching utilities |
 | [litellm_connect_issue.py](utils/litellm_connect_issue.py) | LiteLLM connection issue examples |
 | [litellm_network_error_handling.py](utils/litellm_network_error_handling.py) | LiteLLM network error handling |
-| [misc/](utils/misc/) | Miscellaneous utility functions including conversation, CSV agents, and visualization |
-| [agent_map_test.py](utils/misc/agent_map_test.py) | Agent map test |
-| [conversation_simple.py](utils/misc/conversation_simple.py) | Simple conversation example |
-| [conversation_test_truncate.py](utils/misc/conversation_test_truncate.py) | Conversation truncate test |
-| [conversation_test.py](utils/misc/conversation_test.py) | Conversation test |
-| [csvagent_example.py](utils/misc/csvagent_example.py) | CSV agent example |
-| [dict_to_table.py](utils/misc/dict_to_table.py) | Dictionary to table conversion |
-| [test_load_conversation.py](utils/misc/test_load_conversation.py) | Load conversation test |
 | [telemetry/](utils/telemetry/) | Telemetry and monitoring utilities |
 
 ### User Interface
@@ -253,7 +243,6 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [01_setup_check.sh](cli/01_setup_check.sh) | Environment setup verification |
 | [02_onboarding.sh](cli/02_onboarding.sh) | User onboarding process |
 | [03_get_api_key.sh](cli/03_get_api_key.sh) | API key retrieval |
-| [04_check_login.sh](cli/04_check_login.sh) | Login status verification |
 | [05_create_agent.sh](cli/05_create_agent.sh) | Create custom agents |
 | [06_run_agents_yaml.sh](cli/06_run_agents_yaml.sh) | Run agents from YAML configuration |
 | [07_load_markdown.sh](cli/07_load_markdown.sh) | Load markdown configurations |
@@ -295,7 +284,6 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [Tree Swarm](multi_agent/tree_swarm_new_updates.py) | Tree swarm with latest updates |
 | [Agent Rearrange](multi_agent/agent_rearrange_examples/) | Agent rearrangement patterns |
 | [Agent Router](multi_agent/agent_router_examples/) | Agent routing implementations |
-| [Agent GRPO](multi_agent/agent_grpo_examples/) | Agent GRPO examples for math and physics problems |
 | [Auto Swarm Builder](multi_agent/asb/) | Auto Swarm Builder (ASB) examples |
 | [Batched Grid Workflow](multi_agent/batched_grid_workflow/) | Batched grid workflow patterns |
 | [Concurrent Processing](multi_agent/concurrent_examples/) | Concurrent and parallel execution |
@@ -304,7 +292,7 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [Debates](multi_agent/debate_examples/) | Multi-agent debate examples |
 | [Election Swarm](multi_agent/election_swarm_examples/) | Election and voting swarms |
 | [Forest Swarm](multi_agent/forest_swarm_examples/) | Forest and tree-based swarms |
-| [Hierarchical Swarm](multi_agent/hiearchical_swarm/hierarchical_swarm_example.py) | Hierarchical agent structures |
+| [Hierarchical Swarm](multi_agent/hierarchical_swarm/hierarchical_swarm_example.py) | Hierarchical agent structures |
 | [Heavy Swarm](multi_agent/heavy_swarm_examples/) | Heavy swarm for complex tasks |
 | [Group Chat](multi_agent/groupchat/) | Asynchronous self-selecting group chat where agents choose when to reply |
 | [Graph Workflow](multi_agent/graphworkflow_examples/graph_workflow_example.py) | Graph-based workflows |
@@ -355,7 +343,7 @@ This directory contains comprehensive examples demonstrating various capabilitie
 
 | Example | Description |
 |---------|-------------|
-| [OpenAI](models/openai/4o_mini_demo.py) | OpenAI models |
+| [OpenAI](models/openai/gpt_5_example.py) | OpenAI models |
 | [Claude](models/anthropic/claude_4_example.py) | Claude models |
 | [DeepSeek](models/deepseek/deepseek_r1.py) | DeepSeek models |
 | [DeepSeek Groq](models/deepseek/groq_deepseek_agent.py) | DeepSeek with Groq integration |
@@ -380,7 +368,6 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [Setup Check](cli/01_setup_check.sh) | Verify environment setup |
 | [Onboarding](cli/02_onboarding.sh) | User onboarding process |
 | [Get API Key](cli/03_get_api_key.sh) | API key retrieval |
-| [Check Login](cli/04_check_login.sh) | Login status verification |
 | [Create Agent](cli/05_create_agent.sh) | Create custom agents via CLI |
 | [Run Agents YAML](cli/06_run_agents_yaml.sh) | Run agents from YAML configuration |
 | [Load Markdown](cli/07_load_markdown.sh) | Load markdown configurations |

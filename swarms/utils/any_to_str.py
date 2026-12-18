@@ -17,18 +17,22 @@ def any_to_str(data: Union[str, Dict, List, Tuple, Any]) -> str:
 
     Returns:
         str: A formatted string representation of the input data.
-            - Dictionaries are formatted as "key: value" pairs separated by commas
-            - Lists/tuples are comma-separated
-            - None returns empty string
+            - Dictionaries are formatted as "key: value" pairs joined by newlines
+            - Lists are comma-separated in square brackets, tuples in parentheses
+            - Strings are wrapped in double quotes
+            - None returns "None"
             - Other types are converted using str()
 
     Examples:
-        >>> any_to_str({'a': 1, 'b': 2})
-        'a: 1, b: 2'
+        >>> print(any_to_str({'a': 1, 'b': 2}))
+        a: 1
+        b: 2
         >>> any_to_str([1, 2, 3])
-        '1, 2, 3'
+        '[1, 2, 3]'
+        >>> any_to_str("hi")
+        '"hi"'
         >>> any_to_str(None)
-        ''
+        'None'
     """
     try:
         if isinstance(data, dict):

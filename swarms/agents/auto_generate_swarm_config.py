@@ -216,9 +216,7 @@ def _format_value(value) -> str:
     if isinstance(value, str):
         # Use triple-quoted string for multi-line or strings with quotes
         if "\n" in value or ('"' in value and "'" in value):
-            escaped = value.replace("\\", "\\\\").replace(
-                '"""', '\\"\\"\\"'
-            )
+            escaped = value.replace("\\", "\\\\").replace('"', '\\"')
             return f'"""{escaped}"""'
         return repr(value)
     if isinstance(value, bool):
@@ -342,12 +340,18 @@ def write_autoswarm_file(
             router_lines.append(
                 f"    swarm_type={_format_value(swarm_arch['swarm_type'])},"
             )
-        if swarm_arch.get("max_loops"):
+        max_loops = swarm_arch.get("max_loops")
+        if max_loops is not None:
+            type_error = f"swarm_architecture.max_loops must be an integer, got {type(max_loops).__name__}: {max_loops!r}"
+            if isinstance(max_loops, bool):
+                raise ValueError(type_error)
             try:
-                max_loops_val = int(swarm_arch["max_loops"])
+                max_loops_val = int(max_loops)
             except (ValueError, TypeError):
+                raise ValueError(type_error)
+            if max_loops_val < 1:
                 raise ValueError(
-                    f"swarm_architecture.max_loops must be an integer, got {type(swarm_arch['max_loops']).__name__}: {swarm_arch['max_loops']!r}"
+                    "swarm_architecture.max_loops must be greater than 0"
                 )
             router_lines.append(f"    max_loops={max_loops_val},")
         router_lines.append(")")

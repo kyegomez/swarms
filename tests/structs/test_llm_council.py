@@ -11,7 +11,10 @@ Tests core functionalities of the LLM Council including:
 import pytest
 from loguru import logger
 from dotenv import load_dotenv
-from swarms.structs.llm_council import LLMCouncil
+from swarms.structs.llm_council import (
+    DEFAULT_COUNCIL_MODELS,
+    LLMCouncil,
+)
 from swarms.structs.agent import Agent
 
 load_dotenv()
@@ -352,6 +355,93 @@ def test_llm_council_usage_sums_members_and_chairman():
     }
 
 
+def test_second_run_does_not_resend_the_first(monkeypatch):
+    from swarms.utils.litellm_wrapper import LiteLLM
+
+    requests = []
+
+    def fake_run(self, task=None, *args, messages=None, **kwargs):
+        requests.append(str(messages) + str(task))
+        return "Use Postgres."
+
+    monkeypatch.setattr(LiteLLM, "run", fake_run)
+    members = [
+        Agent(agent_name=name, model_name="gpt-5.4", print_on=False)
+        for name in ("Member-A", "Member-B")
+    ]
+    council = LLMCouncil(council_members=members, verbose=False)
+
+    council.run("FIRSTTASK")
+    requests.clear()
+    council.run("SECONDTASK")
+
+    assert len(requests) == 5
+    assert not any("FIRSTTASK" in r for r in requests)
+    assert requests[-1].count("SECONDTASK") == 1
+
+
+def test_members_rank_without_their_own_answer(monkeypatch):
+    from swarms.utils.litellm_wrapper import LiteLLM
+
+    ranking_histories = []
+
+    def fake_run(self, task=None, *args, messages=None, **kwargs):
+        request = str(messages) + str(task)
+        if "You are evaluating responses" in request:
+            ranking_histories.append(messages or [])
+        return "Use Postgres."
+
+    monkeypatch.setattr(LiteLLM, "run", fake_run)
+    members = [
+        Agent(agent_name=name, model_name="gpt-5.4", print_on=False)
+        for name in ("Member-A", "Member-B")
+    ]
+    council = LLMCouncil(council_members=members, verbose=False)
+
+    council.run("Pick a database.")
+
+    assert len(ranking_histories) == 2
+    for history in ranking_histories:
+        assert [m for m in history if m["role"] == "assistant"] == []
+
+
+def test_default_members_reach_their_own_providers_api():
+    import litellm
+
+    council = LLMCouncil(verbose=False)
+
+    providers = {
+        member.agent_name: litellm.get_llm_provider(
+            member.model_name
+        )[1]
+        for member in council.council_members
+    }
+
+    assert providers == {
+        "GPT-Councilor": "openai",
+        "Gemini-Councilor": "gemini",
+        "Claude-Councilor": "anthropic",
+        "Grok-Councilor": "xai",
+    }
+
+
+def test_default_agents_send_no_temperature():
+    council = LLMCouncil(verbose=False)
+    agents = [*council.council_members, council.chairman]
+
+    for agent in agents:
+        params = agent.llm._build_completion_params(
+            "Pick a database."
+        )
+        assert "temperature" not in params
+
+    models = {
+        member.agent_name: member.model_name
+        for member in council.council_members
+    }
+    assert models["Claude-Councilor"] == "anthropic/claude-haiku-5-5"
+
+
 @pytest.mark.parametrize(
     "failing_call", [1, 2], ids=["answer", "ranking"]
 )
@@ -382,6 +472,43 @@ def test_member_failure_raises_before_the_chairman(failing_call):
         council.run("Pick a database.")
     assert len(calls) == failing_call
     assert chairman_tasks == []
+
+
+@pytest.mark.parametrize(
+    "council_models,expected",
+    [
+        (None, DEFAULT_COUNCIL_MODELS),
+        (
+            [
+                "gpt-5.4",
+                "gemini/gemini-2.5-pro",
+                "anthropic/claude-sonnet-4-6",
+                "xai/grok-4",
+            ],
+            [
+                "gpt-5.4",
+                "gemini/gemini-2.5-pro",
+                "anthropic/claude-sonnet-4-6",
+                "xai/grok-4",
+            ],
+        ),
+    ],
+    ids=["default", "custom"],
+)
+def test_council_models_sets_preset_agent_models(
+    council_models, expected
+):
+    council = LLMCouncil(council_models=council_models, verbose=False)
+
+    assert [
+        member.model_name for member in council.council_members
+    ] == expected
+
+
+@pytest.mark.parametrize("bad_models", [[], ["gpt-5.4"], ["a"] * 5])
+def test_council_models_rejects_wrong_length(bad_models):
+    with pytest.raises(ValueError, match="council_models"):
+        LLMCouncil(council_models=bad_models, verbose=False)
 
 
 if __name__ == "__main__":

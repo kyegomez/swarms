@@ -1,6 +1,5 @@
 import concurrent.futures
 import json
-import os
 import threading
 import time
 import traceback
@@ -384,9 +383,7 @@ class WorkerPool:
         self.task_queue = task_queue
         self.conversation = conversation
         self.img = img
-        self.max_workers = max_workers or min(
-            len(agents), os.cpu_count() or 4
-        )
+        self.max_workers = max_workers or len(agents)
         self.poll_interval = poll_interval
         self.task_timeout = task_timeout
         self._stop_event = threading.Event()
@@ -458,7 +455,7 @@ class WorkerPool:
 
             try:
                 # Reset agent memory so prior tasks don't leak into this one
-                agent.short_memory = agent.short_memory_init()
+                agent.reset()
 
                 # Build context: worker focus prompt + task description + dependency results
                 dep_context = self.task_queue.get_dependency_results(
@@ -654,7 +651,7 @@ class PlannerWorkerSwarm:
     def _parse_structured_output(self, output: Any, model_class):
         """Parse structured output from an agent, handling various output formats.
 
-        Follows the same pattern as HierarchicalSwarm.parse_orders().
+        Follows the same pattern as hierarchical_order_parser.parse_orders.
         """
         try:
             if isinstance(output, model_class):
@@ -841,24 +838,23 @@ class PlannerWorkerSwarm:
             output_type="dict-all-except-first",
         )
 
+        # The goal and each result are already in the conversation turns.
         all_tasks = self.task_queue.get_all_tasks()
         task_report = "\n".join(
             [
-                f"- [{t.status.value}] {t.title}: {t.result or t.error or 'No result'}"
+                f"- [{t.status.value}] {t.title}"
+                + ("" if t.result else f": {t.error or 'No result'}")
                 for t in all_tasks
             ]
         )
 
         eval_task = (
-            f"Original goal: {self._original_task}\n\n"
-            f"Task execution report:\n{task_report}\n\n"
+            f"Task status report:\n{task_report}\n\n"
             "Evaluate whether the goal has been achieved. "
             "If not, identify specific gaps and provide instructions for the next planning cycle."
         )
 
-        # The history goes as typed turns rather than inside the task string:
-        # the judge's own earlier verdicts come back as assistant turns, so a
-        # second cycle can tell its own reasoning from the planner's.
+        # Typed turns, so the judge's past verdicts read as its own.
         try:
             raw_output = judge.run(
                 task=eval_task,
@@ -939,9 +935,7 @@ class PlannerWorkerSwarm:
 
         self._original_task = task
         self.task_queue.clear()
-        self.conversation = Conversation(
-            time_enabled=False, channel=self.channel
-        )
+        self.conversation.reset()
         self.conversation.add(role="User", content=task)
 
         verdict = None

@@ -1,6 +1,8 @@
 import json
 from types import SimpleNamespace
 
+import pytest
+
 from swarms.structs.auto_agent_builder import AutoAgentBuilder
 from swarms.utils import litellm_wrapper
 

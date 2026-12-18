@@ -2,7 +2,7 @@ import asyncio
 from typing import Any, Dict, List, Optional
 
 from swarms.prompts.ag_prompt import AGGREGATOR_SYSTEM_PROMPT_MAIN
-from swarms.structs.agent import Agent
+from swarms.structs.agent import Agent, reset_agents
 from swarms.structs.context_utils import (
     agent_answer,
     get_final_agent_answer,
@@ -14,11 +14,11 @@ from swarms.structs.comms_channel import (
     claim_agents,
 )
 from swarms.structs.conversation import Conversation
-from swarms.structs.execution_utils import (
-    batched_run,
-    run_concurrently,
+from swarms.structs.execution_utils import batched_run
+from swarms.structs.ma_utils import (
+    check_duplicate_agent_names,
+    list_all_agents,
 )
-from swarms.structs.ma_utils import list_all_agents
 from swarms.structs.multi_agent_exec import run_agents_concurrently
 from swarms.telemetry.otel import (
     capture_init,
@@ -88,7 +88,7 @@ class MixtureOfAgents:
         layers: int = 3,
         max_loops: int = 1,
         output_type: OutputType = "final",
-        aggregator_model_name: str = "claude-sonnet-4-20250514",
+        aggregator_model_name: str = "claude-sonnet-5-5",
         max_workers: Optional[int] = None,
         aggegrator_args: Dict[str, Any] = None,
         channel: Optional[CommsChannel] = None,
@@ -134,7 +134,8 @@ class MixtureOfAgents:
         self.reliability_check()
 
         self.channel = channel
-        self._reset_conversation()
+        self.conversation = Conversation(channel=channel)
+        self._add_team_roster()
 
         if self.aggregator_agent is None:
             self.aggregator_agent = self.aggregator_agent_setup()
@@ -148,13 +149,16 @@ class MixtureOfAgents:
         capture_init(self)
 
     def _reset_conversation(self) -> None:
-        """Start a fresh shared conversation, re-seeding the team roster.
+        """Empty the shared conversation and add the team roster again.
 
         A reused instance would otherwise carry the previous task's layers
         into the next one's aggregation.
         """
-        self.conversation = Conversation(channel=self.channel)
+        self.conversation.reset()
+        self._add_team_roster()
 
+    def _add_team_roster(self) -> None:
+        """Add the team roster to the shared conversation."""
         list_all_agents(
             agents=self.agents,
             conversation=self.conversation,
@@ -167,21 +171,24 @@ class MixtureOfAgents:
         """Validate required configuration before the workflow starts.
 
         Raises:
-            ValueError: If the worker-agent list is empty, the aggregator
-                prompt is missing, or ``layers`` is falsy.
+            ValueError: If the worker-agent list is None or empty, two
+                workers share a name, the aggregator prompt is missing,
+                or layers is None or less than 1.
         """
         logger.info(
             "Checking the reliability of the Mixture of Agents class."
         )
 
-        if len(self.agents) == 0:
+        if not self.agents:
             raise ValueError("No agents provided.")
+
+        check_duplicate_agent_names(self.agents)
 
         if not self.aggregator_system_prompt:
             raise ValueError("No aggregator system prompt provided.")
 
-        if not self.layers:
-            raise ValueError("No layers provided.")
+        if self.layers is None or self.layers < 1:
+            raise ValueError("layers must be greater than 0.")
 
         logger.info("Reliability check passed.")
         logger.info("Mixture of Agents class is ready for use.")
@@ -249,8 +256,6 @@ class MixtureOfAgents:
         """
 
         self._reset_conversation()
-        for agent in self.agents:
-            agent.reset()
 
         self.conversation.add(role="User", content=task)
 
@@ -259,6 +264,8 @@ class MixtureOfAgents:
         prev_layer_output: Optional[str] = None
 
         for i in range(self.layers):
+            reset_agents(self.agents)
+
             if prev_layer_output is not None:
                 worker_input = (
                     f"Original task: {task}\n\n"
@@ -305,7 +312,7 @@ class MixtureOfAgents:
 
     @trace_run(
         "MixtureOfAgents.run",
-        input_params=("task", "tasks", "img", "imgs"),
+        input_params=("task", "img"),
     )
     def run(
         self,
@@ -366,13 +373,13 @@ class MixtureOfAgents:
             return agent.agent_name, agent_answer(agent, output)
 
         self._reset_conversation()
-        for agent in self.agents:
-            agent.reset()
 
         self.conversation.add(role="User", content=task)
 
         worker_input = task
         for i in range(self.layers):
+            reset_agents(self.agents)
+
             step_output = dict(
                 await asyncio.gather(
                     *(_answer(a, worker_input) for a in self.agents)
@@ -425,19 +432,22 @@ class MixtureOfAgents:
         Returns:
             A list of formatted responses, one per task.
         """
-        return batched_run(self.run, tasks)
+        return self.batch_run(tasks)
 
-    def run_concurrently(self, tasks: List[str]) -> List[str]:
-        """Run multiple tasks concurrently through this mixture.
+    def batch_run(
+        self, tasks: List[str], *args: Any, **kwargs: Any
+    ) -> List[Any]:
+        """Run tasks one after another through this mixture.
 
         Args:
-            tasks: Tasks to submit to the mixture in parallel.
+            tasks: Tasks to execute in order.
+            *args: Extra positional arguments passed to run.
+            **kwargs: Extra keyword arguments passed to run.
 
         Returns:
-            A list of formatted responses, one per task, in the order the
-            tasks were given.
+            A list of formatted responses, one per task, in task order.
         """
-        return run_concurrently(self.run, tasks)
+        return batched_run(self.run, tasks, *args, **kwargs)
 
     @property
     def usage(self) -> dict:

@@ -150,23 +150,36 @@ def test_one_on_one_debate_agent_alternation(
         raise
 
 
-def test_one_on_one_debate_with_image(sample_agents):
-    try:
-        task = "Analyze this image and discuss its implications"
-        img = "test_image.jpg"
-        result = one_on_one_debate(
-            max_loops=2,
-            task=task,
-            agents=sample_agents,
-            img=img,
-        )
-        assert result is not None
-        assert isinstance(result, str)
-        assert len(result) >= 0
-        logger.info("Debate with image test passed")
-    except Exception as e:
-        logger.error(f"Failed to test debate with image: {e}")
-        raise
+def stub_runs(agents, monkeypatch):
+    seen = []
+    for agent in agents:
+
+        def run(task, img=None, agent=agent):
+            seen.append((agent.agent_name, img))
+            reply = f"{agent.agent_name} reply"
+            agent.short_memory.add(
+                role=agent.agent_name, content=reply
+            )
+            return reply
+
+        monkeypatch.setattr(agent, "run", run)
+    return seen
+
+
+def test_one_on_one_debate_with_image(
+    sample_agents, tmp_path, monkeypatch
+):
+    img = tmp_path / "test_image.jpg"
+    img.write_bytes(b"\xff\xd8\xff\xd9")
+    seen = stub_runs(sample_agents, monkeypatch)
+    result = one_on_one_debate(
+        max_loops=2,
+        task="Analyze this image and discuss its implications",
+        agents=sample_agents,
+        img=str(img),
+    )
+    assert seen == [("Debater1", str(img)), ("Debater2", str(img))]
+    assert "Debater2 reply" in result
 
 
 def test_one_on_one_debate_custom_output_types(
@@ -588,28 +601,21 @@ def test_one_on_one_debate_output_types(
         raise
 
 
-def test_one_on_one_debate_class_with_image(sample_two_agents):
-    try:
-        assert sample_two_agents is not None
-        task = "Analyze this image"
-        assert task is not None
-        img = "test_image.jpg"
-        assert img is not None
-        debate = OneOnOneDebate(
-            max_loops=2,
-            agents=sample_two_agents,
-            img=img,
-            output_type="str-all-except-first",
-        )
-        assert debate is not None
-        result = debate.run(task)
-        assert result is not None
-        assert isinstance(result, str)
-        assert len(result) >= 0
-        logger.info("OneOnOneDebate with image test passed")
-    except Exception as e:
-        logger.error(f"Failed to test OneOnOneDebate with image: {e}")
-        raise
+def test_one_on_one_debate_class_with_image(
+    sample_two_agents, tmp_path, monkeypatch
+):
+    img = tmp_path / "test_image.jpg"
+    img.write_bytes(b"\xff\xd8\xff\xd9")
+    seen = stub_runs(sample_two_agents, monkeypatch)
+    debate = OneOnOneDebate(
+        max_loops=2,
+        agents=sample_two_agents,
+        img=str(img),
+        output_type="str-all-except-first",
+    )
+    result = debate.run("Analyze this image")
+    assert seen == [("Agent1", str(img)), ("Agent2", str(img))]
+    assert "Agent2 reply" in result
 
 
 def test_one_on_one_debate_class_multiple_loops(
@@ -677,3 +683,32 @@ def test_one_on_one_debate_forwards_the_answer_not_the_transcript():
         ] * len(
             agent.prompts[1:]
         ), f"{agent.agent_name} prompts: {agent.prompts}"
+
+
+def test_debate_reruns_from_a_clean_history_in_max_loops_calls(
+    monkeypatch, tmp_path
+):
+    from swarms.utils.litellm_wrapper import LiteLLM
+
+    monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path))
+    requests = []
+
+    def fake_run(self, *args, **kwargs):
+        requests.append(repr((args, kwargs)))
+        return "an answer"
+
+    monkeypatch.setattr(LiteLLM, "run", fake_run)
+    agents = [
+        Agent(agent_name=name, max_loops=1, print_on=False)
+        for name in ("Pro", "Con")
+    ]
+    debate = OneOnOneDebate(agents=agents, max_loops=2)
+
+    debate.run("FIRSTTASK")
+    requests.clear()
+    debate.run("SECONDTASK")
+
+    assert len(requests) == 2
+    assert not any("FIRSTTASK" in r for r in requests)
+    assert "Pro debating against Con" in requests[0]
+    assert "Con debating against Pro" in requests[1]

@@ -126,14 +126,13 @@ swarms inti      # typo -> "Did you mean: init?"
 
 ### Framework internals
 
-- **Shared `find_agent_by_id` helper** — id-based lookup used across registry, base swarm, and utils. (`a6302e45`)
+- **Shared `find_agent_by_id` helper** — id-based lookup used across registry, base swarm, and utils. (`a6302e45`, since removed in #4070)
 - **Cached name index for `find_agent_by_name`** — replaces repeated linear scans. (`1ff794f5`)
 - **Reusable `SerializableMixin`** — `to_dict` extracted into a mixin shared across multi-agent structures (`03962415`), with a verbose log helper added (`f599c2be`).
 
 ```python
-from swarms.structs.ma_blocks import find_agent_by_id, find_agent_by_name
+from swarms.structs.ma_blocks import find_agent_by_name
 
-agent = find_agent_by_id(agents, agent_id="agent-123")
 agent = find_agent_by_name(agents, agent_name="Analyst")   # now backed by a cached index
 
 # Any structure inheriting SerializableMixin (GroupChat, HeavySwarm, AgentRearrange, ...)

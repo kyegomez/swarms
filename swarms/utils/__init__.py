@@ -16,7 +16,6 @@ from swarms.utils.index import (
 from swarms.utils.litellm_tokenizer import count_tokens
 from swarms.utils.litellm_wrapper import (
     LiteLLM,
-    LiteLLMException,
     NetworkConnectionError,
 )
 from swarms.utils.loguru_logger import initialize_logger
@@ -34,7 +33,6 @@ __all__ = [
     "history_output_formatter",
     "LiteLLM",
     "NetworkConnectionError",
-    "LiteLLMException",
     "exists",
     "format_data_structure",
     "format_dict_to_string",

@@ -10,6 +10,7 @@ from swarms.utils.history_output_formatter import (
 from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.output_types import OutputType
 from swarms.structs.ma_blocks import return_all_agent_names
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.serialization import SerializableMixin
 from swarms.telemetry.otel import capture_init, trace_run
 from swarms.structs.usage_utils import total_usage
@@ -102,7 +103,6 @@ class RoundRobinSwarm(SerializableMixin):
         agents (List[Agent]): List of agents in the swarm.
         verbose (bool): Flag to enable verbose mode.
         max_loops (int): Maximum number of loops to run.
-        index (int): Current index of the agent being executed.
         output_type (OutputType): Type of output format.
         conversation (Conversation): Conversation history for the swarm.
 
@@ -113,7 +113,8 @@ class RoundRobinSwarm(SerializableMixin):
             Executes multiple tasks sequentially, returning results for each.
 
     Raises:
-        ValueError: If no agents are provided during initialization.
+        ValueError: If no agents are provided, or two different agents
+            share an agent_name.
 
     """
 
@@ -132,7 +133,6 @@ class RoundRobinSwarm(SerializableMixin):
         self.agents = agents
         self.verbose = verbose
         self.max_loops = max_loops
-        self.index = 0
         self.output_type = output_type
 
         # Initialize conversation for tracking agent interactions
@@ -146,6 +146,8 @@ class RoundRobinSwarm(SerializableMixin):
             raise ValueError(
                 "RoundRobinSwarm cannot be initialized without agents"
             )
+
+        check_duplicate_agent_names(self.agents, allow_repeats=True)
 
         self._log(
             "info",
@@ -192,7 +194,7 @@ class RoundRobinSwarm(SerializableMixin):
 
     @trace_run(
         "RoundRobinSwarm.run",
-        input_params=("task", "tasks", "img", "imgs"),
+        input_params=("task",),
     )
     def run(
         self, task: str, *args, **kwargs
@@ -236,8 +238,6 @@ class RoundRobinSwarm(SerializableMixin):
                 )
 
                 for i, current_agent in enumerate(self.agents):
-                    self.index = (loop * n) + i
-
                     prev_name = (
                         self.agents[i - 1].agent_name
                         if i > 0

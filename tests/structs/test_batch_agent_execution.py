@@ -7,16 +7,14 @@ two-argument call, and a 3-tuple unpacked into two names for the rest -- so
 these cover both crashes plus the index alignment the fix relies on.
 """
 
+import os
 import threading
 import time
 
 import pytest
 
 from swarms.structs.agent import Agent
-from swarms.structs.batch_agent_execution import (
-    BatchAgentExecutionError,
-    batch_agent_execution,
-)
+from swarms.structs.batch_agent_execution import batch_agent_execution
 
 
 class StubAgent(Agent):
@@ -90,20 +88,24 @@ def test_results_follow_input_order_not_completion_order():
     ]
 
 
-def test_a_failing_agent_leaves_none_in_its_own_slot():
+def test_a_failing_agent_puts_the_error_in_its_own_slot():
     agents = [StubAgent("a"), BoomAgent("b"), StubAgent("c")]
 
     results = batch_agent_execution(
         agents, ["task a", "task b", "task c"]
     )
 
-    assert results == ["a:task a", None, "c:task c"]
+    assert results[0] == "a:task a"
+    assert results[2] == "c:task c"
+    failed = results[1]
+    assert isinstance(failed, RuntimeError)
+    assert "kaboom: task b" in str(failed)
 
 
 def test_mismatched_task_count_is_rejected():
     agents = [StubAgent("a"), StubAgent("b")]
 
-    with pytest.raises(BatchAgentExecutionError) as excinfo:
+    with pytest.raises(ValueError) as excinfo:
         batch_agent_execution(agents, ["only one task"])
 
     assert "Number of agents must match number of tasks" in str(
@@ -114,7 +116,7 @@ def test_mismatched_task_count_is_rejected():
 def test_mismatched_img_count_is_rejected():
     agents = [StubAgent("a"), StubAgent("b")]
 
-    with pytest.raises(BatchAgentExecutionError) as excinfo:
+    with pytest.raises(ValueError) as excinfo:
         batch_agent_execution(
             agents, ["task a", "task b"], ["only.png"]
         )
@@ -153,3 +155,17 @@ def test_a_plain_callable_is_run_directly():
 
     assert results == ["ran do the thing"]
     assert calls == [("do the thing", None)]
+
+
+def test_default_pool_has_one_thread_per_agent():
+    count = (os.cpu_count() or 1) + 5
+    barrier = threading.Barrier(count, timeout=5)
+
+    def wait_for_all(task, img=None):
+        return barrier.wait()
+
+    results = batch_agent_execution(
+        [wait_for_all] * count, ["task"] * count
+    )
+
+    assert None not in results

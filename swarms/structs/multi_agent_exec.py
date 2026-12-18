@@ -8,34 +8,35 @@ from loguru import logger
 from swarms.structs.agent import Agent
 from swarms.structs.omni_agent_types import AgentType
 from swarms.telemetry.otel import ContextThreadPoolExecutor
-from swarms.utils.get_cpu_cores import max_workers_95_percent
 
 
 def run_single_agent(
-    agent: AgentType, task: str, *args, **kwargs
+    agent: AgentType,
+    task: str,
+    img: Optional[str] = None,
+    messages: Optional[Any] = None,
+    *args,
+    **kwargs,
 ) -> Any:
-    """
-    Run a single agent synchronously with the given task.
-
-    This function provides a synchronous wrapper for executing a single agent
-    with a specific task. It passes through any additional arguments and
-    keyword arguments to the agent's run method.
+    """Run a single agent synchronously with the given task.
 
     Args:
-        agent (AgentType): The agent instance to execute
-        task (str): The task string to be executed by the agent
-        *args: Variable length argument list passed to agent.run()
-        **kwargs: Arbitrary keyword arguments passed to agent.run()
+        agent: The agent instance to execute.
+        task: The task string to be executed by the agent.
+        img: Optional image passed to agent.run when set.
+        messages: Optional message history passed to agent.run when set.
+        *args: Extra positional arguments passed to agent.run.
+        **kwargs: Extra keyword arguments passed to agent.run.
 
     Returns:
-        Any: The result returned by the agent's run method
-
-    Example:
-        >>> agent = SomeAgent()
-        >>> result = run_single_agent(agent, "Analyze this data")
-        >>> print(result)
+        The result returned by the agent's run method.
     """
-    return agent.run(task=task, *args, **kwargs)
+    if img is not None:
+        kwargs["img"] = img
+    if messages is not None:
+        kwargs["messages"] = messages
+
+    return agent.run(task, *args, **kwargs)
 
 
 async def run_agent_async(agent: AgentType, task: str) -> Any:
@@ -119,13 +120,13 @@ def run_agents_concurrently(
 
     This function runs agent tasks in parallel threads, benefitting I/O-bound or mixed-load scenarios.
     Each agent receives the same 'task' (and optional 'img' argument) and runs its .run() method.
-    The number of worker threads defaults to 95% of the available CPU cores, unless otherwise specified.
+    The number of worker threads defaults to one per agent, unless otherwise specified.
 
     Args:
         agents (List[AgentType]): List of agent instances to execute concurrently.
         task (str): Task string to pass to all agent run() methods.
         img (Optional[str]): Optional image data to pass to agent run() if supported.
-        max_workers (Optional[int]): Maximum threads for the executor (default: 95% of CPU cores).
+        max_workers (Optional[int]): Maximum threads for the executor (default: one per agent).
         return_agent_output_dict (bool): If True, returns a dict mapping agent names to outputs.
                                          Otherwise returns a list of results in input order.
 
@@ -137,7 +138,7 @@ def run_agents_concurrently(
 
     Notes:
         - ThreadPoolExecutor is used for efficient, parallel execution.
-        - By default, utilizes nearly all available CPU cores for optimal performance.
+        - By default, every agent gets its own thread, so none waits for another's model call.
         - Any Exception during agent execution is caught and included in the results.
         - If return_agent_output_dict is True, the results dict preserves agent input order.
         - Otherwise, the results list is in input order, so results[i] is agents[i]'s.
@@ -154,7 +155,7 @@ def run_agents_concurrently(
     """
     try:
         if max_workers is None:
-            max_workers = max_workers_95_percent()
+            max_workers = max(1, len(agents))
 
         futures = []
 
@@ -204,7 +205,7 @@ def run_agents_concurrently(
 
 
 def run_agents_concurrently_multiprocess(
-    agents: List[Agent], task: str, batch_size: int = os.cpu_count()
+    agents: List[Agent], task: str, batch_size: Optional[int] = None
 ) -> List[Any]:
     """
     Run multiple agents concurrently in batches using asyncio for optimized performance.
@@ -217,7 +218,7 @@ def run_agents_concurrently_multiprocess(
         agents (List[Agent]): List of Agent instances to run concurrently
         task (str): The task string to be executed by all agents
         batch_size (int, optional): Number of agents to run in parallel in each batch.
-                                   Defaults to the number of CPU cores for optimal resource usage
+                                   Defaults to the number of CPU cores, or 1 when that can't be read
 
     Returns:
         List[Any]: List of results from each agent, maintaining the order of input agents
@@ -232,6 +233,9 @@ def run_agents_concurrently_multiprocess(
         >>> results = run_agents_concurrently_multiprocess(agents, "Analyze data", batch_size=2)
         >>> print(f"Processed {len(results)} agents")
     """
+    if batch_size is None:
+        batch_size = os.cpu_count() or 1
+
     results = []
 
     # Use a dedicated event loop to ensure compatibility across contexts.
@@ -266,7 +270,7 @@ def batched_grid_agent_execution(
         agents (List[AgentType]): List of agent instances to execute
         tasks (List[str]): List of task strings, one for each agent. Must match the number of agents
         max_workers (int, optional): Maximum number of threads to use.
-                                   Defaults to 90% of available CPU cores for optimal performance
+                                   Defaults to one thread per agent
 
     Returns:
         List[Any]: List of results from each agent in the same order as input agents.
@@ -276,7 +280,7 @@ def batched_grid_agent_execution(
         ValueError: If the number of agents doesn't match the number of tasks
 
     Note:
-        - Uses 90% of CPU cores by default for optimal resource utilization
+        - Runs one thread per agent by default
         - Results maintain the same order as input agents
         - Handles exceptions gracefully by including them in results
 
@@ -289,7 +293,7 @@ def batched_grid_agent_execution(
     """
 
     if max_workers is None:
-        max_workers = max_workers_95_percent()
+        max_workers = max(1, len(agents))
 
     logger.info(
         f"Batch Grid Execution with {len(agents)} agents and number of tasks: {len(tasks)}"
@@ -357,9 +361,6 @@ def run_agents_with_different_tasks(
         ...     agent, task = pairs[i]
         ...     print(f"Agent {agent.agent_name} with {task}: {result}")
     """
-    if max_workers is None:
-        max_workers = max_workers_95_percent()
-
     if not agent_task_pairs:
         return []
 
@@ -396,7 +397,7 @@ def get_swarms_info(swarms: List[Callable]) -> str:
           - name: The name of the swarm
           - description: A description of the swarm's purpose
           - agents: A list of agents in the swarm
-          - swarm_type: The type/category of the swarm
+          - swarm_type: The type/category of the swarm, when it declares one
         - The output is formatted for human readability with clear section headers
 
     Example:
@@ -427,7 +428,7 @@ def get_swarms_info(swarms: List[Callable]) -> str:
                 f"Name: {swarm.name}",
                 f"Description: {swarm.description}",
                 f"Length of Agents: {len(swarm.agents)}",
-                f"Swarm Type: {swarm.swarm_type}",
+                f"Swarm Type: {getattr(swarm, 'swarm_type', 'Unknown')}",
                 "",  # Empty string for line spacing between swarms
             ]
         )
@@ -485,22 +486,24 @@ def get_agents_info(
         return "No agents currently available in the system."
 
     agent_info = [
-        f"Available Agents for Team: {team_name}",
-        "",
-    ]  # Empty string for line spacing
+        (
+            f"Available Agents for Team: {team_name}"
+            if team_name
+            else "Available Agents:"
+        ),
+    ]
 
     for idx, agent in enumerate(agents, 1):
         agent_info.extend(
             [
-                "\n",
+                "",
                 f"[Agent {idx}]",
                 f"Name: {agent.agent_name}",
                 f"Description: {agent.agent_description}",
                 f"Role: {agent.role}",
                 f"Model: {agent.model_name}",
                 f"Max Loops: {agent.max_loops}",
-                "\n",
             ]
         )
 
-    return "\n".join(agent_info).strip()
+    return "\n".join(agent_info)

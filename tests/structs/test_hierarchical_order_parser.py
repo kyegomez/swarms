@@ -210,33 +210,27 @@ def test_malformed_order_raises_value_error():
         )
 
 
-def test_hierarchical_swarm_delegates_to_the_parser():
-    from swarms.structs.hiearchical_swarm import HierarchicalSwarm
-
-    class Director:
-        agent_name = "Director"
-        output_type = "final"
-
-    class Worker:
-        agent_name = "Worker"
-        output_type = "final"
-
-    swarm = HierarchicalSwarm(
-        director=Director(),
-        agents=[Worker()],
-        autosave=False,
-        planning_enabled=False,
-        add_collaboration_prompt=False,
-    )
-    plan, orders = swarm.parse_orders(
-        [
+def test_conversation_turn_with_standard_tool_calls():
+    payload = {
+        "plan": "do it",
+        "orders": [{"agent_name": "Worker", "task": "work"}],
+    }
+    turn = {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [
             {
+                "id": "c1",
+                "type": "function",
                 "function": {
                     "name": "handoff",
-                    "arguments": _spec(),
-                }
+                    "arguments": json.dumps(payload),
+                },
             }
-        ]
-    )
+        ],
+    }
+
+    plan, orders = parse_orders([turn])
+
     assert plan == "do it"
     assert orders[0].agent_name == "Worker"

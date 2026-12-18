@@ -14,7 +14,7 @@ from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
 
-from swarms.utils.generate_keys import generate_api_key
+from swarms.utils.generate_id import generate_id
 
 # System prompts for each agent
 CLARA_SYS_PROMPT = """
@@ -257,9 +257,7 @@ class LegalSwarm:
             role="Mason-Contract-Agent", content=mason_output
         )
 
-        artifact_id = generate_api_key(
-            "legal-swarm-artifact-", length=10
-        )
+        artifact_id = generate_id("legal-swarm-artifact")
 
         # Run Sophia's agent
         sophia_agent = find_agent_by_name(

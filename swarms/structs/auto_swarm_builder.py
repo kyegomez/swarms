@@ -3,19 +3,23 @@ import re
 import traceback
 from typing import Any, List, Optional, Type, get_args
 
-from dotenv import load_dotenv
 from loguru import logger
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    model_validator,
+)
 
-from swarms.structs.execution_utils import batched_run
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
+from swarms.structs.execution_utils import batched_run
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.multi_agent_exec import get_agents_info
 from swarms.structs.swarm_router import SwarmRouter, SwarmType
-from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
 from swarms.telemetry.otel import capture_init, trace_run
-
-load_dotenv()
+from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
 
 swarm_types = [
     "return-agents",
@@ -231,8 +235,25 @@ class SwarmRouterConfig(BaseModel):
         description="The task to be executed by the swarm",
     )
 
-    class Config:
-        arbitrary_types_allowed = True
+    @model_validator(mode="after")
+    def require_rearrange_flow(self) -> "SwarmRouterConfig":
+        """Reject an AgentRearrange spec with no flow, so the boss can repair it.
+
+        Raises:
+            ValueError: swarm_type is AgentRearrange and rearrange_flow
+                is empty.
+        """
+        if (
+            self.swarm_type == "AgentRearrange"
+            and not self.rearrange_flow
+        ):
+            raise ValueError(
+                "AgentRearrange needs a rearrange_flow that orders "
+                "the agents by name."
+            )
+        return self
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
 
 
 class AutoSwarmBuilder:
@@ -263,13 +284,16 @@ class AutoSwarmBuilder:
             "return-agents-objects". Defaults to "return-agents".
         system_prompt (str): System prompt for the boss agent. Defaults to BOSS_SYSTEM_PROMPT.
         additional_llm_args (dict, optional): Extra kwargs forwarded to the boss LLM.
-        max_agents (int, optional): Upper bound on how many agents the boss agent may
-            generate; exceeding it raises ``ValueError``. Unbounded when ``None``.
-        max_json_repair_attempts (int): Number of repair retries when the boss agent's
-            output is malformed JSON or fails schema validation. Defaults to 1.
         auto_execute (bool): Default value for ``run()``'s ``execute`` parameter — when
             True, ``run()`` builds real agents and a ``SwarmRouter`` from the generated
             spec and executes it, instead of returning a spec-only result. Defaults to False.
+
+    Attributes:
+        Set these after construction, then call reliability_check to validate them.
+        max_agents (int, optional): Upper bound on how many agents the boss agent may
+            generate; exceeding it raises ValueError. Unbounded when None, the default.
+        max_json_repair_attempts (int): Number of repair retries when the boss agent's
+            output is malformed JSON or fails schema validation. Defaults to 1.
     """
 
     def __init__(
@@ -308,12 +332,12 @@ class AutoSwarmBuilder:
         """Validate the AutoSwarmBuilder configuration.
 
         Raises:
-            ValueError: If max_loops is 0, max_agents is non-positive when
+            ValueError: If max_loops is less than 1, max_agents is non-positive when
                 set, or max_json_repair_attempts is negative.
         """
-        if self.max_loops == 0:
+        if self.max_loops is None or self.max_loops < 1:
             raise ValueError(
-                f"AutoSwarmBuilder: {self.name} max_loops cannot be 0"
+                f"AutoSwarmBuilder: {self.name} max_loops must be greater than 0"
             )
 
         if self.max_agents is not None and self.max_agents <= 0:
@@ -457,35 +481,6 @@ class AutoSwarmBuilder:
             f"attempt(s): {last_error}"
         )
 
-    @staticmethod
-    def _check_duplicate_agent_names(
-        names: List[Optional[str]],
-    ) -> None:
-        """Raise if any two non-empty agent names collide.
-
-        Duplicate ``agent_name`` values break ``persistent_memory`` (agents
-        share the same ``MEMORY.md`` file, per the framework's own agent
-        guidance), so this is enforced wherever a batch of agent specs is
-        generated or supplied.
-
-        Args:
-            names: Candidate agent names; empty/None entries are ignored.
-
-        Raises:
-            ValueError: If a name appears more than once.
-        """
-        seen = set()
-        for name in names:
-            if not name:
-                continue
-            if name in seen:
-                raise ValueError(
-                    f"Duplicate agent_name '{name}' — agent names must be "
-                    "unique within a swarm (duplicate names corrupt "
-                    "persistent_memory, which is keyed by agent_name)."
-                )
-            seen.add(name)
-
     def _validate_swarm_type(self, swarm_type: str) -> None:
         """Validate a boss-agent-generated ``swarm_type``.
 
@@ -537,7 +532,7 @@ class AutoSwarmBuilder:
             agents_config: Agents = self._generate_structured_output(
                 config=Agents, prompt=task
             )
-            self._check_duplicate_agent_names(
+            check_duplicate_agent_names(
                 [spec.agent_name for spec in agents_config.agents]
             )
             self._enforce_max_agents(len(agents_config.agents))
@@ -547,7 +542,6 @@ class AutoSwarmBuilder:
         except Exception as e:
             logger.error(
                 f"Error creating agents: {str(e)} Traceback: {traceback.format_exc()}",
-                exc_info=True,
             )
             raise
 
@@ -573,7 +567,7 @@ class AutoSwarmBuilder:
             prompt=f"Create the multi-agent team for the following task: {task}",
         )
         self._validate_swarm_type(config.swarm_type)
-        self._check_duplicate_agent_names(
+        check_duplicate_agent_names(
             [spec.agent_name for spec in config.agents]
         )
         self._enforce_max_agents(len(config.agents))
@@ -606,7 +600,6 @@ class AutoSwarmBuilder:
         except Exception as e:
             logger.error(
                 f"Error creating swarm router config: {str(e)} Traceback: {traceback.format_exc()}",
-                exc_info=True,
             )
             raise
 
@@ -737,7 +730,6 @@ class AutoSwarmBuilder:
         except Exception as e:
             logger.error(
                 f"Error in swarm router initialization/execution: {str(e)}",
-                exc_info=True,
             )
             raise
 
@@ -783,7 +775,7 @@ class AutoSwarmBuilder:
                 return item.get("agent_name")
             return getattr(item, "agent_name", None)
 
-        self._check_duplicate_agent_names(
+        check_duplicate_agent_names(
             [_spec_name(item) for item in agents_list]
         )
 
@@ -879,6 +871,5 @@ class AutoSwarmBuilder:
         except Exception as e:
             logger.error(
                 f"AutoSwarmBuilder: Error in swarm execution: {str(e)} Traceback: {traceback.format_exc()}",
-                exc_info=True,
             )
             raise e

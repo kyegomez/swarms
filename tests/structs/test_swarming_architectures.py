@@ -8,7 +8,7 @@ from swarms.structs.agent import Agent
 from swarms.structs.broadcast import broadcast
 from swarms.structs.swarming_architectures import (
     circular_swarm,
-    star_swarm,
+    grid_swarm,
 )
 
 
@@ -94,16 +94,6 @@ def test_the_task_is_recorded_once_per_task_not_once_per_agent():
     ), f"the task appears more than once: {last}"
 
 
-def test_star_swarm_centre_receives_typed_turns():
-    calls = []
-    star_swarm(agents=_agents(["Centre", "X"], calls), tasks=["go"])
-
-    centre = calls[0]
-    assert centre["agent"] == "Centre"
-    assert centre["task"] == "go"
-    assert isinstance(centre["messages"], list)
-
-
 def test_broadcast_agents_see_the_sender_as_a_labelled_turn():
     calls = []
     sender = RecordingAgent("Sender", calls)
@@ -134,6 +124,50 @@ def test_nothing_is_handed_a_flattened_role_colon_blob():
         assert "User: " not in str(
             call["task"]
         ), f"{call['agent']} received flattened prose: {call['task']}"
+
+
+def test_grid_swarm_runs_every_task_in_turn_and_keeps_the_list():
+    calls = []
+    tasks = ["t0", "t1", "t2", "t3", "t4"]
+    history = grid_swarm(_agents(["A0", "A1", "A2"], calls), tasks)
+
+    assert [(c["agent"], c["task"]) for c in calls] == [
+        ("A0", "t0"),
+        ("A1", "t1"),
+        ("A2", "t2"),
+        ("A0", "t3"),
+        ("A1", "t4"),
+    ]
+    assert tasks == ["t0", "t1", "t2", "t3", "t4"]
+    assert [m["content"] for m in history[::2]] == tasks
+
+    for agents, empty in ((_agents(["A0"], []), []), ([], ["t0"])):
+        with pytest.raises(ValueError):
+            grid_swarm(agents, empty)
+
+
+def test_grid_swarm_records_each_answer_not_the_transcript(
+    monkeypatch,
+):
+    replies = iter(["answer-1", "answer-2"])
+    monkeypatch.setattr(
+        Agent, "call_llm", lambda self, *a, **k: next(replies)
+    )
+    agent = Agent(
+        agent_name="G",
+        model_name="gpt-5.4",
+        max_loops=1,
+        print_on=False,
+    )
+
+    history = grid_swarm([agent], ["t1", "t2"])
+
+    assert [(m["role"], m["content"]) for m in history] == [
+        ("User", "t1"),
+        ("G", "answer-1"),
+        ("User", "t2"),
+        ("G", "answer-2"),
+    ]
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Union
 from swarms.structs.agent import Agent
 from swarms.structs.context_utils import run_on_conversation
 from swarms.structs.conversation import Conversation
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
@@ -23,7 +24,7 @@ def one_to_one(
     One-to-one communication between two agents.
 
     The sender answers the task, the receiver answers the sender, and the
-    exchange repeats ``max_loops`` times. Each agent reads the shared
+    exchange repeats max_loops times. Each agent reads the shared
     conversation as typed turns, so it can tell its own earlier messages
     from the other agent's.
 
@@ -41,12 +42,16 @@ def one_to_one(
             the requested format.
 
     Raises:
-        ValueError: If sender, receiver, or task is empty.
+        ValueError: If sender, receiver, or task is empty, or two
+            different agents share an agent_name.
     """
     if not sender or not receiver or not task:
         raise ValueError(
             "Sender, receiver, and task cannot be empty."
         )
+    check_duplicate_agent_names(
+        [sender, receiver], allow_repeats=True
+    )
 
     conversation = Conversation()
     conversation.add(role="User", content=task)
@@ -68,7 +73,7 @@ class OneToOne:
     """
     Facilitates one-to-one communication between two agents.
 
-    A reusable wrapper around :func:`one_to_one` that holds the two agents
+    A reusable wrapper around one_to_one that holds the two agents
     and the output format, so the same pair can be run on many tasks.
     """
 
@@ -89,7 +94,14 @@ class OneToOne:
             name: Name of the communication pattern
             description: Description of the communication pattern's purpose
             output_type: Type of output format, one of 'dict', 'list', 'string', 'json', 'yaml', etc.
+
+        Raises:
+            ValueError: If two different agents share an agent_name.
         """
+        check_duplicate_agent_names(
+            [sender, receiver], allow_repeats=True
+        )
+
         self.sender = sender
         self.receiver = receiver
         self.name = name

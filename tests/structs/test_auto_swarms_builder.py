@@ -8,7 +8,10 @@ from swarms.structs.auto_swarm_builder import (
     AgentSpec,
     AutoSwarmBuilder,
 )
-from swarms.structs.ma_utils import set_random_models_for_agents
+from swarms.structs.ma_utils import (
+    models,
+    set_random_models_for_agents,
+)
 
 load_dotenv()
 
@@ -36,7 +39,6 @@ def test_initialization():
         print(f"  - Max loops: {swarm.max_loops}")
         print(f"  - Verbose: {swarm.verbose}")
         print("✓ Initialization test passed")
-        return swarm
     except Exception as e:
         print(f"✗ Initialization test failed: {str(e)}")
         raise
@@ -66,7 +68,6 @@ def test_agent_building():
         print(f"  - Description: {agent.agent_description}")
         print(f"  - Max loops: {agent.max_loops}")
         print("✓ Agent building test passed")
-        return agent
     except Exception as e:
         print(f"✗ Agent building test failed: {str(e)}")
         raise
@@ -406,34 +407,25 @@ def test_set_random_models_for_agents_with_none():
     assert result in model_names
 
 
-@pytest.mark.skip(
-    reason="This test requires API key and makes LLM calls"
-)
-def test_auto_swarm_builder_return_agents_objects_integration():
-    """Integration test for AutoSwarmBuilder with swarm_type='return-agents-objects'.
+@pytest.mark.parametrize("model_name", models)
+def test_random_model_is_one_its_provider_still_serves(model_name):
+    shut_down_or_scheduled = {
+        "claude-3-sonnet-20240229",
+        "claude-sonnet-4-20250514",
+        "deepseek-r1-distill-qwen-32b",
+        "moonshotai/kimi-k2-instruct",
+        "llama-3.1-8b-instant",
+        "o3-mini",
+        "o4-mini",
+        "o3",
+        "gpt-4.1-nano",
+        "gpt-4o",
+        "gpt-4o-mini",
+    }
+    provider, _, model_id = model_name.partition("/")
 
-    This test requires OPENAI_API_KEY and makes actual LLM calls.
-    Run manually with: pytest -k test_auto_swarm_builder_return_agents_objects_integration -v
-    """
-    builder = AutoSwarmBuilder(
-        swarm_type="return-agents-objects",
-        model_name="gpt-5.4",
-        max_loops=1,
-        verbose=False,
-    )
-
-    agents = builder.run(
-        "Create a team of 2 data analysis agents with specific roles"
-    )
-
-    # Verify agents were created
-    assert isinstance(agents, list)
-    assert len(agents) >= 1
-    assert all(isinstance(agent, Agent) for agent in agents)
-    assert all(hasattr(agent, "agent_name") for agent in agents)
-    assert all(
-        hasattr(agent, "agent_description") for agent in agents
-    )
+    assert provider and model_id
+    assert model_id not in shut_down_or_scheduled
 
 
 def test_agent_spec_to_agent_all_fields():
@@ -544,7 +536,7 @@ def test_markdown_fenced_json_is_parsed(monkeypatch):
     )
     patch_scripted_llm(monkeypatch, [fenced])
 
-    builder = AutoSwarmBuilder(max_json_repair_attempts=0)
+    builder = AutoSwarmBuilder()
     result = builder.create_agents("some task")
 
     assert result["agents"][0]["agent_name"] == "Researcher"
@@ -560,7 +552,7 @@ def test_malformed_json_triggers_repair_retry(monkeypatch):
         ],
     )
 
-    builder = AutoSwarmBuilder(max_json_repair_attempts=1)
+    builder = AutoSwarmBuilder()
     result = builder.create_agents("some task")
 
     assert result["agents"][0]["agent_name"] == "Fixed"
@@ -572,7 +564,7 @@ def test_exhausted_repair_attempts_raises(monkeypatch):
         monkeypatch, ["still not json", "still not json"]
     )
 
-    builder = AutoSwarmBuilder(max_json_repair_attempts=1)
+    builder = AutoSwarmBuilder()
     with pytest.raises(ValueError):
         builder.create_agents("some task")
 
@@ -595,8 +587,8 @@ def test_duplicate_agent_names_rejected_in_create_agents(
         ],
     )
 
-    builder = AutoSwarmBuilder(max_json_repair_attempts=0)
-    with pytest.raises(ValueError, match="Duplicate agent_name"):
+    builder = AutoSwarmBuilder()
+    with pytest.raises(ValueError, match="Duplicate agent name"):
         builder.create_agents("some task")
 
 
@@ -610,7 +602,7 @@ def test_duplicate_agent_names_rejected_in_create_agents_from_specs():
             {"agent_name": "Same"},
         ]
     }
-    with pytest.raises(ValueError, match="Duplicate agent_name"):
+    with pytest.raises(ValueError, match="Duplicate agent name"):
         builder.create_agents_from_specs(specs)
 
 
@@ -632,9 +624,8 @@ def test_max_agents_cap_enforced(monkeypatch):
         ],
     )
 
-    builder = AutoSwarmBuilder(
-        max_agents=2, max_json_repair_attempts=0
-    )
+    builder = AutoSwarmBuilder()
+    builder.max_agents = 2
     with pytest.raises(ValueError, match="max_agents"):
         builder.create_agents("some task")
 
@@ -653,8 +644,9 @@ def test_swarm_type_rejects_auto_swarm_builder_recursion(
         ],
     )
 
-    builder = AutoSwarmBuilder(max_json_repair_attempts=0)
-    with pytest.raises(ValueError, match="not usable here"):
+    builder = AutoSwarmBuilder()
+    builder.max_json_repair_attempts = 0
+    with pytest.raises(ValueError, match="swarm_type"):
         builder.create_router_config("some task")
 
 
@@ -672,9 +664,30 @@ def test_swarm_type_rejects_unrecognized_value(monkeypatch):
         ],
     )
 
-    builder = AutoSwarmBuilder(max_json_repair_attempts=0)
+    builder = AutoSwarmBuilder()
+    builder.max_json_repair_attempts = 0
     with pytest.raises(ValueError, match="swarm_type"):
         builder.create_router_config("some task")
+
+
+def test_agent_rearrange_spec_without_flow_is_repaired(monkeypatch):
+    """An AgentRearrange spec with no flow goes back to the boss for repair."""
+    patch_scripted_llm(
+        monkeypatch,
+        [
+            json.dumps(
+                minimal_router_config(
+                    swarm_type="AgentRearrange",
+                    agents=[{"agent_name": "A"}, {"agent_name": "B"}],
+                )
+            ),
+            json.dumps(minimal_router_config()),
+        ],
+    )
+
+    config = AutoSwarmBuilder().create_router_config("some task")
+
+    assert config["swarm_type"] == "SequentialWorkflow"
 
 
 def test_create_router_config_task_matches_caller(monkeypatch):
@@ -691,7 +704,7 @@ def test_create_router_config_task_matches_caller(monkeypatch):
         ],
     )
 
-    builder = AutoSwarmBuilder(max_json_repair_attempts=0)
+    builder = AutoSwarmBuilder()
     config = builder.create_router_config("the real task")
 
     assert config["task"] == "the real task"
@@ -734,7 +747,7 @@ def test_build_and_run_swarm_uses_single_consistent_spec(
         FakeSwarmRouter,
     )
 
-    builder = AutoSwarmBuilder(max_json_repair_attempts=0)
+    builder = AutoSwarmBuilder()
     result = builder.build_and_run_swarm("Research quantum computing")
 
     assert result["agents"] == ["Researcher", "Writer"]
@@ -765,7 +778,7 @@ def test_run_execute_true_routes_to_build_and_run_swarm(
         )(),
     )
 
-    builder = AutoSwarmBuilder(max_json_repair_attempts=0)
+    builder = AutoSwarmBuilder()
     result = builder.run("some task", execute=True)
 
     assert isinstance(result, dict)
@@ -787,9 +800,7 @@ def test_auto_execute_default_used_when_execute_not_passed(
         )(),
     )
 
-    builder = AutoSwarmBuilder(
-        max_json_repair_attempts=0, auto_execute=True
-    )
+    builder = AutoSwarmBuilder(auto_execute=True)
     result = builder.run("some task")
 
     assert isinstance(result, dict)
@@ -815,13 +826,17 @@ def test_dict_to_agent_handles_non_dict_input():
 
 
 def test_reliability_check_rejects_non_positive_max_agents():
+    builder = AutoSwarmBuilder()
+    builder.max_agents = 0
     with pytest.raises(ValueError, match="max_agents"):
-        AutoSwarmBuilder(max_agents=0)
+        builder.reliability_check()
 
 
 def test_reliability_check_rejects_negative_repair_attempts():
+    builder = AutoSwarmBuilder()
+    builder.max_json_repair_attempts = -1
     with pytest.raises(ValueError, match="max_json_repair_attempts"):
-        AutoSwarmBuilder(max_json_repair_attempts=-1)
+        builder.reliability_check()
 
 
 def test_additional_llm_args_default_is_not_shared():
@@ -831,6 +846,24 @@ def test_additional_llm_args_default_is_not_shared():
     builder_b = AutoSwarmBuilder()
     builder_a.additional_llm_args["foo"] = "bar"
     assert builder_b.additional_llm_args == {}
+
+
+@pytest.mark.parametrize(
+    "method, args",
+    [
+        ("run", ["some task"]),
+        ("create_router_config", ["some task"]),
+        ("initialize_swarm_router", [[], "some task"]),
+    ],
+)
+def test_invalid_reply_raises_validation_error(
+    monkeypatch, method, args
+):
+    """A reply that fails validation raises the builder's ValueError,
+    not an error from formatting the log message."""
+    patch_scripted_llm(monkeypatch, ["{}", "{}"])
+    with pytest.raises(ValueError, match="Failed to obtain"):
+        getattr(AutoSwarmBuilder(), method)(*args)
 
 
 def test_usage_sums_builder_calls_and_executed_agents(monkeypatch):
@@ -882,6 +915,14 @@ def test_usage_sums_builder_calls_and_executed_agents(monkeypatch):
         "reasoning_tokens": 6,
         "total_tokens": 220,
     }
+
+
+@pytest.mark.parametrize("max_loops", [0, -1, None])
+def test_auto_swarm_builder_rejects_non_positive_max_loops(max_loops):
+    with pytest.raises(
+        ValueError, match="max_loops must be greater than 0"
+    ):
+        AutoSwarmBuilder(max_loops=max_loops)
 
 
 if __name__ == "__main__":

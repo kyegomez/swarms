@@ -1,3 +1,4 @@
+import functools
 import os
 from typing import Any, Callable, Dict, List, Optional
 import time
@@ -60,8 +61,8 @@ class ToolStorage:
             tools=[],
         )
 
-        # Pool
-        self.pool = ThreadPoolExecutor(max_workers=os.cpu_count())
+        for tool in tools or []:
+            self.add_tool(tool)
 
     def add_tool(self, func: Callable) -> None:
         """
@@ -198,6 +199,7 @@ def tool_registry(storage: ToolStorage = None) -> Callable:
         logger.info(f"Registering tool: {name}")
         storage.add_tool(func)
 
+        @functools.wraps(func)
         def wrapper(*args, **kwargs):
             try:
                 result = func(*args, **kwargs)

@@ -4,7 +4,6 @@ import socket
 import uuid
 from typing import Any, Dict
 
-import psutil
 from functools import lru_cache
 
 
@@ -36,6 +35,8 @@ def get_comprehensive_system_info() -> Dict[str, Any]:
     Returns:
         Dict[str, Any]: System information
     """
+    import psutil
+
     # Basic platform and hardware information
     system_data = {
         "platform": platform.system(),

@@ -1,6 +1,5 @@
 import functools
 import inspect
-from logging import getLogger
 from typing import (
     Any,
     Callable,
@@ -15,131 +14,29 @@ from typing import (
     Union,
 )
 
-from pydantic import BaseModel, Field
-from pydantic.version import VERSION as PYDANTIC_VERSION
+from pydantic import BaseModel, Field, TypeAdapter
+from pydantic._internal._typing_extra import (
+    eval_type_lenient as evaluate_forwardref,
+)
+from pydantic.json_schema import JsonSchemaValue
 from typing_extensions import Annotated, Literal, get_args, get_origin
+
+from swarms.utils.docstring_parser import parse
+from swarms.utils.loguru_logger import logger
 
 T = TypeVar("T")
 
-__all__ = (
-    "JsonSchemaValue",
-    "model_dump",
-    "model_dump_json",
-    "type2schema",
-    "evaluate_forwardref",
-)
 
-PYDANTIC_V1 = PYDANTIC_VERSION.startswith("1.")
+def type2schema(t: Any) -> JsonSchemaValue:
+    """Convert a type to a JSON schema
 
-logger = getLogger(__name__)
+    Args:
+        t (Type): The type to convert
 
-
-if not PYDANTIC_V1:
-    from pydantic import TypeAdapter
-    from pydantic._internal._typing_extra import (
-        eval_type_lenient as evaluate_forwardref,
-    )
-    from pydantic.json_schema import JsonSchemaValue
-
-    def type2schema(t: Any) -> JsonSchemaValue:
-        """Convert a type to a JSON schema
-
-        Args:
-            t (Type): The type to convert
-
-        Returns:
-            JsonSchemaValue: The JSON schema
-        """
-        return TypeAdapter(t).json_schema()
-
-    def model_dump(model: BaseModel) -> Dict[str, Any]:
-        """Convert a pydantic model to a dict
-
-        Args:
-            model (BaseModel): The model to convert
-
-        Returns:
-            Dict[str, Any]: The dict representation of the model
-
-        """
-        return model.model_dump()
-
-    def model_dump_json(model: BaseModel) -> str:
-        """Convert a pydantic model to a JSON string
-
-        Args:
-            model (BaseModel): The model to convert
-
-        Returns:
-            str: The JSON string representation of the model
-        """
-        return model.model_dump_json()
-
-
-# Remove this once we drop support for pydantic 1.x
-else:  # pragma: no cover
-    from pydantic import schema_of
-    from pydantic.typing import (
-        evaluate_forwardref as evaluate_forwardref,  # type: ignore[no-redef]
-    )
-
-    JsonSchemaValue = Dict[str, Any]  # type: ignore[misc]
-
-    def type2schema(t: Any) -> JsonSchemaValue:
-        """Convert a type to a JSON schema
-
-        Args:
-            t (Type): The type to convert
-
-        Returns:
-            JsonSchemaValue: The JSON schema
-        """
-        if PYDANTIC_V1:
-            if t is None:
-                return {"type": "null"}
-            elif get_origin(t) is Union:
-                return {
-                    "anyOf": [type2schema(tt) for tt in get_args(t)]
-                }
-            elif get_origin(t) in [Tuple, tuple]:
-                prefixItems = [type2schema(tt) for tt in get_args(t)]
-                return {
-                    "maxItems": len(prefixItems),
-                    "minItems": len(prefixItems),
-                    "prefixItems": prefixItems,
-                    "type": "array",
-                }
-
-        d = schema_of(t)
-        if "title" in d:
-            d.pop("title")
-        if "description" in d:
-            d.pop("description")
-
-        return d
-
-    def model_dump(model: BaseModel) -> Dict[str, Any]:
-        """Convert a pydantic model to a dict
-
-        Args:
-            model (BaseModel): The model to convert
-
-        Returns:
-            Dict[str, Any]: The dict representation of the model
-
-        """
-        return model.dict()
-
-    def model_dump_json(model: BaseModel) -> str:
-        """Convert a pydantic model to a JSON string
-
-        Args:
-            model (BaseModel): The model to convert
-
-        Returns:
-            str: The JSON string representation of the model
-        """
-        return model.json()
+    Returns:
+        JsonSchemaValue: The JSON schema
+    """
+    return TypeAdapter(t).json_schema()
 
 
 def get_typed_annotation(
@@ -185,6 +82,7 @@ def get_typed_signature(
             ),
         )
         for param in signature.parameters.values()
+        if param.kind not in (param.VAR_POSITIONAL, param.VAR_KEYWORD)
     ]
     typed_signature = inspect.Signature(typed_params)
     return typed_signature
@@ -257,7 +155,10 @@ class ToolFunction(BaseModel, defer_build=True):
 
 
 def get_parameter_json_schema(
-    k: str, v: Any, default_values: Dict[str, Any]
+    k: str,
+    v: Any,
+    default_values: Dict[str, Any],
+    param_descriptions: Dict[str, str],
 ) -> JsonSchemaValue:
     """Get a JSON schema for a parameter as defined by the OpenAI API
 
@@ -283,7 +184,7 @@ def get_parameter_json_schema(
                     f"Invalid description {retval} for parameter {k}, should be a string."
                 )
         else:
-            return k
+            return param_descriptions.get(k, k)
 
     schema = type2schema(v)
     if k in default_values:
@@ -337,6 +238,7 @@ def get_parameters(
         str, Union[Annotated[Type[Any], str], Type[Any]]
     ],
     default_values: Dict[str, Any],
+    param_descriptions: Optional[Dict[str, str]] = None,
 ) -> Parameters:
     """Get the parameters of a function as defined by the OpenAI API
 
@@ -349,7 +251,9 @@ def get_parameters(
     """
     return Parameters(
         properties={
-            k: get_parameter_json_schema(k, v, default_values)
+            k: get_parameter_json_schema(
+                k, v, default_values, param_descriptions or {}
+            )
             for k, v in param_annotations.items()
             if v is not inspect.Signature.empty
         },
@@ -401,21 +305,19 @@ def get_openai_function_schema_from_func(
 
     Examples:
 
-    ```python
-    def f(a: Annotated[str, "Parameter a"], b: int = 2, c: Annotated[float, "Parameter c"] = 0.1) -> None:
-        pass
+        def f(a: Annotated[str, "Parameter a"], b: int = 2, c: Annotated[float, "Parameter c"] = 0.1) -> None:
+            pass
 
-    get_function_schema(f, description="function f")
+        get_function_schema(f, description="function f")
 
-    #   {'type': 'function',
-    #    'function': {'description': 'function f',
-    #        'name': 'f',
-    #        'parameters': {'type': 'object',
-    #           'properties': {'a': {'type': 'str', 'description': 'Parameter a'},
-    #               'b': {'type': 'int', 'description': 'b'},
-    #               'c': {'type': 'float', 'description': 'Parameter c'}},
-    #           'required': ['a']}}}
-    ```
+        #   {'type': 'function',
+        #    'function': {'description': 'function f',
+        #        'name': 'f',
+        #        'parameters': {'type': 'object',
+        #           'properties': {'a': {'type': 'str', 'description': 'Parameter a'},
+        #               'b': {'type': 'int', 'description': 'b'},
+        #               'c': {'type': 'float', 'description': 'Parameter c'}},
+        #           'required': ['a']}}}
 
     """
     typed_signature = get_typed_signature(function)
@@ -427,8 +329,11 @@ def get_openai_function_schema_from_func(
         typed_signature, required
     )
 
+    docstring = parse(function.__doc__ or "")
     name = name if name else function.__name__
-    description = description if description else function.__doc__
+    description = (
+        description or docstring.description or function.__doc__
+    )
 
     if name is None:
         raise ValueError(
@@ -465,7 +370,12 @@ def get_openai_function_schema_from_func(
         )
 
     parameters = get_parameters(
-        required, param_annotations, default_values=default_values
+        required,
+        param_annotations,
+        default_values=default_values,
+        param_descriptions={
+            p.arg_name: p.description for p in docstring.params
+        },
     )
     defs = {}
     for schema in parameters.properties.values():
@@ -479,7 +389,7 @@ def get_openai_function_schema_from_func(
         )
     )
 
-    result = model_dump(function)
+    result = function.model_dump()
     if defs:
         result["function"]["parameters"]["$defs"] = defs
     return result

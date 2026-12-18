@@ -17,10 +17,6 @@ def generate_api_key(prefix: str = "sk-", length: int = 32) -> str:
         >>> generate_api_key("sk-")
         'sk-abc123...'
     """
-    # Validate prefix
-    if not isinstance(prefix, str):
-        raise ValueError("Prefix must be a string")
-
     # Validate length
     if length < 8:
         raise ValueError("Length must be at least 8 characters")

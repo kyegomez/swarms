@@ -192,8 +192,14 @@ def get_image_base64(image_source: str) -> str:
     if is_base64_encoded(
         image_source
     ) and not image_source.startswith(("http://", "https://")):
-        # Default to JPEG when the format cannot be determined.
-        mime_type = "image/jpeg"  # Default MIME type
+        head = base64.b64decode(image_source[:16])
+        mime_type = "image/jpeg"
+        if head.startswith(b"\x89PNG"):
+            mime_type = "image/png"
+        elif head.startswith(b"GIF8"):
+            mime_type = "image/gif"
+        elif head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+            mime_type = "image/webp"
         return f"data:{mime_type};base64,{image_source}"
 
     # Handle URLs
@@ -219,39 +225,6 @@ def get_image_base64(image_source: str) -> str:
     mime_type = mime_type_mapping.get(extension, "image/jpeg")
     encoded_string = base64.b64encode(image_data).decode("utf-8")
     return f"data:{mime_type};base64,{encoded_string}"
-
-
-def get_image_data_uri(image_path: str) -> str:
-    """
-    Reads an image file and returns a data URI string representing the base64-encoded image.
-
-    This is a convenience wrapper around `get_image_base64` for backward compatibility.
-    It only handles local file paths, while `get_image_base64` supports URLs, data URIs,
-    and raw base64 strings as well.
-
-    Supports common image formats including JPEG, PNG, GIF, WebP, BMP, TIFF, and SVG.
-    The MIME type is automatically detected from the file extension.
-
-    Args:
-        image_path (str): The file path to the image.
-
-    Returns:
-        str: A data URI string in the format "data:image/<type>;base64,<base64-data>".
-            The MIME type is determined from the file extension (e.g., "data:image/png;base64,..."
-            for PNG files, "data:image/jpeg;base64,..." for JPEG files).
-
-    Example:
-        >>> uri = get_image_data_uri("example.jpg")
-        >>> print(uri[:40])
-        data:image/jpeg;base64,/9j/4AAQSkZJRg...
-        >>> uri = get_image_data_uri("example.png")
-        >>> print(uri[:40])
-        data:image/png;base64,iVBORw0KGgoAAAANS...
-
-    Note:
-        For more flexibility (URLs, data URIs, raw base64), use `get_image_base64` instead.
-    """
-    return get_image_base64(image_path)
 
 
 def save_base64_as_image(

@@ -47,6 +47,7 @@ from typing import (
 )
 
 from loguru import logger
+from pydantic import BaseModel
 
 if TYPE_CHECKING:
     from rich.console import Console
@@ -123,9 +124,16 @@ def _to_text(result: Any) -> str:
     if isinstance(result, str):
         return result
     try:
-        return json.dumps(result, indent=2, default=str)
+        return json.dumps(result, indent=2, default=_jsonable)
     except Exception:
         return str(result)
+
+
+def _jsonable(value: Any) -> Any:
+    """Turn a Pydantic model into JSON data and anything else into its string form."""
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json")
+    return str(value)
 
 
 def credential_from_headers(
@@ -174,7 +182,9 @@ class _AuthMiddleware:
             await self.app(scope, receive, send)
             return
 
-        path = scope.get("path", "")
+        path = scope.get("path", "").removeprefix(
+            scope.get("root_path", "")
+        )
         if path in self.deployer.public_paths:
             await self.app(scope, receive, send)
             return
@@ -328,10 +338,6 @@ class MCPDeployer:
         self._uvicorn = None
         self._thread: Optional[threading.Thread] = None
 
-    # ------------------------------------------------------------------
-    # Targets
-    # ------------------------------------------------------------------
-
     def _register_targets(
         self,
         targets: Any,
@@ -346,9 +352,7 @@ class MCPDeployer:
                 )
             for key, target in targets.items():
                 self._add(target, key, None)
-            return
-
-        if isinstance(targets, (list, tuple)):
+        elif isinstance(targets, (list, tuple)):
             if tool_name or description:
                 raise ValueError(
                     "tool_name and description apply to a single target; "
@@ -356,9 +360,8 @@ class MCPDeployer:
                 )
             for target in targets:
                 self._add(target, None, None)
-            return
-
-        self._add(targets, tool_name, description)
+        else:
+            self._add(targets, tool_name, description)
 
         if not self.tools:
             raise ValueError("MCPDeployer needs at least one target.")
@@ -432,10 +435,6 @@ class MCPDeployer:
     def description(self) -> str:
         """The first registered tool's description."""
         return self.tools[self.tool_name].description
-
-    # ------------------------------------------------------------------
-    # Auth
-    # ------------------------------------------------------------------
 
     @staticmethod
     def _collect_api_keys(
@@ -517,10 +516,6 @@ class MCPDeployer:
             return AuthResult(method="api_key")
         return None
 
-    # ------------------------------------------------------------------
-    # Tool
-    # ------------------------------------------------------------------
-
     def _invoke(
         self, name: str, task: str, img: Optional[str] = None
     ) -> str:
@@ -585,18 +580,13 @@ class MCPDeployer:
     def _register_on_server(self, tool: ServedTool) -> None:
         name = tool.name
 
-        # The closure carries no `self` in its signature so the schema is
-        # just (task, img).
+        # Leave self out so the tool schema is just (task, img).
         async def run(task: str, img: Optional[str] = None) -> str:
             return await self._call(name, task, img)
 
         run.__name__ = name
         run.__doc__ = tool.description
         self.server.tool(name=name, description=tool.description)(run)
-
-    # ------------------------------------------------------------------
-    # App and lifecycle
-    # ------------------------------------------------------------------
 
     @property
     def url(self) -> str:
@@ -609,8 +599,7 @@ class MCPDeployer:
 
         if self.host in ("127.0.0.1", "localhost"):
             return None
-        # The default rebinding guard only admits localhost Host headers,
-        # which would reject every request to a server bound elsewhere.
+        # The default guard only admits localhost Host headers.
         return TransportSecuritySettings(
             enable_dns_rebinding_protection=False
         )

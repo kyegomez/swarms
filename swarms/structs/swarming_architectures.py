@@ -2,6 +2,7 @@ from typing import List, Union, Dict, Any
 
 
 from swarms.structs.context_utils import (
+    agent_answer,
     run_on_conversation as _run_on_conversation,
 )
 from swarms.structs.omni_agent_types import AgentListType
@@ -68,52 +69,7 @@ def grid_swarm(
     output_type: OutputType = "dict",
 ) -> Union[Dict[str, Any], List[str]]:
     """
-    Implements a grid swarm where agents are arranged in a square grid pattern.
-
-    Args:
-        agents (AgentListType): A list of Agent objects to participate in the swarm.
-        tasks (List[str]): A list of tasks to be processed by the agents.
-        output_type (OutputType, optional): The format of the output. Defaults to "dict".
-
-    Returns:
-        Union[Dict[str, Any], List[str]]: The formatted output of the swarm's processing.
-            If output_type is "dict", returns a dictionary containing the conversation history.
-            If output_type is "list", returns a list of responses.
-
-    Raises:
-        ValueError: If agents or tasks lists are empty.
-    """
-    conversation = Conversation()
-
-    conversation.add(
-        role="User",
-        content=tasks,
-    )
-
-    grid_size = int(
-        len(agents) ** 0.5
-    )  # Assuming agents can form a perfect square grid
-    for i in range(grid_size):
-        for j in range(grid_size):
-            if tasks:
-                task = tasks.pop(0)
-                response = agents[i * grid_size + j].run(task)
-                conversation.add(
-                    role=agents[i * grid_size + j].agent_name,
-                    content=response,
-                )
-
-    return history_output_formatter(conversation, output_type)
-
-
-# Star Swarm: A central agent first processes all tasks, followed by others
-def star_swarm(
-    agents: AgentListType,
-    tasks: List[str],
-    output_type: OutputType = "dict",
-) -> Union[Dict[str, Any], List[str]]:
-    """
-    Implements a star swarm where a central agent processes tasks first, followed by others.
+    Implements a grid swarm where each task goes to the next agent in turn.
 
     Args:
         agents (AgentListType): A list of Agent objects to participate in the swarm.
@@ -132,113 +88,15 @@ def star_swarm(
         raise ValueError("Agents and tasks lists cannot be empty.")
 
     conversation = Conversation()
-    center_agent = agents[0]  # The central agent
 
-    for task in tasks:
-        # Central agent processes the task
+    for index, task in enumerate(tasks):
+        agent = agents[index % len(agents)]
+        conversation.add(role="User", content=task)
+        response = agent.run(task)
         conversation.add(
-            role="User",
-            content=task,
+            role=agent.agent_name,
+            content=agent_answer(agent, fallback=response),
         )
-        _run_on_conversation(center_agent, conversation)
-
-        # Other agents process the same task
-        for agent in agents[1:]:
-            response = agent.run(task)
-            conversation.add(
-                role=agent.agent_name,
-                content=response,
-            )
-
-    return history_output_formatter(conversation, output_type)
-
-
-# Mesh Swarm: Agents work on tasks randomly from a task queue until all tasks are processed
-def mesh_swarm(
-    agents: AgentListType,
-    tasks: List[str],
-    output_type: OutputType = "dict",
-) -> Union[Dict[str, Any], List[str]]:
-    """
-    Implements a mesh swarm where agents work on tasks randomly from a task queue.
-
-    Args:
-        agents (AgentListType): A list of Agent objects to participate in the swarm.
-        tasks (List[str]): A list of tasks to be processed by the agents.
-        output_type (OutputType, optional): The format of the output. Defaults to "dict".
-
-    Returns:
-        Union[Dict[str, Any], List[str]]: The formatted output of the swarm's processing.
-            If output_type is "dict", returns a dictionary containing the conversation history.
-            If output_type is "list", returns a list of responses.
-
-    Raises:
-        ValueError: If agents or tasks lists are empty.
-    """
-    if not agents or not tasks:
-        raise ValueError("Agents and tasks lists cannot be empty.")
-
-    conversation = Conversation()
-    conversation.add(
-        role="User",
-        content=tasks,
-    )
-    task_queue = tasks.copy()
-
-    while task_queue:
-        for agent in agents:
-            if task_queue:
-                task = task_queue.pop(0)
-                response = agent.run(task)
-                conversation.add(
-                    role=agent.agent_name,
-                    content=response,
-                )
-
-    return history_output_formatter(conversation, output_type)
-
-
-# Pyramid Swarm: Agents are arranged in a pyramid structure
-def pyramid_swarm(
-    agents: AgentListType,
-    tasks: List[str],
-    output_type: OutputType = "dict",
-) -> Union[Dict[str, Any], List[str]]:
-    """
-    Implements a pyramid swarm where agents are arranged in a pyramid structure.
-
-    Args:
-        agents (AgentListType): A list of Agent objects to participate in the swarm.
-        tasks (List[str]): A list of tasks to be processed by the agents.
-        output_type (OutputType, optional): The format of the output. Defaults to "dict".
-
-    Returns:
-        Union[Dict[str, Any], List[str]]: The formatted output of the swarm's processing.
-            If output_type is "dict", returns a dictionary containing the conversation history.
-            If output_type is "list", returns a list of responses.
-
-    Raises:
-        ValueError: If agents or tasks lists are empty.
-    """
-    if not agents or not tasks:
-        raise ValueError("Agents and tasks lists cannot be empty.")
-
-    conversation = Conversation()
-
-    levels = int(
-        (-1 + (1 + 8 * len(agents)) ** 0.5) / 2
-    )  # Number of levels in the pyramid
-
-    for i in range(levels):
-        for j in range(i + 1):
-            if tasks:
-                task = tasks.pop(0)
-                agent_index = int(i * (i + 1) / 2 + j)
-                response = agents[agent_index].run(task)
-                conversation.add(
-                    role=agents[agent_index].agent_name,
-                    content=response,
-                )
 
     return history_output_formatter(conversation, output_type)
 
