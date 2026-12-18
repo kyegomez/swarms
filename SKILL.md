@@ -196,13 +196,13 @@ triage.run("My invoice is wrong and the app won't load.")
 
 # Part 3 — Autonomous mode (`max_loops="auto"`)
 
-The agent runs plan → execute → reflect until it decides it is finished, with **16 built-in tools** available:
+The agent runs plan → execute → reflect until it decides it is finished, with **17 built-in tool definitions** available (not all enabled by default):
 
 | Group | Tools |
 |---|---|
 | Planning | `create_plan`, `think`, `subtask_done`, `complete_task`, `respond_to_user` |
 | Files | `create_file`, `update_file`, `read_file`, `list_directory`, `delete_file` |
-| System | `run_bash`, `grep` |
+| System | `run_bash`, `grep`, `glob` |
 | Delegation | `create_sub_agent`, `assign_task`, `check_sub_agent_status`, `cancel_sub_agent_tasks` |
 
 ```python
@@ -218,17 +218,20 @@ agent = Agent(
 agent.run("Research the top 5 vector databases and write compare.md")
 ```
 
-Restrict the built-in set with `selected_tools` (default `"all"`):
+Restrict the built-in set with `selected_tools` (default `None`). By default,
+`run_bash` is excluded; explicitly name it or pass `"all"` to opt in.
+The `think` tool also requires `think_tool=True`. For example:
 
 ```python
 agent = Agent(
     agent_name="ReadOnly",
     max_loops="auto",
-    selected_tools=["create_plan", "think", "read_file", "grep", "complete_task"],
+    selected_tools=["create_plan", "read_file", "grep", "complete_task"],
 )
 ```
 
-Inspect the full list at runtime with `agent.get_all_selected_tools()`.
+Inspect the available tool names at runtime with `agent.list_tools()`; this
+includes local, MCP and deferred tools as well as enabled built-ins.
 
 ⚠️ **`run_bash` and `delete_file` are real.** In autonomous mode the agent can modify and delete files and execute shell commands. Scope `selected_tools` and set `WORKSPACE_DIR` deliberately.
 
@@ -631,7 +634,7 @@ agent = Agent(
 - `verbose=True` — full internal logging
 - `show_tool_execution_output=True` — raw tool returns
 - `output_type="all"` — the complete conversation instead of just the final message
-- `agent.get_all_selected_tools()` — the autonomous tool roster
+- `agent.list_tools()` — available tool names, including deferred tools
 - `agent.short_memory.return_history_as_string()` — dump the conversation
 
 ---
