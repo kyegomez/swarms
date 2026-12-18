@@ -22,7 +22,13 @@ class QueueChannel(CommsChannel):
 
     Example:
         channel = QueueChannel()
-        threading.Thread(target=lambda: (workflow.run(task), channel.close())).start()
+        def produce():
+            try:
+                workflow.run(task)
+            finally:
+                channel.close()
+
+        threading.Thread(target=produce).start()
         for message in channel:
             print(message["agent_name"], message["content"])
     """
