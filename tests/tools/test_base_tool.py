@@ -399,3 +399,20 @@ def run_all_tests():
 
 if __name__ == "__main__":
     run_all_tests()
+
+
+def test_execute_single_function_call_awaits_async_tool():
+    import asyncio
+
+    async def add(a: int, b: int) -> int:
+        await asyncio.sleep(0)
+        return a + b
+
+    tool = BaseTool(function_map={"add": add})
+    call = {"name": "add", "arguments": {"a": 1, "b": 2}}
+    assert tool._execute_single_function_call(call) == 3
+
+    async def inside_loop():
+        return tool._execute_single_function_call(call)
+
+    assert asyncio.run(inside_loop()) == 3

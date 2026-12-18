@@ -1,3 +1,5 @@
+import asyncio
+import inspect
 import json
 from collections.abc import Iterator
 from typing import Any, Callable, Dict, List, Optional, Union
@@ -1096,6 +1098,22 @@ class BaseTool(BaseModel):
 
         return results
 
+    @staticmethod
+    def _run_awaitable(awaitable: Any) -> Any:
+        """Resolve the awaitable returned by an ``async def`` tool."""
+
+        async def _wrap() -> Any:
+            return await awaitable
+
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(_wrap())
+
+        # Already inside a running loop: run it on a separate thread.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            return pool.submit(asyncio.run, _wrap()).result()
+
     def _execute_single_function_call(
         self, call: Union[Dict[str, Any], BaseModel]
     ) -> Any:
@@ -1127,6 +1145,8 @@ class BaseTool(BaseModel):
                 result = func(**arguments)
             else:
                 result = func(arguments)
+            if inspect.isawaitable(result):
+                result = self._run_awaitable(result)
             return result
         except Exception as e:
             raise ToolExecutionError(
