@@ -238,6 +238,12 @@ def setup_argument_parser() -> argparse.ArgumentParser:
         default=True,
         help="Enable concurrent processing for multiple markdown files (default: True)",
     )
+    files.add_argument(
+        "--no-concurrent",
+        action="store_false",
+        dest="concurrent",
+        help="Load each markdown file one after another",
+    )
     agent.add_argument(
         "--name",
         type=str,
