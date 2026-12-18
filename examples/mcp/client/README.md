@@ -8,16 +8,43 @@ server that owns the tool.
 Useful for inspecting a server, testing tools, or building your own layer on top
 of MCP without an agent in the loop.
 
+Start the local crypto-price server using the command in **Running them** below.
+The client does not require an LLM API key for tool discovery or direct tool
+calls. Discovery lists tool schemas without fetching prices; calling the price
+tool requires internet access because the server queries CoinGecko.
+
 ```python
 from swarms.tools.mcp_manager import MCPManager
 
 manager = MCPManager(mcp_url="http://localhost:8000/mcp")
 
-manager.list_tool_names()                                  # what's available
-manager.get_tools()                                        # OpenAI schemas for an LLM
-manager.call_tool("get_crypto_price", {"coin_id": "btc"})  # call one directly
-manager.execute_tool_calls(llm_response)                   # run what a model asked for
+print(manager.list_tool_names())  # available tools
+print(manager.get_tools())        # OpenAI-compatible schemas
+
+# Call a tool directly using its CoinGecko coin ID, not a ticker symbol.
+print(manager.call_tool("get_crypto_price", {"coin_id": "bitcoin"}))
+
+# Or exercise the model-response path without making an LLM request.
+llm_response = {
+    "tool_calls": [
+        {
+            "function": {
+                "name": "get_crypto_price",
+                "arguments": '{"coin_id": "ethereum"}',
+            }
+        }
+    ]
+}
+print(manager.execute_tool_calls(llm_response))
 ```
+
+The synthetic response has the same function name and JSON arguments shape as
+an assistant tool call. In a real integration, replace it with the assistant
+message containing tool calls. `execute_tool_calls()` returns results in call
+order, including error information for calls that fail. The optional
+`output_type="json"` or `output_type="str"` renders the results as text. If you
+only want to check that the server is reachable, stop after discovery; no price
+requests are needed.
 
 ## Examples, in order
 
