@@ -792,3 +792,23 @@ def test_sol_and_astra_tool_calls_go_to_the_responses_api(
         for tool in params["tools"]
     ] == (["search"] if flattened else ["search", "lookup"])
     assert ("stream_options" in params) is not flattened
+
+
+class TestAdditionalArgs:
+    def test_extra_dict_init_args_stay_out_of_the_request(self):
+        llm = LiteLLM("gpt-5.4-mini")
+        llm.init_args = ({"temperature": 0.1}, {"top_p": 0.9})
+
+        params = llm._build_completion_params(task=SIMPLE_TASK)
+
+        assert "init_args" not in params
+        assert params["model"] == "gpt-5.4-mini"
+
+    def test_non_dict_runtime_args_stay_out_of_the_request(self):
+        llm = LiteLLM("gpt-5.4-mini")
+
+        params = llm._build_completion_params(
+            SIMPLE_TASK, runtime_args=("junk-runtime-arg",)
+        )
+
+        assert "runtime_args" not in params
