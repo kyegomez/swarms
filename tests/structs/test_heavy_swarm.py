@@ -12,6 +12,7 @@ Covers:
 """
 
 import os
+import time
 
 import pytest
 from dotenv import load_dotenv
@@ -920,6 +921,34 @@ def test_the_synthesis_row_is_the_answer(monkeypatch):
         for m in swarm.conversation.conversation_history
         if m["role"] == "Synthesis Agent"
     ] == ["SYNTHESIS", "SYNTHESIS"]
+
+
+def test_worker_answers_are_recorded_in_role_order(monkeypatch):
+    swarm = HeavySwarm(
+        worker_model_name=MODEL,
+        question_agent_model_name=MODEL,
+    )
+    roles = ["research", "analysis", "alternatives", "verification"]
+    swarm.max_workers = len(roles)
+    monkeypatch.setattr(
+        swarm,
+        "execute_question_generation",
+        lambda task, img=None: {f"{r}_question": r for r in roles},
+    )
+    for delay, role in enumerate(reversed(roles)):
+        swarm.agents[role].run = lambda *a, _r=role, _d=delay, **kw: (
+            time.sleep(_d * 0.1) or f"{_r} found"
+        )
+    swarm.agents["synthesis"].call_llm = lambda *a, **kw: "SYNTHESIS"
+
+    swarm.run("task")
+
+    names = [swarm.agents[r].agent_name for r in roles]
+    assert [
+        m["role"]
+        for m in swarm.conversation.conversation_history
+        if m["role"] in names
+    ] == names
 
 
 def test_second_run_carries_nothing_from_the_first(monkeypatch):
