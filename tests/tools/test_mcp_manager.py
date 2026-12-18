@@ -1186,6 +1186,30 @@ class TestOAuthPlumbing:
         with pytest.raises(AgentMCPConnectionError):
             server.wait(timeout=0.5)
 
+    def test_callback_result_has_the_attributes_mcp_2_reads(self):
+        import threading
+        import urllib.request
+
+        port = _free_port()
+        server = _OAuthCallbackServer(
+            f"http://127.0.0.1:{port}/callback"
+        )
+        server.start()
+
+        def hit():
+            time.sleep(0.2)
+            urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/callback?code=the-code&state=the-state"
+            ).read()
+
+        threading.Thread(target=hit, daemon=True).start()
+        result = server.wait(timeout=15)
+        assert (result.code, result.state, result.iss) == (
+            "the-code",
+            "the-state",
+            None,
+        )
+
     def test_oauth_accepts_a_resource_served_at_a_path(self):
         import threading
         from http.server import BaseHTTPRequestHandler, HTTPServer
