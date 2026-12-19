@@ -35,7 +35,6 @@ agent = Agent(
     agent_description="Personal finance advisor agent",
     max_loops=4,
     model_name="gpt-5.4",
-    dynamic_temperature_enabled=True,
     interactive=False,
     output_type="all",
 )

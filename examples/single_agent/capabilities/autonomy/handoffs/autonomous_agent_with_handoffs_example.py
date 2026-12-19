@@ -133,7 +133,6 @@ research_agent = Agent(
         "information about any topic, citing sources when possible. "
         "Use the exa_search tool to find current and authoritative information."
     ),
-    dynamic_temperature_enabled=True,
     dynamic_context_window=True,
 )
 
@@ -152,7 +151,6 @@ code_agent = Agent(
         "a focus on best practices and clean code principles. Always "
         "include proper documentation and error handling."
     ),
-    dynamic_temperature_enabled=True,
     dynamic_context_window=True,
 )
 
@@ -171,7 +169,6 @@ writing_agent = Agent(
         "content while maintaining appropriate tone and style. Focus on "
         "clarity, structure, and professional presentation."
     ),
-    dynamic_temperature_enabled=True,
     dynamic_context_window=True,
 )
 
@@ -199,7 +196,6 @@ coordinator = Agent(
         "multiple agents as needed"
     ),
     output_type="all",
-    dynamic_temperature_enabled=True,
     dynamic_context_window=True,
     tool_call_summary=False,
     top_p=None,

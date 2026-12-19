@@ -67,6 +67,5 @@ agent = Agent(
     llm=BaseLLM(),
     agent_name="coder-agent",
     system_prompt="You are a coder agent.",
-    dynamic_temperature_enabled=True,
     max_loops=2,
 )

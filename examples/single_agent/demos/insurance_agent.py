@@ -154,7 +154,6 @@ agent = Agent(
     dashboard=False,  # Disables dashboard for this example
     verbose=True,  # Enables verbose mode for detailed output
     streaming_on=True,  # Enables streaming for real-time processing
-    dynamic_temperature_enabled=True,  # Dynamically adjusts temperature for optimal performance
     saved_state_path="claims_processing_agent.json",  # Path to save agent state
     user_name="swarms_corp",  # User name for the agent
     retry_attempts=3,  # Number of retry attempts for failed tasks

@@ -185,7 +185,6 @@ def create_custom_agent(name: str, expertise: str) -> Agent:
         Engage in thoughtful discussions while staying true to your expertise.
         Be collaborative but maintain your professional perspective.""",
         model_name="gemini-2.5-flash",
-        dynamic_temperature_enabled=True,
         output_type="str-all-except-first",
         max_loops="auto"
     )

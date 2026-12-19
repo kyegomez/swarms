@@ -16,7 +16,6 @@ agents = [
         system_prompt=FINANCIAL_AGENT_SYS_PROMPT,
         max_loops=1,
         model_name="gpt-5.4",
-        dynamic_temperature_enabled=True,
         user_name="swarms_corp",
         retry_attempts=3,
         context_length=8192,

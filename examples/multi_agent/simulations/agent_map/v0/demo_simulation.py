@@ -47,7 +47,6 @@ def create_agent(
         agent_description=description,
         system_prompt=system_prompt + NATURAL_CONVERSATION_PROMPT,
         model_name=model_name,
-        dynamic_temperature_enabled=True,
         output_type="str-all-except-first",
         streaming_on=False,
         max_loops=1,

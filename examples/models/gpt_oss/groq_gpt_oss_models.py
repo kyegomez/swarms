@@ -34,7 +34,6 @@ agent = Agent(
     
     You communicate in precise, technical terms while maintaining clarity for stakeholders.""",
     model_name="groq/openai/gpt-oss-120b",
-    dynamic_temperature_enabled=True,
     output_type="str-all-except-first",
     max_loops="auto",
     interactive=True,

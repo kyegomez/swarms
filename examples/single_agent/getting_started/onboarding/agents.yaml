@@ -9,7 +9,6 @@ agents:
     autosave: true
     dashboard: false
     verbose: true
-    dynamic_temperature_enabled: true
     saved_state_path: "finance_agent.json"
     user_name: "swarms_corp"
     retry_attempts: 1
@@ -28,7 +27,6 @@ agents:
     autosave: true
     dashboard: false
     verbose: true
-    dynamic_temperature_enabled: false
     saved_state_path: "stock_agent.json"
     user_name: "stock_user"
     retry_attempts: 3

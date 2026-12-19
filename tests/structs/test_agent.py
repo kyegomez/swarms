@@ -409,16 +409,6 @@ class TestAgentFeatures:
 
         assert agent.run("Generate a positive message") is not None
 
-    def test_agent_with_dynamic_temperature(self):
-        agent = Agent(
-            agent_name="Dynamic-Temp-Agent",
-            model_name="gpt-5.4",
-            max_loops=2,
-            dynamic_temperature_enabled=True,
-        )
-
-        assert agent.run("Generate a creative story.") is not None
-
 
 def _file_tool(filename: str, content: str) -> str:
     """Write content to a file."""

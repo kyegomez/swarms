@@ -113,7 +113,6 @@ swarms_agent = Agent(
     autosave=True,
     dashboard=False,
     verbose=True,
-    dynamic_temperature_enabled=True,
     saved_state_path="swarms_agent.json",
     user_name="swarms_corp",
     retry_attempts=1,

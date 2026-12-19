@@ -83,7 +83,6 @@ class EthereumAnalyzer:
             autosave=True,
             dashboard=False,
             verbose=True,
-            dynamic_temperature_enabled=True,
             saved_state_path="eth_agent.json",
             user_name="eth_analyzer",
             retry_attempts=1,

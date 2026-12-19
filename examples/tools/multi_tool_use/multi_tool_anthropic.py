@@ -176,7 +176,6 @@ agent = Agent(
     max_loops=1,
     max_tokens=4096,
     model_name="anthropic/claude-3-opus-20240229",
-    dynamic_temperature_enabled=True,
     output_type="all",
     tools=[
         get_coin_price,
