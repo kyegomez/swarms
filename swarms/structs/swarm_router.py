@@ -396,8 +396,6 @@ class SwarmRouter(SerializableMixin):
               and rearrange_flow is set if it includes AgentRearrange.
             * Exactly 3 agents are given when DebateWithJudge is the swarm
               type or a fallback.
-            * At least 1 agent is given when MixtureOfAgents is the swarm
-              type or a fallback.
 
         On success, calls setup to apply collaboration prompts and
         agent listing.
