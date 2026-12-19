@@ -1,6 +1,8 @@
 import json
 from collections import Counter
+from fractions import Fraction
 from operator import attrgetter
+from types import MappingProxyType
 from unittest.mock import patch
 
 import pytest
@@ -1307,6 +1309,22 @@ def test_cached_swarm_is_rebuilt_when_agents_or_settings_change():
         for call in new_calls
     ]
     assert [bool(turns) for turns in system_turns] == [False, True]
+
+    # Equal but distinct tools, like two instances of one tool class.
+    tools = [Fraction(1), Fraction(1)]
+    router.worker_tools = tools[:1]
+    router.director_settings = {"k": [1]}
+    with patch("builtins.repr", side_effect=AssertionError):
+        keys = [router._compute_swarm_cache_key()]
+        router.director_settings["k"].append(2)
+        keys.append(router._compute_swarm_cache_key())
+        router.worker_tools = tools[1:]
+        keys.append(router._compute_swarm_cache_key())
+        router.director_settings["k"] = [True, 2]
+        keys.append(router._compute_swarm_cache_key())
+        router.director_settings["p"] = MappingProxyType({})
+        keys.append(router._compute_swarm_cache_key())
+    assert len(set(keys)) == 5
 
 
 def test_fallback_swarms_must_be_a_list():
