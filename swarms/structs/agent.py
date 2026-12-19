@@ -196,7 +196,6 @@ class Agent:
         description (Optional[str]): Another name for agent_description, used when agent_description is left unset. If both are set, agent_description wins.
         system_prompt (Optional[str]): The system prompt. Defaults to None, which sends no system prompt. With max_loops="auto" the autonomous loop prompt is used, and a custom prompt has it appended.
         tools (List[BaseTool]): The tools to use
-        dynamic_temperature_enabled (bool): Enable dynamic temperature
         saved_state_path (str): The path to the saved state
         autosave (bool): Autosave the state
         context_length (Optional[int]): The model's input window in tokens. Defaults to 128000. None looks it up from the model.
@@ -370,7 +369,6 @@ class Agent:
         interactive: Optional[bool] = False,
         dashboard: Optional[bool] = False,
         tools: List[Callable] = None,
-        dynamic_temperature_enabled: Optional[bool] = False,
         saved_state_path: Optional[str] = None,
         autosave: Optional[bool] = False,
         context_length: Optional[int] = 128000,
@@ -482,7 +480,6 @@ class Agent:
         self.stopping_token = stopping_token
         self.interactive = interactive
         self.dashboard = dashboard
-        self.dynamic_temperature_enabled = dynamic_temperature_enabled
         self.dynamic_loops = dynamic_loops
         self.user_name = user_name
         self.context_length = context_length
@@ -1011,13 +1008,6 @@ class Agent:
                 f"Error checking stopping condition: {error}"
             )
 
-    def dynamic_temperature(self):
-        """
-        Randomly reset the LLM's temperature on a 0.0-1.0 scale between loops.
-        Sets None when the LLM exposes no temperature attribute.
-        """
-        self.llm_manager.randomize_temperature()
-
     def print_dashboard(self):
         """
         Print a dashboard displaying the agent's current status and configuration.
@@ -1042,7 +1032,6 @@ class Agent:
             - [Model]: {self.model_name}
             - [Internal Loops]: {self.max_loops}
             - [Max Tokens]: {self.max_tokens}
-            - [Dynamic Temperature]: {self.dynamic_temperature_enabled}
             
             [System Modules]
             - [Tools Activated]: {tools_activated}
@@ -1087,7 +1076,6 @@ class Agent:
         3. **Main Loop:**
            - Runs for max_loops iterations (or until stopping condition)
            - Each iteration:
-             * Applies dynamic temperature if enabled
              * Applies message transforms if configured
              * Calls LLM with task prompt
              * Parses and validates LLM response
@@ -1219,10 +1207,6 @@ class Agent:
                 # Autosave config at the start of each loop step
                 if self.autosave:
                     self._autosave_config_step(loop_count=loop_count)
-
-                # Dynamic temperature
-                if self.dynamic_temperature_enabled is True:
-                    self.dynamic_temperature()
 
                 # Task prompt with optional transforms.
                 task_prompt = None
@@ -1814,9 +1798,6 @@ Subtask Breakdown:
 
                 if self.autosave:
                     self._autosave_config_step(loop_count=loop_count)
-
-                if self.dynamic_temperature_enabled is True:
-                    self.dynamic_temperature()
 
                 task_prompt = None
                 if self.transforms is not None:

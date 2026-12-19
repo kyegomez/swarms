@@ -61,7 +61,6 @@ AGENT_FLAG_TIPS: List[str] = [
     "Force non-interactive runs with [bold]--no-interactive[/bold] — handy for CI",
     "Connect an MCP tool server with [bold]--mcp-url http://localhost:8000/sse[/bold]",
     "Pop the live agent dashboard with [bold]--dashboard[/bold]",
-    "Let the model self-tune temperature with [bold]--dynamic-temperature-enabled[/bold]",
     "Let the model self-extend context with [bold]--dynamic-context-window[/bold]",
     "Tag runs with [bold]--user-name '...'[/bold] for cleaner logs",
 ]
