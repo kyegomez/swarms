@@ -1712,7 +1712,9 @@ class TestSpanParentageInvariant:
             assert ar.parent is not None
             assert ar.parent.span_id == caller_id
 
-    def test_batch_agent_execution_nests_under_the_caller(self, spans):
+    def test_batch_agent_execution_nests_under_the_caller(
+        self, spans
+    ):
         from swarms import batch_agent_execution
 
         agents = [fake_agent("Batch-1"), fake_agent("Batch-2")]
