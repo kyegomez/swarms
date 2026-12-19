@@ -1,0 +1,283 @@
+---
+title: 快速入门指南
+description: 几分钟内创建你的第一个 Agent 和 Swarm
+---
+
+## 几分钟内上手
+
+本指南带你用 Swarms 创建第一个自主 Agent 和多智能体 Swarm。读完后，你将拥有一个可运行的 Agent，并理解如何让多个 Agent 协作完成一项任务。
+
+<Note>
+  开始之前，请先[安装 Swarms](/installation)并[配置环境](/environment-setup)。
+</Note>
+
+## 你的第一个 Agent
+
+**Agent** 是 Swarm 的基本构建单元——一个由大语言模型（LLM）+ 工具（Tools）+ 记忆（Memory）驱动的自主实体。
+
+<Steps>
+  <Step title="导入 Agent 类">
+    先从 swarms 包导入 `Agent` 类：
+
+    ```python
+    from swarms import Agent
+    ```
+  </Step>
+
+  <Step title="初始化 Agent">
+    用基础配置创建一个 Agent：
+
+    ```python
+    # Initialize a new agent
+    agent = Agent(
+        model_name="gpt-5.4",  # Specify the LLM
+        max_loops="auto",          # Set the number of interactions
+        interactive=True,          # Enable interactive mode for real-time feedback
+    )
+    ```
+
+    **关键参数：**
+    - `model_name`：要使用的语言模型（例如 `"gpt-5.4"`、`"claude-sonnet-4-6"`）
+    - `max_loops`：推理迭代次数，或设为 `"auto"` 让 Agent 自行规划、执行并判断何时完成（见[自主模式](/agents/autonomous-mode)）
+    - `interactive`：每次回复后提示你输入后续内容
+  </Step>
+
+  <Step title="运行 Agent">
+    让 Agent 执行一个任务：
+
+    ```python
+    # Run the agent with a task
+    response = agent.run(
+        "What are the key benefits of using a multi-agent system?"
+    )
+    print(response)
+    ```
+  </Step>
+</Steps>
+
+<Accordion title="完整代码示例">
+  ```python
+  from swarms import Agent
+
+  # Initialize a new agent
+  agent = Agent(
+      model_name="gpt-5.4",  # Specify the LLM
+      max_loops="auto",          # Set the number of interactions
+      interactive=True,          # Enable interactive mode for real-time feedback
+  )
+
+  # Run the agent with a task
+  response = agent.run(
+      "What are the key benefits of using a multi-agent system?"
+  )
+  print(response)
+  ```
+</Accordion>
+
+## 你的第一个 Swarm：多智能体协作
+
+一个 **Swarm** 由多个协同工作的 Agent 组成。下面用两个 Agent 搭一条「研究 → 写作」的流水线，产出一篇博客文章。
+
+<Steps>
+  <Step title="导入所需的类">
+    同时导入 `Agent` 和 `SequentialWorkflow`：
+
+    ```python
+    from swarms import Agent, SequentialWorkflow
+    ```
+  </Step>
+
+  <Step title="创建分工明确的 Agent">
+    定义两个职责不同的 Agent：
+
+    ```python
+    # Agent 1: The Researcher
+    researcher = Agent(
+        agent_name="Researcher",
+        system_prompt="Your job is to research the provided topic and provide a detailed summary.",
+        model_name="gpt-5.4",
+    )
+
+    # Agent 2: The Writer
+    writer = Agent(
+        agent_name="Writer",
+        system_prompt="Your job is to take the research summary and write a beautiful, engaging blog post about it.",
+        model_name="gpt-5.4",
+    )
+    ```
+
+    <Note>
+      `system_prompt` 定义每个 Agent 的角色和职责。把你希望它做的事写具体。
+    </Note>
+  </Step>
+
+  <Step title="创建顺序工作流">
+    把两个 Agent 连成一条流水线，研究员的输出成为写作者的输入：
+
+    ```python
+    # Create a sequential workflow where the researcher's output feeds into the writer's input
+    workflow = SequentialWorkflow(agents=[researcher, writer])
+    ```
+  </Step>
+
+  <Step title="运行工作流">
+    把任务交给工作流执行：
+
+    ```python
+    # Run the workflow on a task
+    final_post = workflow.run(
+        "The history and future of artificial intelligence"
+    )
+    print(final_post)
+    ```
+
+    工作流会依次：
+    1. 把任务发给研究员 Agent
+    2. 研究员分析主题并给出总结
+    3. 写作者拿到研究总结并写成博客文章
+    4. 返回最终文章
+  </Step>
+</Steps>
+
+<Accordion title="完整 Swarm 示例">
+  ```python
+  from swarms import Agent, SequentialWorkflow
+
+  # Agent 1: The Researcher
+  researcher = Agent(
+      agent_name="Researcher",
+      system_prompt="Your job is to research the provided topic and provide a detailed summary.",
+      model_name="gpt-5.4",
+  )
+
+  # Agent 2: The Writer
+  writer = Agent(
+      agent_name="Writer",
+      system_prompt="Your job is to take the research summary and write a beautiful, engaging blog post about it.",
+      model_name="gpt-5.4",
+  )
+
+  # Create a sequential workflow where the researcher's output feeds into the writer's input
+  workflow = SequentialWorkflow(agents=[researcher, writer])
+
+  # Run the workflow on a task
+  final_post = workflow.run(
+      "The history and future of artificial intelligence"
+  )
+  print(final_post)
+  ```
+</Accordion>
+
+## 理解工作流
+
+`SequentialWorkflow` 按顺序执行各 Agent，形成一条流水线：前一个 Agent 的输出成为后一个 Agent 的输入。它适合：
+
+- **研究 → 分析 → 写作**类流程
+- **数据收集 → 处理 → 报告**类流水线
+- **规划 → 执行 → 审核**类过程
+- 任何有明确顺序依赖的任务
+
+<Info>
+  想让 Agent 并行运行？可以看 [ConcurrentWorkflow](/architectures/concurrent-workflow)，它支持同时执行。
+</Info>
+
+## 接下来可以做什么
+
+<CardGroup cols={2}>
+  <Card title="给 Agent 添加工具" icon="wrench" href="/examples/agent-with-tools">
+    用外部工具和 API 扩展 Agent 的能力
+  </Card>
+
+  <Card title="探索多智能体架构" icon="diagram-project" href="/architectures/overview">
+    了解 HierarchicalSwarm、ConcurrentWorkflow、MixtureOfAgents 等架构
+  </Card>
+
+  <Card title="使用不同的模型提供商" icon="microchip" href="/integrations/model-providers">
+    接入 OpenAI、Anthropic、Groq、Cohere 等 LLM 提供商
+  </Card>
+
+  <Card title="构建生产级应用" icon="rocket" href="/deployment/production-best-practices">
+    在生产环境中处理错误、控制成本并扩展 Agent
+  </Card>
+</CardGroup>
+
+## 常见使用场景
+
+### 单 Agent 示例
+
+```python
+# Customer Support Agent
+customer_support = Agent(
+    agent_name="Customer-Support",
+    system_prompt="You are a helpful customer support agent. Respond professionally and empathetically to customer inquiries.",
+    model_name="gpt-5.4",
+    max_loops=1,
+)
+
+response = customer_support.run(
+    "I haven't received my order yet. What should I do?"
+)
+```
+
+### 多 Agent 示例
+
+```python
+# Financial Analysis Swarm
+from swarms import Agent, ConcurrentWorkflow
+
+market_analyst = Agent(
+    agent_name="Market-Analyst",
+    system_prompt="Analyze market trends and provide insights.",
+    model_name="gpt-5.4",
+)
+
+financial_analyst = Agent(
+    agent_name="Financial-Analyst",
+    system_prompt="Provide financial analysis and recommendations.",
+    model_name="gpt-5.4",
+)
+
+risk_analyst = Agent(
+    agent_name="Risk-Analyst",
+    system_prompt="Assess risks and provide risk management strategies.",
+    model_name="gpt-5.4",
+)
+
+# Run all analysts concurrently
+concurrent_workflow = ConcurrentWorkflow(
+    agents=[market_analyst, financial_analyst, risk_analyst]
+)
+
+results = concurrent_workflow.run(
+    "Analyze the potential impact of AI technology on the healthcare industry"
+)
+```
+
+## 故障排查
+
+<AccordionGroup>
+  <Accordion title="Agent 没有响应">
+    确认 API 密钥已正确配置在 `.env` 文件中。细节见[环境配置指南](/environment-setup)。
+  </Accordion>
+
+  <Accordion title="模型未找到（model not found）">
+    核对你用的是有效的模型名。支持的模型见[模型提供商文档](/integrations/model-providers)。
+  </Accordion>
+
+  <Accordion title="限流错误（rate limit）">
+    用 `max_loops=1` 减少 API 调用。每个 Agent 本身会对失败的 LLM 调用重试 `retry_attempts` 次（默认 `3`）；重试用尽后，`run()` 会尝试你配置的 `fallback_models`，再失败则抛出 `AgentLLMError`。捕获这个异常可以加上你自己的退避策略。
+  </Accordion>
+</AccordionGroup>
+
+## 下一步
+
+你已经创建了第一个 Agent 和 Swarm，接下来可以：
+
+1. **定制 Agent**：用具体的系统提示词和配置调出你要的行为
+2. **添加工具**：扩展 Agent 的能力
+3. **探索不同工作流**：比如 HierarchicalSwarm 和 MixtureOfAgents
+4. **构建生产级应用**：加上高级功能
+
+<Info>
+  加入我们的 [Discord 社区](https://discord.gg/EamjgSaEQf)，获取帮助、分享你的项目，和其他 Swarms 开发者交流！
+</Info>
