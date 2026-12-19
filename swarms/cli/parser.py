@@ -342,11 +342,6 @@ def setup_argument_parser() -> argparse.ArgumentParser:
         help="Return step metadata from the agent",
     )
     agent.add_argument(
-        "--dashboard",
-        action="store_true",
-        help="Enable dashboard for the agent",
-    )
-    agent.add_argument(
         "--autosave",
         action="store_true",
         help="Enable autosave for the agent",

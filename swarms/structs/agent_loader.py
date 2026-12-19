@@ -67,7 +67,6 @@ class AgentConfig(BaseModel):
     max_loops: Optional[Union[PositiveInt, Literal["auto"]]] = None
     mcp_url: Optional[str] = None
     autosave: Optional[bool] = None
-    dashboard: Optional[bool] = None
     verbose: Optional[bool] = None
     saved_state_path: Optional[str] = None
     user_name: Optional[str] = None

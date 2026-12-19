@@ -79,7 +79,6 @@ GUIDELINES:
 3. Optional agent fields include:
    - max_loops (integer)
    - autosave (boolean)
-   - dashboard (boolean)
    - verbose (boolean)
    - saved_state_path (string)
    - user_name (string)
@@ -198,7 +197,6 @@ _AGENT_PARAM_MAP = {
     "user_name": "user_name",
     "retry_attempts": "retry_attempts",
     "return_step_meta": "return_step_meta",
-    "dashboard": "dashboard",
     "auto_generate_prompt": "auto_generate_prompt",
     "artifacts_on": "artifacts_on",
     "artifacts_file_extension": "artifacts_file_extension",
