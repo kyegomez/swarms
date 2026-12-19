@@ -65,6 +65,9 @@ Set the matching API key as an environment variable before running any example (
 ### Qwen
 - [qwen_3_base.py](qwen/qwen_3_base.py) — Qwen 3 base model
 
+### Rapid-MLX
+- [rapid_mlx_example.py](rapid_mlx/rapid_mlx_example.py) — Local MLX models on Apple Silicon via Rapid-MLX's OpenAI-compatible server
+
 ### vLLM
 - [vllm_example.py](vllm/vllm_example.py) — vLLM integration
 - [vllm_wrapper.py](vllm/vllm_wrapper.py) — vLLM wrapper
