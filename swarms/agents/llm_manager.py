@@ -1252,7 +1252,7 @@ class LLMManager:
         current_loop: int = 0,
         streaming_callback: Optional[Callable[[str], Any]] = None,
     ) -> Any:
-        """Await a call on a model other than the agent's own, streamed the same way when streaming is on.
+        """Await a call on a model other than the agent's own, with the images of the run in progress, streamed the same way when streaming is on.
 
         Args:
             llm: The model to call, such as the tool summary model.
@@ -1268,15 +1268,17 @@ class LLMManager:
             streaming_callback = getattr(
                 agent, "_run_streaming_callback", None
             ) or getattr(agent, "streaming_callback", None)
+        images = getattr(agent, "_run_images", None)
+        image_args = {"imgs": images} if images else {}
 
         if not (
             agent.stream
             or agent.streaming_on
             or streaming_callback is not None
         ) or not hasattr(llm, "stream"):
-            return await self._arun_llm(llm, task=task)
+            return await self._arun_llm(llm, task=task, **image_args)
         return await self._astream_call(
-            llm, current_loop, streaming_callback, task
+            llm, current_loop, streaming_callback, task, **image_args
         )
 
     def run_side_call(
@@ -1286,7 +1288,7 @@ class LLMManager:
         current_loop: int = 0,
         streaming_callback: Optional[Callable[[str], None]] = None,
     ) -> Any:
-        """Run a call on a model other than the agent's own, streaming it the same way when streaming is on.
+        """Run a call on a model other than the agent's own, with the images of the run in progress, streaming it the same way when streaming is on.
 
         Args:
             llm: The model to call, such as the tool summary model.
@@ -1302,16 +1304,18 @@ class LLMManager:
             streaming_callback = getattr(
                 agent, "_run_streaming_callback", None
             ) or getattr(agent, "streaming_callback", None)
+        images = getattr(agent, "_run_images", None)
+        image_args = {"imgs": images} if images else {}
 
         if not (
             agent.stream
             or agent.streaming_on
             or streaming_callback is not None
         ) or not hasattr(llm, "stream"):
-            return llm.run(task)
+            return llm.run(task, **image_args)
 
         llm.stream = True
-        response = llm.run(task)
+        response = llm.run(task, **image_args)
         if not hasattr(response, "__iter__") or isinstance(
             response, str
         ):
