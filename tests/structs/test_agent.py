@@ -1766,13 +1766,7 @@ class TestToolFailureIsNotAnLLMError:
 
 
 def test_failed_worker_keeps_its_error_instead_of_its_prompt():
-    from swarms.structs.context_utils import (
-        agent_answer,
-        get_final_agent_answer,
-    )
-    from swarms.structs.multi_agent_exec import (
-        run_agents_concurrently,
-    )
+    from swarms.structs.context_utils import agent_answer, run_turns
 
     def _down(*args, **kwargs):
         raise RuntimeError("provider down")
@@ -1784,23 +1778,18 @@ def test_failed_worker_keeps_its_error_instead_of_its_prompt():
     )
     failed.call_llm = _down
 
-    outputs = run_agents_concurrently(
-        agents=[ok, failed],
-        task="What is 2+2?",
-        return_agent_output_dict=True,
-    )
-    answers = get_final_agent_answer([ok, failed], outputs)
+    outcomes = run_turns([ok, failed], ["What is 2+2?"] * 2)
+    answers = [
+        agent_answer(agent, fallback=outcome)
+        for agent, outcome in zip([ok, failed], outcomes)
+    ]
 
-    assert isinstance(outputs["Failed"], Exception)
-    assert answers == {
-        "Ok": "4",
-        "Failed": f"Error: {outputs['Failed']}",
-    }
+    assert isinstance(outcomes[1], Exception)
+    assert answers == ["4", f"Error: {outcomes[1]}"]
 
     failed.short_memory.add(role="Failed", content="partial answer")
     assert (
-        agent_answer(failed, outputs["Failed"])
-        == f"Error: {outputs['Failed']}"
+        agent_answer(failed, outcomes[1]) == f"Error: {outcomes[1]}"
     )
 
 
