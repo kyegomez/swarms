@@ -1227,16 +1227,6 @@ class Agent:
                 if self.dynamic_temperature_enabled is True:
                     self.dynamic_temperature()
 
-                # Task prompt with optional transforms.
-                task_prompt = None
-
-                if self.transforms is not None:
-                    task_prompt = handle_transforms(
-                        transforms=self.transforms,
-                        short_memory=self.short_memory,
-                        model_name=self.model_name,
-                    )
-
                 # Outside the try: except must answer tool calls.
                 turn_calls = []
                 turn_results = {}
@@ -1256,20 +1246,27 @@ class Agent:
 
                     with loading_ctx:
                         llm_kwargs = dict(kwargs)
-                        if self.transforms is None:
+                        llm_kwargs["messages"] = (
+                            self.short_memory.to_messages(
+                                self.agent_name,
+                                request_start,
+                                # Only this run's rows, so an earlier run's task never takes the images.
+                                task_turn=request_start
+                                == history_start
+                                and isinstance(self.llm, LiteLLM),
+                            )
+                        )
+                        if self.transforms is not None:
                             llm_kwargs["messages"] = (
-                                self.short_memory.to_messages(
-                                    self.agent_name,
-                                    request_start,
-                                    # Only this run's rows, so an earlier run's task never takes the images.
-                                    task_turn=request_start
-                                    == history_start
-                                    and isinstance(self.llm, LiteLLM),
+                                handle_transforms(
+                                    self.transforms,
+                                    llm_kwargs["messages"],
+                                    self.model_name,
                                 )
                             )
 
                         response = self.call_llm(
-                            task=task_prompt,
+                            task=None,
                             img=img,
                             imgs=imgs,
                             current_loop=loop_count,
@@ -1821,14 +1818,6 @@ Subtask Breakdown:
                 if self.dynamic_temperature_enabled is True:
                     self.dynamic_temperature()
 
-                task_prompt = None
-                if self.transforms is not None:
-                    task_prompt = handle_transforms(
-                        transforms=self.transforms,
-                        short_memory=self.short_memory,
-                        model_name=self.model_name,
-                    )
-
                 # Outside the try: except must answer tool calls.
                 turn_calls = []
                 turn_results = {}
@@ -1848,20 +1837,27 @@ Subtask Breakdown:
 
                     with loading_ctx:
                         llm_kwargs = dict(kwargs)
-                        if self.transforms is None:
+                        llm_kwargs["messages"] = (
+                            self.short_memory.to_messages(
+                                self.agent_name,
+                                request_start,
+                                # Only this run's rows, so an earlier run's task never takes the images.
+                                task_turn=request_start
+                                == history_start
+                                and isinstance(self.llm, LiteLLM),
+                            )
+                        )
+                        if self.transforms is not None:
                             llm_kwargs["messages"] = (
-                                self.short_memory.to_messages(
-                                    self.agent_name,
-                                    request_start,
-                                    # Only this run's rows, so an earlier run's task never takes the images.
-                                    task_turn=request_start
-                                    == history_start
-                                    and isinstance(self.llm, LiteLLM),
+                                handle_transforms(
+                                    self.transforms,
+                                    llm_kwargs["messages"],
+                                    self.model_name,
                                 )
                             )
 
                         response = await self.acall_llm(
-                            task=task_prompt,
+                            task=None,
                             img=img,
                             imgs=imgs,
                             current_loop=loop_count,

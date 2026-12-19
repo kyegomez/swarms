@@ -3021,23 +3021,42 @@ class TestIntegerLoopRequest:
         assert messages[turn + 1]["tool_call_id"] == "w1"
         assert expected in messages[turn + 1]["content"]
 
-    def test_transforms_keep_the_flattened_prompt(self, monkeypatch):
-        transforms = MessageTransforms(TransformConfig())
-        agent = self._agent(max_loops=1, transforms=transforms)
+    @pytest.mark.parametrize("use_arun", [False, True])
+    def test_transforms_send_tool_turns_as_messages(
+        self, monkeypatch, use_arun
+    ):
+        def ping() -> str:
+            """Return pong."""
+            return "pong"
+
+        transforms = MessageTransforms(
+            TransformConfig(enabled=True, max_messages=4)
+        )
+        agent = self._agent(
+            max_loops=3, tools=[ping], transforms=transforms
+        )
         assert agent.transforms is transforms
         with pytest.raises(
             TypeError, match="MessageTransforms, not int"
         ):
             self._agent(transforms=5)
-        sent = self._capture(monkeypatch, agent, ["done"])
-        monkeypatch.setattr(
-            "swarms.structs.agent.handle_transforms",
-            lambda **kw: "FLATTENED",
-        )
+        ping_call = {"name": "ping", "arguments": "{}"}
+        calls = [
+            [{"id": i, "type": "function", "function": ping_call}]
+            for i in ("p1", "p2")
+        ]
+        sent = self._capture(monkeypatch, agent, [*calls, "done"])
 
-        agent.run("hello")
+        if use_arun:
+            asyncio.run(agent.arun("ping it"))
+        else:
+            agent.run("ping it")
 
-        assert sent[0] == ("FLATTENED", None)
+        task, messages = sent[2]
+        assert task is None
+        roles = [m["role"] for m in messages]
+        assert roles == ["assistant", "assistant", "tool"]
+        assert messages[2]["tool_call_id"] == "p2"
 
     def test_caller_messages_pass_through_as_given(self, monkeypatch):
         agent = self._agent(max_loops=1)
