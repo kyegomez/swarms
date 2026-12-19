@@ -1771,6 +1771,24 @@ class TestSpanParentageInvariant:
             assert ar.parent is not None
             assert ar.parent.span_id == caller_id
 
+    def test_spawned_subagents_nest_under_the_spawner(self, spans):
+        from swarms.structs.async_subagent import SubagentRegistry
+
+        registry = SubagentRegistry()
+        tracer = swarm_telemetry()._provider.get_tracer("test")
+        spawner_ids = []
+        for name in ["Sub-1", "Sub-2"]:
+            with tracer.start_as_current_span(name) as spawner:
+                registry.spawn(fake_agent(name), "hi")
+                registry.gather()
+            spawner_ids.append(spawner.get_span_context().span_id)
+
+        agent_runs = _by_name_all(spans, "Agent.run")
+        parent_ids = [
+            getattr(ar.parent, "span_id", None) for ar in agent_runs
+        ]
+        assert parent_ids == spawner_ids
+
 
 # ===========================================================================
 # 2. Telemetry is off by default

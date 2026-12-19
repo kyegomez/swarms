@@ -8,7 +8,6 @@ import time
 import threading
 from concurrent.futures import (
     Future,
-    ThreadPoolExecutor,
     wait,
     ALL_COMPLETED,
     FIRST_COMPLETED,
@@ -18,6 +17,8 @@ from enum import Enum
 from typing import Any, Dict, List, Optional, Type
 
 from loguru import logger
+
+from swarms.telemetry.otel import ContextThreadPoolExecutor
 
 
 class TaskStatus(str, Enum):
@@ -61,7 +62,9 @@ class SubagentRegistry:
     ):
         self.max_depth = max_depth
         self._tasks: Dict[str, SubagentTask] = {}
-        self._executor = ThreadPoolExecutor(max_workers=max_workers)
+        self._executor = ContextThreadPoolExecutor(
+            max_workers=max_workers
+        )
         self._lock = threading.Lock()
         self._agent_locks: Dict[int, threading.Lock] = {}
 
