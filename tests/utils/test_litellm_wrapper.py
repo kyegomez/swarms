@@ -23,6 +23,8 @@ Still uncovered by any assertion, from the dropped script: streaming via
 image handling, and image message preparation.
 """
 
+from types import SimpleNamespace
+
 import pytest
 from dotenv import load_dotenv
 
@@ -792,3 +794,32 @@ def test_sol_and_astra_tool_calls_go_to_the_responses_api(
         for tool in params["tools"]
     ] == (["search"] if flattened else ["search", "lookup"])
     assert ("stream_options" in params) is not flattened
+
+
+@pytest.mark.parametrize("mcp_call", [True, False])
+@pytest.mark.parametrize("tool_calls", [None, []])
+def test_plain_text_reply_survives_a_tools_request(
+    mcp_call, tool_calls
+):
+    llm = LiteLLM(
+        model_name=OPENAI_MODEL,
+        tools_list_dictionary=[
+            {"type": "function", "function": {"name": "search"}}
+        ],
+        mcp_call=mcp_call,
+    )
+    response = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(
+                    tool_calls=tool_calls,
+                    content="the model answered in words",
+                )
+            )
+        ]
+    )
+
+    assert (
+        llm._process_response(response)
+        == "the model answered in words"
+    )
