@@ -482,6 +482,15 @@ class SwarmRouter(SerializableMixin):
                     f"[pro, con, judge], got {agent_count}."
                 )
 
+            if (
+                "MixtureOfAgents" in self._swarm_type_chain()
+                and agent_count == 0
+            ):
+                raise SwarmRouterConfigError(
+                    "SwarmRouter: MixtureOfAgents needs at least 1 agent, "
+                    "the last of which aggregates the rest, got 0."
+                )
+
             self.setup()
 
         except SwarmRouterConfigError as e:
