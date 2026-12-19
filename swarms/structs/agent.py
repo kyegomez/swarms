@@ -1664,6 +1664,9 @@ Subtask Breakdown:
             self._run_streaming_callback = streaming_callback
 
         models = self.fallback_models or [self.model_name]
+        mcp = self.__dict__.get("mcp_manager")
+        if mcp is not None:
+            mcp.open()
         try:
             for i, model in enumerate(models):
                 if model != self.model_name:
@@ -1695,6 +1698,8 @@ Subtask Breakdown:
                     )
         finally:
             self._run_streaming_callback = None
+            if mcp is not None:
+                await asyncio.to_thread(mcp.close)
 
     async def _adispatch(
         self,
@@ -3006,6 +3011,9 @@ Subtask Breakdown:
         )
 
         models = self.fallback_models or [self.model_name]
+        mcp = self.__dict__.get("mcp_manager")
+        if mcp is not None:
+            mcp.open()
         try:
             for i, model in enumerate(models):
                 # Also moves back to the primary after an earlier run fell back.
@@ -3053,6 +3061,8 @@ Subtask Breakdown:
 
         finally:
             self._run_streaming_callback = None
+            if mcp is not None:
+                mcp.close()
 
     @staticmethod
     def _task_missing(task: Any) -> bool:
