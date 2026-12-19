@@ -1243,7 +1243,7 @@ class LiteLLM:
         match = _RESPONSES_ONLY_TOOL_MODELS.match(
             self.model_name or ""
         )
-        if match is None or llm_backend.select_backend() != "litellm":
+        if match is None or llm_backend.BACKEND != "litellm":
             return
 
         params["model"] = f"openai/responses/{match.group(1)}"
