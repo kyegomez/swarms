@@ -464,16 +464,15 @@ class LLMManager:
         """
         Randomly reset the LLM's temperature on a 0.0–1.0 scale.
 
-        Used between loops when ``dynamic_temperature_enabled`` is set. Falls
-        back to 0.5 when the LLM exposes no temperature.
+        Used between loops when dynamic_temperature_enabled is set. Sets None
+        when the LLM exposes no temperature.
         """
         try:
             if hasattr(self.agent.llm, "temperature"):
                 # Randomly change the temperature attribute of the llm object
                 self.agent.llm.temperature = random.uniform(0.0, 1.0)
             else:
-                # Use a default temperature
-                self.agent.llm.temperature = 0.5
+                self.agent.llm.temperature = None
         except Exception as error:
             logger.error(
                 f"Error dynamically changing temperature: {error}"
