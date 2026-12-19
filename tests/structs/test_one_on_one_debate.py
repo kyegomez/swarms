@@ -294,7 +294,9 @@ def test_one_on_one_debate_empty_agents(sample_task):
 
 def test_one_on_one_debate_none_agents(sample_task):
     try:
-        with pytest.raises((ValueError, TypeError, AttributeError)):
+        with pytest.raises(
+            ValueError, match="There must be exactly two agents"
+        ):
             one_on_one_debate(
                 max_loops=1,
                 task=sample_task,
