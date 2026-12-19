@@ -134,19 +134,35 @@ class SpreadSheetSwarm:
     def _load_from_csv(self):
         """
         Load the agents and their tasks from the CSV file at load_path.
+
+        Raises:
+            FileNotFoundError: If load_path does not exist.
+            ValueError: If the file lacks the agent_name or task column,
+                or defines no usable agent.
         """
-        try:
-            self.agents.extend(
-                AgentLoader().load_agents_from_csv(self.load_path)
+        with open(self.load_path, newline="") as file:
+            reader = csv.DictReader(file)
+            missing = sorted(
+                {"agent_name", "task"} - set(reader.fieldnames or [])
             )
-            with open(self.load_path, newline="") as file:
-                for row in csv.DictReader(file):
-                    self.agent_tasks[row["agent_name"]] = row["task"]
-            logger.info(
-                f"Loaded {len(self.agents)} agent configurations"
+            if missing:
+                raise ValueError(
+                    f"{self.load_path} has no "
+                    f"{' or '.join(missing)} column, which "
+                    f"{self.name} needs to pair each agent with its task."
+                )
+            tasks = {row["agent_name"]: row["task"] for row in reader}
+
+        agents = AgentLoader().load_agents_from_csv(self.load_path)
+        if not agents:
+            raise ValueError(
+                f"{self.load_path} defines no usable agent, so "
+                f"{self.name} has nothing to run."
             )
-        except Exception as e:
-            logger.error(f"Error loading agent configurations: {e}")
+
+        self.agents.extend(agents)
+        self.agent_tasks.update(tasks)
+        logger.info(f"Loaded {len(self.agents)} agent configurations")
 
     def load_from_csv(self):
         self._load_from_csv()
