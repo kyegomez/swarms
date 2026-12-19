@@ -54,12 +54,11 @@ from swarms.schemas.mcp_schemas import (
     MCPConnection,
     MCPOAuthConfig,
 )
-from swarms.structs.agent_roles import agent_roles
 from swarms.structs.autonomous_loop_utils import (
-    get_autonomous_loop_tool_names,
     MAX_PLANNING_ATTEMPTS,
     MAX_SUBTASK_ITERATIONS,
     MAX_SUBTASK_LOOPS,
+    get_autonomous_loop_tool_names,
     get_summary_prompt,
 )
 from swarms.structs.comms_channel import CommsChannel
@@ -87,6 +86,7 @@ from swarms.tools.dynamic_tool_loader import (
     DynamicToolLoader,
 )
 from swarms.tools.mcp_manager import MCPManager
+from swarms.utils import llm_backend
 from swarms.utils.file_processing import create_file_in_folder
 from swarms.utils.formatter import formatter
 from swarms.utils.generate_id import generate_id
@@ -98,7 +98,6 @@ from swarms.utils.index import (
     exists,
     format_data_structure,
 )
-from swarms.utils import llm_backend
 from swarms.utils.litellm_tokenizer import count_tokens
 from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
 from swarms.utils.output_types import OutputType
@@ -405,7 +404,7 @@ class Agent:
         prompt_caching: bool = False,
         cache_config: dict = None,
         load_state_path: str = None,
-        role: agent_roles = "worker",
+        role: str = "worker",
         print_on: bool = True,
         tools_list_dictionary: Optional[List[Dict[str, Any]]] = None,
         mcp_url: Optional[Union[str, MCPConnection, Dict]] = None,
