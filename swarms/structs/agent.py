@@ -698,17 +698,6 @@ class Agent:
         if self.safety_prompt_on is True:
             self.system_prompt += f"\n\n{SAFETY_PROMPT}"
 
-        # Conversation owns MEMORY.md under $WORKSPACE_DIR/agents/{agent_name}-{id}/.
-        self.short_memory = self.short_memory_init()
-
-        # Tools are validated now; an agent without any builds the executor on first use.
-        if (
-            self.tools is not None
-            or exists(self.tool_schema)
-            or exists(self.list_base_models)
-        ):
-            self.tool_manager.setup_tools()
-
         if self.interactive is True:
             self.reasoning_prompt_on = False
 
@@ -724,7 +713,31 @@ class Agent:
         if self.react_on is True:
             self.system_prompt += REACT_SYS_PROMPT
 
+        self.short_memory = self.short_memory_init()
+
+        if (
+            self.tools is not None
+            or exists(self.tool_schema)
+            or exists(self.list_base_models)
+        ):
+            self.tool_manager.setup_tools()
+
         self.tool_manager.load_tools()
+
+        stale_prompt = self.short_memory.system_prompt
+        if stale_prompt != self.system_prompt:
+            self.short_memory.system_prompt = self.system_prompt
+            for index, row in enumerate(
+                self.short_memory.conversation_history
+            ):
+                if (
+                    row.get("role") == "System"
+                    and row.get("content") == stale_prompt
+                ):
+                    self.short_memory.update(
+                        index, "System", self.system_prompt
+                    )
+                    break
 
         if self.llm is None:
             self.llm = self.llm_handling()
