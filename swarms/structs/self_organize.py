@@ -69,7 +69,7 @@ def _output_tokens(agent: Any) -> int:
         return 0
 
 
-class MessageBoard:
+class _Inboxes:
     """Unread inboxes for one team episode.
 
     Supports direct messages to a named teammate or broadcasts with to="all".
@@ -221,7 +221,7 @@ class _Episode:
         verbose: bool,
     ):
         self.cond = threading.Condition()
-        self.board = MessageBoard(names, self.cond, verbose)
+        self.board = _Inboxes(names, self.cond, verbose)
         self.status = {
             n: "working" for n in names
         }  # working | idle | finished

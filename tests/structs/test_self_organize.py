@@ -9,10 +9,10 @@ from types import SimpleNamespace
 import pytest
 
 from swarms.structs.self_organize import (
-    MessageBoard,
     SelfOrganizingSwarm,
     _Episode,
     _final_answer,
+    _Inboxes,
     _output_tokens,
 )
 
@@ -105,7 +105,7 @@ def test_output_tokens_missing_usage_returns_zero():
 
 @pytest.fixture
 def board():
-    return MessageBoard(["a", "b", "c"], threading.Condition())
+    return _Inboxes(["a", "b", "c"], threading.Condition())
 
 
 def test_message_board_direct_delivery(board):
