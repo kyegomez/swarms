@@ -192,14 +192,28 @@ class TestSaves:
             "state.json",
         ]
 
-    def test_metadata_summarizes_rather_than_embeds(self):
+    @pytest.mark.parametrize(
+        "result, summary",
+        [
+            (["a", "b"], {"type": "list", "length": 2}),
+            (
+                "x" * 5000,
+                {
+                    "type": "str",
+                    "length": 5000,
+                    "preview": "x" * 200,
+                },
+            ),
+            (3, "3"),
+        ],
+    )
+    def test_metadata_summarizes_rather_than_embeds(
+        self, result, summary
+    ):
         wm = WorkspaceManager(FakeSwarm())
-        with open(wm.save_metadata(execution_result=["a", "b"])) as f:
+        with open(wm.save_metadata(execution_result=result)) as f:
             meta = json.load(f)
-        assert meta["execution_result_summary"] == {
-            "type": "list",
-            "length": 2,
-        }
+        assert meta["execution_result_summary"] == summary
         assert meta["agents_count"] == 2
 
     def test_unserializable_values_do_not_raise(self):

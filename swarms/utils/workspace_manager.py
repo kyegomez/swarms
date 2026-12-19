@@ -489,9 +489,15 @@ def _summarize(result: Any) -> Any:
         result (Any): The value returned by a swarm run.
 
     Returns:
-        Any: A short scalar or a type/length pair.
+        Any: A short scalar or a type/length summary.
     """
-    if isinstance(result, (str, int, float, bool)):
+    if isinstance(result, str):
+        return {
+            "type": "str",
+            "length": len(result),
+            "preview": result[:200],
+        }
+    if isinstance(result, (int, float, bool)):
         return str(result)
     if isinstance(result, (list, dict)):
         return {
