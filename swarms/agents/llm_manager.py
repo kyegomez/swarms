@@ -322,6 +322,7 @@ class LLMManager:
                 "cache_config": agent.cache_config,
                 # The agent keeps the running total, so a rebuilt LLM does not reset it.
                 "usage_hook": agent._add_usage,
+                "thinking_hook": self._print_thinking,
                 # Omitting these sends custom-endpoint traffic to the default provider instead.
                 "base_url": agent.llm_base_url,
                 "api_key": agent.llm_api_key,
@@ -589,6 +590,17 @@ class LLMManager:
         ):
             formatter.print_thinking_panel(
                 "".join(thinking_parts), title=self._thinking_title()
+            )
+
+    def _print_thinking(self, thinking: str) -> None:
+        """Show reasoning text in a panel when the agent prints.
+
+        Args:
+            thinking: The reasoning text of one reply.
+        """
+        if self.agent.print_on:
+            formatter.print_thinking_panel(
+                thinking, title=self._thinking_title()
             )
 
     def _thinking_title(self) -> str:
