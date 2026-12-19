@@ -24,6 +24,7 @@ from loguru import logger
 from pydantic import BaseModel, ValidationError
 
 from swarms.agents.agent_marketplace_handler import (
+    DEFAULT_AGENT_DESCRIPTION,
     AgentMarketplaceHandler,
 )
 from swarms.agents.autonomous_loop import AutonomousAgentLoop
@@ -115,8 +116,6 @@ def _model_info(model_name: str) -> Dict[str, Any]:
 
 # Agent output types
 ToolUsageType = Union[BaseModel, Dict[str, Any]]
-
-DEFAULT_AGENT_DESCRIPTION = "An autonomous agent that can perform tasks and learn from experience powered by Swarms"
 
 
 def reset_agents(agents: Iterable[Any]) -> None:

@@ -34,6 +34,7 @@ from loguru import logger
 from swarms.schemas.agent_errors import AgentInitializationError
 
 DEFAULT_AGENT_NAME = "swarm-worker-01"
+DEFAULT_AGENT_DESCRIPTION = "An autonomous agent that can perform tasks and learn from experience powered by Swarms"
 DEFAULT_CATEGORY = "research"
 DEFAULT_TIMEOUT = 30.0
 
@@ -242,7 +243,10 @@ class AgentMarketplaceHandler:
         if name and agent.agent_name == DEFAULT_AGENT_NAME:
             agent.agent_name = agent.name = name
 
-        if description and agent.agent_description is None:
+        if description and agent.agent_description in (
+            None,
+            DEFAULT_AGENT_DESCRIPTION,
+        ):
             agent.agent_description = agent.description = description
 
         logger.info(f"Loaded prompt '{name}' from marketplace")
