@@ -5,9 +5,7 @@ Each agent calls respond with a score and a reply. The highest recency-adjusted
 bid above threshold is posted. The chat stops at a lull or max_loops messages.
 """
 
-import ast
 import asyncio
-import json
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, List, Optional, Tuple
@@ -32,6 +30,7 @@ from swarms.utils.history_output_formatter import (
 )
 from swarms.utils.litellm_wrapper import LiteLLM
 from swarms.utils.loguru_logger import initialize_logger
+from swarms.utils.tool_call_utils import first_tool_call_args
 
 logger = initialize_logger(log_folder="groupchat")
 
@@ -99,46 +98,7 @@ def _extract_args(tool_output: Any) -> Tuple[float, str]:
         A score and message pair. Invalid output becomes 0.0 and an
         empty string.
     """
-    # An agent whose output_type renders to text hands back the repr of the tool-call list, not the list.
-    if isinstance(tool_output, str):
-        try:
-            tool_output = ast.literal_eval(tool_output)
-        except (ValueError, SyntaxError):
-            return 0.0, ""
-
-    if isinstance(tool_output, list):
-        tool_output = tool_output[0] if tool_output else None
-    if not tool_output:
-        return 0.0, ""
-
-    # Providers return either a plain dict or a pydantic object whose function/arguments are attributes.
-    if not isinstance(tool_output, dict) and hasattr(
-        tool_output, "model_dump"
-    ):
-        try:
-            tool_output = tool_output.model_dump()
-        except Exception:
-            pass
-
-    if isinstance(tool_output, dict):
-        fn = tool_output.get("function")
-    else:
-        fn = getattr(tool_output, "function", None)
-    if not fn:
-        return 0.0, ""
-
-    if isinstance(fn, dict):
-        args = fn.get("arguments")
-    else:
-        args = getattr(fn, "arguments", None)
-    if isinstance(args, str):
-        try:
-            args = json.loads(args)
-        except json.JSONDecodeError:
-            return 0.0, ""
-    if not isinstance(args, dict):
-        return 0.0, ""
-
+    args = first_tool_call_args(tool_output, allow_literal_eval=True)
     score = finite_float(args.get("score", 0.0)) or 0.0
     message = str(args.get("message", "")).strip()
     return max(0.0, min(1.0, score)), message

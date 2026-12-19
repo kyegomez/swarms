@@ -1,4 +1,3 @@
-import json
 from typing import Any, Dict, List, Optional, Union
 
 from swarms.prompts.auto_agent_builder_prompt import (
@@ -9,6 +8,7 @@ from swarms.structs.execution_utils import batched_run
 from swarms.telemetry.otel import capture_init, trace_run
 from swarms.utils.litellm_wrapper import empty_usage
 from swarms.utils.loguru_logger import initialize_logger
+from swarms.utils.tool_call_utils import first_tool_call_args
 
 logger = initialize_logger(log_folder="auto_agent_builder")
 
@@ -89,12 +89,12 @@ GENERATED_AGENT_FIELDS = (
 
 
 def _extract_agents(tool_output: Any) -> List[Dict[str, str]]:
-    """Parse the roster out of a ``build_agents`` tool call.
+    """Parse the roster out of a build_agents tool call.
 
     Providers return tool calls in two shapes: a plain dict
-    ``{"function": {"name", "arguments"}}`` (the MCP-normalized form), or a raw
-    provider object such as litellm's ``ChatCompletionMessageToolCall`` where
-    ``function`` and ``arguments`` are *attributes* rather than keys. Both are
+    {"function": {"name", "arguments"}} (the MCP-normalized form), or a raw
+    provider object such as litellm's ChatCompletionMessageToolCall where
+    function and arguments are *attributes* rather than keys. Both are
     normalized here so either parses identically.
 
     Args:
@@ -102,46 +102,11 @@ def _extract_agents(tool_output: Any) -> List[Dict[str, str]]:
 
     Returns:
         List[Dict[str, str]]: One dict per agent, each carrying exactly
-        ``name``, ``description``, ``system_prompt`` and ``model_name``.
+        name, description, system_prompt and model_name.
         Malformed or missing output yields an empty list rather than raising —
         the caller decides whether an empty roster is fatal.
     """
-    if isinstance(tool_output, list):
-        tool_output = tool_output[0] if tool_output else None
-    if not tool_output:
-        return []
-
-    if not isinstance(tool_output, dict) and hasattr(
-        tool_output, "model_dump"
-    ):
-        try:
-            tool_output = tool_output.model_dump()
-        except Exception:
-            pass
-
-    if isinstance(tool_output, dict):
-        fn = tool_output.get("function")
-    else:
-        fn = getattr(tool_output, "function", None)
-    if not fn:
-        return []
-
-    args = (
-        fn.get("arguments")
-        if isinstance(fn, dict)
-        else getattr(fn, "arguments", None)
-    )
-    if isinstance(args, str):
-        try:
-            args = json.loads(args)
-        except json.JSONDecodeError:
-            logger.error(
-                "build_agents returned arguments that are not valid JSON"
-            )
-            return []
-    if not isinstance(args, dict):
-        return []
-
+    args = first_tool_call_args(tool_output)
     raw = args.get("agents")
     if not isinstance(raw, list):
         return []
@@ -173,15 +138,15 @@ def _extract_agents(tool_output: Any) -> List[Dict[str, str]]:
 class AutoAgentBuilder:
     """Generate a roster of agents for a task.
 
-    A single builder agent is asked to call ``build_agents`` and answer with a
-    roster. What :meth:`run` hands back is controlled by ``return_dict``:
+    A single builder agent is asked to call build_agents and answer with a
+    roster. What run hands back is controlled by return_dict:
 
-    - ``return_dict=False`` (default) — constructed :class:`Agent` objects,
+    - return_dict=False (default) — constructed Agent objects,
       ready to run or pass to a multi-agent structure.
-    - ``return_dict=True`` — the raw configuration dicts, for inspection,
+    - return_dict=True — the raw configuration dicts, for inspection,
       serialization, or editing before you construct anything.
 
-    :meth:`build_agents` and :meth:`build_configs` ignore the flag and always
+    build_agents and build_configs ignore the flag and always
     return agents and dicts respectively, for when a caller wants one specific
     shape regardless of how the builder was configured.
 
@@ -195,8 +160,8 @@ class AutoAgentBuilder:
             model and enforced on the returned list, since a model may ignore it.
         system_prompt (str): Instructions for the builder agent.
         agent_kwargs (dict): Extra keyword arguments forwarded to every
-            generated ``Agent``, e.g. ``max_loops`` or ``streaming_on``.
-        return_dict (bool): Whether :meth:`run` returns configuration dicts
+            generated Agent, e.g. max_loops or streaming_on.
+        return_dict (bool): Whether run returns configuration dicts
             instead of constructed agents.
         verbose (bool): Whether to log the generated roster.
 
@@ -234,24 +199,24 @@ class AutoAgentBuilder:
             max_agents (int): Upper bound on roster size. This is a *ceiling*,
                 not a target — the builder is instructed to prefer the smallest
                 roster that covers the task, so it will routinely return fewer.
-                Use ``num_agents`` to demand a specific count. Must be >= 1.
+                Use num_agents to demand a specific count. Must be >= 1.
             num_agents (Optional[int]): Exact number of agents to generate. When
-                set, this overrides ``max_agents`` and the builder's
+                set, this overrides max_agents and the builder's
                 prefer-fewer guidance, and the count is verified on the result.
                 Must be >= 1.
             system_prompt (str): Instructions for the builder agent.
             agent_kwargs (Optional[Dict[str, Any]]): Extra keyword arguments
-                forwarded to every generated ``Agent``. Keys that collide with
+                forwarded to every generated Agent. Keys that collide with
                 the four generated fields are ignored. Unused when
-                ``return_dict`` is True, since no agent is constructed.
-            return_dict (bool): When True, :meth:`run` returns the raw
-                configuration dicts instead of constructed ``Agent`` objects.
+                return_dict is True, since no agent is constructed.
+            return_dict (bool): When True, run returns the raw
+                configuration dicts instead of constructed Agent objects.
                 Use this to inspect, serialize, or edit the roster before
                 building anything from it.
             verbose (bool): Whether to log the generated roster.
 
         Raises:
-            ValueError: If ``max_agents`` or ``num_agents`` is less than 1.
+            ValueError: If max_agents or num_agents is less than 1.
         """
         if max_agents < 1:
             raise ValueError("max_agents must be at least 1.")
@@ -285,7 +250,7 @@ class AutoAgentBuilder:
         """Build the single agent that produces the roster.
 
         Returns:
-            Agent: A one-loop agent carrying the ``build_agents`` schema.
+            Agent: A one-loop agent carrying the build_agents schema.
         """
         return Agent(
             agent_name=self.name,
@@ -306,8 +271,8 @@ class AutoAgentBuilder:
     def usage(self) -> dict:
         """Provider token usage summed over every build_configs call.
 
-        Keys: ``input_tokens``, ``output_tokens``, ``cached_tokens``,
-        ``reasoning_tokens``, ``total_tokens``, as in :attr:`Agent.usage`.
+        Keys: input_tokens, output_tokens, cached_tokens,
+        reasoning_tokens, total_tokens, as in Agent.usage.
         """
         return dict(self._usage)
 
@@ -318,7 +283,7 @@ class AutoAgentBuilder:
     def build_configs(self, task: str) -> List[Dict[str, str]]:
         """Generate agent configurations for a task, always as dicts.
 
-        Ignores ``return_dict`` — this is the shape-specific entry point for
+        Ignores return_dict — this is the shape-specific entry point for
         callers that want configurations regardless of how the builder was
         configured.
 
@@ -326,12 +291,12 @@ class AutoAgentBuilder:
             task (str): The task the generated team should be able to handle.
 
         Returns:
-            List[Dict[str, str]]: One dict per agent with ``name``,
-            ``description``, ``system_prompt`` and ``model_name``. Truncated to
-            ``max_agents``.
+            List[Dict[str, str]]: One dict per agent with name,
+            description, system_prompt and model_name. Truncated to
+            max_agents.
 
         Raises:
-            ValueError: If ``task`` is empty, or the builder returns no usable
+            ValueError: If task is empty, or the builder returns no usable
                 agent configurations.
         """
         if not task or not task.strip():
@@ -400,9 +365,9 @@ class AutoAgentBuilder:
         return agents
 
     def build_agents(self, task: str) -> List[Agent]:
-        """Generate configurations and construct the ``Agent`` objects.
+        """Generate configurations and construct the Agent objects.
 
-        Ignores ``return_dict`` — this is the shape-specific entry point for
+        Ignores return_dict — this is the shape-specific entry point for
         callers that want agents regardless of how the builder was configured.
 
         Args:
@@ -413,7 +378,7 @@ class AutoAgentBuilder:
             multi-agent structure.
 
         Raises:
-            ValueError: Propagated from :meth:`build_configs` on an empty task
+            ValueError: Propagated from build_configs on an empty task
                 or an empty roster.
         """
         return [
@@ -438,10 +403,10 @@ class AutoAgentBuilder:
 
         Returns:
             Union[List[Agent], List[Dict[str, str]]]: Configuration dicts when
-            ``return_dict`` is True, otherwise constructed ``Agent`` objects.
+            return_dict is True, otherwise constructed Agent objects.
 
         Raises:
-            ValueError: Propagated from :meth:`build_configs` on an empty task
+            ValueError: Propagated from build_configs on an empty task
                 or an empty roster.
         """
         if self.return_dict:
@@ -451,14 +416,14 @@ class AutoAgentBuilder:
     def __call__(
         self, task: str
     ) -> Union[List[Agent], List[Dict[str, str]]]:
-        """Alias for :meth:`run`.
+        """Alias for run.
 
         Args:
             task (str): The task the generated team should be able to handle.
 
         Returns:
-            Union[List[Agent], List[Dict[str, str]]]: Whatever :meth:`run`
-            returns for this builder's ``return_dict`` setting.
+            Union[List[Agent], List[Dict[str, str]]]: Whatever run
+            returns for this builder's return_dict setting.
         """
         return self.run(task)
 
