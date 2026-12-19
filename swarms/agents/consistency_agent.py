@@ -251,7 +251,12 @@ class SelfConsistencyAgent:
         """
         responses = []
 
-        self.conversation.add(role="User", content=task)
+        # A fresh conversation per run, so an earlier run's rows are not
+        # returned. Local, so concurrent runs from batched_run do not mix.
+        conversation = Conversation()
+        self.conversation = conversation
+
+        conversation.add(role="User", content=task)
 
         # Generate multiple independent responses concurrently
         with ThreadPoolExecutor() as executor:
@@ -274,13 +279,13 @@ class SelfConsistencyAgent:
                 self._add_usage(futures[future].usage)
                 responses.append(response)
 
-        self.conversation.add(role=self.name, content=responses)
+        conversation.add(role=self.name, content=responses)
 
         # Optional evaluation against known answer
         if self.eval:
             if answer is not None:
                 correct = self.check_responses_for_answer(
-                    responses, answer
+                    responses, answer, conversation
                 )
 
                 if not correct:
@@ -291,13 +296,11 @@ class SelfConsistencyAgent:
 
         final_answer = self._aggregate(responses)
 
-        self.conversation.add(
+        conversation.add(
             role="Majority Voting Agent", content=final_answer
         )
 
-        return history_output_formatter(
-            self.conversation, self.output_type
-        )
+        return history_output_formatter(conversation, self.output_type)
 
     def _aggregate(self, responses: List[str]) -> str:
         """Vote on the sample responses and return the final answer.
@@ -350,7 +353,10 @@ class SelfConsistencyAgent:
         )
 
     def check_responses_for_answer(
-        self, responses: List[str], answer: str
+        self,
+        responses: List[str],
+        answer: str,
+        conversation: Optional[Conversation] = None,
     ) -> bool:
         """
         Check if the specified answer is present in any of the provided responses.
@@ -362,6 +368,8 @@ class SelfConsistencyAgent:
         Args:
             responses (List[str]): List of responses to check
             answer (str): The answer to look for in the responses
+            conversation (Optional[Conversation]): Where to log responses
+                that lack the answer. Defaults to the last run's conversation.
 
         Returns:
             bool: True if the answer is found in any response, False otherwise
@@ -379,8 +387,10 @@ class SelfConsistencyAgent:
             return True
 
         # If the answer is not found, log the absence for each response
+        if conversation is None:
+            conversation = self.conversation
         for response in responses:
-            self.conversation.add(
+            conversation.add(
                 role="User",
                 content=f"The answer '{answer}' is not found in the response: '{response}'",
             )
