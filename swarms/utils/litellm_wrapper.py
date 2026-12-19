@@ -1420,7 +1420,7 @@ class LiteLLM:
         :meth:`_track_streaming_usage` as the stream is consumed; a
         response without a ``usage`` block is skipped.
         """
-        if self.stream or response is None:
+        if response is None:
             return
         self._accumulate_usage(usage_from_response(response))
         choices = _field(response, "choices") or []
@@ -1605,10 +1605,15 @@ class LiteLLM:
                 )
                 self.last_request = retry_params
                 response = completion(**retry_params)
-            if not self.stream:
-                self.last_response = response
+            if completion_params.get("stream") and response:
+                return self._track_streaming_usage(response)
+            self.last_response = response
             self._record_usage(response)
-            return self._process_response(response)
+            processor = self
+            if self.stream:
+                processor = copy.copy(self)
+                processor.stream = False
+            return processor._process_response(response)
         except (
             *self._NETWORK_ERRORS,
             llm_backend.APIConnectionError,
@@ -1662,13 +1667,16 @@ class LiteLLM:
                 )
                 self.last_request = retry_params
                 response = await acompletion(**retry_params)
-            if not self.stream:
-                self.last_response = response
-            self._record_usage(response)
             # An async stream needs an async generator around it.
-            if self.stream and response:
+            if completion_params.get("stream") and response:
                 return self._atrack_streaming_usage(response)
-            return self._process_response(response)
+            self.last_response = response
+            self._record_usage(response)
+            processor = self
+            if self.stream:
+                processor = copy.copy(self)
+                processor.stream = False
+            return processor._process_response(response)
         except (
             *self._NETWORK_ERRORS,
             llm_backend.APIConnectionError,
