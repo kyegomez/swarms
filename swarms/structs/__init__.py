@@ -39,6 +39,7 @@ from swarms.structs.decision_model import (
     get_decision_model_prices,
     get_decision_models,
 )
+from swarms.structs.feed_swarm import FeedSwarm
 from swarms.structs.file_channel import FileChannel
 from swarms.structs.graph_workflow import (
     Edge,
@@ -136,6 +137,7 @@ __all__ = [
     "AgentRearrange",
     "PlannerWorkerSwarm",
     "PredictionMarket",
+    "FeedSwarm",
     "RoundRobinSwarm",
     "SequentialWorkflow",
     "MixtureOfAgents",
