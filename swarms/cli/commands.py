@@ -923,7 +923,6 @@ def handle_agent(args: argparse.Namespace) -> None:
         "temperature": "temperature",
         "max_loops": "max_loops",
         "auto_generate_prompt": "auto_generate_prompt",
-        "dynamic_temperature_enabled": "dynamic_temperature_enabled",
         "dynamic_context_window": "dynamic_context_window",
         "output_type": "output_type",
         "verbose": "verbose",

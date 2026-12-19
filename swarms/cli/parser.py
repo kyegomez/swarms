@@ -304,11 +304,6 @@ def setup_argument_parser() -> argparse.ArgumentParser:
         help="Enable auto-generation of prompts",
     )
     agent.add_argument(
-        "--dynamic-temperature-enabled",
-        action="store_true",
-        help="Enable dynamic temperature adjustment",
-    )
-    agent.add_argument(
         "--dynamic-context-window",
         action="store_true",
         help="Enable dynamic context window",

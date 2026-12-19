@@ -81,7 +81,6 @@ GUIDELINES:
    - autosave (boolean)
    - dashboard (boolean)
    - verbose (boolean)
-   - dynamic_temperature_enabled (boolean)
    - saved_state_path (string)
    - user_name (string)
    - retry_attempts (integer)
@@ -193,7 +192,6 @@ _AGENT_PARAM_MAP = {
     "max_tokens": "max_tokens",
     "autosave": "autosave",
     "verbose": "verbose",
-    "dynamic_temperature_enabled": "dynamic_temperature_enabled",
     "context_length": "context_length",
     "output_type": "output_type",
     "saved_state_path": "saved_state_path",
