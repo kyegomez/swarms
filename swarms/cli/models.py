@@ -254,12 +254,8 @@ def show_model_info(console: Console, name: str) -> None:
             "✓" if info.get("supports_system_messages") else "—",
         ),
         (
-            "Streaming",
-            (
-                "✓"
-                if info.get("supports_response_schema") is not None
-                else "—"
-            ),
+            "Response schema",
+            "✓" if info.get("supports_response_schema") else "—",
         ),
     ]
     for label, value in rows:
