@@ -254,7 +254,6 @@ def test_streaming_majority_voting():
             system_prompt="You are a financial analysis agent.",  # replaced missing const
             max_loops=1,
             model_name="gpt-5.4",
-            dynamic_temperature_enabled=True,
             user_name="swarms_corp",
             retry_attempts=3,
             context_length=8192,
@@ -490,18 +489,7 @@ def test_arun_awaits_voters_within_max_concurrency_like_run():
     [
         (
             {},
-            {
-                "dynamic_temperature_enabled": False,
-                "temperature": None,
-            },
-        ),
-        (
-            {"dynamic_temperature_enabled": True},
-            {"dynamic_temperature_enabled": True},
-        ),
-        (
-            {"dynamic_temperature_enabled": False},
-            {"dynamic_temperature_enabled": False},
+            {"temperature": None},
         ),
         (
             {"dynamic_context_window": False},

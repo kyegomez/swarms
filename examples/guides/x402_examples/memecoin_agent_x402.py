@@ -90,7 +90,6 @@ def create_memecoin_agent(
         autosave=True,
         dashboard=False,
         verbose=True,
-        dynamic_temperature_enabled=True,
         temperature=temperature,
     )
     return agent

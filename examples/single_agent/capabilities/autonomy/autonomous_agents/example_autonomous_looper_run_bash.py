@@ -16,7 +16,6 @@ agent = Agent(
     agent_name="Terminal-Agent",
     agent_description="Agent that can plan tasks and run bash commands on the terminal",
     model_name="anthropic/claude-sonnet-4-5",
-    dynamic_temperature_enabled=True,
     max_loops="auto",
     dynamic_context_window=True,
     selected_tools=[

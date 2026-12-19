@@ -79,7 +79,6 @@ agent = Agent(
     system_prompt=CRYPTO_ANALYST_SYSTEM_PROMPT,
     max_loops="auto",
     model_name="gpt-5.4",
-    dynamic_temperature_enabled=True,
     user_name="crypto_analyst",
     output_type="str",
     interactive=True,

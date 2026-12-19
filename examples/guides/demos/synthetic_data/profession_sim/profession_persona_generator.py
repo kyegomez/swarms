@@ -192,7 +192,6 @@ class ProfessionPersonaGenerator:
                 system_prompt=system_prompt,
                 max_loops=1,
                 model_name="gpt-5.4",
-                dynamic_temperature_enabled=True,
                 output_type="final",  # Changed from "str-all-except-first" to prevent context accumulation
                 streaming_on=False,  # Disabled streaming for cleaner output
                 saved_state_path=None,  # Ensure no state persistence

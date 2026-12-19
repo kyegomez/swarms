@@ -34,7 +34,6 @@ def make_args(**kwargs) -> argparse.Namespace:
         temperature=0.5,
         max_loops="1",
         auto_generate_prompt=False,
-        dynamic_temperature_enabled=False,
         dynamic_context_window=False,
         output_type="str",
         verbose=False,

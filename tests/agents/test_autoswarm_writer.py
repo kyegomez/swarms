@@ -265,7 +265,6 @@ class TestGeneratedFileCreatesRealAgents:
                     "max_tokens": 4096,
                     "autosave": True,
                     "verbose": True,
-                    "dynamic_temperature_enabled": True,
                     "context_length": 100000,
                     "output_type": "json",
                     "saved_state_path": "state.json",
@@ -289,7 +288,6 @@ class TestGeneratedFileCreatesRealAgents:
         assert agent.max_tokens == 4096
         assert agent.autosave is True
         assert agent.verbose is True
-        assert agent.dynamic_temperature_enabled is True
         # context_length and saved_state_path are passed correctly in generated
         # code but Agent.__init__ overwrites them unconditionally — verify the
         # code emits them, not the runtime values

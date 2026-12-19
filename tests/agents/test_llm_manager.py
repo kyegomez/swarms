@@ -413,42 +413,6 @@ class TestCheckModelSupportsUtilities:
 
 
 ########################################################
-# randomize_temperature()
-########################################################
-
-
-class TestRandomizeTemperature:
-    def test_sets_temperature_within_zero_one_range(
-        self, agent, fake_llm
-    ):
-        for _ in range(20):
-            agent.llm_manager.randomize_temperature()
-            assert 0.0 <= agent.llm.temperature <= 1.0
-
-    def test_sets_none_when_llm_has_no_temperature(self, agent):
-        class NoTemperature:
-            pass
-
-        agent.llm = NoTemperature()
-        agent.llm_manager.randomize_temperature()
-        assert agent.llm.temperature is None
-
-    def test_swallows_errors_from_the_setter(self, agent):
-        class RaisingTemperature:
-            @property
-            def temperature(self):
-                return 0.5
-
-            @temperature.setter
-            def temperature(self, value):
-                raise RuntimeError("cannot set")
-
-        agent.llm = RaisingTemperature()
-        # Must not raise.
-        agent.llm_manager.randomize_temperature()
-
-
-########################################################
 # stream_with_tool_collection()
 ########################################################
 
@@ -1059,11 +1023,6 @@ class TestAgentWrapperDelegation:
         agent.llm_manager.check_model_supports_utilities.assert_called_once_with(
             img="x.png"
         )
-
-    def test_dynamic_temperature_delegates(self, agent):
-        agent.llm_manager.randomize_temperature = Mock()
-        agent.dynamic_temperature()
-        agent.llm_manager.randomize_temperature.assert_called_once()
 
     def test_get_llm_parameters_delegates(self, agent):
         agent.llm_manager.get_parameters = Mock(return_value="params")
