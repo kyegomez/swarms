@@ -1,4 +1,5 @@
 import asyncio
+import threading
 
 import pytest
 
@@ -101,6 +102,44 @@ def test_async_fetch_shares_the_cache():
     models = asyncio.run(afetch_openrouter_models())
 
     assert models[0] == "openrouter/fake-lab/alpha"
+    assert _Client.calls == 1
+
+
+def test_callers_get_their_own_copy_of_the_cache():
+    expected = [
+        "openrouter/fake-lab/alpha",
+        "openrouter/fake-lab/beta",
+    ]
+
+    fetch_openrouter_models().append("openrouter/injected")
+    asyncio.run(afetch_openrouter_models()).clear()
+
+    assert fetch_openrouter_models() == expected
+    assert asyncio.run(afetch_openrouter_models()) == expected
+    assert _Client.calls == 1
+
+
+def test_concurrent_callers_fetch_a_cold_cache_once(monkeypatch):
+    second_fetch = threading.Event()
+
+    def get(self, url):
+        _Client.calls += 1
+        if _Client.calls == 1:
+            second_fetch.wait(timeout=0.2)
+        else:
+            second_fetch.set()
+        return _Response(_Client.data)
+
+    monkeypatch.setattr(_Client, "get", get)
+    threads = [
+        threading.Thread(target=fetch_openrouter_models)
+        for _ in range(2)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
     assert _Client.calls == 1
 
 
