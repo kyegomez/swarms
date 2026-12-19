@@ -7,5 +7,5 @@ chmod +x *.sh
 
 swarms setup-check
 swarms features
-swarms help
+swarms --help
 
