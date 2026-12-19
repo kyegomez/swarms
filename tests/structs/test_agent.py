@@ -3147,6 +3147,25 @@ class TestIntegerLoopRequest:
                 agent._context_compressor is not None
             ) is expected, kwargs
 
+    def test_dynamic_loops_matches_an_explicit_auto_agent(self):
+        class Answer(BaseModel):
+            answer: str
+
+        dynamic = self._agent(max_loops=1, dynamic_loops=True)
+        explicit = self._agent(max_loops="auto")
+
+        assert dynamic.max_loops == "auto"
+        assert dynamic.system_prompt == explicit.system_prompt
+
+        with pytest.raises(
+            ValueError, match="output_schema is not supported"
+        ):
+            self._agent(
+                max_loops=1,
+                dynamic_loops=True,
+                output_schema=Answer,
+            )
+
 
 class TestAgentOutputCleanerRemoval:
     """Tests confirming removal of unused output_cleaner parameter and op (#2719)."""
