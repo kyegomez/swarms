@@ -396,6 +396,8 @@ class SwarmRouter(SerializableMixin):
               and rearrange_flow is set if it includes AgentRearrange.
             * Exactly 3 agents are given when DebateWithJudge is the swarm
               type or a fallback.
+            * At least 1 agent is given when MixtureOfAgents is the swarm
+              type or a fallback.
 
         On success, calls setup to apply collaboration prompts and
         agent listing.
@@ -480,6 +482,15 @@ class SwarmRouter(SerializableMixin):
                 raise SwarmRouterConfigError(
                     "SwarmRouter: DebateWithJudge needs exactly 3 agents, "
                     f"[pro, con, judge], got {agent_count}."
+                )
+
+            if (
+                "MixtureOfAgents" in self._swarm_type_chain()
+                and agent_count == 0
+            ):
+                raise SwarmRouterConfigError(
+                    "SwarmRouter: MixtureOfAgents needs at least 1 agent, "
+                    "the last of which aggregates the rest, got 0."
                 )
 
             self.setup()

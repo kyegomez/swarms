@@ -449,6 +449,28 @@ def test_mixture_of_agents_keeps_the_aggregator_out_of_the_workers():
     assert router.swarm.aggregator_agent.agent_name == "CodeAgent"
 
 
+def test_mixture_of_agents_without_agents_is_rejected_at_construction():
+    """MixtureOfAgents has no aggregator without agents."""
+    with pytest.raises(SwarmRouterConfigError) as exc_info:
+        SwarmRouter(
+            agents=[],
+            swarm_type="MixtureOfAgents",
+            max_loops=1,
+            verbose=False,
+        )
+
+    assert "at least 1 agent" in str(exc_info.value)
+
+    with pytest.raises(SwarmRouterConfigError):
+        SwarmRouter(
+            agents=[],
+            swarm_type="SequentialWorkflow",
+            fallback_swarms=["MixtureOfAgents"],
+            max_loops=1,
+            verbose=False,
+        )
+
+
 def test_run_with_sequential_workflow_type():
     """SwarmRouter dispatches to SequentialWorkflow."""
     sample_agents = create_sample_agents()
