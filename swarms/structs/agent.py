@@ -190,7 +190,6 @@ class Agent:
         stopping_token (str): A stop sequence sent to the provider, which ends generation when the model produces it.
         dynamic_loops (bool): Enable dynamic loops
         interactive (bool): Enable interactive mode
-        dashboard (bool): Enable dashboard
         agent_name (str): The name of the agent
         agent_description (str): The description of the agent
         description (Optional[str]): Another name for agent_description, used when agent_description is left unset. If both are set, agent_description wins.
@@ -311,7 +310,6 @@ class Agent:
         save_state: Save the state
         truncate_history: Truncate the history
         add_task_to_memory: Add the task to the memory
-        print_dashboard: Print the dashboard
         loop_count_print: Print the loop count
         streaming: Stream the content
         _history: Generate the history
@@ -367,7 +365,6 @@ class Agent:
         stopping_token: Optional[str] = None,
         dynamic_loops: Optional[bool] = False,
         interactive: Optional[bool] = False,
-        dashboard: Optional[bool] = False,
         tools: List[Callable] = None,
         saved_state_path: Optional[str] = None,
         autosave: Optional[bool] = False,
@@ -479,7 +476,6 @@ class Agent:
         self.retry_attempts = retry_attempts
         self.stopping_token = stopping_token
         self.interactive = interactive
-        self.dashboard = dashboard
         self.dynamic_loops = dynamic_loops
         self.user_name = user_name
         self.context_length = context_length
@@ -732,9 +728,6 @@ class Agent:
         ) is None and hasattr(self.llm, "usage_hook"):
             # A caller-supplied LiteLLM reports into this agent too.
             self.llm.usage_hook = self._add_usage
-
-        if self.dashboard is True:
-            self.print_dashboard()
 
         self.reliability_check()
 
@@ -1007,42 +1000,6 @@ class Agent:
             logger.error(
                 f"Error checking stopping condition: {error}"
             )
-
-    def print_dashboard(self):
-        """
-        Print a dashboard displaying the agent's current status and configuration.
-        Uses square brackets instead of emojis for section headers and bullet points.
-        """
-        tools_activated = True if self.tools is not None else False
-        mcp_activated = self.mcp_enabled
-        formatter.print_panel(
-            f"""
-            
-            [Agent {self.agent_name} Dashboard]
-            ===========================================================
-            
-            [Agent {self.agent_name} Status]: ONLINE & OPERATIONAL
-            -----------------------------------------------------------
-            
-            [Agent Identity]
-            - [Name]: {self.agent_name}
-            - [Description]: {self.agent_description}
-            
-            [Technical Specifications]
-            - [Model]: {self.model_name}
-            - [Internal Loops]: {self.max_loops}
-            - [Max Tokens]: {self.max_tokens}
-            
-            [System Modules]
-            - [Tools Activated]: {tools_activated}
-            - [MCP Activated]: {mcp_activated}
-            
-            ===========================================================
-            [Ready for Tasks]
-                              
-            """,
-            title=f"Agent {self.agent_name} Dashboard",
-        )
 
     # Main function
     def _run(

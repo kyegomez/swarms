@@ -930,7 +930,6 @@ def handle_agent(args: argparse.Namespace) -> None:
         "context_length": "context_length",
         "retry_attempts": "retry_attempts",
         "return_step_meta": "return_step_meta",
-        "dashboard": "dashboard",
         "autosave": "autosave",
         "saved_state_path": "saved_state_path",
         "user_name": "user_name",
