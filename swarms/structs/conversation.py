@@ -690,7 +690,11 @@ class Conversation:
                 )
             elif role in ("system", "user", "assistant", "tool"):
                 # Rows already in chat form, such as a caller's messages, pass through as given.
-                fields = {**(row.get("metadata") or {}), **row}
+                fields = {
+                    "content": None,
+                    **(row.get("metadata") or {}),
+                    **row,
+                }
                 messages.append(
                     {
                         key: fields[key]
