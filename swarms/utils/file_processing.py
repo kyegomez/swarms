@@ -3,31 +3,39 @@ import os
 import re
 import shutil
 import tempfile
-from typing import Any
+from typing import Any, Optional
 
 from swarms.utils.loguru_logger import initialize_logger
 
 logger = initialize_logger(log_folder="file_processing")
 
 
-def zip_workspace(workspace_path: str, output_filename: str):
+def zip_workspace(
+    workspace_path: str, output_filename: str
+) -> Optional[str]:
     """
-    Zips the specified workspace directory and returns the path to the zipped file.
-    Ensure the output_filename does not have .zip extension as it's added by make_archive.
+    Zip a workspace directory and return the path to the archive.
+
+    Args:
+        workspace_path (str): The directory to zip.
+        output_filename (str): Where to write the archive, with or without
+            a .zip extension. A bare name is resolved against the current
+            working directory.
+
+    Returns:
+        Optional[str]: The path to the archive, or None if zipping failed.
     """
-    temp_dir = tempfile.mkdtemp()
+    if output_filename.endswith(".zip"):
+        output_filename = output_filename[: -len(".zip")]
+
+    base_output_path = os.path.abspath(output_filename)
+
     try:
-        # Remove .zip if present in output_filename to avoid duplication
-        base_output_path = os.path.join(
-            temp_dir, output_filename.replace(".zip", "")
-        )
-        zip_path = shutil.make_archive(
+        return shutil.make_archive(
             base_output_path, "zip", workspace_path
         )
-        return zip_path  # make_archive already appends .zip
     except Exception as e:
         logger.error(f"Failed to zip workspace: {e}")
-        shutil.rmtree(temp_dir, ignore_errors=True)
         return None
 
 
@@ -114,6 +122,9 @@ def zip_folders(
     Returns:
         None
     """
+    folder1_path = os.path.normpath(folder1_path)
+    folder2_path = os.path.normpath(folder2_path)
+
     try:
         # Create a temporary directory
         with tempfile.TemporaryDirectory() as temp_dir:
