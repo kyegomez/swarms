@@ -1821,6 +1821,32 @@ def test_blank_reply_on_a_reused_agent_is_not_its_previous_answer():
     assert answers == ["Paris.", ""]
 
 
+def test_run_on_conversation_keeps_each_turn_once_in_memory():
+    from swarms import Conversation
+    from swarms.structs.context_utils import run_on_conversation
+
+    sender = _patched_agent("Sender")
+    receiver = _patched_agent("Receiver")
+    sender.call_llm = lambda task=None, *a, **k: "plan"
+    receiver.call_llm = lambda task=None, *a, **k: "review"
+
+    conversation = Conversation()
+    conversation.add("User", "Plan the launch.")
+    for _ in range(3):
+        run_on_conversation(sender, conversation)
+        run_on_conversation(receiver, conversation)
+
+    memory = sender.short_memory.to_messages(sender.agent_name)
+    assert [(m["role"], m["content"]) for m in memory] == [
+        ("user", "Plan the launch."),
+        ("assistant", "plan"),
+        ("user", "Receiver: review"),
+        ("assistant", "plan"),
+        ("user", "Receiver: review"),
+        ("assistant", "plan"),
+    ]
+
+
 class TestTextReplyFromAToolAgent:
     """A tool-carrying agent that answers in plain text made no tool call,
     yet execute_tools recorded "[] (empty list)" after the answer and, with
