@@ -1321,12 +1321,6 @@ class LiteLLM:
                 "include_usage": True
             }
 
-        # Runtime kwargs override init kwargs
-        if self.init_kwargs:
-            completion_params.update(self.init_kwargs)
-        if runtime_kwargs:
-            completion_params.update(runtime_kwargs)
-
         if self.api_version is not None:
             completion_params["api_version"] = self.api_version
 
@@ -1340,7 +1334,6 @@ class LiteLLM:
                     "parallel_tool_calls": self.parallel_tool_calls,
                 }
             )
-            self._route_tools_through_responses_api(completion_params)
 
         if self.functions is not None:
             completion_params["functions"] = self.functions
@@ -1362,10 +1355,6 @@ class LiteLLM:
             completion_params["reasoning_effort"] = (
                 self.reasoning_effort
             )
-            # litellm maps reasoning_effort to a thinking budget that max_tokens must exceed.
-            self._apply_anthropic_thinking_constraints(
-                completion_params, threshold=16000, target=16000
-            )
 
         if (
             self.reasoning_enabled is True
@@ -1375,11 +1364,31 @@ class LiteLLM:
                 "type": "enabled",
                 "budget_tokens": self.thinking_tokens,
             }
-            # max_tokens must be greater than thinking budget_tokens.
+
+        if self.init_kwargs:
+            completion_params.update(self.init_kwargs)
+        if runtime_kwargs:
+            completion_params.update(runtime_kwargs)
+
+        if completion_params.get("tools"):
+            self._route_tools_through_responses_api(completion_params)
+
+        if completion_params.get("reasoning_effort") is not None:
+            self._apply_anthropic_thinking_constraints(
+                completion_params, threshold=16000, target=16000
+            )
+
+        thinking = completion_params.get("thinking")
+        if (
+            isinstance(thinking, dict)
+            and thinking.get("type") == "enabled"
+            and thinking.get("budget_tokens") is not None
+        ):
+            budget = thinking["budget_tokens"]
             self._apply_anthropic_thinking_constraints(
                 completion_params,
-                threshold=self.thinking_tokens + 1,
-                target=self.thinking_tokens + 1024,
+                threshold=budget + 1,
+                target=budget + 1024,
             )
 
         # Apply request-level caching params (OpenAI keys, 1h TTL header)
