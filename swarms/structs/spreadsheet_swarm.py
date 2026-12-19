@@ -137,16 +137,27 @@ class SpreadSheetSwarm:
 
         Raises:
             FileNotFoundError: If no file exists at load_path.
-            KeyError: If the rows have no agent_name or task column.
+            ValueError: If the file has no agent_name or task column,
+                or no valid agent rows.
         """
         with open(self.load_path, newline="") as file:
-            tasks = {
-                row["agent_name"]: row["task"]
-                for row in csv.DictReader(file)
-            }
-        self.agents.extend(
-            AgentLoader().load_agents_from_csv(self.load_path)
-        )
+            reader = csv.DictReader(file)
+
+            for column in ("agent_name", "task"):
+                if column not in (reader.fieldnames or []):
+                    raise ValueError(
+                        f"{self.load_path} has no {column} column"
+                    )
+
+            tasks = {row["agent_name"]: row["task"] for row in reader}
+
+        agents = AgentLoader().load_agents_from_csv(self.load_path)
+        if not agents:
+            raise ValueError(
+                f"{self.load_path} has no valid agent rows"
+            )
+
+        self.agents.extend(agents)
         self.agent_tasks.update(tasks)
         logger.info(f"Loaded {len(self.agents)} agent configurations")
 

@@ -455,15 +455,20 @@ def test_csv_rows_take_agent_loader_columns_and_agent_defaults(
 def test_run_from_config_raises_when_the_csv_cannot_be_loaded(
     tmp_path, temp_workspace
 ):
-    """A missing file or a CSV with no task column raises and loads no agents."""
-    no_task = tmp_path / "no_task.csv"
-    no_task.write_text("agent_name,system_prompt\na1,p\n")
-    for path, error in [
-        (tmp_path / "missing.csv", FileNotFoundError),
-        (no_task, KeyError),
-    ]:
+    """A missing file, a missing column or a CSV with no rows raises and loads no agents."""
+    path = tmp_path / "agents.csv"
+    cases = {
+        "No such file": None,
+        "no task column": "agent_name,system_prompt\na1,p\n",
+        "no agent_name column": "task,system_prompt\nt1,p\n",
+        "no valid agent rows": "agent_name,task\n",
+    }
+    for message, contents in cases.items():
+        if contents:
+            path.write_text(contents)
+        error = ValueError if contents else FileNotFoundError
         swarm = SpreadSheetSwarm(load_path=str(path))
-        with pytest.raises(error):
+        with pytest.raises(error, match=message):
             swarm.run_from_config()
         assert swarm.agents == []
 
