@@ -1768,3 +1768,167 @@ class TestToolExecutionRetryOutput:
         assert len(attempts) > 1
         assert len(results) == 1
         assert expected in results[0]
+
+class TestMCPToolNamesCache:
+    """Tests for AutonomousAgentLoop._mcp_tool_names caching (#4320)."""
+
+    def test_uses_mcp_manager_cache_and_honors_invalidation(
+        self, monkeypatch
+    ):
+        agent = build_agent(
+            mcp_url="http://localhost:9/mcp",
+            llm=object(),
+            print_on=True,
+        )
+        loop = AutonomousAgentLoop(agent)
+
+        discoveries = []
+        panels = []
+        memory_calls = []
+        current = [
+            {"type": "function", "function": {"name": "search_docs"}}
+        ]
+
+        async def fake_alist_tools(connection, format="openai"):
+            discoveries.append(connection)
+            return list(current)
+
+        monkeypatch.setattr(
+            agent.mcp_manager, "_alist_tools", fake_alist_tools
+        )
+        monkeypatch.setattr(
+            agent,
+            "pretty_print",
+            lambda msg, **kw: panels.append(msg),
+        )
+        monkeypatch.setattr(
+            agent.tool_manager,
+            "add_mcp_tools_to_memory",
+            lambda: memory_calls.append(1) or [],
+        )
+
+        assert agent._mcp_schemas_cache is None
+        assert loop._mcp_tool_names() == {"search_docs"}
+        assert loop._mcp_tool_names() == {"search_docs"}
+        assert len(discoveries) == 1
+        assert panels == []
+        assert memory_calls == []
+        assert agent._mcp_schemas_cache is None
+
+        agent.mcp_manager.clear_cache()
+        current[:] = [
+            {"type": "function", "function": {"name": "fetch_page"}}
+        ]
+
+        assert loop._mcp_tool_names() == {"fetch_page"}
+        assert len(discoveries) == 2
+        assert panels == []
+
+    def test_uses_populated_agent_schemas_cache_without_refetch(
+        self, monkeypatch
+    ):
+        agent = build_agent(
+            mcp_url="http://localhost:9/mcp", llm=object()
+        )
+        loop = AutonomousAgentLoop(agent)
+        agent._mcp_schemas_cache = [
+            {"type": "function", "function": {"name": "cached_tool"}},
+            {"type": "function", "function": {}},
+            "invalid",
+        ]
+
+        monkeypatch.setattr(
+            agent.mcp_manager,
+            "list_tool_names",
+            lambda: pytest.fail(
+                "list_tool_names should not be called"
+            ),
+        )
+        monkeypatch.setattr(
+            agent.tool_manager,
+            "add_mcp_tools_to_memory",
+            lambda: pytest.fail(
+                "add_mcp_tools_to_memory should not be called"
+            ),
+        )
+
+        assert loop._mcp_tool_names() == {"cached_tool"}
+
+    def test_fallback_populates_agent_cache_without_mcp_manager(
+        self, monkeypatch
+    ):
+        agent = build_agent(llm=object())
+        loop = AutonomousAgentLoop(agent)
+        monkeypatch.setattr(
+            type(agent), "mcp_enabled", property(lambda self: True)
+        )
+
+        calls = []
+
+        def fake_add():
+            calls.append(1)
+            return [
+                {"type": "function", "function": {"name": "mcp_ping"}}
+            ]
+
+        monkeypatch.setattr(
+            agent.tool_manager, "add_mcp_tools_to_memory", fake_add
+        )
+
+        assert loop._mcp_tool_names() == {"mcp_ping"}
+        assert loop._mcp_tool_names() == {"mcp_ping"}
+        assert len(calls) == 1
+        assert agent._mcp_schemas_cache is not None
+
+    def test_failed_discovery_recovers_without_poisoning_cache(
+        self, monkeypatch
+    ):
+        agent = build_agent(
+            mcp_url="http://localhost:9/mcp", llm=object()
+        )
+        loop = AutonomousAgentLoop(agent)
+        attempt = {"count": 0}
+
+        def flaky_list_names():
+            attempt["count"] += 1
+            if attempt["count"] == 1:
+                raise RuntimeError("temporary failure")
+            return ["recovered_tool"]
+
+        monkeypatch.setattr(
+            agent.mcp_manager, "list_tool_names", flaky_list_names
+        )
+
+        assert loop._mcp_tool_names() == set()
+        assert agent._mcp_schemas_cache is None
+        assert loop._mcp_tool_names() == {"recovered_tool"}
+
+        fallback_agent = build_agent(llm=object())
+        fallback_loop = AutonomousAgentLoop(fallback_agent)
+        monkeypatch.setattr(
+            type(fallback_agent),
+            "mcp_enabled",
+            property(lambda self: True),
+        )
+        fallback_attempt = {"count": 0}
+
+        def flaky_add():
+            fallback_attempt["count"] += 1
+            if fallback_attempt["count"] == 1:
+                raise RuntimeError("temporary failure")
+            return [
+                {
+                    "type": "function",
+                    "function": {"name": "later_tool"},
+                }
+            ]
+
+        monkeypatch.setattr(
+            fallback_agent.tool_manager,
+            "add_mcp_tools_to_memory",
+            flaky_add,
+        )
+
+        assert fallback_loop._mcp_tool_names() == set()
+        assert fallback_agent._mcp_schemas_cache is None
+        assert fallback_loop._mcp_tool_names() == {"later_tool"}

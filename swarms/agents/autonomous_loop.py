@@ -1521,19 +1521,41 @@ class AutonomousAgentLoop:
         if not getattr(agent, "mcp_enabled", False):
             return set()
 
-        # Use the loader's cache to avoid a call per turn.
+        # Use the loader's cache when populated; otherwise use
+        # MCPManager's cache so clear_cache() stays effective and
+        # repeated turns do not re-print the integration panel.
         schemas = getattr(agent, "_mcp_schemas_cache", None)
         if schemas is None:
+            mcp_manager = getattr(agent, "mcp_manager", None)
+            list_tool_names = getattr(
+                mcp_manager, "list_tool_names", None
+            )
+            if callable(list_tool_names) and getattr(
+                mcp_manager, "enabled", True
+            ):
+                try:
+                    return {
+                        name
+                        for name in (list_tool_names() or [])
+                        if name
+                    }
+                except Exception as error:
+                    logger.error(f"Could not list MCP tools: {error}")
+                    return set()
+
             try:
                 schemas = agent.tool_manager.add_mcp_tools_to_memory()
             except Exception as error:
                 logger.error(f"Could not list MCP tools: {error}")
                 return set()
+            agent._mcp_schemas_cache = schemas
 
         return {
-            schema.get("function", {}).get("name")
+            name
             for schema in (schemas or [])
             if isinstance(schema, dict)
+            for name in ((schema.get("function") or {}).get("name"),)
+            if name
         }
 
     def _split_mcp_calls(self, tool_calls: List[Dict[str, Any]]):
