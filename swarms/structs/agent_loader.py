@@ -460,7 +460,7 @@ class AgentLoader:
     def load_many_agents_from_yaml(
         self,
         yaml_files: List[str],
-        return_types: List[ReturnTypes] = ["auto"],
+        return_types: Optional[List[ReturnTypes]] = None,
         **kwargs,
     ) -> List[Agent]:
         """
@@ -474,6 +474,9 @@ class AgentLoader:
         Returns:
             List[Agent]: A list of loaded Agent objects from all files.
         """
+        if return_types is None:
+            return_types = ["auto"]
+
         return [
             self.load_agents_from_yaml(
                 yaml_file=yaml_file,
