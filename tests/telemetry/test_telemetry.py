@@ -1712,6 +1712,28 @@ class TestSpanParentageInvariant:
             assert ar.parent is not None
             assert ar.parent.span_id == caller_id
 
+    def test_self_consistency_samples_nest_under_the_caller(
+        self, spans
+    ):
+        from swarms import SelfConsistencyAgent
+
+        agent = SelfConsistencyAgent(
+            num_samples=2,
+            preset_agents=False,
+            aggregator_agent=fake_agent("Vote"),
+        )
+        agent._create_reasoning_agent = lambda: fake_agent("Sample")
+        tracer = swarm_telemetry()._provider.get_tracer("test")
+        with tracer.start_as_current_span("caller") as caller:
+            agent.run("hi")
+
+        agent_runs = _by_name_all(spans, "Agent.run")
+        assert len(agent_runs) == 3
+        caller_id = caller.get_span_context().span_id
+        for ar in agent_runs:
+            assert ar.parent is not None
+            assert ar.parent.span_id == caller_id
+
 
 # ===========================================================================
 # 2. Telemetry is off by default
