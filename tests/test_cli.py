@@ -164,6 +164,17 @@ class TestSetupArgumentParser:
         )
         assert args.loops_per_agent == 3
 
+    def test_concurrent_can_be_turned_off(self):
+        parser = self.setup_argument_parser()
+        path = ["load-markdown", "--markdown-path", "agents"]
+
+        assert parser.parse_args(path).concurrent is True
+        assert parser.parse_args(path + ["--concurrent"]).concurrent
+        assert (
+            parser.parse_args(path + ["--no-concurrent"]).concurrent
+            is False
+        )
+
     def test_heavy_swarm_model_help_states_the_real_default(self):
         from swarms.cli.parser import DEFAULT_HEAVY_SWARM_MODEL
 
