@@ -425,15 +425,13 @@ class TestRandomizeTemperature:
             agent.llm_manager.randomize_temperature()
             assert 0.0 <= agent.llm.temperature <= 1.0
 
-    def test_falls_back_to_half_when_llm_has_no_temperature(
-        self, agent
-    ):
+    def test_sets_none_when_llm_has_no_temperature(self, agent):
         class NoTemperature:
             pass
 
         agent.llm = NoTemperature()
         agent.llm_manager.randomize_temperature()
-        assert agent.llm.temperature == 0.5
+        assert agent.llm.temperature is None
 
     def test_swallows_errors_from_the_setter(self, agent):
         class RaisingTemperature:

@@ -220,7 +220,7 @@ class Agent:
         rules (str): The rules
         planning_prompt (str): The planning prompt
         max_tokens (Optional[int]): The most tokens per response. Defaults to 16384. None looks up the model's own output limit.
-        temperature (float): The temperature
+        temperature (Optional[float]): Sampling temperature. Defaults to None, which sends none and leaves the provider's default.
         workspace_dir (str, optional): Ignored - workspace directory is always read from
             the 'workspace_dir' environment variable. Defaults to 'agent_workspace' if
             the environment variable is not set.
@@ -1014,7 +1014,7 @@ class Agent:
     def dynamic_temperature(self):
         """
         Randomly reset the LLM's temperature on a 0.0-1.0 scale between loops.
-        Falls back to 0.5 when the LLM exposes no temperature attribute.
+        Sets None when the LLM exposes no temperature attribute.
         """
         self.llm_manager.randomize_temperature()
 

@@ -234,7 +234,7 @@ class LiteLLM:
         model_name (str): The name of the model to use.
         system_prompt (str): The system prompt for the conversation.
         stream (bool): Whether to stream responses.
-        temperature (float): Sampling temperature for generation.
+        temperature (Optional[float]): Sampling temperature for generation. None sends none.
         max_tokens (int): Maximum number of tokens to generate.
         messages (list): Conversation message history.
 
@@ -305,7 +305,8 @@ class LiteLLM:
                 Useful for real-time responses. Defaults to False.
             temperature (float, optional): The sampling temperature for generation.
                 Higher values (e.g., 0.9) make output more random, lower values (e.g., 0.1)
-                make it more deterministic. Defaults to 0.5.
+                make it more deterministic. Defaults to None, which sends no temperature
+                so the provider's default applies.
             max_tokens (int, optional): The maximum number of tokens to generate in the
                 response. Defaults to 4000.
             ssl_verify (bool, optional): Whether to verify SSL certificates when making
