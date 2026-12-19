@@ -1,5 +1,6 @@
 import json
 import os
+import threading
 import time
 from typing import Callable, List
 
@@ -17,6 +18,8 @@ from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.workspace_utils import get_workspace_dir
 
 logger = initialize_logger("prompt")
+
+_edit_lock = threading.RLock()
 
 
 class Prompt(BaseModel):
@@ -102,21 +105,22 @@ class Prompt(BaseModel):
         Raises:
             ValueError: If the new content is identical to the current content.
         """
-        if new_content == self.content:
-            logger.warning(
-                f"Edit attempt failed: new content is identical to current content for prompt {self.id}"
-            )
-            raise ValueError(
-                "New content must be different from the current content."
-            )
+        with _edit_lock:
+            if new_content == self.content:
+                logger.warning(
+                    f"Edit attempt failed: new content is identical to current content for prompt {self.id}"
+                )
+                raise ValueError(
+                    "New content must be different from the current content."
+                )
 
-        self.edit_history.append(new_content)
-        self.content = new_content
-        self.edit_count += 1
-        self.last_modified_at = time.strftime("%Y-%m-%d %H:%M:%S")
+            self.edit_history.append(new_content)
+            self.content = new_content
+            self.edit_count += 1
+            self.last_modified_at = time.strftime("%Y-%m-%d %H:%M:%S")
 
-        if self.autosave:
-            self._autosave()
+            if self.autosave:
+                self._autosave()
 
     def rollback(self, version: int) -> None:
         """
@@ -130,20 +134,21 @@ class Prompt(BaseModel):
         Raises:
             IndexError: If the version number is out of range.
         """
-        if version < 0 or version >= len(self.edit_history):
-            logger.error(
-                f"Rollback failed: invalid version {version} for prompt {self.id}"
-            )
-            raise IndexError("Invalid version number for rollback.")
+        with _edit_lock:
+            if version < 0 or version >= len(self.edit_history):
+                logger.error(
+                    f"Rollback failed: invalid version {version} for prompt {self.id}"
+                )
+                raise IndexError(
+                    "Invalid version number for rollback."
+                )
 
-        self.content = self.edit_history[version]
-        self.edit_count = version
-        self.last_modified_at = time.strftime("%Y-%m-%d %H:%M:%S")
+            self.content = self.edit_history[version]
+            self.edit_count = version
+            self.last_modified_at = time.strftime("%Y-%m-%d %H:%M:%S")
 
-        # self.log_telemetry()
-
-        if self.autosave:
-            self._autosave()
+            if self.autosave:
+                self._autosave()
 
     def return_json(self):
         return self.model_dump_json(indent=4)
@@ -173,10 +178,11 @@ class Prompt(BaseModel):
         schema = BaseTool(
             tools=tools, tool_system_prompt=None
         ).convert_tool_into_openai_schema()
-        self.edit_prompt(
-            f"{self.content}\n\n{json.dumps(schema, indent=2)}"
-        )
-        return self.content
+        with _edit_lock:
+            self.edit_prompt(
+                f"{self.content}\n\n{json.dumps(schema, indent=2)}"
+            )
+            return self.content
 
     def _autosave(self) -> None:
         """
