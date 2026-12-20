@@ -81,7 +81,6 @@ class EthereumAnalyzer:
             temperature=0.1,
             max_loops=1,
             autosave=True,
-            dashboard=False,
             verbose=True,
             saved_state_path="eth_agent.json",
             user_name="eth_analyzer",

@@ -39,7 +39,6 @@ agent = Agent(
     interactive=True,
     no_reasoning_prompt=True,
     streaming_on=True,
-    # dashboard=True
 )
 
 out = agent.run(

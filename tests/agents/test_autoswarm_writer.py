@@ -271,7 +271,6 @@ class TestGeneratedFileCreatesRealAgents:
                     "user_name": "tester",
                     "retry_attempts": 5,
                     "return_step_meta": True,
-                    "dashboard": False,
                     "auto_generate_prompt": False,
                 },
             ],
@@ -299,7 +298,6 @@ class TestGeneratedFileCreatesRealAgents:
         # return_step_meta is not a current Agent attribute but the generated
         # code should still emit it (Agent accepts **kwargs)
         assert "return_step_meta=True" in source
-        assert agent.dashboard is False
         assert agent.auto_generate_prompt is False
 
 
