@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from swarms import MessageBoard
 from swarms.structs.self_organize import (
     SelfOrganizingSwarm,
     _Episode,
@@ -152,6 +153,33 @@ def test_message_board_log_records_every_post(board):
     board.post("b", "all", "y")
     assert len(board.log) == 2
     assert board.log[1]["to"] == "all"
+
+
+def test_inboxes_are_read_positions_on_a_message_board_thread(board):
+    for text in ("one", "two", "three"):
+        board.post("a", "b", text)
+    board.post("b", "all", "mine")
+
+    assert isinstance(board.message_board, MessageBoard)
+    thread = board.message_board.thread(board.thread_id)
+    posts = [
+        (post["role"], post["content"])
+        for post in thread.conversation_history
+    ]
+    assert posts == [
+        ("a", "@b one"),
+        ("a", "@b two"),
+        ("a", "@b three"),
+        ("b", "@all mine"),
+    ]
+
+    first = board.read("b", limit=2)
+    assert [message["text"] for message in first] == ["one", "two"]
+    assert board.pending["b"] is True
+    assert [message["text"] for message in board.read("b")] == [
+        "three"
+    ]
+    assert board.pending["b"] is False
 
 
 def test_episode_submit_with_verifier_stops_on_success():

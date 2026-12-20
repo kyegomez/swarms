@@ -17,11 +17,13 @@ import threading
 import time
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Annotated, Any, Callable, Dict, List, Optional
 
 from loguru import logger
 
 from swarms.structs.agent import Agent
+from swarms.structs.message_board import MessageBoard
 from swarms.prompts.self_organize_prompts import (
     CHECK_NOTIFICATIONS_TOOL_DOC,
     COLLABORATION_PROMPT,
@@ -70,9 +72,11 @@ def _output_tokens(agent: Any) -> int:
 
 
 class _Inboxes:
-    """Unread inboxes for one team episode.
+    """Unread inboxes for one team episode, kept on a MessageBoard thread.
 
     Supports direct messages to a named teammate or broadcasts with to="all".
+    Each message is a post that opens with @recipient, and each inbox is its
+    member's read position in the thread.
     A shared threading.Condition wakes idle members when mail arrives.
 
     Args:
@@ -89,11 +93,36 @@ class _Inboxes:
     ):
         self.names = list(names)
         self.cond = cond
-        self.inbox: Dict[str, List[dict]] = {n: [] for n in names}
+        self.message_board = MessageBoard()
+        self.thread_id: Optional[str] = None
+        self.seen: Dict[str, int] = {n: 0 for n in names}
         self.pending: Dict[str, bool] = {n: False for n in names}
-        self.log: List[dict] = []
         self.verbose = verbose
-        self._t0 = time.time()
+
+    @property
+    def log(self) -> List[dict]:
+        """Every message sent this episode, oldest first, read from the board."""
+        if self.thread_id is None:
+            return []
+
+        start = datetime.fromisoformat(self.message_board.created_at)
+        thread = self.message_board.thread(self.thread_id)
+        log = []
+
+        for post in thread.conversation_history:
+            to, _, text = post["content"][1:].partition(" ")
+            sent = datetime.fromisoformat(post["timestamp"])
+            seconds = round((sent - start).total_seconds(), 2)
+            log.append(
+                {
+                    "t": seconds,
+                    "from": post["role"],
+                    "to": to,
+                    "text": text,
+                }
+            )
+
+        return log
 
     def post(self, sender: str, to: str, text: str) -> str:
         """Deliver a message to one teammate or every other teammate.
@@ -119,15 +148,15 @@ class _Inboxes:
             if not recipients:
                 return "You have no teammates to message."
 
-            msg = {
-                "t": round(time.time() - self._t0, 2),
-                "from": sender,
-                "to": to,
-                "text": text,
-            }
-            self.log.append(msg)
+            post = f"@{to} {text}"
+            if self.thread_id is None:
+                self.thread_id = self.message_board._create_thread(
+                    "Team messages", sender, post
+                )
+            else:
+                self.message_board.reply(self.thread_id, sender, post)
+
             for recipient in recipients:
-                self.inbox[recipient].append(msg)
                 self.pending[recipient] = True
             self.cond.notify_all()
 
@@ -135,8 +164,18 @@ class _Inboxes:
             logger.info(f"[{sender} -> {to}] {text}")
         return f"Delivered to {', '.join(recipients)}."
 
+    def _unread(self, name: str) -> List[tuple]:
+        """Return (position, message) for each unread message to name."""
+        return [
+            (position, message)
+            for position, message in enumerate(self.log)
+            if position >= self.seen[name]
+            and message["from"] != name
+            and message["to"] in (name, "all")
+        ]
+
     def read(self, name: str, limit: int = 16) -> List[dict]:
-        """Pop up to limit unread messages for name.
+        """Take up to limit unread messages for name.
 
         Args:
             name: Agent whose inbox to drain.
@@ -146,13 +185,15 @@ class _Inboxes:
             The drained messages, oldest first. Clears pending when empty.
         """
         with self.cond:
-            batch, self.inbox[name] = (
-                self.inbox[name][:limit],
-                self.inbox[name][limit:],
-            )
-            if not self.inbox[name]:
+            unread = self._unread(name)
+            batch = unread[:limit]
+
+            if batch:
+                self.seen[name] = batch[-1][0] + 1
+            if len(unread) <= limit:
                 self.pending[name] = False
-            return batch
+
+            return [message for _, message in batch]
 
     def unread_counts(self, name: str) -> Dict[str, int]:
         """Count unread messages for name, grouped by sender.
@@ -164,7 +205,8 @@ class _Inboxes:
             Mapping of sender name to unread count.
         """
         with self.cond:
-            return dict(Counter(m["from"] for m in self.inbox[name]))
+            unread = self._unread(name)
+            return dict(Counter(m["from"] for _, m in unread))
 
     def notification(self, name: str) -> Optional[str]:
         """Take the pending unread-count notice for name, if any.
@@ -491,9 +533,11 @@ class SelfOrganizingSwarm:
                     )
 
         ep.phase = "done"
-        return self._report(
+        report = self._report(
             ep, members, names, verifier, time.time() - start
         )
+        ep.board.message_board.close()
+        return report
 
     def _work(
         self, ep: _Episode, member: _Member, first_turn: str
