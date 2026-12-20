@@ -133,3 +133,32 @@ def test_compression_drops_system_rows_when_not_preserved(
     result = MessageTransforms(config).transform_messages(messages)
 
     assert result.messages == expected
+
+
+def test_tokens_are_counted_for_the_target_model(monkeypatch):
+    counted = []
+
+    monkeypatch.setattr(
+        transforms,
+        "count_tokens",
+        lambda text, model=None, default_encoder=None: (
+            counted.append(model),
+            len(text.split()),
+        )[1],
+    )
+    monkeypatch.setattr(
+        llm_backend,
+        "get_model_info",
+        lambda model: {"max_input_tokens": 1_000_000},
+        raising=False,
+    )
+    t = MessageTransforms(
+        TransformConfig(enabled=True, model_name="config-model")
+    )
+
+    t.transform_messages(
+        [{"role": "user", "content": "one two three"}],
+        target_model="target-model",
+    )
+
+    assert set(counted) == {"target-model"}

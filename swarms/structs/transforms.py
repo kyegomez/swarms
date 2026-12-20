@@ -98,7 +98,9 @@ class MessageTransforms:
         if self.config.max_messages is not None:
             max_messages = self.config.max_messages
 
-        original_tokens = self._count_total_tokens(messages)
+        original_tokens = self._count_total_tokens(
+            messages, model_name
+        )
         original_messages = len(messages)
 
         transformed_messages = messages.copy()
@@ -111,15 +113,17 @@ class MessageTransforms:
 
         if (
             max_tokens
-            and self._count_total_tokens(transformed_messages)
+            and self._count_total_tokens(
+                transformed_messages, model_name
+            )
             > max_tokens
         ):
             transformed_messages = self._compress_tokens(
-                transformed_messages, max_tokens
+                transformed_messages, max_tokens, model_name
             )
 
         compressed_tokens = self._count_total_tokens(
-            transformed_messages
+            transformed_messages, model_name
         )
         compressed_messages = len(transformed_messages)
 
@@ -214,7 +218,10 @@ class MessageTransforms:
         return result[:max_messages]
 
     def _compress_tokens(
-        self, messages: List[Dict[str, Any]], max_tokens: int
+        self,
+        messages: List[Dict[str, Any]],
+        max_tokens: int,
+        model_name: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """
         Compress messages to fit within token limit using middle-out strategy.
@@ -226,7 +233,9 @@ class MessageTransforms:
         Returns:
             Compressed list of messages
         """
-        current_tokens = self._count_total_tokens(messages)
+        current_tokens = self._count_total_tokens(
+            messages, model_name
+        )
 
         if current_tokens <= max_tokens:
             return messages
@@ -239,12 +248,16 @@ class MessageTransforms:
                 messages, len(messages) // 2
             )
 
-        current_tokens = self._count_total_tokens(messages)
+        current_tokens = self._count_total_tokens(
+            messages, model_name
+        )
         if current_tokens <= max_tokens:
             return messages
 
         # Apply middle-out compression with token awareness
-        return self._middle_out_compress_tokens(messages, max_tokens)
+        return self._middle_out_compress_tokens(
+            messages, max_tokens, model_name
+        )
 
     def _middle_out_compress(
         self, messages: List[Dict[str, Any]], target_count: int
@@ -277,7 +290,10 @@ class MessageTransforms:
         return result[:target_count]
 
     def _middle_out_compress_tokens(
-        self, messages: List[Dict[str, Any]], max_tokens: int
+        self,
+        messages: List[Dict[str, Any]],
+        max_tokens: int,
+        model_name: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """
         Apply middle-out compression with token awareness.
@@ -293,7 +309,8 @@ class MessageTransforms:
         current_messages = messages.copy()
 
         while (
-            self._count_total_tokens(current_messages) > max_tokens
+            self._count_total_tokens(current_messages, model_name)
+            > max_tokens
             and len(current_messages) > 2
         ):
             # Remove from the middle
@@ -330,21 +347,20 @@ class MessageTransforms:
         return current_messages
 
     def _count_total_tokens(
-        self, messages: List[Dict[str, Any]]
+        self,
+        messages: List[Dict[str, Any]],
+        model_name: Optional[str] = None,
     ) -> int:
         """Count total tokens in a list of messages."""
+        model_name = model_name or self.config.model_name
         total_tokens = 0
         for message in messages:
             content = message.get("content", "")
             if isinstance(content, str):
-                total_tokens += count_tokens(
-                    content, self.config.model_name
-                )
+                total_tokens += count_tokens(content, model_name)
             elif isinstance(content, (list, dict)):
                 # Handle structured content
-                total_tokens += count_tokens(
-                    str(content), self.config.model_name
-                )
+                total_tokens += count_tokens(str(content), model_name)
         return total_tokens
 
     def _get_model_context_limit(
