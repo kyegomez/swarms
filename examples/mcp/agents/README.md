@@ -1,3 +1,4 @@
+
 # Agents + MCP
 
 Giving an agent tools from an MCP server. Set `mcp_url` (one server) or `mcp_urls`
@@ -18,6 +19,7 @@ Each runs against a real public server. The first four need **no MCP API key**.
 | 10 | [`10_firecrawl_web_scraping.py`](10_firecrawl_web_scraping.py) | Firecrawl — scrape pages to markdown | API key (in URL path) |
 | 12 | [`12_semgrep_security_scan.py`](12_semgrep_security_scan.py) | Semgrep — static-analysis security scan | free token |
 | 13 | [`13_mcp_sequential_workflow.py`](13_mcp_sequential_workflow.py) | **Multi-agent**: MCP tools in a `SequentialWorkflow` | none |
+| 14 | [`14_battle_training_arena.py`](14_battle_training_arena.py) | battle.training — hosted agent-arena MCP server, read-only tour or enter a bot | none (arena key only to compete) |
 
 Between them these cover all three ways a server takes a key — query parameter
 (05), Bearer token (12), and URL path segment (10) — plus the optional-auth
