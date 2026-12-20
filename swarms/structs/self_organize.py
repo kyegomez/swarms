@@ -16,7 +16,6 @@ import re
 import threading
 import time
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Callable, Dict, List, Optional
 
@@ -37,6 +36,7 @@ from swarms.prompts.self_organize_prompts import (
     SOLO_IDLE_RULES,
     SOLO_PROMPT,
 )
+from swarms.telemetry.otel import ContextThreadPoolExecutor
 
 _FINAL_RE = re.compile(r"^\s*####\s*(.+?)\s*$", re.MULTILINE)
 
@@ -463,7 +463,7 @@ class SelfOrganizingSwarm:
         ]
 
         start = time.time()
-        with ThreadPoolExecutor(max_workers=n) as pool:
+        with ContextThreadPoolExecutor(max_workers=n) as pool:
             list(
                 pool.map(
                     lambda pair: self._work(ep, *pair),
@@ -478,7 +478,7 @@ class SelfOrganizingSwarm:
         if ep.phase == "final" and final_prompt:
             waiting = [m for m in members if m.name not in ep.answers]
             if waiting:
-                with ThreadPoolExecutor(
+                with ContextThreadPoolExecutor(
                     max_workers=len(waiting)
                 ) as pool:
                     list(

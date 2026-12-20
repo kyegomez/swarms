@@ -2,6 +2,9 @@ import asyncio
 import json
 import threading
 
+import pytest
+from pydantic import ValidationError
+
 from swarms.structs.model_router import (
     LiteLLM,
     ModelOutput,
@@ -108,3 +111,31 @@ def test_every_recommended_provider_is_a_litellm_prefix():
         provider = entry["provider"]
         resolved = llm_backend.get_llm_provider(f"{provider}/{model}")
         assert resolved[1] == provider, model
+
+
+def test_run_rejects_a_reply_without_model_provider_or_task(
+    monkeypatch,
+):
+    routed = []
+
+    def fake_run(self, task):
+        if self.response_format is ModelOutput:
+            return json.dumps(
+                {
+                    "rationale": "short task",
+                    "model": None,
+                    "provider": None,
+                    "task": None,
+                    "max_tokens": 100,
+                    "temperature": 0.7,
+                    "system_prompt": "Answer briefly.",
+                }
+            )
+        routed.append((self.model_name, task))
+        return "output"
+
+    monkeypatch.setattr(LiteLLM, "run", fake_run)
+
+    with pytest.raises(ValidationError):
+        ModelRouter().run("write a haiku")
+    assert routed == []

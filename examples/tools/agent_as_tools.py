@@ -386,7 +386,6 @@ def run_crypto_quant_agent(task: str) -> str:
         max_loops=1,
         max_tokens=4096,
         model_name="gpt-5.4-mini",
-        dynamic_temperature_enabled=True,
         output_type="final",
         tools=[
             get_coin_price,

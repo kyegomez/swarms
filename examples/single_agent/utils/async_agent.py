@@ -13,7 +13,6 @@ agent = Agent(
     ),
     max_loops=1,
     model_name="gpt-5.4",
-    dynamic_temperature_enabled=True,
     user_name="Kye",
     retry_attempts=3,
     # streaming_on=True,
