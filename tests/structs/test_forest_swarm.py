@@ -716,6 +716,56 @@ def test_each_text_is_embedded_once_per_model(monkeypatch):
     assert sent == ["m1", "m1", "m2"]
 
 
+def test_the_relevant_agent_is_looked_up_once_per_run(monkeypatch):
+    def offline(**kwargs):
+        raise ConnectionError("offline")
+
+    monkeypatch.setattr(tree_swarm, "embedding", offline)
+    tax = TreeAgent(
+        agent_name="tax",
+        system_prompt="You are a tax expert who files corporate taxes.",
+        print_on=False,
+    )
+    tax.run = lambda task=None, *a, **k: "filed"
+    tree = Tree("Experts", [tax])
+    lookups = []
+    real_lookup = tree.find_relevant_agent
+
+    def counting_lookup(task):
+        lookups.append(task)
+        return real_lookup(task)
+
+    tree.find_relevant_agent = counting_lookup
+    forest = ForestSwarm(trees=[tree])
+
+    assert forest.run("File my corporate taxes") == "filed"
+    assert len(lookups) == 1
+
+
+def test_a_second_lookup_cannot_turn_a_run_into_none(monkeypatch):
+    def offline(**kwargs):
+        raise ConnectionError("offline")
+
+    monkeypatch.setattr(tree_swarm, "embedding", offline)
+    tax = TreeAgent(
+        agent_name="tax",
+        system_prompt="You are a tax expert who files corporate taxes.",
+        print_on=False,
+    )
+    tax.run = lambda task=None, *a, **k: "filed"
+    tree = Tree("Experts", [tax])
+    calls = []
+
+    def matches_only_the_first_time(task):
+        calls.append(task)
+        return tax if len(calls) == 1 else None
+
+    tree.find_relevant_agent = matches_only_the_first_time
+    forest = ForestSwarm(trees=[tree])
+
+    assert forest.run("File my corporate taxes") == "filed"
+
+
 def run_all_tests():
     """Run all unit tests and display results."""
     print("🚀 Starting ForestSwarm Unit Tests...")
