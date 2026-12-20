@@ -642,6 +642,8 @@ result = chat.run("Should we adopt AI for medical diagnosis?")
 
 **Tuning:** raise `threshold` for a more selective room; lower it for livelier chats. Adjust `recency_penalty` and `recency_window` to prevent a single agent from dominating consecutive turns and pass the floor around.
 
+**Calling an agent:** each agent also gets a `call_agent(agent_name, score, message)` tool. A speaker that uses it addresses one participant by name, and that participant answers next without bidding. Pass `agent_calls=False` to turn it off.
+
 ---
 
 ### MajorityVoting
