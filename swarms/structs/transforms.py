@@ -480,7 +480,7 @@ def apply_transforms_to_messages(
 
 def handle_transforms(
     transforms: MessageTransforms,
-    short_memory: Conversation = None,
+    short_memory: Conversation,
     model_name: Optional[str] = "gpt-5.4",
 ) -> str:
     """
@@ -492,9 +492,8 @@ def handle_transforms(
     original message history as a string if no transforms are enabled.
 
     Args:
-        messages: List of message dictionaries to process.
         transforms: MessageTransforms instance to apply.
-        short_memory: Object with methods to return messages as dictionary or string.
+        short_memory: Conversation whose messages are transformed.
         model_name: Name of the model for context.
 
     Returns:

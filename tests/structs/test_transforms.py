@@ -133,3 +133,10 @@ def test_compression_drops_system_rows_when_not_preserved(
     result = MessageTransforms(config).transform_messages(messages)
 
     assert result.messages == expected
+
+
+def test_handle_transforms_requires_short_memory():
+    with pytest.raises(TypeError):
+        transforms.handle_transforms(
+            transforms=MessageTransforms(TransformConfig())
+        )
