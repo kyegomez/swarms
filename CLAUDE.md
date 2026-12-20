@@ -528,12 +528,14 @@ result = router.run("Write a blog post about transformer architectures.")
 | `"GroupChat"` | Multi-agent round-table discussion |
 | `"MultiAgentRouter"` | Task routed to best-fit agent |
 | `"MajorityVoting"` | Agents vote; majority wins |
-| `"CouncilAsAJudge"` | Council deliberates; judge decides |
+| `"CouncilAsAJudge"` | Council deliberates; judge decides. Builds its own agents |
 | `"DebateWithJudge"` | Agents debate; judge rules |
-| `"HeavySwarm"` | Intensive multi-loop deep analysis |
+| `"HeavySwarm"` | Intensive multi-loop deep analysis. Builds its own agents |
 | `"RoundRobin"` | Round-robin task distribution |
 | `"PlannerWorkerSwarm"` | Planner + worker delegation |
 | `"LLMCouncil"` | LLM-based council decisions |
+
+`CouncilAsAJudge` and `HeavySwarm` build their own agents from model names, so the `agents` list you give the router is never run and the router warns when you pass one. Choose their models with `council_judge_model_name`, `heavy_swarm_question_agent_model_name` and `heavy_swarm_worker_model_name` instead.
 
 ---
 
@@ -725,13 +727,16 @@ swarm = HeavySwarm(
 result = swarm.run("Derive a novel approach to solving the alignment problem in AI.")
 ```
 
-Or via `SwarmRouter`:
+Or via `SwarmRouter`. HeavySwarm builds its own agents, so give the router the model names rather than an `agents` list:
 
 ```python
-from swarms import Agent, SwarmRouter
+from swarms import SwarmRouter
 
-agents = [Agent(agent_name=f"Deep-{i}", model_name="gpt-5.4", max_loops=5) for i in range(4)]
-router = SwarmRouter(agents=agents, swarm_type="HeavySwarm")
+router = SwarmRouter(
+    swarm_type="HeavySwarm",
+    heavy_swarm_question_agent_model_name="gpt-5.4",
+    heavy_swarm_worker_model_name="gpt-5.4",
+)
 result = router.run("Deep analysis: implications of AGI on global labour markets.")
 ```
 
