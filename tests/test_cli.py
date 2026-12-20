@@ -43,7 +43,6 @@ def make_args(**kwargs) -> argparse.Namespace:
         autosave=False,
         saved_state_path=None,
         return_step_meta=False,
-        dashboard=False,
         marketplace_prompt_id=None,
         loops_per_agent=1,
         question_agent_model_name="gpt-4o",

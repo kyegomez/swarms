@@ -13,7 +13,6 @@ agent = Agent(
     system_prompt=FINANCIAL_AGENT_SYS_PROMPT,
     max_loops=1,
     autosave=True,
-    dashboard=False,
     verbose=True,
     saved_state_path="finance_agent.json",
     user_name="swarms_corp",

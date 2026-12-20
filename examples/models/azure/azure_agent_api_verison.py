@@ -40,7 +40,6 @@ agent = Agent(
     no_reasoning_prompt=True,
     streaming_on=True,
     api_version="....",
-    # dashboard=True
 )
 
 out = agent.run(
