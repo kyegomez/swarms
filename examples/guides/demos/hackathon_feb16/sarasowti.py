@@ -195,7 +195,6 @@ counselor_agent = Agent(
     system_prompt=COUNSELOR_AGENT_SYS_PROMPT,
     max_loops=1,
     model_name="gpt-5.4",
-    dynamic_temperature_enabled=True,
 )
 
 # Buddy Agent
@@ -205,7 +204,6 @@ buddy_agent = Agent(
     system_prompt=BUDDY_AGENT_SYS_PROMPT,
     max_loops=1,
     model_name="gpt-5.4",
-    dynamic_temperature_enabled=True,
 )
 
 

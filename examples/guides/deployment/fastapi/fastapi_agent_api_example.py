@@ -130,7 +130,6 @@ def create_agent(
         "agent_description": config["agent_description"],
         "system_prompt": config["system_prompt"],
         "model_name": config["model_name"],
-        "dynamic_temperature_enabled": True,
         "max_loops": kwargs.get("max_loops", 1),
         "dynamic_context_window": True,
     }

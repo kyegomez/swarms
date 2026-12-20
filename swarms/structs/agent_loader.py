@@ -67,14 +67,7 @@ class AgentConfig(BaseModel):
     max_loops: Optional[Union[PositiveInt, Literal["auto"]]] = None
     mcp_url: Optional[str] = None
     autosave: Optional[bool] = None
-    dashboard: Optional[bool] = None
     verbose: Optional[bool] = None
-    dynamic_temperature_enabled: Optional[bool] = Field(
-        default=None,
-        validation_alias=AliasChoices(
-            "dynamic_temperature_enabled", "dynamic_temperature"
-        ),
-    )
     saved_state_path: Optional[str] = None
     user_name: Optional[str] = None
     stopping_token: Optional[str] = None

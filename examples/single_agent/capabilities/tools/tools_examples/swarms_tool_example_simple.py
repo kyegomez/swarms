@@ -15,7 +15,6 @@ agent = Agent(
     system_prompt=FINANCIAL_AGENT_SYS_PROMPT,
     max_loops=1,
     model_name="gpt-5.4",
-    dynamic_temperature_enabled=True,
     user_name="swarms_corp",
     return_step_meta=False,
     output_type="str",  # "json", "dict", "csv" OR "string" "yaml" and
