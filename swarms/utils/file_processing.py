@@ -15,20 +15,12 @@ def zip_workspace(workspace_path: str, output_filename: str):
     Zips the specified workspace directory and returns the path to the zipped file.
     Ensure the output_filename does not have .zip extension as it's added by make_archive.
     """
-    temp_dir = tempfile.mkdtemp()
-    try:
-        # Remove .zip if present in output_filename to avoid duplication
-        base_output_path = os.path.join(
-            temp_dir, output_filename.replace(".zip", "")
-        )
-        zip_path = shutil.make_archive(
-            base_output_path, "zip", workspace_path
-        )
-        return zip_path  # make_archive already appends .zip
-    except Exception as e:
-        logger.error(f"Failed to zip workspace: {e}")
-        shutil.rmtree(temp_dir, ignore_errors=True)
-        return None
+    # Remove .zip if present in output_filename to avoid duplication
+    base_output_path = output_filename.replace(".zip", "")
+    zip_path = shutil.make_archive(
+        base_output_path, "zip", workspace_path
+    )
+    return zip_path  # make_archive already appends .zip
 
 
 def sanitize_file_path(file_path: str):
@@ -118,17 +110,16 @@ def zip_folders(
         # Create a temporary directory
         with tempfile.TemporaryDirectory() as temp_dir:
             # Copy both folders into the temporary directory
+            # Strip trailing slashes so os.path.basename never returns ""
+            folder1_name = os.path.basename(folder1_path.rstrip("/"))
+            folder2_name = os.path.basename(folder2_path.rstrip("/"))
             shutil.copytree(
                 folder1_path,
-                os.path.join(
-                    temp_dir, os.path.basename(folder1_path)
-                ),
+                os.path.join(temp_dir, folder1_name),
             )
             shutil.copytree(
                 folder2_path,
-                os.path.join(
-                    temp_dir, os.path.basename(folder2_path)
-                ),
+                os.path.join(temp_dir, folder2_name),
             )
             # Create a zip file that contains the temporary directory
             shutil.make_archive(zip_file_path, "zip", temp_dir)
