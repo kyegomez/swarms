@@ -333,7 +333,7 @@ class TreeAgent(Agent):
                 )
             return similarity >= threshold
 
-        return True  # Return True if keyword match is found
+        return keyword_match
 
 
 class Tree:
