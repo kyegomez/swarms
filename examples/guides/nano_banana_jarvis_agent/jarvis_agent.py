@@ -11,7 +11,6 @@ agent = Agent(
     agent_name="Tactical-Strategist-Agent",
     agent_description="Agent specialized in tactical strategy, scenario analysis, and actionable recommendations for complex situations.",
     model_name="gemini/gemini-2.5-flash-image-preview",
-    dynamic_temperature_enabled=True,
     max_loops=1,
     dynamic_context_window=True,
 )

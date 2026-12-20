@@ -304,11 +304,6 @@ def setup_argument_parser() -> argparse.ArgumentParser:
         help="Enable auto-generation of prompts",
     )
     agent.add_argument(
-        "--dynamic-temperature-enabled",
-        action="store_true",
-        help="Enable dynamic temperature adjustment",
-    )
-    agent.add_argument(
         "--dynamic-context-window",
         action="store_true",
         help="Enable dynamic context window",
@@ -345,11 +340,6 @@ def setup_argument_parser() -> argparse.ArgumentParser:
         "--return-step-meta",
         action="store_true",
         help="Return step metadata from the agent",
-    )
-    agent.add_argument(
-        "--dashboard",
-        action="store_true",
-        help="Enable dashboard for the agent",
     )
     agent.add_argument(
         "--autosave",

@@ -32,7 +32,6 @@ technical_agent = Agent(
     model_name="gpt-5.4",
     max_loops=1,
     verbose=True,
-    dynamic_temperature_enabled=True,
 )
 
 
@@ -82,7 +81,6 @@ risk_agent = Agent(
     model_name="gpt-5.4",
     max_loops=1,
     verbose=True,
-    dynamic_temperature_enabled=True,
 )
 
 # Macro Analysis Agent
@@ -111,7 +109,6 @@ macro_agent = Agent(
     model_name="gpt-5.4",
     max_loops=1,
     verbose=True,
-    dynamic_temperature_enabled=True,
 )
 
 # Create group chat with all agents

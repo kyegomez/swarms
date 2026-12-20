@@ -8,7 +8,6 @@ agent = Agent(
     max_loops=1,
     model_name="gpt-5.4",
     tools=[okx_api_tool],
-    dynamic_temperature_enabled=True,
 )
 
 agent.run("fetch the current price of bitcoin with okx")

@@ -13,7 +13,6 @@ agent = Agent(
     system_prompt=FINANCIAL_AGENT_SYS_PROMPT,
     max_loops=1,
     model_name="groq/meta-llama/llama-4-scout-17b-16e-instruct",
-    dynamic_temperature_enabled=True,
 )
 
 print(

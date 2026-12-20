@@ -19,7 +19,6 @@ from swarms.structs.batched_grid_workflow import BatchedGridWorkflow
 from swarms.structs.conversation import Conversation
 from swarms.structs.llm_council import LLMCouncil
 
-
 ########################################################
 # Helpers
 ########################################################
@@ -263,9 +262,9 @@ def test_no_constructor_computes_a_default_argument():
 def test_every_component_id_comes_from_generate_id():
     """No component may hand-roll its own id generator.
 
-    Before consolidation there were four — ``agent_id()``, ``swarm_id()``,
-    ``generate_conversation_id()`` and ``generate_api_key(prefix=...)`` — plus
-    inline ``str(uuid.uuid4())`` calls, so id formats drifted per component.
+    Before consolidation there were four — agent_id(), swarm_id(),
+    generate_conversation_id() and generate_api_key(prefix=...) — plus
+    inline str(uuid.uuid4()) calls, so id formats drifted per component.
     """
     import ast
     import pathlib

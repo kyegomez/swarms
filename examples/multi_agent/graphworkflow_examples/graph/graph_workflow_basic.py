@@ -16,7 +16,6 @@ if __name__ == "__main__":
         max_tokens=4000,
         max_loops=1,
         autosave=True,
-        dashboard=True,
     )
 
     agent2 = Agent(
@@ -26,7 +25,6 @@ if __name__ == "__main__":
         max_tokens=4000,
         max_loops=1,
         autosave=True,
-        dashboard=True,
     )
 
     # Build the workflow graph

@@ -49,7 +49,6 @@ head_of_content_agent = Agent(
     model_name="gpt-5.4",
     max_loops=1,
     temperature=0.7,
-    dynamic_temperature_enabled=True,
     print_on=True,
 )
 
@@ -103,7 +102,6 @@ ad_creative_director_agent = Agent(
     max_loops=1,
     tools=[exa_search],
     temperature=0.8,
-    dynamic_temperature_enabled=True,
     print_on=True,
 )
 
@@ -169,7 +167,6 @@ seo_strategist_agent = Agent(
     max_loops=1,
     temperature=0.6,
     tools=[exa_search],
-    dynamic_temperature_enabled=True,
     print_on=True,
 )
 
@@ -297,7 +294,6 @@ marketing_director_agent = Agent(
     model_name="gpt-5.4",
     max_loops=1,
     temperature=0.7,
-    dynamic_temperature_enabled=True,
     print_on=True,
 )
 

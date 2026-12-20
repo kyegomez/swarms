@@ -7,7 +7,6 @@ agent = Agent(
     model_name="gpt-5.4",
     tools=[crawl_entire_site_firecrawl],
     dynamic_context_window=True,
-    dynamic_temperature_enabled=True,
     max_loops=1,
     system_prompt=(
         "You are a world-class marketing copy improver. "
