@@ -41,14 +41,8 @@ This directory contains comprehensive guides and tutorials for using Swarms effe
 
 ### 840 Update
 - [agent_rearrange_concurrent_example.py](840_update/agent_rearrange_concurrent_example.py) - Agent rearrange with concurrent execution
-- [auto_swarm_builder_example.py](840_update/auto_swarm_builder_example.py) - Auto swarm builder example
 - [fallback_example.py](840_update/fallback_example.py) - Fallback mechanism example
 - [README.md](840_update/README.md) - 840 update documentation
-
-### 850 Workshop
-- [moa_seq_example.py](850_workshop/moa_seq_example.py) - MOA sequential example
-- [peer_review_example.py](850_workshop/peer_review_example.py) - Peer review example
-- [README.md](850_workshop/README.md) - 850 workshop documentation
 
 ### 880 Update Changelog
 - [01_marketplace_prompt_fetching.py](../changelogs/880_update_changelog_examples/01_marketplace_prompt_fetching.py) - Marketplace prompt fetching

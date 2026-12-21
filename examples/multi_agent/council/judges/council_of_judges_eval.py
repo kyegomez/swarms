@@ -13,7 +13,9 @@ if __name__ == "__main__":
         max_tokens=16000,
     )
 
-    panel = CouncilAsAJudge(base_agent=base_agent)
-    results = panel.run(user_query)
+    response = base_agent.run(user_query)
+
+    panel = CouncilAsAJudge()
+    results = panel.run(f"Task: {user_query}\n\nResponse: {response}")
 
     print(results)

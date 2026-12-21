@@ -1,4 +1,3 @@
-import json
 import os
 import re
 import shutil
@@ -42,24 +41,6 @@ def sanitize_file_path(file_path: str):
         return sanitized_path
     except Exception as e:
         logger.error(f"Failed to sanitize file path: {e}")
-        return None
-
-
-def load_json(json_string: str):
-    """
-    Loads a JSON string and returns the corresponding Python object.
-
-    Args:
-        json_string (str): The JSON string to be loaded.
-
-    Returns:
-        object: The Python object representing the JSON data.
-    """
-    try:
-        json_data = json.loads(json_string)
-        return json_data
-    except json.JSONDecodeError as e:
-        logger.error(f"Failed to decode JSON: {e}")
         return None
 
 

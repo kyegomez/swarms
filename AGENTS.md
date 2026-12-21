@@ -35,7 +35,8 @@ print(agent.run("Summarise the current state of LLM research."))
 ## Contributing to this repository
 
 - Commit, PR and issue titles use WARP: `[TYPE][Function/FileName][Short description]`.
-- Disclose AI authorship: a co-author trailer on commits and a "Generated with" line naming the agent and model on PRs and issues.
+- Disclose AI authorship: a co-author trailer on commits and a "Generated with" line naming the agent and the **exact model version** on PRs and issues. Every PR must specify the exact model version used (not just the provider or model family); PRs that omit the exact model version will be rejected and closed.
+- Only PRs made with the latest generation of frontier models are accepted: for Anthropic, Claude Opus 5.5 or Claude Fable 5.2; for other providers, their newest flagship generation. PRs made with an older generation (such as Claude Opus 5 or Fable 5.1) or a smaller tier (such as Claude Sonnet or Haiku, or a mini or flash model), including any single commit made by one, will be closed.
 - Label every PR when you open it. This applies to every contributor, maintainer or fork, person or agent. Add the labels yourself, since the labelling workflows do not always run:
   - one category from the WARP `TYPE`: `FIX` is `bug`, `FEAT` is `enhancement`, `PERF` is `performance`, `REFACTOR` and `CHORE` are `tech-debt`, `DOCS` is `documentation`, `TEST` is `tests`;
   - an area for each `swarms/` subpackage the PR changes (`structs`, `agents`, `tools`, ...);

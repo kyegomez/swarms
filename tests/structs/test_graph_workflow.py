@@ -719,7 +719,7 @@ def test_graph_workflow_to_spec_round_trip():
     wf.add_edge("Beta", "Gamma", weight=2)
     wf.compile()
 
-    spec = wf.to_spec()
+    spec = wf.to_dict(shallow=True)
 
     # Top-level fields
     assert spec["name"] == "RoundTrip"
@@ -778,8 +778,14 @@ def test_graph_workflow_to_spec_deterministic_order():
     wf2.add_edge("Apple", "Mango")
     wf2.compile()
 
-    assert wf1.to_spec()["nodes"] == wf2.to_spec()["nodes"]
-    assert wf1.to_spec()["edges"] == wf2.to_spec()["edges"]
+    assert (
+        wf1.to_dict(shallow=True)["nodes"]
+        == wf2.to_dict(shallow=True)["nodes"]
+    )
+    assert (
+        wf1.to_dict(shallow=True)["edges"]
+        == wf2.to_dict(shallow=True)["edges"]
+    )
 
 
 def test_graph_workflow_to_spec_node_metadata():
@@ -799,7 +805,7 @@ def test_graph_workflow_to_spec_node_metadata():
     wf.add_edge("Alpha", "Beta")
     wf.compile()
 
-    spec = wf.to_spec()
+    spec = wf.to_dict(shallow=True)
     alpha_spec = next(n for n in spec["nodes"] if n["id"] == "Alpha")
     assert alpha_spec["metadata"] == {"role": "lead", "priority": 1}
 
@@ -822,7 +828,7 @@ def test_graph_workflow_from_topology_spec_missing_agent():
     wf.add_edge("Alpha", "Beta")
     wf.compile()
 
-    spec = wf.to_spec()
+    spec = wf.to_dict(shallow=True)
 
     # Registry is missing "Beta"
     with pytest.raises(ValueError, match="Beta"):
@@ -1131,7 +1137,7 @@ def test_to_spec_embeds_subgraph_spec():
     outer.add_node(inner)
     outer.compile()
 
-    spec = outer.to_spec()
+    spec = outer.to_dict(shallow=True)
 
     subgraph_node = next(
         (n for n in spec["nodes"] if n.get("type") == "subgraph"),
@@ -1157,7 +1163,7 @@ def test_from_topology_spec_round_trip_with_subgraph():
     outer.add_edge("InnerWF", "OA")
     outer.compile()
 
-    spec = outer.to_spec()
+    spec = outer.to_dict(shallow=True)
     registry = {"IA": inner_agent, "OA": outer_agent}
     rebuilt = GraphWorkflow.from_topology_spec(spec, registry)
 
@@ -1360,9 +1366,7 @@ def test_visualize_sanitizes_the_workflow_name_into_the_output_path():
 # ---------------------------------------------------------------------------
 # Persistence round-trips
 #
-# to_json / from_json / save_to_file / load_from_file / save_spec had no
-# coverage. These pin the observable contract of each so the shared
-# to_dict / _write_json core cannot change it silently.
+# Pin the observable contract of to_dict / to_json / from_json / save / load.
 # ---------------------------------------------------------------------------
 
 
@@ -1428,64 +1432,61 @@ def test_from_json_rejects_malformed_json():
         GraphWorkflow.from_json("{not json")
 
 
-def test_save_to_file_and_load_from_file_round_trip(tmp_path):
+def test_save_and_load_round_trip(tmp_path):
     wf = _two_node_workflow()
     target = tmp_path / "wf.json"
 
-    returned = wf.save_to_file(str(target))
+    returned = wf.save(str(target), shallow=False)
     assert returned == str(target)
     assert target.exists()
 
-    rebuilt = GraphWorkflow.load_from_file(str(target))
+    rebuilt = GraphWorkflow.load(str(target))
     assert set(rebuilt.nodes) == set(wf.nodes)
     assert rebuilt.name == wf.name
 
 
-def test_save_to_file_appends_the_json_extension(tmp_path):
-    wf = _two_node_workflow()
-    returned = wf.save_to_file(str(tmp_path / "noext"))
-    assert returned.endswith(".json")
-    assert (tmp_path / "noext.json").exists()
-
-
-def test_save_to_file_refuses_to_clobber_without_overwrite(tmp_path):
+def test_save_refuses_to_clobber_without_overwrite(tmp_path):
     wf = _two_node_workflow()
     target = tmp_path / "wf.json"
-    wf.save_to_file(str(target))
+    wf.save(str(target), shallow=False)
 
     with pytest.raises(FileExistsError):
-        wf.save_to_file(str(target))
+        wf.save(str(target), shallow=False, overwrite=False)
 
     # Explicit opt-in succeeds.
-    assert wf.save_to_file(str(target), overwrite=True) == str(target)
+    assert wf.save(str(target), shallow=False, overwrite=True) == str(
+        target
+    )
 
 
-def test_load_from_file_missing_path_raises_filenotfound(tmp_path):
+def test_load_missing_path_raises_filenotfound(tmp_path):
     with pytest.raises(FileNotFoundError):
-        GraphWorkflow.load_from_file(str(tmp_path / "nope.json"))
+        GraphWorkflow.load(str(tmp_path / "nope.json"))
 
 
-def test_save_spec_writes_the_shallow_topology(tmp_path):
+def test_save_shallow_writes_the_shallow_topology(tmp_path):
     import json
 
     wf = _two_node_workflow()
     target = tmp_path / "nested" / "spec.json"
-    wf.save_spec(str(target))
+    wf.save(str(target), shallow=True)
 
     assert target.exists()
     spec = json.loads(target.read_text())
     # Shallow: agent identified by name, no serialized agent body.
-    assert spec == wf.to_spec()
+    assert spec == wf.to_dict(shallow=True)
     assert all("agent_name" in n for n in spec["nodes"])
     assert all("agent" not in n for n in spec["nodes"])
 
 
-def test_save_spec_round_trips_through_from_topology_spec(tmp_path):
+def test_save_shallow_round_trips_through_from_topology_spec(
+    tmp_path,
+):
     import json
 
     wf = _two_node_workflow()
     target = tmp_path / "spec.json"
-    wf.save_spec(str(target))
+    wf.save(str(target), shallow=True)
 
     registry = {
         node.agent.agent_name: node.agent

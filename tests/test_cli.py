@@ -43,12 +43,9 @@ def make_args(**kwargs) -> argparse.Namespace:
         autosave=False,
         saved_state_path=None,
         return_step_meta=False,
-        dashboard=False,
         marketplace_prompt_id=None,
-        loops_per_agent=1,
         question_agent_model_name="gpt-4o",
         worker_model_name="gpt-4o",
-        random_loops_per_agent=False,
         model="gpt-4o",
         output=None,
         output_dir=None,
@@ -155,13 +152,6 @@ class TestSetupArgumentParser:
         parser = self.setup_argument_parser()
         args = parser.parse_args(["init", "--dir", "/tmp/myproject"])
         assert args.dir == "/tmp/myproject"
-
-    def test_loops_per_agent_argument(self):
-        parser = self.setup_argument_parser()
-        args = parser.parse_args(
-            ["heavy-swarm", "--loops-per-agent", "3"]
-        )
-        assert args.loops_per_agent == 3
 
     def test_concurrent_can_be_turned_off(self):
         parser = self.setup_argument_parser()
@@ -674,15 +664,15 @@ class TestHandleHeavySwarm:
                 self.handle_heavy_swarm(args)
             mock_err.assert_called_once()
 
-    @patch("swarms.cli.commands.run_heavy_swarm")
+    @patch("swarms.cli.commands.HeavySwarm.run", return_value="done")
     def test_calls_run_heavy_swarm(self, mock_run):
-        args = make_args(
-            command="heavy-swarm",
-            task="complex analysis",
-            loops_per_agent=2,
+        from swarms.cli.parser import setup_argument_parser
+
+        args = setup_argument_parser().parse_args(
+            ["heavy-swarm", "--task", "complex analysis"]
         )
         self.handle_heavy_swarm(args)
-        mock_run.assert_called_once()
+        mock_run.assert_called_once_with(task="complex analysis")
 
 
 # ===========================================================================

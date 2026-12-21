@@ -21,7 +21,6 @@ delaware_ccorp_agent = Agent(
     model_name="claude-sonnet-5",
     max_loops=1,
     autosave=False,
-    dashboard=False,
     verbose=True,
     temperature=None,
 )
@@ -45,7 +44,6 @@ indian_foreign_agent = Agent(
     model_name="claude-sonnet-5",
     max_loops=1,
     autosave=False,
-    dashboard=False,
     verbose=True,
     temperature=None,
 )

@@ -100,7 +100,6 @@ swarms_agent = Agent(
     model_name="gpt-5.4",
     max_loops=1,
     autosave=True,
-    dashboard=False,
     verbose=True,
     saved_state_path="swarms_agent.json",
     user_name="swarms_corp",

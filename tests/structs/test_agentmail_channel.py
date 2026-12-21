@@ -237,3 +237,48 @@ def test_resend_reads_a_reply_without_its_quote_or_a_spoofed_name(
             },
         ]
     assert fetched == ["/emails/receiving/r1", "/emails/receiving/r2"]
+
+
+def test_clear_forgets_the_emails_it_already_fetched(monkeypatch):
+    fetched = []
+    posts = []
+
+    def handler(request):
+        if request.method == "POST":
+            posts.append(request.url.path)
+            return httpx.Response(200, json={"id": f"e{len(posts)}"})
+        if request.url.path == "/emails/receiving":
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "id": "r1",
+                            "to": ["research@agentmail.to"],
+                        }
+                    ]
+                },
+            )
+        fetched.append(request.url.path)
+        return httpx.Response(
+            200,
+            json={
+                "from": "ana@example.com",
+                "created_at": "2100-01-01T00:00:00.000Z",
+                "headers": {"references": f'["{channel.thread_id}"]'},
+                "text": "Add a chart.",
+            },
+        )
+
+    channel = channel_with(monkeypatch, handler, backend="resend")
+    channel.post("Researcher", "Up 31%.")
+    assert len(channel.messages()) == 2
+
+    channel.clear()
+    channel.post("Researcher", "Down 4%.")
+
+    assert len(channel.messages()) == 2
+    assert fetched == [
+        "/emails/receiving/r1",
+        "/emails/receiving/r1",
+    ]

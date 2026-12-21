@@ -197,7 +197,6 @@ class CommercialRealEstateAgent:
             llm_api_key=openai_api_key,
             max_loops=1,
             autosave=True,
-            dashboard=False,
             verbose=True,
             saved_state_path=saved_state_path,
             context_length=200000,

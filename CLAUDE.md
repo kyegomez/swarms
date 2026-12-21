@@ -528,12 +528,14 @@ result = router.run("Write a blog post about transformer architectures.")
 | `"GroupChat"` | Multi-agent round-table discussion |
 | `"MultiAgentRouter"` | Task routed to best-fit agent |
 | `"MajorityVoting"` | Agents vote; majority wins |
-| `"CouncilAsAJudge"` | Council deliberates; judge decides |
+| `"CouncilAsAJudge"` | Council deliberates; judge decides. Builds its own agents |
 | `"DebateWithJudge"` | Agents debate; judge rules |
-| `"HeavySwarm"` | Intensive multi-loop deep analysis |
+| `"HeavySwarm"` | Intensive multi-loop deep analysis. Builds its own agents |
 | `"RoundRobin"` | Round-robin task distribution |
 | `"PlannerWorkerSwarm"` | Planner + worker delegation |
 | `"LLMCouncil"` | LLM-based council decisions |
+
+`CouncilAsAJudge` and `HeavySwarm` build their own agents from model names, so the `agents` list you give the router is never run and the router warns when you pass one. Choose their models with `council_judge_model_name`, `heavy_swarm_question_agent_model_name` and `heavy_swarm_worker_model_name` instead.
 
 ---
 
@@ -642,6 +644,8 @@ result = chat.run("Should we adopt AI for medical diagnosis?")
 
 **Tuning:** raise `threshold` for a more selective room; lower it for livelier chats. Adjust `recency_penalty` and `recency_window` to prevent a single agent from dominating consecutive turns and pass the floor around.
 
+**Calling an agent:** each agent also gets a `call_agent(agent_name, score, message)` tool. A speaker that uses it addresses one participant by name, and that participant answers next without bidding. Pass `agent_calls=False` to turn it off.
+
 ---
 
 ### MajorityVoting
@@ -725,13 +729,16 @@ swarm = HeavySwarm(
 result = swarm.run("Derive a novel approach to solving the alignment problem in AI.")
 ```
 
-Or via `SwarmRouter`:
+Or via `SwarmRouter`. HeavySwarm builds its own agents, so give the router the model names rather than an `agents` list:
 
 ```python
-from swarms import Agent, SwarmRouter
+from swarms import SwarmRouter
 
-agents = [Agent(agent_name=f"Deep-{i}", model_name="gpt-5.4", max_loops=5) for i in range(4)]
-router = SwarmRouter(agents=agents, swarm_type="HeavySwarm")
+router = SwarmRouter(
+    swarm_type="HeavySwarm",
+    heavy_swarm_question_agent_model_name="gpt-5.4",
+    heavy_swarm_worker_model_name="gpt-5.4",
+)
 result = router.run("Deep analysis: implications of AGI on global labour markets.")
 ```
 
@@ -1089,20 +1096,34 @@ Full specification: the [WARP Git Message Skill](https://swarms.world/prompt/32d
 
 ## Contributing: Disclose AI authorship (required)
 
-Every commit, PR and issue that an AI agent wrote, in whole or in part, must say so. The disclosure must be accurate: name the agent and the model that actually did the work. Never leave it out, and never name a different agent or model.
+Every commit, PR and issue that an AI agent wrote, in whole or in part, must say so. The disclosure must be accurate: name the agent and the **exact model version** that actually did the work (for example, `Claude Opus 5.5`, `GPT-5.4`, or `Gemini 2.5 Pro` — not just a family name like `Claude`, `GPT`, or `Gemini`). Never leave it out, and never name a different agent or model. **All PRs must specify the exact model version used, or they will be rejected and closed.**
 
-- **Commits:** end the message with a co-author trailer naming the model.
+- **Commits:** end the message with a co-author trailer naming the exact model version.
   ```
   Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   ```
   Other agents use the trailer they add by default, for example `Co-authored-by: Cursor <cursoragent@cursor.com>`.
-- **PRs and issues:** end the body with a line naming the agent and the model.
+- **PRs and issues:** end the body with a line naming the agent and the **exact model version**. PRs missing the exact model version will be rejected and closed.
   ```
   🤖 Generated with [Claude Code](https://claude.com/claude-code) (Claude Opus 5.5)
   ```
 - **No private links:** never add `Claude-Session:` trailers or `claude.ai/code/session_...` URLs.
 
 These markers are also what labels a PR or issue `ai-generated`, so never strip them.
+
+---
+
+## Contributing: Latest frontier models only (required)
+
+Only PRs made with the latest generation of frontier models are accepted. A PR made with an older generation, or with a smaller or mid-tier model, will be closed without review.
+
+- **Use the provider's newest frontier generation.** For Anthropic that is currently Claude Opus 5.5 or Claude Fable 5.2. For any other provider, use its newest flagship generation, not an earlier one.
+- **Older generations are not accepted**, for example Claude Opus 5, Claude Fable 5.1 or any Claude 4 model.
+- **Smaller tiers are not accepted**, even from the latest generation: Claude Sonnet and Claude Haiku, and other providers' mini, flash or lite models.
+- **Every commit counts.** If any commit in a PR was made by a model that is not accepted, the whole PR is treated as made by it, even when later commits use a latest model.
+- **Name the model.** A PR that does not state its exact model version, as the section above requires, is treated as made by an older model and closed.
+
+Closed PRs get a comment saying why. Redo the change with a latest frontier model and open a new PR.
 
 ---
 
