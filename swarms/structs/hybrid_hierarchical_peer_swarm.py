@@ -3,7 +3,10 @@ from typing import Callable, List, Union
 
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
-from swarms.structs.execution_utils import run_concurrently
+from swarms.structs.execution_utils import (
+    copy_member,
+    run_concurrently,
+)
 from swarms.structs.multi_agent_exec import get_swarms_info
 from swarms.structs.swarm_router import SwarmRouter
 from swarms.structs.usage_utils import total_usage
@@ -210,15 +213,41 @@ class HybridHierarchicalClusterSwarm:
             raise ValueError(f"Swarm '{swarm_name}' not found.")
 
     def _copy_for_task(self) -> "HybridHierarchicalClusterSwarm":
-        """Copy the swarm with its own conversation for one concurrent task.
+        """Copy the swarm with its own conversation, router and swarms.
+
+        The copy routes and runs on members of its own, so concurrent tasks
+        never write to the same agent's memory.
 
         Returns:
             HybridHierarchicalClusterSwarm: The copy.
         """
         swarm = copy.copy(self)
         swarm.conversation = Conversation()
+        swarm.router_agent = copy_member(self.router_agent)
+        swarm.swarms = [copy_member(member) for member in self.swarms]
 
         return swarm
+
+    def _return_usage(
+        self, swarm: "HybridHierarchicalClusterSwarm"
+    ) -> None:
+        """Add a finished copy's token usage to this swarm's own agents.
+
+        Args:
+            swarm: A copy built by _copy_for_task, after it has run.
+        """
+        pairs = [(self.router_agent, swarm.router_agent)]
+        for original, member in zip(self.swarms, swarm.swarms):
+            pairs.extend(
+                zip(
+                    getattr(original, "agents", None) or [],
+                    getattr(member, "agents", None) or [],
+                )
+            )
+
+        for original, member in pairs:
+            if member is not original and isinstance(original, Agent):
+                original._add_usage(getattr(member, "usage", {}))
 
     def batched_run(self, tasks: List[str]):
         """
@@ -236,11 +265,21 @@ class HybridHierarchicalClusterSwarm:
         if not tasks:
             raise ValueError("Task list cannot be empty.")
 
+        copies: List[HybridHierarchicalClusterSwarm] = []
+
+        def run_one(task: str):
+            swarm = self._copy_for_task()
+            copies.append(swarm)
+            return swarm.run(task)
+
         results = run_concurrently(
-            lambda task: self._copy_for_task().run(task),
+            run_one,
             tasks,
             return_exceptions=True,
         )
+
+        for swarm in copies:
+            self._return_usage(swarm)
         # A failed task still gets a slot, so results[i] is always tasks[i].
         return [
             (
