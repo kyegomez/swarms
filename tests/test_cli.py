@@ -795,6 +795,17 @@ class TestCLIUtils:
         assert passed and expected in message
 
 
+def test_check_dependencies_ignores_torch_and_transformers(monkeypatch):
+    from swarms.cli.utils import check_dependencies
+
+    monkeypatch.setitem(sys.modules, "torch", None)
+    monkeypatch.setitem(sys.modules, "transformers", None)
+
+    passed, _, message = check_dependencies()
+    assert passed
+    assert "All required dependencies available" in message
+
+
 # ===========================================================================
 # 12. show_ascii_art smoke test
 # ===========================================================================
