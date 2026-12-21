@@ -350,11 +350,6 @@ class CouncilAsAJudge:
                 build_judge_prompt(dim, task), messages=[]
             )
 
-            self.conversation.add(
-                role=agent.agent_name,
-                content=result,
-            )
-
             return dim, result.strip()
         except Exception as e:
             raise DimensionEvaluationError(
@@ -416,6 +411,15 @@ class CouncilAsAJudge:
                         raise DimensionEvaluationError(
                             f"Failed to evaluate dimension {dim}: {str(e)}"
                         )
+
+            verdicts = dict(
+                future.result() for future in future_to_dim
+            )
+            for dim, agent, _ in tasks:
+                self.conversation.add(
+                    role=agent.agent_name,
+                    content=verdicts[dim],
+                )
 
             prior, aggregation_task = split_last_turn(
                 messages_for(

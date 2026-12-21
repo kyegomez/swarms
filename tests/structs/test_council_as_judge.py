@@ -1,5 +1,6 @@
 import asyncio
 import inspect
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -156,3 +157,28 @@ def test_construction_leaves_the_prompt_builders_intact():
     ):
         assert builder.cache_info().maxsize == 128
         inspect.signature(builder)
+
+
+def test_run_adds_every_verdict_in_dimension_order():
+    council = CouncilAsAJudge(model_name="gpt-5.4-mini")
+    dims = list(council.judge_agents)
+    delays = {d: 0.004 * (len(dims) - i) for i, d in enumerate(dims)}
+
+    for dim, judge in council.judge_agents.items():
+
+        def run(task=None, messages=None, _dim=dim, *args, **kwargs):
+            time.sleep(delays[_dim])
+            return f"verdict-{_dim}"
+
+        judge.run = run
+
+    council.aggregator_agent.run = (
+        lambda task=None, messages=None, *args, **kwargs: "report"
+    )
+    council.run("rate this")
+
+    assert [
+        (m["role"], m["content"])
+        for m in council.conversation.conversation_history
+        if m["role"].endswith("_judge")
+    ] == [(f"{d}_judge", f"verdict-{d}") for d in dims]
