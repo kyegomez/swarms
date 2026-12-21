@@ -947,7 +947,6 @@ class GraphWorkflow:
                 "GraphWorkflow initialization completed successfully"
             )
 
-        # Capture the full __init__ configuration if telemetry is enabled.
         capture_init(self)
 
     def _invalidate_compilation(self) -> None:
@@ -967,6 +966,7 @@ class GraphWorkflow:
 
         # Clear predecessors cache when graph structure changes
         self._predecessors_cache = {}
+
         if self.verbose:
             logger.debug("Cleared predecessors cache")
 
@@ -1022,7 +1022,9 @@ class GraphWorkflow:
 
             # Never raises, so compile() stays compatible; use validate(raise_on_error=True) for strict.
             if self.nodes:
-                errors, warnings = self._fast_validate(succ, pred)
+                errors, warnings, _ = self._structural_checks(
+                    succ, pred
+                )
                 if errors:
                     logger.warning(
                         f"GraphWorkflow compile: validation found "
@@ -1115,7 +1117,7 @@ class GraphWorkflow:
         enumerate_cycles: bool = False,
     ) -> Tuple[List[str], List[str], Dict[str, Any]]:
         """
-        The checks shared by validate and _fast_validate, so the
+        The checks shared by validate and compile, so the
         compile-time and user-facing checks cannot drift apart.
 
         Args:
@@ -1207,17 +1209,6 @@ class GraphWorkflow:
                 "dead_ends": dead_ends,
             },
         )
-
-    def _fast_validate(
-        self,
-        succ: Dict[str, List[str]],
-        pred: Dict[str, List[str]],
-    ) -> Tuple[List[str], List[str]]:
-        """Same coverage as validate, off the maps compile
-        already built — no backend calls, no reversed copy, no cycle
-        enumeration. Returns (errors, warnings)."""
-        errors, warnings, _ = self._structural_checks(succ, pred)
-        return errors, warnings
 
     def add_node(
         self,
@@ -1311,9 +1302,6 @@ class GraphWorkflow:
 
         The four public edge builders differ only in which pairs they generate;
         this is the part they all shared verbatim.
-
-        Raises:
-            ValueError: If either endpoint is not a node in this workflow.
         """
         for role, node_id in (
             ("Source", edge.source),
@@ -1409,13 +1397,6 @@ class GraphWorkflow:
 
         Returns:
             List[Edge]: List of created Edge objects.
-
-        Example:
-            # One agent's output goes to three specialists in parallel
-            workflow.add_edges_from_source(
-                "DataCollector",
-                ["TechnicalAnalyst", "FundamentalAnalyst", "SentimentAnalyst"]
-            )
         """
         if self.verbose:
             logger.info(
@@ -1444,13 +1425,6 @@ class GraphWorkflow:
 
         Returns:
             List[Edge]: List of created Edge objects.
-
-        Example:
-            # Multiple specialists send results to a synthesis agent
-            workflow.add_edges_to_target(
-                ["TechnicalAnalyst", "FundamentalAnalyst", "SentimentAnalyst"],
-                "SynthesisAgent"
-            )
         """
         if self.verbose:
             logger.info(
@@ -1479,13 +1453,6 @@ class GraphWorkflow:
 
         Returns:
             List[Edge]: List of created Edge objects.
-
-        Example:
-            # Multiple data collectors feed multiple analysts
-            workflow.add_parallel_chain(
-                ["DataCollector1", "DataCollector2"],
-                ["Analyst1", "Analyst2", "Analyst3"]
-            )
         """
         if self.verbose:
             logger.info(
@@ -2004,9 +1971,6 @@ class GraphWorkflow:
                 loop's results under the plain node_id keys.
                 Nodes skipped under on_error="skip_descendants" map to
                 None.
-
-        Raises:
-            Exception: The failed node's exception, under on_error="raise".
         """
         # Resolve callbacks: run-level overrides instance-level
         _on_node_complete = on_node_complete or self.on_node_complete
@@ -2566,10 +2530,6 @@ class GraphWorkflow:
 
         Returns:
             str: Path to the generated visualization file.
-
-        Raises:
-            ImportError: If graphviz is not installed.
-            Exception: If visualization generation fails.
         """
         # graphviz reads this as a path, so a "/" in the name renders into a directory that does not exist.
         safe_name = "".join(
@@ -2904,14 +2864,6 @@ class GraphWorkflow:
 
         Returns:
             int: Number of checkpoint files deleted.
-
-        Raises:
-            ValueError: If checkpoint_dir was not set on this workflow.
-
-        Example::
-
-            workflow.run("Analyse quarterly earnings")
-            workflow.clear_checkpoints("Analyse quarterly earnings")
         """
         if not self.checkpoint_dir:
             raise ValueError(
@@ -3009,7 +2961,7 @@ class GraphWorkflow:
     ) -> Dict[str, Any]:
         """
         Serialize the workflow to a dict. The single builder behind
-        to_spec, to_json, save and friends.
+        to_json, save and friends.
 
         Args:
             shallow: Topology only — each node names its agent, subgraphs
@@ -3114,18 +3066,6 @@ class GraphWorkflow:
 
         return data
 
-    def to_spec(self) -> Dict[str, Any]:
-        """
-        The topology spec: agent names only, so it can be committed and diffed
-        without agent internals. to_dict(shallow=True).
-
-        Example::
-
-            spec = workflow.to_spec()
-            rebuilt = GraphWorkflow.from_topology_spec(spec, agent_registry)
-        """
-        return self.to_dict(shallow=True)
-
     def to_json(
         self,
         *,
@@ -3162,45 +3102,6 @@ class GraphWorkflow:
             logger.exception(f"Error in GraphWorkflow.to_json: {e}")
             raise e
 
-    def _write_json(
-        self,
-        path: str,
-        payload: Dict[str, Any],
-        overwrite: bool = True,
-    ) -> str:
-        """
-        Write payload as JSON, creating parent directories.
-
-        Args:
-            path: Destination path.
-            payload: The dict to write.
-            overwrite: When False, refuse to replace an existing file.
-
-        Returns:
-            The path actually written.
-
-        Raises:
-            FileExistsError: If the file exists and overwrite is False.
-        """
-        if os.path.exists(path) and not overwrite:
-            raise FileExistsError(
-                f"File {path} already exists. Set overwrite=True to replace it."
-            )
-
-        directory = os.path.dirname(os.path.abspath(path))
-        if directory:
-            os.makedirs(directory, exist_ok=True)
-
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=2, default=str)
-
-        if self.verbose:
-            logger.success(
-                f"GraphWorkflow saved to {path} "
-                f"({os.path.getsize(path):,} bytes)"
-            )
-        return path
-
     def save(
         self,
         path: str,
@@ -3222,20 +3123,30 @@ class GraphWorkflow:
         Returns:
             The path actually written.
         """
-        return self._write_json(
-            path,
-            self.to_dict(
-                shallow=shallow,
-                include_conversation=include_conversation,
-                include_runtime_state=include_runtime_state,
-            ),
-            overwrite=overwrite,
+        if os.path.exists(path) and not overwrite:
+            raise FileExistsError(
+                f"File {path} already exists. Set overwrite=True to replace it."
+            )
+
+        payload = self.to_dict(
+            shallow=shallow,
+            include_conversation=include_conversation,
+            include_runtime_state=include_runtime_state,
         )
 
-    def save_spec(self, path: str) -> None:
-        """Write to_spec to path — the form to commit. Rebuild with
-        from_topology_spec."""
-        self.save(path, shallow=True)
+        directory = os.path.dirname(os.path.abspath(path))
+        if directory:
+            os.makedirs(directory, exist_ok=True)
+
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2, default=str)
+
+        if self.verbose:
+            logger.success(
+                f"GraphWorkflow saved to {path} "
+                f"({os.path.getsize(path):,} bytes)"
+            )
+        return path
 
     @staticmethod
     def _parse_node_type(raw: Any) -> "NodeType":
@@ -3274,19 +3185,16 @@ class GraphWorkflow:
     ) -> "GraphWorkflow":
         """
         Rebuild from a topology spec: the spec says how nodes connect, the
-        registry supplies the live agents. Counterpart to to_spec.
+        registry supplies the live agents. Counterpart to to_dict(shallow=True).
 
         Args:
-            spec: A spec as returned by to_spec.
+            spec: A spec as returned by to_dict(shallow=True).
             agent_registry: agent_name -> Agent. Every agent named in the
                 spec must appear here.
             **kwargs: Forwarded to the constructor.
 
         Returns:
             The reconstructed workflow.
-
-        Raises:
-            ValueError: If the spec is malformed or an agent name is missing.
         """
         if not isinstance(spec, dict):
             raise ValueError(
@@ -3376,9 +3284,6 @@ class GraphWorkflow:
 
         Returns:
             The reconstructed workflow.
-
-        Raises:
-            ValueError: If json_str is not valid JSON.
         """
         try:
             data = json.loads(json_str)
@@ -3512,10 +3417,6 @@ class GraphWorkflow:
 
         Returns:
             The reconstructed workflow.
-
-        Raises:
-            FileNotFoundError: If path does not exist.
-            ValueError: If a shallow spec is loaded without a registry.
         """
         if not os.path.exists(path):
             raise FileNotFoundError(
@@ -3549,88 +3450,6 @@ class GraphWorkflow:
             agent_registry=agent_registry,
         )
 
-    def get_compilation_status(self) -> Dict[str, Any]:
-        """
-        Get detailed compilation status information for debugging and monitoring.
-
-        Returns:
-            Dict[str, Any]: Compilation status including cache state, timestamps, and performance metrics.
-        """
-        status = {
-            "is_compiled": self._compiled,
-            "compilation_timestamp": self._compilation_timestamp,
-            "cached_layers_count": (
-                len(self._sorted_layers) if self._compiled else 0
-            ),
-            "max_workers": self._max_workers,
-            "max_loops": self.max_loops,
-            "cache_efficient": self._compiled and self.max_loops > 1,
-        }
-
-        if self._compilation_timestamp:
-            status["time_since_compilation"] = (
-                time.time() - self._compilation_timestamp
-            )
-
-        if self._compiled:
-            status["layers"] = self._sorted_layers
-            status["entry_points"] = self.entry_points
-            status["end_points"] = self.end_points
-
-        return status
-
-    def save_to_file(
-        self,
-        filepath: str,
-        include_conversation: bool = False,
-        include_runtime_state: bool = False,
-        overwrite: bool = False,
-    ) -> str:
-        """
-        save with agents embedded, plus a .json extension and a
-        refusal to clobber by default.
-
-        Args:
-            filepath: Path to save the JSON file.
-            include_conversation: Include conversation history.
-            include_runtime_state: Include compilation state.
-            overwrite: Whether to replace an existing file.
-
-        Returns:
-            Path to the saved file.
-
-        Raises:
-            FileExistsError: If the file exists and overwrite is False.
-        """
-        if not filepath.endswith(".json"):
-            filepath += ".json"
-
-        try:
-            return self.save(
-                filepath,
-                shallow=False,
-                include_conversation=include_conversation,
-                include_runtime_state=include_runtime_state,
-                overwrite=overwrite,
-            )
-        except FileExistsError:
-            raise
-        except Exception as e:
-            logger.exception(
-                f"Failed to save GraphWorkflow to {filepath}: {e}"
-            )
-            raise e
-
-    @classmethod
-    def load_from_file(
-        cls, filepath: str, restore_runtime_state: bool = False
-    ) -> "GraphWorkflow":
-        """load for files written by save_to_file. Raises
-        FileNotFoundError if filepath does not exist."""
-        return cls.load(
-            filepath, restore_runtime_state=restore_runtime_state
-        )
-
     def validate(
         self,
         auto_fix: bool = False,
@@ -3660,9 +3479,6 @@ class GraphWorkflow:
                 - warnings (List[str]) — non-fatal issues worth addressing.
                 - fixed (List[str]) — issues resolved when auto_fix=True.
                 - cycles (List[List[str]]) — detected cycles, if any.
-
-        Raises:
-            ValueError: If raise_on_error=True and the workflow is invalid.
         """
         if self.verbose:
             logger.debug(
@@ -3774,84 +3590,3 @@ class GraphWorkflow:
                     f"GraphWorkflow validation failed: {e}"
                 ) from e
             return result
-
-    def export_summary(self) -> Dict[str, Any]:
-        """
-        Generate a human-readable summary of the workflow for inspection.
-
-        Returns:
-            Dict[str, Any]: Comprehensive workflow summary
-        """
-        summary = {
-            "workflow_info": {
-                "id": self.id,
-                "name": self.name,
-                "description": self.description,
-                "created": getattr(self, "_creation_time", "unknown"),
-            },
-            "structure": {
-                "nodes": len(self.nodes),
-                "edges": len(self.edges),
-                "entry_points": len(self.entry_points),
-                "end_points": len(self.end_points),
-                "layers": (
-                    len(self._sorted_layers)
-                    if self._compiled
-                    else "not compiled"
-                ),
-            },
-            "configuration": {
-                "max_loops": self.max_loops,
-                "max_workers": self._max_workers,
-                "auto_compile": self.auto_compile,
-                "verbose": self.verbose,
-            },
-            "compilation_status": self.get_compilation_status(),
-            "agents": [
-                {
-                    "id": node.id,
-                    "type": str(node.type),
-                    "agent_name": getattr(
-                        node.agent, "agent_name", "unknown"
-                    ),
-                    "agent_type": str(type(node.agent)),
-                }
-                for node in self.nodes.values()
-            ],
-            "connections": [
-                {
-                    "from": edge.source,
-                    "to": edge.target,
-                    "metadata": edge.metadata,
-                }
-                for edge in self.edges
-            ],
-        }
-
-        # Add task info if available
-        if self.task:
-            summary["task"] = {
-                "defined": True,
-                "length": len(str(self.task)),
-                "preview": (
-                    str(self.task)[:100] + "..."
-                    if len(str(self.task)) > 100
-                    else str(self.task)
-                ),
-            }
-        else:
-            summary["task"] = {"defined": False}
-
-        # Add conversation info if available
-        if self.conversation:
-            summary["conversation"] = {
-                "available": True,
-                "message_count": len(
-                    self.conversation.conversation_history
-                ),
-                "type": str(type(self.conversation)),
-            }
-        else:
-            summary["conversation"] = {"available": False}
-
-        return summary
