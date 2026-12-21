@@ -8,8 +8,8 @@ import os
 import time
 import traceback
 import uuid
-from pathlib import Path
 from enum import Enum
+from pathlib import Path
 from typing import (
     Any,
     Callable,
@@ -31,15 +31,14 @@ from swarms.structs.comms_channel import (
 )
 from swarms.structs.context_utils import agent_answer
 from swarms.structs.conversation import Conversation
-from swarms.utils.litellm_wrapper import TASK_TURN_KEY
-from swarms.utils.loguru_logger import initialize_logger
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
     trace_run,
 )
 from swarms.utils.generate_id import generate_id
-from swarms.utils.litellm_wrapper import empty_usage
+from swarms.utils.litellm_wrapper import TASK_TURN_KEY, empty_usage
+from swarms.utils.loguru_logger import initialize_logger
 
 logger = initialize_logger(log_folder="graph_workflow")
 
@@ -200,8 +199,8 @@ class GraphBackend:
         building) use this instead of paying per-node backend calls.
 
         Returns:
-            Tuple[Dict[str, List[str]], Dict[str, List[str]]]: ``(successors,
-            predecessors)`` keyed by node ID. Every node is present, including
+            Tuple[Dict[str, List[str]], Dict[str, List[str]]]: (successors,
+            predecessors) keyed by node ID. Every node is present, including
             isolated ones.
         """
         raise NotImplementedError
@@ -319,8 +318,8 @@ class NetworkXBackend(GraphBackend):
         Materialise successor and predecessor maps in a single pass.
 
         Returns:
-            Tuple[Dict[str, List[str]], Dict[str, List[str]]]: ``(successors,
-            predecessors)`` keyed by node ID.
+            Tuple[Dict[str, List[str]], Dict[str, List[str]]]: (successors,
+            predecessors) keyed by node ID.
         """
         graph = self.graph
         succ: Dict[str, List[str]] = {n: [] for n in graph}
@@ -575,8 +574,8 @@ class RustworkxBackend(GraphBackend):
         Materialise successor and predecessor maps in a single pass.
 
         Returns:
-            Tuple[Dict[str, List[str]], Dict[str, List[str]]]: ``(successors,
-            predecessors)`` keyed by node ID.
+            Tuple[Dict[str, List[str]], Dict[str, List[str]]]: (successors,
+            predecessors) keyed by node ID.
         """
         index_to_id = self._index_to_node_id
         succ: Dict[str, List[str]] = {
@@ -782,7 +781,7 @@ class GraphWorkflow:
         on_error (str): What a failed node does to the run. "continue" passes its error string downstream, "skip_descendants" skips the nodes that depend on it, and "raise" starts no new nodes, lets running ones finish and raises its exception.
         verbose (bool): Whether to enable verbose logging.
         usage (dict): Provider token usage summed over every distinct agent in
-            the graph, subgraphs included. See :attr:`usage`.
+            the graph, subgraphs included. See usage.
     """
 
     def __init__(
@@ -861,7 +860,6 @@ class GraphWorkflow:
         self._execution_plan = []
         self._predecessors_cache = {}
         self.max_parallel_nodes = max_parallel_nodes
-        # Nodes are network-bound LLM calls, so the default is layer width, not CPU count.
         self._max_workers = (
             max(1, max_parallel_nodes)
             if max_parallel_nodes is not None
@@ -1087,7 +1085,7 @@ class GraphWorkflow:
         sources: List[str], adjacency: Dict[str, List[str]]
     ) -> Set[str]:
         """
-        Nodes reachable from any of ``sources`` in one traversal.
+        Nodes reachable from any of sources in one traversal.
 
         A single multi-source BFS replaces one traversal per source, which is
         what the per-entry-point/per-end-point loops used to cost.
@@ -1117,18 +1115,18 @@ class GraphWorkflow:
         enumerate_cycles: bool = False,
     ) -> Tuple[List[str], List[str], Dict[str, Any]]:
         """
-        The checks shared by :meth:`validate` and :meth:`_fast_validate`, so the
+        The checks shared by validate and _fast_validate, so the
         compile-time and user-facing checks cannot drift apart.
 
         Args:
-            succ: Successor map from ``adjacency()``.
-            pred: Predecessor map from ``adjacency()``.
+            succ: Successor map from adjacency().
+            pred: Predecessor map from adjacency().
             enumerate_cycles: List every simple cycle instead of the O(V+E)
                 "is there one at all" test. Exponential in the cycle count,
-                so :meth:`compile` leaves it off.
+                so compile leaves it off.
 
         Returns:
-            ``(errors, warnings, details)``. ``details`` holds the offending
+            (errors, warnings, details). details holds the offending
             node sets so callers need not re-derive them from the strings.
         """
         errors: List[str] = []
@@ -1215,9 +1213,9 @@ class GraphWorkflow:
         succ: Dict[str, List[str]],
         pred: Dict[str, List[str]],
     ) -> Tuple[List[str], List[str]]:
-        """Same coverage as :meth:`validate`, off the maps :meth:`compile`
+        """Same coverage as validate, off the maps compile
         already built — no backend calls, no reversed copy, no cycle
-        enumeration. Returns ``(errors, warnings)``."""
+        enumeration. Returns (errors, warnings)."""
         errors, warnings, _ = self._structural_checks(succ, pred)
         return errors, warnings
 
@@ -1338,7 +1336,7 @@ class GraphWorkflow:
         kind: str,
         **kwargs: Any,
     ) -> List[Edge]:
-        """Attach one edge per ``(source, target)`` pair, invalidating the
+        """Attach one edge per (source, target) pair, invalidating the
         compilation cache once at the end rather than per edge."""
         created = [
             self._attach_edge(
@@ -1761,7 +1759,7 @@ class GraphWorkflow:
             loop_idx (int): The current loop iteration (0-based).
 
         Returns:
-            tuple: ``(prompt, messages)`` - this turn's instruction, and the
+            tuple: (prompt, messages) - this turn's instruction, and the
             predecessor outputs as typed chat turns to send alongside it.
         """
         if self.verbose:
@@ -1876,17 +1874,17 @@ class GraphWorkflow:
     def usage(self) -> dict:
         """Provider token usage summed over every agent in the graph.
 
-        Adds up :attr:`Agent.usage` for every ``AGENT`` node, including the
-        agents inside nested ``SUBGRAPH`` workflows at any depth. An agent that
+        Adds up Agent.usage for every AGENT node, including the
+        agents inside nested SUBGRAPH workflows at any depth. An agent that
         backs several nodes, or appears in both this graph and a subgraph, is
-        counted once. Keys: ``input_tokens``, ``output_tokens``,
-        ``cached_tokens``, ``reasoning_tokens``, ``total_tokens``.
+        counted once. Keys: input_tokens, output_tokens,
+        cached_tokens, reasoning_tokens, total_tokens.
 
         Agent totals are lifetime totals, so the value grows across repeated
-        ``run()`` / ``arun()`` calls, and an agent shared with another
+        run() / arun() calls, and an agent shared with another
         workflow contributes what it spent there too. Streamed calls count
         once their stream has been consumed, the same rule as
-        :attr:`Agent.usage`.
+        Agent.usage.
 
         Returns:
             dict: A new usage dict; mutating it does not affect the workflow.
@@ -1904,11 +1902,11 @@ class GraphWorkflow:
         """Every distinct agent in this graph and its subgraphs.
 
         Args:
-            _seen_graphs: ``id()`` of workflows already walked, so a subgraph
+            _seen_graphs: id() of workflows already walked, so a subgraph
                 embedded twice, or embedded in itself, is walked once.
 
         Returns:
-            List[Any]: Agents exposing a ``usage`` dict, deduplicated by ``id()``.
+            List[Any]: Agents exposing a usage dict, deduplicated by id().
         """
         seen_graphs = (
             _seen_graphs if _seen_graphs is not None else set()
@@ -1932,7 +1930,7 @@ class GraphWorkflow:
 
     @staticmethod
     def _task_key(task: str) -> str:
-        """Stable per-task checkpoint key. Python's ``hash()`` is salted and
+        """Stable per-task checkpoint key. Python's hash() is salted and
         would not survive a process restart."""
         return hashlib.sha256(task.encode("utf-8")).hexdigest()[:16]
 
@@ -1948,11 +1946,11 @@ class GraphWorkflow:
         agent_name: str, produce: Callable[[], Any]
     ) -> Tuple[Optional[Exception], Any]:
         """
-        Run ``produce``, turning a failure into an ``[ERROR]`` string.
+        Run produce, turning a failure into an [ERROR] string.
 
         One node blowing up degrades that node's output rather than the whole
         layer, so downstream agents still receive something to work with.
-        Returns ``(error, output)``, where ``error`` is ``None`` on success.
+        Returns (error, output), where error is None on success.
         """
         try:
             return None, produce()
@@ -1989,12 +1987,12 @@ class GraphWorkflow:
             img (Optional[str]): Optional image path for multimodal tasks.
             on_node_complete (Optional[Callable[[str, Any], None]]): Callback
                 fired immediately when each agent finishes, before the layer
-                completes. Receives ``(node_id, output)``. A callback passed
+                completes. Receives (node_id, output). A callback passed
                 here takes precedence over the instance-level callback set in
-                ``__init__``.
+                __init__.
             streaming_callback (Optional[Callable[[str, str], None]]): Callback
                 fired for every token as agents generate output in real-time.
-                Receives ``(node_id, token)``.
+                Receives (node_id, token).
             *args: Additional positional arguments.
             **kwargs: Additional keyword arguments.
 
@@ -2002,13 +2000,13 @@ class GraphWorkflow:
             Dict[str, Any]: Execution results keyed by node ID.
                 When max_loops == 1, returns the single loop's results.
                 When max_loops > 1, returns a dict with per-loop results
-                keyed as ``{node_id}_loop_{loop_number}`` plus the final
-                loop's results under the plain ``node_id`` keys.
-                Nodes skipped under ``on_error="skip_descendants"`` map to
-                ``None``.
+                keyed as {node_id}_loop_{loop_number} plus the final
+                loop's results under the plain node_id keys.
+                Nodes skipped under on_error="skip_descendants" map to
+                None.
 
         Raises:
-            Exception: The failed node's exception, under ``on_error="raise"``.
+            Exception: The failed node's exception, under on_error="raise".
         """
         # Resolve callbacks: run-level overrides instance-level
         _on_node_complete = on_node_complete or self.on_node_complete
@@ -2534,7 +2532,7 @@ class GraphWorkflow:
     def _fan_patterns(
         self,
     ) -> Tuple[Dict[str, List[str]], Dict[str, List[str]]]:
-        """Group edges both ways: ``(source -> targets, target -> sources)``.
+        """Group edges both ways: (source -> targets, target -> sources).
         Both visualizers style and count fan-out/fan-in from these."""
         fan_out: Dict[str, List[str]] = {}
         fan_in: Dict[str, List[str]] = {}
@@ -2902,13 +2900,13 @@ class GraphWorkflow:
 
         Args:
             task (str): The task string whose checkpoints should be removed.
-                Must match the string passed to :meth:`run` exactly.
+                Must match the string passed to run exactly.
 
         Returns:
             int: Number of checkpoint files deleted.
 
         Raises:
-            ValueError: If ``checkpoint_dir`` was not set on this workflow.
+            ValueError: If checkpoint_dir was not set on this workflow.
 
         Example::
 
@@ -3011,12 +3009,12 @@ class GraphWorkflow:
     ) -> Dict[str, Any]:
         """
         Serialize the workflow to a dict. The single builder behind
-        :meth:`to_spec`, :meth:`to_json`, :meth:`save` and friends.
+        to_spec, to_json, save and friends.
 
         Args:
             shallow: Topology only — each node names its agent, subgraphs
                 recurse, output is sorted and diffable. Rebuild with
-                :meth:`from_topology_spec`. When ``False``, embed the
+                from_topology_spec. When False, embed the
                 serialized agents plus export metadata and metrics.
             include_conversation: Deep shape only. Embed conversation history.
             include_runtime_state: Deep shape only. Embed compilation state.
@@ -3119,7 +3117,7 @@ class GraphWorkflow:
     def to_spec(self) -> Dict[str, Any]:
         """
         The topology spec: agent names only, so it can be committed and diffed
-        without agent internals. ``to_dict(shallow=True)``.
+        without agent internals. to_dict(shallow=True).
 
         Example::
 
@@ -3171,18 +3169,18 @@ class GraphWorkflow:
         overwrite: bool = True,
     ) -> str:
         """
-        Write ``payload`` as JSON, creating parent directories.
+        Write payload as JSON, creating parent directories.
 
         Args:
             path: Destination path.
             payload: The dict to write.
-            overwrite: When ``False``, refuse to replace an existing file.
+            overwrite: When False, refuse to replace an existing file.
 
         Returns:
             The path actually written.
 
         Raises:
-            FileExistsError: If the file exists and ``overwrite`` is ``False``.
+            FileExistsError: If the file exists and overwrite is False.
         """
         if os.path.exists(path) and not overwrite:
             raise FileExistsError(
@@ -3212,12 +3210,12 @@ class GraphWorkflow:
         include_runtime_state: bool = False,
     ) -> str:
         """
-        Write the workflow to a JSON file. Pair with :meth:`load`.
+        Write the workflow to a JSON file. Pair with load.
 
         Args:
             path: Destination path.
-            shallow: Topology only (default) or embed agents. See :meth:`to_dict`.
-            overwrite: When ``False``, refuse to replace an existing file.
+            shallow: Topology only (default) or embed agents. See to_dict.
+            overwrite: When False, refuse to replace an existing file.
             include_conversation: Deep shape only.
             include_runtime_state: Deep shape only.
 
@@ -3235,8 +3233,8 @@ class GraphWorkflow:
         )
 
     def save_spec(self, path: str) -> None:
-        """Write :meth:`to_spec` to ``path`` — the form to commit. Rebuild with
-        :meth:`from_topology_spec`."""
+        """Write to_spec to path — the form to commit. Rebuild with
+        from_topology_spec."""
         self.save(path, shallow=True)
 
     @staticmethod
@@ -3276,11 +3274,11 @@ class GraphWorkflow:
     ) -> "GraphWorkflow":
         """
         Rebuild from a topology spec: the spec says how nodes connect, the
-        registry supplies the live agents. Counterpart to :meth:`to_spec`.
+        registry supplies the live agents. Counterpart to to_spec.
 
         Args:
-            spec: A spec as returned by :meth:`to_spec`.
-            agent_registry: ``agent_name -> Agent``. Every agent named in the
+            spec: A spec as returned by to_spec.
+            agent_registry: agent_name -> Agent. Every agent named in the
                 spec must appear here.
             **kwargs: Forwarded to the constructor.
 
@@ -3372,15 +3370,15 @@ class GraphWorkflow:
         resolve; agents come back as dicts unless a registry rehydrates them.
 
         Args:
-            json_str: JSON produced by :meth:`to_json`.
+            json_str: JSON produced by to_json.
             restore_runtime_state: Restore compilation state.
-            agent_registry: Optional ``agent_name -> Agent`` to wire nodes to.
+            agent_registry: Optional agent_name -> Agent to wire nodes to.
 
         Returns:
             The reconstructed workflow.
 
         Raises:
-            ValueError: If ``json_str`` is not valid JSON.
+            ValueError: If json_str is not valid JSON.
         """
         try:
             data = json.loads(json_str)
@@ -3502,12 +3500,12 @@ class GraphWorkflow:
         **kwargs: Any,
     ) -> "GraphWorkflow":
         """
-        Read back a file written by :meth:`save`, detecting which shape it
+        Read back a file written by save, detecting which shape it
         holds so one call handles both.
 
         Args:
             path: Path to the JSON file.
-            agent_registry: ``agent_name -> Agent``. Required for a shallow
+            agent_registry: agent_name -> Agent. Required for a shallow
                 spec, optional for a deep export.
             restore_runtime_state: Deep exports only.
             **kwargs: Forwarded to the constructor for shallow specs.
@@ -3516,7 +3514,7 @@ class GraphWorkflow:
             The reconstructed workflow.
 
         Raises:
-            FileNotFoundError: If ``path`` does not exist.
+            FileNotFoundError: If path does not exist.
             ValueError: If a shallow spec is loaded without a registry.
         """
         if not os.path.exists(path):
@@ -3589,7 +3587,7 @@ class GraphWorkflow:
         overwrite: bool = False,
     ) -> str:
         """
-        :meth:`save` with agents embedded, plus a ``.json`` extension and a
+        save with agents embedded, plus a .json extension and a
         refusal to clobber by default.
 
         Args:
@@ -3602,7 +3600,7 @@ class GraphWorkflow:
             Path to the saved file.
 
         Raises:
-            FileExistsError: If the file exists and ``overwrite`` is ``False``.
+            FileExistsError: If the file exists and overwrite is False.
         """
         if not filepath.endswith(".json"):
             filepath += ".json"
@@ -3627,8 +3625,8 @@ class GraphWorkflow:
     def load_from_file(
         cls, filepath: str, restore_runtime_state: bool = False
     ) -> "GraphWorkflow":
-        """:meth:`load` for files written by :meth:`save_to_file`. Raises
-        ``FileNotFoundError`` if ``filepath`` does not exist."""
+        """load for files written by save_to_file. Raises
+        FileNotFoundError if filepath does not exist."""
         return cls.load(
             filepath, restore_runtime_state=restore_runtime_state
         )
@@ -3642,29 +3640,29 @@ class GraphWorkflow:
         Validate the workflow structure, checking for potential issues such as isolated nodes,
         cyclic dependencies, unreachable nodes, and missing entry/end points.
 
-        Runs the same checks as :meth:`compile` via :meth:`_structural_checks`,
+        Runs the same checks as compile via _structural_checks,
         adding reporting and auto-repair.
 
         Args:
             auto_fix (bool): Whether to automatically fix simple issues such as
                 auto-setting missing entry/exit points and adding unreachable
                 nodes to entry points.
-            raise_on_error (bool): When ``True``, raise a ``ValueError`` if
+            raise_on_error (bool): When True, raise a ValueError if
                 validation determines the workflow is invalid (i.e.
-                ``result["is_valid"]`` is ``False``).  Defaults to ``False``
+                result["is_valid"] is False).  Defaults to False
                 so that existing callers that inspect the returned dict are
                 unaffected.
 
         Returns:
             Dict[str, Any]: Dictionary containing:
-                - ``is_valid`` (bool) — overall validity flag.
-                - ``errors`` (List[str]) — fatal problems that prevent execution.
-                - ``warnings`` (List[str]) — non-fatal issues worth addressing.
-                - ``fixed`` (List[str]) — issues resolved when ``auto_fix=True``.
-                - ``cycles`` (List[List[str]]) — detected cycles, if any.
+                - is_valid (bool) — overall validity flag.
+                - errors (List[str]) — fatal problems that prevent execution.
+                - warnings (List[str]) — non-fatal issues worth addressing.
+                - fixed (List[str]) — issues resolved when auto_fix=True.
+                - cycles (List[List[str]]) — detected cycles, if any.
 
         Raises:
-            ValueError: If ``raise_on_error=True`` and the workflow is invalid.
+            ValueError: If raise_on_error=True and the workflow is invalid.
         """
         if self.verbose:
             logger.debug(
