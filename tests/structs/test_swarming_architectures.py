@@ -94,6 +94,16 @@ def test_the_task_is_recorded_once_per_task_not_once_per_agent():
     ), f"the task appears more than once: {last}"
 
 
+def test_circular_swarm_rejects_empty_agents_or_tasks():
+    for agents, tasks in (
+        ([], ["t"]),
+        ([[]], ["t"]),
+        (_agents(["A"], []), []),
+    ):
+        with pytest.raises(ValueError, match="cannot be empty"):
+            circular_swarm(agents, tasks)
+
+
 def test_broadcast_agents_see_the_sender_as_a_labelled_turn():
     calls = []
     sender = RecordingAgent("Sender", calls)

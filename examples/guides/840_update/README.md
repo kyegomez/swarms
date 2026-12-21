@@ -5,7 +5,6 @@ This directory contains examples from the 840 update, demonstrating new features
 ## Examples
 
 - [agent_rearrange_concurrent_example.py](agent_rearrange_concurrent_example.py) - Agent rearrangement with concurrency
-- [auto_swarm_builder_example.py](auto_swarm_builder_example.py) - Auto swarm builder example
 - [fallback_example.py](fallback_example.py) - Fallback mechanism example
 - [server.py](server.py) - Server implementation
 

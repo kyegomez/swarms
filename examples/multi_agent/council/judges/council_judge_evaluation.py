@@ -67,7 +67,8 @@ Remember to maintain a systematic, analytical approach while being adaptable to 
 class CouncilJudgeEvaluator:
     """
     Evaluates the Council of Judges using various datasets from Hugging Face.
-    Checks if the council's output contains the correct answer from the dataset.
+    The base agent answers each sample, the council judges that answer,
+    and the answer is checked against the dataset's correct answer.
     """
 
     def __init__(
@@ -85,8 +86,9 @@ class CouncilJudgeEvaluator:
             output_dir: Directory to save evaluation results
         """
 
+        self.base_agent = base_agent
         self.council = CouncilAsAJudge(
-            base_agent=base_agent,
+            model_name=model_name,
             output_type="final",
         )
 
@@ -185,18 +187,22 @@ class CouncilJudgeEvaluator:
                     example, dataset_name
                 )
 
-                # Run evaluation through council
-                evaluation = self.council.run(input_text)
+                # Answer with the base agent, then have the council judge it
+                response = self.base_agent.run(input_text)
+                evaluation = self.council.run(
+                    f"Task: {input_text}\n\nResponse: {response}"
+                )
 
-                # Check if the evaluation contains the correct answer
+                # Check if the answer contains the correct answer
                 is_correct = self._check_answer(
-                    evaluation, correct_answer, dataset_name
+                    response, correct_answer, dataset_name
                 )
 
                 # Create sample result
                 sample_result = {
                     "input": input_text,
                     "correct_answer": correct_answer,
+                    "response": response,
                     "evaluation": evaluation,
                     "is_correct": is_correct,
                     "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),

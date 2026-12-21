@@ -19,7 +19,7 @@ Key Features:
 """
 
 import re
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import as_completed
 from typing import Any, Callable, Dict, List, Optional, Union
 
 from loguru import logger
@@ -31,6 +31,7 @@ from swarms.prompts.self_consistency_prompts import (
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import batched_run
+from swarms.telemetry.otel import ContextThreadPoolExecutor
 from swarms.utils.any_to_str import any_to_str
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
@@ -254,7 +255,7 @@ class SelfConsistencyAgent:
         self.conversation.add(role="User", content=task)
 
         # Generate multiple independent responses concurrently
-        with ThreadPoolExecutor() as executor:
+        with ContextThreadPoolExecutor() as executor:
             agents = [
                 self._create_reasoning_agent()
                 for _ in range(self.num_samples)

@@ -151,7 +151,6 @@ agent = Agent(
     model_name="gpt-5.4",
     max_loops="auto",  # Auto-adjusts loops based on task complexity
     autosave=True,  # Automatically saves agent state
-    dashboard=False,  # Disables dashboard for this example
     verbose=True,  # Enables verbose mode for detailed output
     streaming_on=True,  # Enables streaming for real-time processing
     saved_state_path="claims_processing_agent.json",  # Path to save agent state

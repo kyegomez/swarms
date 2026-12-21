@@ -23,6 +23,7 @@ import pytest
 
 from swarms import Agent
 from swarms.structs.groupchat import (
+    CALL_AGENT_TOOL,
     GroupChat,
     RESPOND_TOOL,
     _extract_args,
@@ -34,15 +35,16 @@ from swarms.utils.litellm_wrapper import LiteLLM
 # --------------------------------------------------------------------------
 
 
-def respond_call(score, message):
-    """A ``respond()`` tool call shaped like parsed provider output."""
+def respond_call(score, message, agent_name=None):
+    """A respond or call_agent tool call shaped like provider output."""
+    args = {"score": score, "message": message}
+    if agent_name:
+        args["agent_name"] = agent_name
     return [
         {
             "function": {
-                "name": "respond",
-                "arguments": json.dumps(
-                    {"score": score, "message": message}
-                ),
+                "name": "call_agent" if agent_name else "respond",
+                "arguments": json.dumps(args),
             }
         }
     ]
@@ -59,18 +61,15 @@ class ScriptedAgent:
 
     def __init__(self, name, bids=(), as_string=False):
         self.agent_name = name
-        self.tools_list_dictionary = [RESPOND_TOOL]
+        self.tools_list_dictionary = [RESPOND_TOOL, CALL_AGENT_TOOL]
         self._bids = list(bids)
         self._as_string = as_string
         self.calls = 0
 
     def run(self, task=None, *args, **kwargs):
         self.calls += 1
-        if self._bids:
-            score, message = self._bids.pop(0)
-        else:
-            score, message = 0.0, ""
-        output = respond_call(score, message)
+        bid = self._bids.pop(0) if self._bids else (0.0, "")
+        output = respond_call(*bid)
         return repr(output) if self._as_string else output
 
 
@@ -221,7 +220,10 @@ class TestConstructorValidation:
         agent_a = ScriptedAgent("A")
         make_chat([agent_a, ScriptedAgent("B")])
 
-        assert agent_a.tools_list_dictionary == [RESPOND_TOOL]
+        assert agent_a.tools_list_dictionary == [
+            RESPOND_TOOL,
+            CALL_AGENT_TOOL,
+        ]
 
 
 # --------------------------------------------------------------------------
@@ -427,6 +429,34 @@ class TestScheduling:
         assert contents(chat) == ["topic", "full reply"]
         assert winner.asked == [bid, floor, bid]
         assert winner.llm.tools_list_dictionary == [RESPOND_TOOL]
+
+    def test_auto_equip_adds_call_agent_unless_turned_off(self):
+        for agent_calls, expected in [
+            (True, ["respond", "call_agent"]),
+            (False, ["respond"]),
+        ]:
+            bare = BareAgent("A")
+            make_chat([bare, BareAgent("B")], agent_calls=agent_calls)
+
+            assert [
+                tool["function"]["name"]
+                for tool in bare.tools_list_dictionary
+            ] == expected
+
+    def test_a_called_agent_answers_next_without_bidding(self):
+        caller = ScriptedAgent("A", [(0.9, "What is X?", "B")])
+        callee = ScriptedAgent("B", [(0.0, ""), (0.1, "X is 42.")])
+        bystander = ScriptedAgent("C")
+        chat = make_chat([caller, callee, bystander])
+        chat.run("topic")
+
+        assert roles(chat) == ["User", "A", "B"]
+        assert contents(chat) == [
+            "topic",
+            "@B What is X?",
+            "X is 42.",
+        ]
+        assert bystander.calls == 2
 
 
 # --------------------------------------------------------------------------
