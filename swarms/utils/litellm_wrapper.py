@@ -1399,10 +1399,11 @@ class LiteLLM:
                 *self.init_args,
                 *runtime_args,
             )
-            if not any(
+            explicit = any(
                 isinstance(s, dict) and s.get(key) is not None
                 for s in sources
-            ):
+            )
+            if completion_params[key] is None or not explicit:
                 completion_params[key] = requested
 
         return completion_params
