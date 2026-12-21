@@ -101,7 +101,6 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [multi_mcp_urls.py](mcp/agents/multi_mcp_urls.py) | `mcp_urls=[...]` for several servers |
 | [multi_mcp_walkthrough.py](mcp/agents/multi_mcp_walkthrough.py) | Longer annotated multi-server walkthrough |
 | [mcp_with_local_tools.py](mcp/agents/mcp_with_local_tools.py) | MCP tools plus your own Python tool schemas |
-| [tools_list_dictionary.py](mcp/agents/tools_list_dictionary.py) | The raw tool-schema format MCP tools become |
 | [finance_agent_mcp.py](mcp/agents/finance_agent_mcp.py) | Realistic finance agent backed by MCP |
 | [servers/](mcp/servers/) | **Build an MCP server agents connect to** |
 | [crypto_price_server.py](mcp/servers/crypto_price_server.py) | FastMCP server exposing crypto prices |
@@ -159,11 +158,10 @@ This directory contains comprehensive examples demonstrating various capabilitie
 
 | Example | Description |
 |---------|-------------|
-| [guides/](guides/) | Comprehensive guides and tutorials including demos, generation length blog, geo guesser agent, graph workflow guide, hackathon examples, hierarchical marketing team, nano banana Jarvis agent, smart database, web scraper agents, workshops, x402 examples, and workshop examples (840_update, 850_workshop) |
+| [guides/](guides/) | Comprehensive guides and tutorials including demos, generation length blog, geo guesser agent, graph workflow guide, hackathon examples, hierarchical marketing team, nano banana Jarvis agent, smart database, web scraper agents, x402 examples, and update examples (840_update) |
 | [README.md](guides/README.md) | Guides documentation |
 | [hierarchical_marketing_team.py](guides/hierarchical_marketing_team.py) | Hierarchical marketing team example |
-| [840_update/](guides/840_update/) | Update examples from version 8.4.0 including agent rearrange, auto swarm builder, and fallback examples |
-| [850_workshop/](guides/850_workshop/) | Workshop examples from version 8.5.0 including MOA, peer review, and concurrent examples |
+| [840_update/](guides/840_update/) | Update examples from version 8.4.0 including agent rearrange and fallback examples |
 | [880_update_changelog_examples/](guides/880_update_changelog_examples/) | Changelog examples showcasing new features including marketplace integration, multi-agent structures, workflow orchestration, voice agents, evaluation & debate, routing, and autosaving |
 | [changelog_890/](guides/changelog_890/) | Changelog examples from January 2026 release including dynamic skills loader, autonomous agent loop, agent handoffs, API key validation, max loops parameter, multi-tool agent tutorial, hierarchical voice agent, and agent rearrange patterns |
 | [mem0/](guides/mem0/) | Mem0 integration examples for memory management with Swarms |
@@ -178,7 +176,6 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [smart_database/](guides/smart_database/) | Smart database examples |
 | [voice_agents/](guides/voice_agents/) | Voice agent examples with speech capabilities |
 | [web_scraper_agents/](guides/web_scraper_agents/) | Web scraper agent examples |
-| [workshops/](guides/workshops/) | Workshop examples |
 | [x402_examples/](guides/x402_examples/) | X402 protocol examples |
 | [deployment/](guides/deployment/) | Deployment strategies: cron jobs and FastAPI examples |
 | [v9_examples/](guides/v9_examples/) | V9 autonomous looper examples (autonomous_looper, tools, sub-agents) |
