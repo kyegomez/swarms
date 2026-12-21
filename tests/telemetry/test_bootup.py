@@ -113,6 +113,38 @@ def test_import_does_not_silence_user_warnings(tmp_path):
     assert out == {"blanket": 0}
 
 
+def test_import_keeps_the_application_loguru_switch(tmp_path):
+    """Importing swarms leaves a loguru switch the application set alone.
+
+    bootup() used to call logger.enable("") whenever SWARMS_VERBOSE_GLOBAL was
+    not false. enable("") clears every activation loguru holds, so it turned
+    the host application's own logger.disable(...) back on.
+    """
+    (tmp_path / "appmod.py").write_text(
+        "from loguru import logger\n"
+        "\n"
+        "\n"
+        "def emit():\n"
+        "    logger.info('from the application')\n"
+    )
+
+    out = run_probe(
+        tmp_path,
+        {"SWARMS_VERBOSE_GLOBAL": "True"},
+        "import io\n"
+        "logger.remove()\n"
+        "buffer = io.StringIO()\n"
+        "logger.add(buffer, format='{message}')\n"
+        "import appmod\n"
+        "appmod.emit()\n"
+        "print(json.dumps({'leaked': buffer.getvalue().strip()}))\n",
+        prefix="from loguru import logger\n"
+        "logger.disable('appmod')\n",
+    )
+
+    assert out == {"leaked": ""}
+
+
 @pytest.mark.parametrize("kind", ["file", "unwritable"])
 def test_unusable_workspace_dir_does_not_break_the_import(
     tmp_path, kind
