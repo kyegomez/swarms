@@ -3130,7 +3130,7 @@ class GraphWorkflow:
 
     def to_json(
         self,
-        fast: bool = True,
+        *,
         include_conversation: bool = False,
         include_runtime_state: bool = False,
     ) -> str:
@@ -3138,7 +3138,6 @@ class GraphWorkflow:
         Serialize to a JSON string with agents embedded.
 
         Args:
-            fast: Ignored; kept for backward compatibility.
             include_conversation: Include conversation history.
             include_runtime_state: Include compilation state.
 
