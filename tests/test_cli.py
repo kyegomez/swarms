@@ -907,3 +907,30 @@ class TestMain:
         assert mock_art.called is banner
         if argv:
             assert out == f"swarms {check_swarms_version()}\n"
+
+
+class TestShowModelInfo:
+    """Tests for the swarms models --info detail table."""
+
+    def _row(self, value):
+        from rich.console import Console
+
+        from swarms.cli.models import show_model_info
+
+        console = Console(width=100, force_terminal=False)
+        with patch(
+            "swarms.utils.llm_backend.get_model_info",
+            return_value={"supports_response_schema": value},
+        ):
+            with console.capture() as capture:
+                show_model_info(console, "a-model")
+        lines = [
+            line
+            for line in capture.get().splitlines()
+            if "Response schema" in line
+        ]
+        assert lines, capture.get()
+        return lines[0]
+
+    def test_response_schema_row_follows_the_value(self):
+        assert self._row(True) != self._row(False)
