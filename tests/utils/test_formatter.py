@@ -234,5 +234,27 @@ def test_streaming_panel_raises_a_stream_error_after_showing_it():
     assert "[Error: stream reset by peer]" in output
 
 
+def test_streaming_panel_marks_a_failed_stream_instead_of_complete():
+    formatter = Formatter(md=False)
+
+    def failing_stream():
+        yield "The capital of France is"
+        raise ConnectionError("stream reset by peer")
+
+    with formatter.console.capture() as capture:
+        with pytest.raises(ConnectionError):
+            formatter.print_streaming_panel(failing_stream())
+
+    failed_output = capture.get()
+
+    with formatter.console.capture() as capture:
+        formatter.print_streaming_panel(iter(["Paris."]))
+
+    complete_output = capture.get()
+
+    assert "❌" in failed_output and "✅" not in failed_output
+    assert "✅" in complete_output and "❌" not in complete_output
+
+
 if __name__ == "__main__":
     test_formatter()
