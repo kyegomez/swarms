@@ -639,6 +639,7 @@ class HeavySwarm(SerializableMixin):
             )
 
         results = {}
+        answers = {}
 
         with tracker_context as tracker:
 
@@ -664,11 +665,7 @@ class HeavySwarm(SerializableMixin):
                     result = agent.run(question, img=img)
 
                     tracker.responding(key, label)
-                    self.conversation.add(
-                        role=agent.agent_name,
-                        content=result,
-                        category="output",
-                    )
+                    answers[key] = result
                     tracker.complete(key, label)
 
                     return result
@@ -704,6 +701,14 @@ class HeavySwarm(SerializableMixin):
                             f"❌ Exception in {labels[key]} Agent: {str(e)}",
                         )
                         results[key] = f"Exception: {str(e)}"
+
+        for key in keys:
+            if key in answers:
+                self.conversation.add(
+                    role=agents[key].agent_name,
+                    content=answers[key],
+                    category="output",
+                )
 
         if self.show_dashboard:
             synth_label = {
