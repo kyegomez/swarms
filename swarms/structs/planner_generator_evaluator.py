@@ -21,7 +21,7 @@ Flow:
    f. If all criteria pass: proceed to next step
 4. Return final output path and summary
 
-Reference: "Harness design for long-running application development" (Anthropic Engineering, March 2026)
+Reference: https://www.anthropic.com/research/harness-design-long-running-apps
 """
 
 import os
@@ -31,7 +31,6 @@ import traceback
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from swarms.structs.execution_utils import batched_run
 from swarms.prompts.planner_generator_evaluator_prompts import (
     EVALUATOR_EVALUATE_STEP_PROMPT,
     EVALUATOR_SYSTEM_PROMPT,
@@ -42,13 +41,14 @@ from swarms.prompts.planner_generator_evaluator_prompts import (
 )
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
+from swarms.structs.execution_utils import batched_run
+from swarms.structs.usage_utils import total_usage
+from swarms.utils.generate_id import generate_id
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
 from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.output_types import OutputType
-from swarms.utils.generate_id import generate_id
-from swarms.structs.usage_utils import total_usage
 
 logger = initialize_logger(log_folder="planner_generator_evaluator")
 
