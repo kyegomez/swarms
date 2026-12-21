@@ -371,13 +371,6 @@ def setup_argument_parser() -> argparse.ArgumentParser:
         help="Fetch system prompt from Swarms marketplace using this prompt ID",
     )
     heavy.add_argument(
-        "--loops-per-agent",
-        type=int,
-        default=1,
-        metavar="N",
-        help="Number of execution loops each agent should perform (default: 1)",
-    )
-    heavy.add_argument(
         "--question-agent-model-name",
         type=str,
         default=DEFAULT_HEAVY_SWARM_MODEL,
@@ -390,11 +383,6 @@ def setup_argument_parser() -> argparse.ArgumentParser:
         default=DEFAULT_HEAVY_SWARM_MODEL,
         metavar="MODEL",
         help=f"Model name for specialized worker agents (default: {DEFAULT_HEAVY_SWARM_MODEL})",
-    )
-    heavy.add_argument(
-        "--random-loops-per-agent",
-        action="store_true",
-        help="Enable random number of loops per agent (1-10 range)",
     )
     autoswarm.add_argument(
         "--model",
