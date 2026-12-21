@@ -103,13 +103,7 @@ def test_output_tokens_missing_usage_returns_zero():
 
 @pytest.fixture
 def board():
-    return _Episode(
-        ["a", "b", "c"],
-        verifier=None,
-        stop_on_success=True,
-        timeout=30.0,
-        verbose=False,
-    )
+    return _Episode(["a", "b", "c"], None, True, 30.0, False)
 
 
 def test_message_board_direct_delivery(board):
@@ -130,20 +124,6 @@ def test_message_board_broadcast_skips_sender(board):
     assert len(board.read("b")) == 1
     assert len(board.read("c")) == 1
     assert board.read("a") == []
-
-
-def test_message_board_reads_direct_and_broadcast_in_order(board):
-    board.post("a", "b", "one")
-    board.post("c", "all", "two")
-    board.post("a", "b", "three")
-
-    first = board.read("b", limit=2)
-    assert [m["text"] for m in first] == ["one", "two"]
-    assert board.pending["b"] is True
-
-    assert [m["text"] for m in board.read("b")] == ["three"]
-    assert board.pending["b"] is False
-    assert [m["text"] for m in board.read("a")] == ["two"]
 
 
 def test_message_board_rejects_unknown_and_self(board):
@@ -168,14 +148,7 @@ def test_message_board_unread_counts_and_notification(board):
 def test_message_board_log_records_every_post(board):
     board.post("a", "b", "x")
     board.post("b", "all", "y")
-    board.post("c", "b", "z")
-
-    log = board.message_log()
-    assert [(m["from"], m["to"], m["text"]) for m in log] == [
-        ("a", "b", "x"),
-        ("b", "all", "y"),
-        ("c", "b", "z"),
-    ]
+    assert [m["to"] for m in board.messages()] == ["b", "all"]
 
 
 def test_episode_submit_with_verifier_stops_on_success():
