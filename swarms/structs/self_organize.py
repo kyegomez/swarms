@@ -21,7 +21,6 @@ from typing import Annotated, Any, Callable, Dict, List, Optional
 
 from loguru import logger
 
-from swarms.structs.agent import Agent
 from swarms.prompts.self_organize_prompts import (
     CHECK_NOTIFICATIONS_TOOL_DOC,
     COLLABORATION_PROMPT,
@@ -36,6 +35,8 @@ from swarms.prompts.self_organize_prompts import (
     SOLO_IDLE_RULES,
     SOLO_PROMPT,
 )
+from swarms.structs.agent import Agent
+from swarms.structs.message_board import MessageBoard
 from swarms.telemetry.otel import ContextThreadPoolExecutor
 
 _FINAL_RE = re.compile(r"^\s*####\s*(.+?)\s*$", re.MULTILINE)
@@ -69,147 +70,19 @@ def _output_tokens(agent: Any) -> int:
         return 0
 
 
-class MessageBoard:
-    """Unread inboxes for one team episode.
-
-    Supports direct messages to a named teammate or broadcasts with to="all".
-    A shared threading.Condition wakes idle members when mail arrives.
-
-    Args:
-        names: Agent names that each get an inbox.
-        cond: Condition shared with the episode (backed by an RLock).
-        verbose: When True, log every delivered message.
-    """
-
-    def __init__(
-        self,
-        names: List[str],
-        cond: threading.Condition,
-        verbose: bool = False,
-    ):
-        self.names = list(names)
-        self.cond = cond
-        self.inbox: Dict[str, List[dict]] = {n: [] for n in names}
-        self.pending: Dict[str, bool] = {n: False for n in names}
-        self.log: List[dict] = []
-        self.verbose = verbose
-        self._t0 = time.time()
-
-    def post(self, sender: str, to: str, text: str) -> str:
-        """Deliver a message to one teammate or every other teammate.
-
-        Args:
-            sender: Name of the sending agent.
-            to: Recipient name, or "all" for a broadcast.
-            text: Message body.
-
-        Returns:
-            A short status string for the sender (delivery confirmation or error).
-        """
-        with self.cond:
-            if to == "all":
-                recipients = [n for n in self.names if n != sender]
-            elif to in self.names and to != sender:
-                recipients = [to]
-            else:
-                valid = ", ".join(
-                    n for n in self.names if n != sender
-                )
-                return f"Unknown recipient {to!r}. Use one of: {valid}, or all."
-            if not recipients:
-                return "You have no teammates to message."
-
-            msg = {
-                "t": round(time.time() - self._t0, 2),
-                "from": sender,
-                "to": to,
-                "text": text,
-            }
-            self.log.append(msg)
-            for recipient in recipients:
-                self.inbox[recipient].append(msg)
-                self.pending[recipient] = True
-            self.cond.notify_all()
-
-        if self.verbose:
-            logger.info(f"[{sender} -> {to}] {text}")
-        return f"Delivered to {', '.join(recipients)}."
-
-    def read(self, name: str, limit: int = 16) -> List[dict]:
-        """Pop up to limit unread messages for name.
-
-        Args:
-            name: Agent whose inbox to drain.
-            limit: Maximum messages to return in one call.
-
-        Returns:
-            The drained messages, oldest first. Clears pending when empty.
-        """
-        with self.cond:
-            batch, self.inbox[name] = (
-                self.inbox[name][:limit],
-                self.inbox[name][limit:],
-            )
-            if not self.inbox[name]:
-                self.pending[name] = False
-            return batch
-
-    def unread_counts(self, name: str) -> Dict[str, int]:
-        """Count unread messages for name, grouped by sender.
-
-        Args:
-            name: Agent whose inbox to inspect.
-
-        Returns:
-            Mapping of sender name to unread count.
-        """
-        with self.cond:
-            return dict(Counter(m["from"] for m in self.inbox[name]))
-
-    def notification(self, name: str) -> Optional[str]:
-        """Take the pending unread-count notice for name, if any.
-
-        Matches the paper's notification format: counts only, never contents.
-
-        Args:
-            name: Agent to notify.
-
-        Returns:
-            JSON string with unread_by_sender and notice, or None.
-        """
-        with self.cond:
-            if not self.pending[name]:
-                return None
-            self.pending[name] = False
-            counts = self.unread_counts(name)
-
-        if not counts:
-            return None
-
-        total = sum(counts.values())
-        plural = "s" if total != 1 else ""
-        notice = (
-            f"You have {total} unread message{plural} from "
-            f"{', '.join(counts)}.\nUse read_messages to read them; this "
-            "notification does not mark messages as read."
-        )
-        return json.dumps(
-            {"unread_by_sender": counts, "notice": notice}
-        )
-
-
 class _Episode:
     """Shared mutable state for one swarm attempt.
 
-    Coordinates member status, the message board, submitted answers, and the
-    work → final → done phase machine across threads.
+    Coordinates member status, messages, submitted answers, and the
+    work → final → done phase machine across threads. Messages are replies
+    in one MessageBoard thread.
 
     Args:
         names: Agent names participating in this episode.
         verifier: Optional predicate that returns True for a correct answer.
         stop_on_success: End early when a verified answer is submitted.
         timeout: Wall-clock seconds allowed for the work phase.
-        verbose: Forwarded to the message board.
+        verbose: When True, log every delivered message.
     """
 
     def __init__(
@@ -221,7 +94,15 @@ class _Episode:
         verbose: bool,
     ):
         self.cond = threading.Condition()
-        self.board = MessageBoard(names, self.cond, verbose)
+        self.board = MessageBoard(name="self-organizing-swarm")
+        self.thread_id = self.board._create_thread(
+            "team", "swarm", f"Team: {', '.join(names)}"
+        )
+        self.sent: List[tuple] = []  # (to, t) for each reply
+        self.read_upto = {n: 0 for n in names}
+        self.pending = {n: False for n in names}
+        self.verbose = verbose
+        self.start = time.time()
         self.status = {
             n: "working" for n in names
         }  # working | idle | finished
@@ -290,10 +171,109 @@ class _Episode:
                 s != "working" for s in self.status.values()
             )
             idle_waiting = any(
-                s == "idle" and self.board.pending[n]
+                s == "idle" and self.pending[n]
                 for n, s in self.status.items()
             )
             return no_workers and not idle_waiting
+
+    def post(self, sender: str, to: str, text: str) -> str:
+        """Deliver a message to one teammate, or to all of them.
+
+        Args:
+            sender: Name of the sending agent.
+            to: Recipient name, or "all" for a broadcast.
+            text: Message body.
+
+        Returns:
+            A short status string for the sender.
+        """
+        teammates = [n for n in self.pending if n != sender]
+        if to != "all" and to not in teammates:
+            valid = ", ".join(teammates)
+            return f"Unknown recipient {to!r}. Use one of: {valid}, or all."
+        if not teammates:
+            return "You have no teammates to message."
+
+        recipients = teammates if to == "all" else [to]
+        with self.cond:
+            self.board.reply(self.thread_id, sender, text)
+            self.sent.append((to, round(time.time() - self.start, 2)))
+            for recipient in recipients:
+                self.pending[recipient] = True
+            self.cond.notify_all()
+
+        if self.verbose:
+            logger.info(f"[{sender} -> {to}] {text}")
+        return f"Delivered to {', '.join(recipients)}."
+
+    def messages(self) -> List[dict]:
+        """Return each message's t, from, to and text, oldest first."""
+        with self.cond:
+            thread = self.board.thread(self.thread_id)
+            return [
+                {
+                    "t": t,
+                    "from": m["role"],
+                    "to": to,
+                    "text": m["content"],
+                }
+                for m, (to, t) in zip(
+                    thread.conversation_history[1:], self.sent
+                )
+            ]
+
+    def read(self, name: str, limit: int = 16) -> List[dict]:
+        """Mark up to limit unread messages for name as read and return them.
+
+        Args:
+            name: Agent whose inbox to drain.
+            limit: Maximum messages to return in one call.
+
+        Returns:
+            The messages, oldest first.
+        """
+        with self.cond:
+            unread = self._unread(name)
+            for position, _ in unread[:limit]:
+                self.read_upto[name] = position + 1
+            if len(unread) <= limit:
+                self.pending[name] = False
+            return [m for _, m in unread[:limit]]
+
+    def unread_counts(self, name: str) -> Dict[str, int]:
+        """Count unread messages for name, grouped by sender."""
+        with self.cond:
+            return dict(
+                Counter(m["from"] for _, m in self._unread(name))
+            )
+
+    def notification(self, name: str) -> Optional[str]:
+        """Take name's pending unread-count notice, as JSON, if any."""
+        with self.cond:
+            if not self.pending[name]:
+                return None
+            self.pending[name] = False
+            counts = self.unread_counts(name)
+
+        total = sum(counts.values())
+        notice = (
+            f"You have {total} unread message{'s' if total != 1 else ''} "
+            f"from {', '.join(counts)}.\nUse read_messages to read them; "
+            "this notification does not mark messages as read."
+        )
+        return json.dumps(
+            {"unread_by_sender": counts, "notice": notice}
+        )
+
+    def _unread(self, name: str) -> List[tuple]:
+        """Return (position, message) for each message name has not read."""
+        return [
+            (i, m)
+            for i, m in enumerate(self.messages())
+            if i >= self.read_upto[name]
+            and m["to"] in (name, "all")
+            and m["from"] != name
+        ]
 
 
 @dataclass
@@ -491,9 +471,11 @@ class SelfOrganizingSwarm:
                     )
 
         ep.phase = "done"
-        return self._report(
+        result = self._report(
             ep, members, names, verifier, time.time() - start
         )
+        ep.board.close()
+        return result
 
     def _work(
         self, ep: _Episode, member: _Member, first_turn: str
@@ -522,7 +504,7 @@ class SelfOrganizingSwarm:
 
                     while (
                         ep.phase == "work"
-                        and not ep.board.pending[member.name]
+                        and not ep.pending[member.name]
                         and not ep.quiet()
                     ):
                         ep.cond.wait(timeout=0.5)
@@ -530,12 +512,12 @@ class SelfOrganizingSwarm:
 
                     if (
                         ep.phase != "work"
-                        or not ep.board.pending[member.name]
+                        or not ep.pending[member.name]
                     ):
                         break
 
                     ep.status[member.name] = "working"
-                    turn = ep.board.notification(member.name)
+                    turn = ep.notification(member.name)
         except Exception as e:
             logger.error(f"{member.name} stopped with an error: {e}")
         finally:
@@ -615,7 +597,7 @@ class SelfOrganizingSwarm:
             if ep.phase != "work":
                 return True
 
-            note = ep.board.notification(member.name)
+            note = ep.notification(member.name)
             if note:
                 member.agent.short_memory.add(
                     role="Harness", content=note
@@ -630,13 +612,12 @@ class SelfOrganizingSwarm:
         """Build message, read_messages and check_notifications.
 
         Args:
-            ep: Shared episode state (owns the board).
+            ep: Shared episode state.
             member: Member these tools are bound to.
 
         Returns:
             The three messaging callables for this member.
         """
-        board = ep.board
 
         def message(
             to: Annotated[
@@ -644,12 +625,12 @@ class SelfOrganizingSwarm:
             ],
             text: Annotated[str, "The message to send"],
         ) -> str:
-            return board.post(member.name, str(to).strip(), str(text))
+            return ep.post(member.name, str(to).strip(), str(text))
 
         message.__doc__ = MESSAGE_TOOL_DOC
 
         def read_messages() -> str:
-            msgs = board.read(member.name)
+            msgs = ep.read(member.name)
             if not msgs:
                 return "No unread messages."
             return json.dumps(
@@ -667,7 +648,7 @@ class SelfOrganizingSwarm:
 
         def check_notifications() -> str:
             return json.dumps(
-                {"unread_by_sender": board.unread_counts(member.name)}
+                {"unread_by_sender": ep.unread_counts(member.name)}
             )
 
         check_notifications.__doc__ = CHECK_NOTIFICATIONS_TOOL_DOC
@@ -829,7 +810,7 @@ class SelfOrganizingSwarm:
                 1.0 - self.token_cost * cost
             )
 
-        log = ep.board.log
+        log = ep.messages()
         return {
             "answer": answer,
             "success": success,
