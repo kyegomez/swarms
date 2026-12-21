@@ -630,6 +630,33 @@ class TestAgentIntegration:
         assert agent._skills_prompt.count(SKILLS_PROMPT_HEADER) == 1
         assert "pdf-processing" not in agent._skills_prompt
 
+    def test_dict_task_is_rendered_before_skills_are_selected(
+        self, skills_root
+    ):
+        from swarms import Agent
+
+        agent = Agent(
+            agent_name="SkillsDictTaskAgent",
+            model_name="gpt-5.4-mini",
+            skills_dir=str(skills_root),
+            persistent_memory=False,
+            print_on=False,
+        )
+
+        task, _, _ = agent._prepare_run(
+            {
+                "goal": "Search the web for up to date information",
+                "topic": "right now",
+            },
+            None,
+            None,
+        )
+
+        assert isinstance(task, str)
+        assert "Search the web for up to date information" in task
+        assert "web-search" in agent._skills_prompt
+        assert "pdf-processing" not in agent._skills_prompt
+
 
 def _capture_requests():
     """Stub ``completion`` and collect the messages of every request."""
