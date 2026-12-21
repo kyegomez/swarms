@@ -81,8 +81,8 @@ class TestOutputTokenKeyByModel:
             ("gpt-4o-mini", {}, {"max_tokens": 99}),
             (
                 "o3",
-                {"max_completion_tokens": 7},
-                {"max_completion_tokens": 7},
+                {"max_completion_tokens": 1234},
+                {"max_completion_tokens": 1234},
             ),
         ],
     )
