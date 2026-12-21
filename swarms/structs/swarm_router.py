@@ -1,4 +1,5 @@
 import copy
+import inspect
 import traceback
 from typing import (
     Any,
@@ -1112,6 +1113,33 @@ class SwarmRouter(SerializableMixin):
         result = self.run(task=task, img=img, *args, **kwargs)
         return result
 
+    @staticmethod
+    def _accepts_keyword(func: Callable, name: str) -> bool:
+        """
+        Report whether func can be called with name as a keyword.
+
+        Args:
+            func (Callable): Callable whose signature is inspected.
+            name (str): Keyword argument name to look for.
+
+        Returns:
+            bool: True when func names the parameter or takes
+            **kwargs, and when its signature cannot be read.
+        """
+        try:
+            params = inspect.signature(func).parameters
+        except (TypeError, ValueError):
+            return True
+
+        param = params.get(name)
+        if param is not None:
+            return param.kind is not inspect.Parameter.POSITIONAL_ONLY
+
+        return any(
+            p.kind is inspect.Parameter.VAR_KEYWORD
+            for p in params.values()
+        )
+
     def batch_run(
         self,
         tasks: List[str],
@@ -1150,13 +1178,29 @@ class SwarmRouter(SerializableMixin):
 
         if imgs is None and img is not None:
             imgs = [img] * len(tasks)
-        if imgs is not None:
-            kwargs["imgs"] = imgs
 
+        swarm_batch_run = None
         if max_workers is None and not self.fallback_swarms:
-            swarm = self._create_swarm()
-            if callable(getattr(swarm, "batch_run", None)):
-                return swarm.batch_run(tasks, *args, **kwargs)
+            candidate = getattr(
+                self._create_swarm(), "batch_run", None
+            )
+            if callable(candidate):
+                swarm_batch_run = candidate
+
+        if imgs is not None:
+            if swarm_batch_run is None or self._accepts_keyword(
+                swarm_batch_run, "imgs"
+            ):
+                kwargs["imgs"] = imgs
+            else:
+                logger.warning(
+                    f"SwarmRouter '{self.name}': "
+                    f"{swarm_batch_run.__qualname__} takes no imgs "
+                    "argument, so the images were not passed on."
+                )
+
+        if swarm_batch_run is not None:
+            return swarm_batch_run(tasks, *args, **kwargs)
 
         def run_on_copy(task: str, *run_args, **run_kwargs) -> Any:
             # One swarm, and so one conversation, per concurrent task.

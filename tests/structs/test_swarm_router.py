@@ -1576,6 +1576,20 @@ def test_batch_run_uses_the_swarm_batch_run_by_default():
     assert router.batch_run(["a"]) == ran
 
 
+def test_batch_run_does_not_send_imgs_to_a_swarm_without_it():
+    router, _ = _fallback_router()
+    seen = []
+
+    def batch_run(tasks):
+        seen.append(tasks)
+        return ["done"]
+
+    router._create_swarm().batch_run = batch_run
+
+    assert router.batch_run(["a", "b"], img="x.png") == ["done"]
+    assert seen == [["a", "b"]]
+
+
 def test_run_kwargs_reach_swarm_run_not_its_constructor(monkeypatch):
     from swarms.structs.concurrent_workflow import ConcurrentWorkflow
 
