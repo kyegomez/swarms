@@ -6,7 +6,7 @@ This directory contains comprehensive tests for the Swarms framework, covering a
 
 ### Core Test Files
 - **`test___init__.py`** - Package initialization tests
-- **`requirements.txt`** - Test dependencies (swarms, pytest, matplotlib, loguru)
+- **`conftest.py`** - Shared pytest setup and telemetry controls
 
 ### Test Categories
 
@@ -43,42 +43,73 @@ Tests for utility functions and helpers:
 
 ## 🚀 Running Tests
 
-### Prerequisites
-Install test dependencies:
+### Test your checkout
+
+Run the commands below **from the repository root**, alongside
+[`pyproject.toml`](../pyproject.toml). Start in an activated virtual
+environment. Install the checkout in editable mode so changes to
+`swarms/` are picked up on the next run. The test suite uses
+`pytest-asyncio` for async tests.
+
 ```bash
-pip install -r requirements.txt
+python -m pip install -e . "pytest>=8.1.1,<10" "pytest-asyncio>=0.26.0"
 ```
 
-### Running All Tests
+Start with the docstring parser. These tests check how Swarms extracts
+descriptions and parameters from text. They need no model API key.
+
 ```bash
-pytest
+python -m pytest -q tests/utils/test_docstring_parser.py
 ```
 
-### Running Specific Test Categories
+To isolate a failure, list the test IDs, then copy one complete ID into
+the next command. For example, check how the parser handles an empty
+docstring:
+
 ```bash
-# Run agent tests
-pytest agents/
-
-# Run structure tests
-pytest structs/
-
-# Run utility tests
-pytest utils/
-
-# Run tool tests
-pytest tools/
+python -m pytest --collect-only -q tests/utils/test_docstring_parser.py
+python -m pytest -v tests/utils/test_docstring_parser.py::TestDocstringParser::test_empty_docstring
 ```
 
-### Running Individual Test Files
+### Choose a wider scope
+
+Pass a file, a directory, or several paths to the same runner. Check
+the selected tests for provider or service requirements before running
+them. For the MCP manager, `-m "not remote"` skips cases marked for a
+live remote MCP server. This filter does not disable networking.
+
 ```bash
-# Run specific test file
-pytest structs/test_agent.py
+python -m pytest tests/structs/test_agent.py
+python -m pytest tests/agents/ tests/structs/
+python -m pytest tests/utils/
+python -m pytest tests/tools/test_mcp_manager.py -m "not remote"
+python -m pytest tests/tools/
+python -m pytest tests/
 ```
 
-### Running with Coverage
+If you use Poetry, the [test workflow](../.github/workflows/tests.yml)
+installs the test group and runs the suite like this:
+
 ```bash
-pytest --cov=swarms --cov-report=html
+poetry install --with test
+poetry run pytest tests/ -v
 ```
+
+### Inspect coverage
+
+The `--cov` options require the optional `pytest-cov` plugin. Install
+it in the same environment as pytest. The test path selects what to
+run, while `--cov` selects which source files to measure.
+
+```bash
+python -m pip install pytest-cov
+python -m pytest tests/utils/test_docstring_parser.py --cov=swarms/utils --cov-report=html
+```
+
+Open `htmlcov/index.html` and select `docstring_parser.py` to see which
+lines the parser tests missed. The total includes other utilities, so
+it can be low when you run just one file. To measure the whole package,
+use `--cov=swarms` and expand the test path to `tests/`.
 
 ## 📋 Test Features
 
@@ -97,25 +128,24 @@ pytest --cov=swarms --cov-report=html
 ## 🔧 Configuration
 
 ### Environment Variables
-Tests require the following environment variables:
-- `OPENAI_API_KEY` - OpenAI API key for testing
-- Additional API keys for other providers (optional)
+Tests that call a live provider may require credentials such as
+`OPENAI_API_KEY`. Set only the variables required by the tests you run.
 
 ### Test Configuration
-- Requests per test: 20
-- Concurrent requests: 5
-- Timeout settings: Configurable per test type
+The `[tool.pytest.ini_options]` section in `pyproject.toml` sets the
+default test path to `tests/`, enables automatic async test handling,
+and registers the `remote` marker.
 
 ## 🐛 Debugging
 
 ### Verbose Output
 ```bash
-pytest -v
+python -m pytest -v
 ```
 
 ### Debug Mode
 ```bash
-pytest --pdb
+python -m pytest --pdb
 ```
 
 ### Logging
