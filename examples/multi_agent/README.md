@@ -49,10 +49,6 @@ This directory contains comprehensive examples demonstrating various multi-agent
 ## Debate Examples
 - [debate_examples/](debate_examples/) - Various debate simulation patterns
 
-## Election Swarm
-- [apple_board_election_example.py](election_swarm_examples/apple_board_election_example.py) - Apple board election simulation
-- [election_example.py](election_swarm_examples/election_example.py) - General election example
-
 ## Forest Swarm
 - [forest_swarm_example.py](forest_swarm_examples/forest_swarm_example.py) - Forest-based swarm architecture
 - [fund_manager_forest.py](forest_swarm_examples/fund_manager_forest.py) - Financial fund management forest
