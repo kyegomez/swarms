@@ -84,20 +84,6 @@ This directory contains comprehensive examples demonstrating various capabilitie
 
 ### API & Protocols
 
-#### Swarms API
-
-| Example | Description |
-|---------|-------------|
-| [swarms_api/](swarms_api/) | Swarms API usage examples including agent overview, batch processing, client integration, team examples, analysis, and rate limiting |
-| [README.md](swarms_api/README.md) | API examples documentation |
-| [agent_overview.py](swarms_api/agent_overview.py) | Agent overview and listing examples |
-| [client_example.py](swarms_api/client_example.py) | API client example |
-| [batch_example.py](swarms_api/batch_example.py) | Batch processing example |
-| [hospital_team.py](swarms_api/hospital_team.py) | Hospital management team simulation |
-| [legal_team.py](swarms_api/legal_team.py) | Legal team collaboration example |
-| [icd_ten_analysis.py](swarms_api/icd_ten_analysis.py) | ICD-10 medical code analysis |
-| [rate_limits.py](swarms_api/rate_limits.py) | Rate limiting and throttling examples |
-
 #### Model Context Protocol (MCP)
 
 | Example | Description |
