@@ -33,7 +33,7 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [orchestration_examples/](multi_agent/orchestration_examples/) | Agent orchestration and coordination examples |
 | [paper_implementations/](multi_agent/paper_implementations/) | Research paper implementations |
 | [sequential_workflow/](multi_agent/sequential_workflow/) | Sequential workflow examples |
-| [simulations/](multi_agent/simulations/) | Multi-agent simulation examples |
+| [simulations](https://github.com/The-Swarm-Corporation/swarms-simulations) | Multi-agent simulation examples, now in their own repository |
 | [social_algorithms_examples/](multi_agent/social_algorithms_examples/) | Social algorithm patterns and implementations |
 | [spreadsheet_examples/](multi_agent/spreadsheet_examples/) | Spreadsheet-based agent examples |
 | [swarm_router/](multi_agent/swarm_router/) | Swarm routing and routing patterns |
@@ -294,7 +294,7 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [Mixture of Agents](multi_agent/moa_examples/) | Mixture of Agents (MOA) examples |
 | [Orchestration](multi_agent/orchestration_examples/) | Agent orchestration patterns |
 | [Sequential Workflow](multi_agent/sequential_workflow/) | Sequential workflow examples |
-| [Simulations](multi_agent/simulations/) | Multi-agent simulations |
+| [Simulations](https://github.com/The-Swarm-Corporation/swarms-simulations) | Multi-agent simulations, now in their own repository |
 | [Social Algorithms](multi_agent/social_algorithms_examples/) | Various social algorithm patterns |
 | [Spreadsheet Examples](multi_agent/spreadsheet_examples/) | Spreadsheet-based agents |
 | [Swarm Router](multi_agent/swarm_router/) | Swarm routing patterns |
