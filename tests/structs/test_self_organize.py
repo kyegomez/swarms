@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import threading
 from types import SimpleNamespace
 
 import pytest
@@ -13,7 +12,6 @@ from swarms.structs.self_organize import (
     SelfOrganizingSwarm,
     _Episode,
     _final_answer,
-    _Inboxes,
     _output_tokens,
 )
 
@@ -105,63 +103,63 @@ def test_output_tokens_missing_usage_returns_zero():
 
 
 @pytest.fixture
-def board():
-    return _Inboxes(["a", "b", "c"], threading.Condition())
+def episode():
+    return _Episode(["a", "b", "c"], None, True, 30.0, False)
 
 
-def test_message_board_direct_delivery(board):
-    status = board.post("a", "b", "hello")
+def test_message_board_direct_delivery(episode):
+    status = episode.post("a", "b", "hello")
     assert "b" in status
 
-    msgs = board.read("b")
+    msgs = episode.read("b")
     assert len(msgs) == 1
     assert msgs[0]["from"] == "a"
     assert msgs[0]["to"] == "b"
     assert msgs[0]["text"] == "hello"
-    assert board.read("b") == []
-    assert board.read("c") == []
+    assert episode.read("b") == []
+    assert episode.read("c") == []
 
 
-def test_message_board_broadcast_skips_sender(board):
-    board.post("a", "all", "ping")
-    assert len(board.read("b")) == 1
-    assert len(board.read("c")) == 1
-    assert board.read("a") == []
+def test_message_board_broadcast_skips_sender(episode):
+    episode.post("a", "all", "ping")
+    assert len(episode.read("b")) == 1
+    assert len(episode.read("c")) == 1
+    assert episode.read("a") == []
 
 
-def test_message_board_rejects_unknown_and_self(board):
-    assert "Unknown recipient" in board.post("a", "z", "x")
-    assert "Unknown recipient" in board.post("a", "a", "x")
+def test_message_board_rejects_unknown_and_self(episode):
+    assert "Unknown recipient" in episode.post("a", "z", "x")
+    assert "Unknown recipient" in episode.post("a", "a", "x")
 
 
-def test_message_board_unread_counts_and_notification(board):
-    board.post("a", "b", "one")
-    board.post("c", "b", "two")
-    board.post("a", "b", "three")
+def test_message_board_unread_counts_and_notification(episode):
+    episode.post("a", "b", "one")
+    episode.post("c", "b", "two")
+    episode.post("a", "b", "three")
 
-    assert board.unread_counts("b") == {"a": 2, "c": 1}
+    assert episode.unread_counts("b") == {"a": 2, "c": 1}
 
-    note = json.loads(board.notification("b"))
+    note = json.loads(episode.notification("b"))
     assert note["unread_by_sender"] == {"a": 2, "c": 1}
     assert "read_messages" in note["notice"]
-    assert board.notification("b") is None
-    assert len(board.read("b")) == 3
+    assert episode.notification("b") is None
+    assert len(episode.read("b")) == 3
 
 
-def test_message_board_log_records_every_post(board):
-    board.post("a", "b", "x")
-    board.post("b", "all", "y")
-    assert len(board.log) == 2
-    assert board.log[1]["to"] == "all"
+def test_message_board_log_records_every_post(episode):
+    episode.post("a", "b", "x")
+    episode.post("b", "all", "y")
+    assert len(episode.log) == 2
+    assert episode.log[1]["to"] == "all"
 
 
-def test_inboxes_are_read_positions_on_a_message_board_thread(board):
+def test_messages_are_posts_on_a_message_board_thread(episode):
     for text in ("one", "two", "three"):
-        board.post("a", "b", text)
-    board.post("b", "all", "mine")
+        episode.post("a", "b", text)
+    episode.post("b", "all", "mine")
 
-    assert isinstance(board.message_board, MessageBoard)
-    thread = board.message_board.thread(board.thread_id)
+    assert isinstance(episode.board, MessageBoard)
+    thread = episode.board.thread(episode.thread_id)
     posts = [
         (post["role"], post["content"])
         for post in thread.conversation_history
@@ -173,13 +171,13 @@ def test_inboxes_are_read_positions_on_a_message_board_thread(board):
         ("b", "@all mine"),
     ]
 
-    first = board.read("b", limit=2)
+    first = episode.read("b", limit=2)
     assert [message["text"] for message in first] == ["one", "two"]
-    assert board.pending["b"] is True
-    assert [message["text"] for message in board.read("b")] == [
+    assert episode.pending["b"] is True
+    assert [message["text"] for message in episode.read("b")] == [
         "three"
     ]
-    assert board.pending["b"] is False
+    assert episode.pending["b"] is False
 
 
 def test_episode_submit_with_verifier_stops_on_success():
@@ -229,7 +227,7 @@ def test_episode_quiet_when_everyone_idle():
     ep.status["b"] = "idle"
     assert ep.quiet() is True
 
-    ep.board.pending["a"] = True
+    ep.pending["a"] = True
     assert ep.quiet() is False
 
 

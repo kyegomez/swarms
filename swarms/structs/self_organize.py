@@ -71,33 +71,109 @@ def _output_tokens(agent: Any) -> int:
         return 0
 
 
-class _Inboxes:
-    """Unread inboxes for one team episode, kept on a MessageBoard thread.
+class _Episode:
+    """Shared mutable state for one swarm attempt.
 
-    Supports direct messages to a named teammate or broadcasts with to="all".
-    Each message is a post that opens with @recipient, and each inbox is its
-    member's read position in the thread.
-    A shared threading.Condition wakes idle members when mail arrives.
+    Coordinates member status, the message board, submitted answers, and the
+    work → final → done phase machine across threads. Every message is a post
+    that opens with @recipient on one thread of the board, and each member's
+    inbox is its read position in that thread.
 
     Args:
-        names: Agent names that each get an inbox.
-        cond: Condition shared with the episode (backed by an RLock).
+        names: Agent names participating in this episode.
+        verifier: Optional predicate that returns True for a correct answer.
+        stop_on_success: End early when a verified answer is submitted.
+        timeout: Wall-clock seconds allowed for the work phase.
         verbose: When True, log every delivered message.
     """
 
     def __init__(
         self,
         names: List[str],
-        cond: threading.Condition,
-        verbose: bool = False,
+        verifier: Optional[Callable[[str], bool]],
+        stop_on_success: bool,
+        timeout: float,
+        verbose: bool,
     ):
+        self.cond = threading.Condition()
         self.names = list(names)
-        self.cond = cond
-        self.message_board = MessageBoard()
+        self.board = MessageBoard()
         self.thread_id: Optional[str] = None
         self.seen: Dict[str, int] = {n: 0 for n in names}
         self.pending: Dict[str, bool] = {n: False for n in names}
         self.verbose = verbose
+        self.status = {
+            n: "working" for n in names
+        }  # working | idle | finished
+        self.answers: Dict[str, str] = {}
+        self.solved_by: Optional[str] = None
+        self.solution: Optional[str] = None
+        self.env_solved = False
+        self.phase = "work"  # work -> final -> done
+        self.verifier = verifier
+        self.stop_on_success = stop_on_success
+        self.deadline = time.time() + timeout
+
+    def submit(self, name: str, answer: str) -> None:
+        """Record answer from name and optionally mark the team solved.
+
+        Args:
+            name: Submitting agent.
+            answer: Proposed final answer.
+        """
+        ok = False
+        if self.verifier is not None:
+            try:
+                ok = bool(self.verifier(answer))
+            except Exception as e:
+                logger.warning(
+                    f"Verifier failed on {name}'s answer: {e}"
+                )
+
+        with self.cond:
+            self.answers.setdefault(name, answer)
+            if ok and self.solved_by is None:
+                self.solved_by, self.solution = name, answer
+                if self.stop_on_success:
+                    self.phase = "done"
+            self.cond.notify_all()
+
+    def solve(self, name: str, answer: str = "") -> None:
+        """Mark the episode solved via a task-environment tool.
+
+        Args:
+            name: Agent whose tool called solve.
+            answer: Optional answer string from the environment.
+        """
+        with self.cond:
+            if self.solved_by is None:
+                self.solved_by, self.solution = name, answer
+            self.env_solved = True
+            self.phase = "done"
+            self.cond.notify_all()
+
+    def check_deadline(self) -> None:
+        """Move from work to final when the wall-clock timeout has elapsed."""
+        with self.cond:
+            if self.phase == "work" and time.time() > self.deadline:
+                self.phase = "final"
+                self.cond.notify_all()
+
+    def quiet(self) -> bool:
+        """Return whether every member is idle/finished with no pending mail.
+
+        Returns:
+            True when the work phase can safely end for lack of activity.
+        """
+        with self.cond:
+            no_workers = all(
+                s != "working" for s in self.status.values()
+            )
+            idle_waiting = any(
+                s == "idle" and self.pending[n]
+                for n, s in self.status.items()
+            )
+            return no_workers and not idle_waiting
 
     @property
     def log(self) -> List[dict]:
@@ -105,8 +181,8 @@ class _Inboxes:
         if self.thread_id is None:
             return []
 
-        start = datetime.fromisoformat(self.message_board.created_at)
-        thread = self.message_board.thread(self.thread_id)
+        start = datetime.fromisoformat(self.board.created_at)
+        thread = self.board.thread(self.thread_id)
         log = []
 
         for post in thread.conversation_history:
@@ -150,11 +226,11 @@ class _Inboxes:
 
             post = f"@{to} {text}"
             if self.thread_id is None:
-                self.thread_id = self.message_board._create_thread(
+                self.thread_id = self.board._create_thread(
                     "Team messages", sender, post
                 )
             else:
-                self.message_board.reply(self.thread_id, sender, post)
+                self.board.reply(self.thread_id, sender, post)
 
             for recipient in recipients:
                 self.pending[recipient] = True
@@ -238,104 +314,6 @@ class _Inboxes:
         return json.dumps(
             {"unread_by_sender": counts, "notice": notice}
         )
-
-
-class _Episode:
-    """Shared mutable state for one swarm attempt.
-
-    Coordinates member status, the message board, submitted answers, and the
-    work → final → done phase machine across threads.
-
-    Args:
-        names: Agent names participating in this episode.
-        verifier: Optional predicate that returns True for a correct answer.
-        stop_on_success: End early when a verified answer is submitted.
-        timeout: Wall-clock seconds allowed for the work phase.
-        verbose: Forwarded to the message board.
-    """
-
-    def __init__(
-        self,
-        names: List[str],
-        verifier: Optional[Callable[[str], bool]],
-        stop_on_success: bool,
-        timeout: float,
-        verbose: bool,
-    ):
-        self.cond = threading.Condition()
-        self.board = _Inboxes(names, self.cond, verbose)
-        self.status = {
-            n: "working" for n in names
-        }  # working | idle | finished
-        self.answers: Dict[str, str] = {}
-        self.solved_by: Optional[str] = None
-        self.solution: Optional[str] = None
-        self.env_solved = False
-        self.phase = "work"  # work -> final -> done
-        self.verifier = verifier
-        self.stop_on_success = stop_on_success
-        self.deadline = time.time() + timeout
-
-    def submit(self, name: str, answer: str) -> None:
-        """Record answer from name and optionally mark the team solved.
-
-        Args:
-            name: Submitting agent.
-            answer: Proposed final answer.
-        """
-        ok = False
-        if self.verifier is not None:
-            try:
-                ok = bool(self.verifier(answer))
-            except Exception as e:
-                logger.warning(
-                    f"Verifier failed on {name}'s answer: {e}"
-                )
-
-        with self.cond:
-            self.answers.setdefault(name, answer)
-            if ok and self.solved_by is None:
-                self.solved_by, self.solution = name, answer
-                if self.stop_on_success:
-                    self.phase = "done"
-            self.cond.notify_all()
-
-    def solve(self, name: str, answer: str = "") -> None:
-        """Mark the episode solved via a task-environment tool.
-
-        Args:
-            name: Agent whose tool called solve.
-            answer: Optional answer string from the environment.
-        """
-        with self.cond:
-            if self.solved_by is None:
-                self.solved_by, self.solution = name, answer
-            self.env_solved = True
-            self.phase = "done"
-            self.cond.notify_all()
-
-    def check_deadline(self) -> None:
-        """Move from work to final when the wall-clock timeout has elapsed."""
-        with self.cond:
-            if self.phase == "work" and time.time() > self.deadline:
-                self.phase = "final"
-                self.cond.notify_all()
-
-    def quiet(self) -> bool:
-        """Return whether every member is idle/finished with no pending mail.
-
-        Returns:
-            True when the work phase can safely end for lack of activity.
-        """
-        with self.cond:
-            no_workers = all(
-                s != "working" for s in self.status.values()
-            )
-            idle_waiting = any(
-                s == "idle" and self.board.pending[n]
-                for n, s in self.status.items()
-            )
-            return no_workers and not idle_waiting
 
 
 @dataclass
@@ -536,7 +514,7 @@ class SelfOrganizingSwarm:
         report = self._report(
             ep, members, names, verifier, time.time() - start
         )
-        ep.board.message_board.close()
+        ep.board.close()
         return report
 
     def _work(
@@ -566,7 +544,7 @@ class SelfOrganizingSwarm:
 
                     while (
                         ep.phase == "work"
-                        and not ep.board.pending[member.name]
+                        and not ep.pending[member.name]
                         and not ep.quiet()
                     ):
                         ep.cond.wait(timeout=0.5)
@@ -574,12 +552,12 @@ class SelfOrganizingSwarm:
 
                     if (
                         ep.phase != "work"
-                        or not ep.board.pending[member.name]
+                        or not ep.pending[member.name]
                     ):
                         break
 
                     ep.status[member.name] = "working"
-                    turn = ep.board.notification(member.name)
+                    turn = ep.notification(member.name)
         except Exception as e:
             logger.error(f"{member.name} stopped with an error: {e}")
         finally:
@@ -659,7 +637,7 @@ class SelfOrganizingSwarm:
             if ep.phase != "work":
                 return True
 
-            note = ep.board.notification(member.name)
+            note = ep.notification(member.name)
             if note:
                 member.agent.short_memory.add(
                     role="Harness", content=note
@@ -680,7 +658,6 @@ class SelfOrganizingSwarm:
         Returns:
             The three messaging callables for this member.
         """
-        board = ep.board
 
         def message(
             to: Annotated[
@@ -688,12 +665,12 @@ class SelfOrganizingSwarm:
             ],
             text: Annotated[str, "The message to send"],
         ) -> str:
-            return board.post(member.name, str(to).strip(), str(text))
+            return ep.post(member.name, str(to).strip(), str(text))
 
         message.__doc__ = MESSAGE_TOOL_DOC
 
         def read_messages() -> str:
-            msgs = board.read(member.name)
+            msgs = ep.read(member.name)
             if not msgs:
                 return "No unread messages."
             return json.dumps(
@@ -711,7 +688,7 @@ class SelfOrganizingSwarm:
 
         def check_notifications() -> str:
             return json.dumps(
-                {"unread_by_sender": board.unread_counts(member.name)}
+                {"unread_by_sender": ep.unread_counts(member.name)}
             )
 
         check_notifications.__doc__ = CHECK_NOTIFICATIONS_TOOL_DOC
@@ -873,7 +850,7 @@ class SelfOrganizingSwarm:
                 1.0 - self.token_cost * cost
             )
 
-        log = ep.board.log
+        log = ep.log
         return {
             "answer": answer,
             "success": success,
