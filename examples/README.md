@@ -20,7 +20,6 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [council/](multi_agent/council/) | Council pattern examples with judge evaluation |
 | [council_of_judges/](multi_agent/council_of_judges/) | Council of judges pattern implementations |
 | [debate_examples/](multi_agent/debate_examples/) | Multi-agent debate and discussion examples |
-| [election_swarm_examples/](multi_agent/election_swarm_examples/) | Election and voting swarm examples |
 | [forest_swarm_examples/](multi_agent/forest_swarm_examples/) | Forest swarm and tree-based swarm examples |
 | [graphworkflow_examples/](multi_agent/graphworkflow_examples/) | Graph workflow and graph-based processing examples |
 | [groupchat/](multi_agent/groupchat/) | Asynchronous self-selecting group chat examples where agents independently decide whether to respond |
@@ -269,7 +268,6 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [Council](multi_agent/council/) | Council pattern with judge evaluation |
 | [Council of Judges](multi_agent/council_of_judges/) | Council of judges implementations |
 | [Debates](multi_agent/debate_examples/) | Multi-agent debate examples |
-| [Election Swarm](multi_agent/election_swarm_examples/) | Election and voting swarms |
 | [Forest Swarm](multi_agent/forest_swarm_examples/) | Forest and tree-based swarms |
 | [Hierarchical Swarm](multi_agent/hierarchical_swarm/hierarchical_swarm_example.py) | Hierarchical agent structures |
 | [Heavy Swarm](multi_agent/heavy_swarm_examples/) | Heavy swarm for complex tasks |

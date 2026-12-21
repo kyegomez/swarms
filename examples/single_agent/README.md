@@ -41,7 +41,7 @@ Feature-specific examples — what an agent can do.
 - [swarms_of_browser_agents.py](capabilities/tools/swarms_of_browser_agents.py) — Browser automation
 - [together_deepseek_agent.py](capabilities/tools/together_deepseek_agent.py) — Together AI DeepSeek
 - **solana_tool/** — [solana_tool.py](capabilities/tools/solana_tool/solana_tool.py)
-- **structured_outputs/** — [structured_outputs_example.py](capabilities/tools/structured_outputs/structured_outputs_example.py), [example_meaning_of_life_agents.py](capabilities/tools/structured_outputs/example_meaning_of_life_agents.py)
+- **structured_outputs/** — [structured_outputs_example.py](capabilities/tools/structured_outputs/structured_outputs_example.py)
 - **tools_examples/** — [simple_tool_example.py](capabilities/tools/tools_examples/simple_tool_example.py), [dex_screener.py](capabilities/tools/tools_examples/dex_screener.py), [financial_news_agent.py](capabilities/tools/tools_examples/financial_news_agent.py), [swarms_tool_example_simple.py](capabilities/tools/tools_examples/swarms_tool_example_simple.py)
 
 ### skills/

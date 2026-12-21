@@ -22,7 +22,6 @@ This directory contains examples demonstrating tool integration for single agent
 
 ### Structured Outputs
 - [structured_outputs/](structured_outputs/) - Structured output examples
-  - [example_meaning_of_life_agents.py](structured_outputs/example_meaning_of_life_agents.py) - Meaning of life example
   - [structured_outputs_example.py](structured_outputs/structured_outputs_example.py) - Structured output examples
 
 ### Tools Examples
