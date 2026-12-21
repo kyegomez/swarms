@@ -1,6 +1,5 @@
 from swarms.utils.file_processing import (
     create_file_in_folder,
-    load_json,
     sanitize_file_path,
     zip_folders,
     zip_workspace,
@@ -23,7 +22,6 @@ from swarms.utils.output_types import HistoryOutputType
 from swarms.utils.workspace_manager import WorkspaceManager
 
 __all__ = [
-    "load_json",
     "sanitize_file_path",
     "zip_workspace",
     "create_file_in_folder",
