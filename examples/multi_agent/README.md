@@ -128,9 +128,6 @@ This directory contains comprehensive examples demonstrating various multi-agent
 ## Swarm Router
 - [swarm_router/](swarm_router/) - Routing and load balancing
 
-## Swarms API
-- [swarms_api_examples/](swarms_api_examples/) - API integration examples
-
 ## Utils
 - [utils/](utils/) - Utility functions and helpers
 
