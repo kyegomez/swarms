@@ -1,53 +1,42 @@
-from swarms import Agent, Edge, GraphWorkflow, Node, NodeType
-
-
-def sample_task():
-    """Simple callable task."""
-    print("Running sample task")
-    return "Task completed"
-
+from swarms import Agent, GraphWorkflow
 
 if __name__ == "__main__":
-    # Initialize two basic agents
-    agent1 = Agent(
-        agent_name="Agent1",
-        model_name="openai/gpt-4o-mini",
-        temperature=0.5,
-        max_tokens=4000,
+    # Two agents work on the task in parallel
+    optimist = Agent(
+        agent_name="Optimist",
+        system_prompt="Argue for the upside of the task's proposal.",
+        model_name="gpt-5.4-mini",
         max_loops=1,
-        autosave=True,
+    )
+    skeptic = Agent(
+        agent_name="Skeptic",
+        system_prompt="Argue for the risks of the task's proposal.",
+        model_name="gpt-5.4-mini",
+        max_loops=1,
     )
 
-    agent2 = Agent(
-        agent_name="Agent2",
-        model_name="openai/gpt-4o-mini",
-        temperature=0.5,
-        max_tokens=4000,
+    # A third agent receives both outputs and merges them
+    summarizer = Agent(
+        agent_name="Summarizer",
+        system_prompt="Weigh both arguments and give a recommendation.",
+        model_name="gpt-5.4-mini",
         max_loops=1,
-        autosave=True,
     )
 
-    # Build the workflow graph
     wf_graph = GraphWorkflow()
-    wf_graph.add_node(
-        Node(id="agent1", type=NodeType.AGENT, agent=agent1)
+    for agent in [optimist, skeptic, summarizer]:
+        wf_graph.add_node(agent)
+
+    wf_graph.add_edge(optimist, summarizer)
+    wf_graph.add_edge(skeptic, summarizer)
+
+    wf_graph.set_entry_points(["Optimist", "Skeptic"])
+    wf_graph.set_end_points(["Summarizer"])
+
+    # Text view of the graph; needs no Graphviz
+    print(wf_graph.visualize_simple())
+
+    results = wf_graph.run(
+        "Should a small team rewrite its backend in Rust?"
     )
-    wf_graph.add_node(
-        Node(id="agent2", type=NodeType.AGENT, agent=agent2)
-    )
-    wf_graph.add_node(
-        Node(id="task1", type=NodeType.TASK, callable=sample_task)
-    )
-
-    wf_graph.add_edge(Edge(source="agent1", target="task1"))
-    wf_graph.add_edge(Edge(source="agent2", target="task1"))
-
-    wf_graph.set_entry_points(["agent1", "agent2"])
-    wf_graph.set_end_points(["task1"])
-
-    # Optional visualization in Mermaid format
-    print(wf_graph.visualize())
-
-    # Execute the graph
-    results = wf_graph.run()
     print("Execution results:", results)
