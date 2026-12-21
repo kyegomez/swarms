@@ -43,34 +43,31 @@ This directory contains comprehensive guides and tutorials for using Swarms effe
 - [agent_rearrange_concurrent_example.py](840_update/agent_rearrange_concurrent_example.py) - Agent rearrange with concurrent execution
 - [auto_swarm_builder_example.py](840_update/auto_swarm_builder_example.py) - Auto swarm builder example
 - [fallback_example.py](840_update/fallback_example.py) - Fallback mechanism example
-- [server.py](840_update/server.py) - Server implementation
 - [README.md](840_update/README.md) - 840 update documentation
 
 ### 850 Workshop
 - [moa_seq_example.py](850_workshop/moa_seq_example.py) - MOA sequential example
 - [peer_review_example.py](850_workshop/peer_review_example.py) - Peer review example
-- [uvloop_example.py](850_workshop/uvloop_example.py) - UVLoop integration example
-- [server.py](850_workshop/server.py) - Server implementation
 - [README.md](850_workshop/README.md) - 850 workshop documentation
 
 ### 880 Update Changelog
-- [01_marketplace_prompt_fetching.py](880_update_changelog_examples/01_marketplace_prompt_fetching.py) - Marketplace prompt fetching
-- [02_round_robin_swarm_routing.py](880_update_changelog_examples/02_round_robin_swarm_routing.py) - Round robin swarm routing
-- [03_graph_workflow_rustworkx.py](880_update_changelog_examples/03_graph_workflow_rustworkx.py) - Graph workflow with RustWorkX
-- [04_agent_rearrange.py](880_update_changelog_examples/04_agent_rearrange.py) - Agent rearrange example
-- [05_nested_swarms.py](880_update_changelog_examples/05_nested_swarms.py) - Nested swarms in an AgentRearrange flow
-- [06_spreadsheet_swarm.py](880_update_changelog_examples/06_spreadsheet_swarm.py) - Spreadsheet swarm example
-- [07_model_router.py](880_update_changelog_examples/07_model_router.py) - Model router example
-- [08_self_moa_seq.py](880_update_changelog_examples/08_self_moa_seq.py) - Self MOA sequential example
-- [09_single_voice_agent.py](880_update_changelog_examples/09_single_voice_agent.py) - Single voice agent
-- [10_multi_agent_voice_debate.py](880_update_changelog_examples/10_multi_agent_voice_debate.py) - Multi-agent voice debate
-- [11_hierarchical_voice_swarm.py](880_update_changelog_examples/11_hierarchical_voice_swarm.py) - Hierarchical voice swarm
-- [12_debate_with_judge.py](880_update_changelog_examples/12_debate_with_judge.py) - Debate with judge evaluation
-- [13_council_as_judge.py](880_update_changelog_examples/13_council_as_judge.py) - Council as judge example
-- [14_swarm_router_round_robin.py](880_update_changelog_examples/14_swarm_router_round_robin.py) - Swarm router round robin
-- [15_graph_workflow_batch_agents.py](880_update_changelog_examples/15_graph_workflow_batch_agents.py) - Graph workflow with batch agents
-- [autosaving_example.py](880_update_changelog_examples/autosaving_example.py) - Autosaving example
-- [README.md](880_update_changelog_examples/README.md) - 880 update documentation
+- [01_marketplace_prompt_fetching.py](../changelogs/880_update_changelog_examples/01_marketplace_prompt_fetching.py) - Marketplace prompt fetching
+- [02_round_robin_swarm_routing.py](../changelogs/880_update_changelog_examples/02_round_robin_swarm_routing.py) - Round robin swarm routing
+- [03_graph_workflow_rustworkx.py](../changelogs/880_update_changelog_examples/03_graph_workflow_rustworkx.py) - Graph workflow with RustWorkX
+- [04_agent_rearrange.py](../changelogs/880_update_changelog_examples/04_agent_rearrange.py) - Agent rearrange example
+- [05_nested_swarms.py](../changelogs/880_update_changelog_examples/05_nested_swarms.py) - Nested swarms in an AgentRearrange flow
+- [06_spreadsheet_swarm.py](../changelogs/880_update_changelog_examples/06_spreadsheet_swarm.py) - Spreadsheet swarm example
+- [07_model_router.py](../changelogs/880_update_changelog_examples/07_model_router.py) - Model router example
+- [08_self_moa_seq.py](../changelogs/880_update_changelog_examples/08_self_moa_seq.py) - Self MOA sequential example
+- [09_single_voice_agent.py](../changelogs/880_update_changelog_examples/09_single_voice_agent.py) - Single voice agent
+- [10_multi_agent_voice_debate.py](../changelogs/880_update_changelog_examples/10_multi_agent_voice_debate.py) - Multi-agent voice debate
+- [11_hierarchical_voice_swarm.py](../changelogs/880_update_changelog_examples/11_hierarchical_voice_swarm.py) - Hierarchical voice swarm
+- [12_debate_with_judge.py](../changelogs/880_update_changelog_examples/12_debate_with_judge.py) - Debate with judge evaluation
+- [13_council_as_judge.py](../changelogs/880_update_changelog_examples/13_council_as_judge.py) - Council as judge example
+- [14_swarm_router_round_robin.py](../changelogs/880_update_changelog_examples/14_swarm_router_round_robin.py) - Swarm router round robin
+- [15_graph_workflow_batch_agents.py](../changelogs/880_update_changelog_examples/15_graph_workflow_batch_agents.py) - Graph workflow with batch agents
+- [autosaving_example.py](../changelogs/880_update_changelog_examples/autosaving_example.py) - Autosaving example
+- [README.md](../changelogs/880_update_changelog_examples/README.md) - 880 update documentation
 
 ### 890 Changelog (January 2026)
 - [01_dynamic_skills_loader.py](changelog_890/01_dynamic_skills_loader.py) - Dynamic skills loader integration
@@ -110,6 +107,6 @@ This directory contains comprehensive guides and tutorials for using Swarms effe
 - [cron_job_examples/](deployment/cron_job_examples/) - Cron job examples
 
 ## V9 Examples (Autonomous Looper)
-- [autonomous_looper.py](v9_examples/autonomous_looper.py) - Autonomous looper implementation
-- [example_autonomous_looper_tools.py](v9_examples/example_autonomous_looper_tools.py) - Configuring selected tools
-- [example_sub_agents.py](v9_examples/example_sub_agents.py) - Sub-agent creation and delegation
+- [autonomous_looper.py](../changelogs/v9_examples/autonomous_looper.py) - Autonomous looper implementation
+- [example_autonomous_looper_tools.py](../changelogs/v9_examples/example_autonomous_looper_tools.py) - Configuring selected tools
+- [example_sub_agents.py](../changelogs/v9_examples/example_sub_agents.py) - Sub-agent creation and delegation
