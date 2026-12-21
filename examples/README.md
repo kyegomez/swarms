@@ -21,7 +21,6 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [council_of_judges/](multi_agent/council_of_judges/) | Council of judges pattern implementations |
 | [debate_examples/](multi_agent/debate_examples/) | Multi-agent debate and discussion examples |
 | [election_swarm_examples/](multi_agent/election_swarm_examples/) | Election and voting swarm examples |
-| [exec_utilities/](multi_agent/exec_utilities/) | Execution utilities including uvloop examples |
 | [forest_swarm_examples/](multi_agent/forest_swarm_examples/) | Forest swarm and tree-based swarm examples |
 | [graphworkflow_examples/](multi_agent/graphworkflow_examples/) | Graph workflow and graph-based processing examples |
 | [groupchat/](multi_agent/groupchat/) | Asynchronous self-selecting group chat examples where agents independently decide whether to respond |
@@ -38,7 +37,6 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [social_algorithms_examples/](multi_agent/social_algorithms_examples/) | Social algorithm patterns and implementations |
 | [spreadsheet_examples/](multi_agent/spreadsheet_examples/) | Spreadsheet-based agent examples |
 | [swarm_router/](multi_agent/swarm_router/) | Swarm routing and routing patterns |
-| [swarms_api_examples/](multi_agent/swarms_api_examples/) | Swarms API integration examples |
 | [utils/](multi_agent/utils/) | Multi-agent utility functions |
 
 ### Single Agent Systems
@@ -83,11 +81,6 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [conver_funcs_to_schema.py](tools/base_tool_examples/conver_funcs_to_schema.py) | Convert functions to schema |
 | [example_usage.py](tools/base_tool_examples/example_usage.py) | Base tool usage example |
 | [multii_tool_use/](tools/multii_tool_use/) | Multi-tool usage examples |
-| [stagehand/](tools/stagehand/) | Stagehand UI automation |
-| [1_stagehand_wrapper_agent.py](tools/stagehand/1_stagehand_wrapper_agent.py) | Stagehand wrapper agent |
-| [2_stagehand_tools_agent.py](tools/stagehand/2_stagehand_tools_agent.py) | Stagehand tools agent |
-| [3_stagehand_mcp_agent.py](tools/stagehand/3_stagehand_mcp_agent.py) | Stagehand MCP agent |
-| [4_stagehand_multi_agent_workflow.py](tools/stagehand/4_stagehand_multi_agent_workflow.py) | Stagehand multi-agent workflow |
 
 ### API & Protocols
 
@@ -335,7 +328,6 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [Exa Search](tools/exa_search/exa_search_agent.py) | Search integration |
 | [Exa Search Quant](tools/exa_search/exa_search_agent_quant.py) | Exa search with quantitative analysis |
 | [Firecrawl](tools/firecrawl_agents_example.py) | Firecrawl web scraping integration |
-| [Stagehand](tools/stagehand/) | UI automation |
 | [Base Tools](tools/base_tool_examples/) | Base tool implementation examples |
 | [Multi-Tool Use](tools/multii_tool_use/) | Multi-tool usage examples |
 
