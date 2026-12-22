@@ -1,7 +1,8 @@
 import json
 import re
 import traceback
-from typing import Any, List, Optional, Type, get_args
+from functools import partial
+from typing import Any, Callable, List, Optional, Type, get_args
 
 from loguru import logger
 from pydantic import (
@@ -14,14 +15,13 @@ from pydantic import (
 
 from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.structs.agent import Agent
-from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import batched_run
 from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.multi_agent_exec import get_agents_info
 from swarms.structs.swarm_router import SwarmRouter, SwarmType
-from swarms.structs.usage_utils import total_usage
+from swarms.structs.usage_utils import add_usage, total_usage
 from swarms.telemetry.otel import capture_init, trace_run
-from swarms.utils.litellm_wrapper import LiteLLM
+from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
 
 swarm_types = [
     "return-agents",
@@ -323,8 +323,7 @@ class AutoSwarmBuilder:
         self.max_agents = None
         self.max_json_repair_attempts = 1
         self.auto_execute = auto_execute
-        self.conversation = Conversation()
-        self._usage_sources = []
+        self._usage = empty_usage()
 
         self.reliability_check()
 
@@ -368,28 +367,47 @@ class AutoSwarmBuilder:
         Returns:
             LiteLLM: Configured LiteLLM instance.
         """
-        llm = LiteLLM(
+        llm_args = dict(self.additional_llm_args)
+        caller_hook = llm_args.pop("usage_hook", None)
+
+        return LiteLLM(
             model_name=self.model_name,
             system_prompt=self.system_prompt,
             response_format=config,
             max_tokens=self.max_tokens,
-            **self.additional_llm_args,
+            usage_hook=partial(self._add_boss_usage, caller_hook),
+            **llm_args,
         )
-        self._usage_sources.append(llm)
-        return llm
+
+    def _add_boss_usage(
+        self,
+        caller_hook: Optional[Callable[[dict], None]],
+        call_usage: dict,
+    ) -> None:
+        """Count one boss LLM call, then report it to the caller's hook.
+
+        Args:
+            caller_hook: The usage_hook given in
+                additional_llm_args, if any.
+            call_usage: The token usage of the call.
+        """
+        add_usage(self._usage, call_usage)
+
+        if caller_hook is not None:
+            caller_hook(call_usage)
 
     @property
     def usage(self) -> dict:
-        """Provider token usage summed over everything this builder has run.
+        """Token usage of the boss LLM calls and swarm runs.
 
-        Adds every boss LLM call to what each executed router's agents
-        and built swarms spent.
+        A swarm run counts what its agents and built swarms spent. It
+        is added when it ends, whether it succeeds or fails.
 
         Returns:
             A new dict with input_tokens, output_tokens, cached_tokens,
             reasoning_tokens and total_tokens.
         """
-        return total_usage(self._usage_sources)
+        return dict(self._usage)
 
     @staticmethod
     def _parse_llm_json(raw: Any) -> dict:
@@ -635,9 +653,11 @@ class AutoSwarmBuilder:
             agents=agents,
             output_type="dict",
         )
-        self._usage_sources.append(swarm_router)
 
-        output = swarm_router.run(task)
+        try:
+            output = swarm_router.run(task)
+        finally:
+            add_usage(self._usage, total_usage(swarm_router))
 
         return {
             "name": config.name,
@@ -716,10 +736,18 @@ class AutoSwarmBuilder:
                 agents=agents,
                 output_type="dict",
             )
-            self._usage_sources.append(swarm_router)
+            # The caller's agents may have spent tokens before this run.
+            spent_before = total_usage(swarm_router)
 
             logger.info("Starting swarm router execution")
-            return swarm_router.run(task)
+            try:
+                return swarm_router.run(task)
+            finally:
+                add_usage(
+                    self._usage,
+                    total_usage(swarm_router),
+                    spent_before,
+                )
         except Exception as e:
             logger.error(
                 f"Error in swarm router initialization/execution: {str(e)}",
