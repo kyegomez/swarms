@@ -2,7 +2,7 @@ from typing import List, Union
 
 from swarms.structs.execution_utils import batched_run
 from swarms.structs.agent import Agent
-from swarms.structs.context_utils import agent_answer, messages_for
+from swarms.structs.context_utils import run_on_conversation
 from swarms.structs.conversation import Conversation
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
@@ -177,14 +177,9 @@ class RoundRobinSwarm(SerializableMixin):
                 "info",
                 f"Running Agent {agent.agent_name} on task: {task}",
             )
-            result = agent_answer(
-                agent, fallback=agent.run(task, *args, **kwargs)
+            return run_on_conversation(
+                agent, self.conversation, *args, task=task, **kwargs
             )
-            self.conversation.add(
-                role=agent.agent_name,
-                content=result,
-            )
-            return result
         except Exception as e:
             self._log(
                 "error",
@@ -257,11 +252,6 @@ class RoundRobinSwarm(SerializableMixin):
                         )
                     )
 
-                    prior_turns = messages_for(
-                        current_agent.agent_name or "",
-                        self.conversation,
-                    )
-
                     turn_header = build_turn_header(
                         agent_name=current_agent.agent_name,
                         position=i + 1,
@@ -283,7 +273,6 @@ class RoundRobinSwarm(SerializableMixin):
                             current_agent,
                             collaborative_task,
                             *args,
-                            messages=prior_turns,
                             **kwargs,
                         )
                     except Exception as e:

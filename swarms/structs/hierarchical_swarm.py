@@ -38,6 +38,7 @@ from swarms.structs.comms_channel import (
 from swarms.structs.context_utils import (
     messages_for,
     new_context_for,
+    run_turn,
     split_last_turn,
 )
 from swarms.structs.conversation import Conversation
@@ -48,7 +49,6 @@ from swarms.structs.ma_utils import (
     check_duplicate_agent_names,
     list_all_agents,
 )
-from swarms.structs.multi_agent_exec import run_single_agent
 from swarms.structs.omni_agent_types import AgentListType
 from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
@@ -212,8 +212,12 @@ class HierarchicalSwarm:
             for agent in self.agents:
                 agent.print_on = False
 
+        # Orders are parsed from the director's return, and a worker without memory answers only through its return.
         for agent in (self.director, *self.agents):
-            if hasattr(agent, "output_type"):
+            output_is_answer = agent is self.director or not hasattr(
+                agent, "short_memory"
+            )
+            if output_is_answer and hasattr(agent, "output_type"):
                 agent.output_type = "final"
 
         list_all_agents(
@@ -924,7 +928,7 @@ class HierarchicalSwarm:
                                 worker.run
                             ).parameters
                         )
-                        output = run_single_agent(
+                        output = run_turn(
                             worker,
                             order.task + WORKER_ORDER_PROMPT,
                             *args,

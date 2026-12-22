@@ -5,9 +5,10 @@ from swarms.prompts.ag_prompt import AGGREGATOR_SYSTEM_PROMPT_MAIN
 from swarms.structs.agent import Agent, reset_agents
 from swarms.structs.context_utils import (
     agent_answer,
-    get_final_agent_answer,
-    messages_for,
-    split_last_turn,
+    arun_on_conversation,
+    arun_turn,
+    run_on_conversation,
+    run_turns,
 )
 from swarms.structs.comms_channel import (
     CommsChannel,
@@ -19,7 +20,6 @@ from swarms.structs.ma_utils import (
     check_duplicate_agent_names,
     list_all_agents,
 )
-from swarms.structs.multi_agent_exec import run_agents_concurrently
 from swarms.telemetry.otel import (
     capture_init,
     trace_run,
@@ -33,6 +33,22 @@ from swarms.utils.output_types import OutputType
 from swarms.structs.usage_utils import total_usage
 
 logger = initialize_logger(log_folder="mixture_of_agents")
+
+
+def _worker_name(worker: Any) -> str:
+    """Name a worker the way its answers are recorded.
+
+    Args:
+        worker: An agent, or a nested structure that has only a name.
+
+    Returns:
+        Its agent_name, or its name, or its string form when it has neither.
+    """
+    return (
+        getattr(worker, "agent_name", None)
+        or getattr(worker, "name", None)
+        or str(worker)
+    )
 
 
 class MixtureOfAgents:
@@ -227,18 +243,18 @@ class MixtureOfAgents:
         Returns:
             A mapping of agent names to their outputs.
         """
-        agent_outputs = run_agents_concurrently(
-            agents=self.agents,
-            task=task,
-            img=img,
-            return_agent_output_dict=True,
+        outcomes = run_turns(
+            self.agents,
+            [task] * len(self.agents),
             max_workers=self.max_workers,
+            **({"img": img} if img is not None else {}),
         )
 
-        # Only the agent's latest message (the answer) is recorded to avoid duplicating history.
-        return get_final_agent_answer(
-            agents=self.agents, agent_outputs=agent_outputs
-        )
+        # Only the answer is recorded; agent_answer turns a failed worker's exception into text.
+        return {
+            _worker_name(agent): agent_answer(agent, fallback=outcome)
+            for agent, outcome in zip(self.agents, outcomes)
+        }
 
     def _run(
         self,
@@ -289,22 +305,7 @@ class MixtureOfAgents:
                 f"{name}: {out}" for name, out in step_output.items()
             )
 
-        prior, aggregator_task = split_last_turn(
-            messages_for(
-                self.aggregator_agent.agent_name, self.conversation
-            )
-        )
-        aggregator_output = self.aggregator_agent.run(
-            task=aggregator_task, messages=prior
-        )
-        aggregator_output = agent_answer(
-            self.aggregator_agent, fallback=aggregator_output
-        )
-
-        self.conversation.add(
-            role=self.aggregator_agent.agent_name,
-            content=aggregator_output,
-        )
+        run_on_conversation(self.aggregator_agent, self.conversation)
 
         return history_output_formatter(
             conversation=self.conversation, type=self.output_type
@@ -364,13 +365,16 @@ class MixtureOfAgents:
             max_concurrency or len(self.agents)
         )
 
+        # A nested swarm's arun may take no img.
+        image = {"img": img} if img is not None else {}
+
         async def _answer(agent: Agent, prompt: str) -> tuple:
             async with semaphore:
                 try:
-                    output = await agent.arun(task=prompt, img=img)
+                    output = await arun_turn(agent, prompt, **image)
                 except Exception as error:
                     output = error
-            return agent.agent_name, agent_answer(agent, output)
+            return _worker_name(agent), agent_answer(agent, output)
 
         self._reset_conversation()
 
@@ -404,19 +408,8 @@ class MixtureOfAgents:
                 f"Previous layer synthesis:\n{layer_output}"
             )
 
-        prior, aggregator_task = split_last_turn(
-            messages_for(
-                self.aggregator_agent.agent_name, self.conversation
-            )
-        )
-        aggregator_output = await self.aggregator_agent.arun(
-            task=aggregator_task, messages=prior
-        )
-        self.conversation.add(
-            role=self.aggregator_agent.agent_name,
-            content=agent_answer(
-                self.aggregator_agent, fallback=aggregator_output
-            ),
+        await arun_on_conversation(
+            self.aggregator_agent, self.conversation
         )
 
         return history_output_formatter(

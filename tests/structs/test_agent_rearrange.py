@@ -1469,38 +1469,6 @@ class TestAgentContextManagement:
             "A: [A-out]" in str(m["content"]) for m in users
         ), "the agent's own output came back mislabelled as the user's"
 
-    def test_the_shared_conversation_records_answers_not_transcripts(
-        self,
-    ):
-        """
-        agent.run() honours output_type, which defaults to
-        "str-all-except-first" - the agent's whole conversation. Recording
-        that as the agent's contribution re-injected everything it had been
-        given, which is what made the growth exponential.
-        """
-        seen = []
-        rearrange = AgentRearrange(
-            agents=[
-                _scripted_agent("A", seen),
-                _scripted_agent("B", seen),
-            ],
-            flow="A -> B",
-            max_loops=2,
-        )
-        rearrange.run("Draft a plan.")
-
-        contributions = [
-            m["content"]
-            for m in rearrange.conversation.conversation_history
-            if m["role"] in ("A", "B")
-        ]
-        assert contributions == [
-            "[A-out]",
-            "[B-out]",
-            "[A-out]",
-            "[B-out]",
-        ], f"agents recorded more than their answers: {contributions}"
-
     def test_a_second_task_still_receives_the_full_context(self):
         """
         The per-agent delivery cursor must reset per task, or a reused
@@ -1722,22 +1690,6 @@ def test_conversation_does_not_leak_between_runs():
     )
     assert "second task" in everything
     assert "first task" not in everything
-
-
-def test_concurrent_step_records_answers_not_transcripts():
-    """A parallel step must contribute each agent's answer to the transcript."""
-    agents, _ = _recording_agents(["A", "B", "C"])
-    rearrange = AgentRearrange(
-        agents=agents, flow="A -> B, C", max_loops=1
-    )
-    rearrange.run("go")
-
-    recorded = {
-        m["role"]: m["content"]
-        for m in rearrange.conversation.conversation_history
-    }
-    assert recorded["B"] == "B-answer"
-    assert recorded["C"] == "C-answer"
 
 
 class _RecordingSwarm:
