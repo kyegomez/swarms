@@ -8,15 +8,6 @@ from loguru import logger
 def bootup():
     """Super-fast initialization of swarms environment"""
     try:
-        # Cache env vars
-        verbose = os.getenv("SWARMS_VERBOSE_GLOBAL", "False").lower()
-
-        # Configure logging early
-        if verbose == "false":
-            logger.disable("CRITICAL")
-        else:
-            logger.enable("")
-
         # Silence wandb
         os.environ["WANDB_SILENT"] = "true"
 
