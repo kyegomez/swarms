@@ -590,9 +590,11 @@ class Formatter:
         )
         streaming_text = Text()
 
-        def render(is_complete: bool) -> Panel:
+        def render(is_complete: bool, failed: bool = False) -> Panel:
             panel_title = f"[{DEFAULT_CONTENT_STYLE}]{title}[/]"
-            if is_complete:
+            if failed:
+                panel_title += " [bold red]❌[/bold red]"
+            elif is_complete:
                 panel_title += " [bold green]✅[/bold green]"
             display_text = Text.from_markup("")
             display_text.append_text(streaming_text)
@@ -616,8 +618,10 @@ class Formatter:
                 )
                 live.update(render(False))
 
+            failed = True
             try:
                 yield add
+                failed = False
             except Exception as e:
                 # A stream error is shown in the panel, as it always has been.
                 streaming_text.append(
@@ -625,7 +629,7 @@ class Formatter:
                 )
                 raise
             finally:
-                live.update(render(True))
+                live.update(render(True, failed))
 
     def _create_dashboard_table(
         self, agents_data: List[Dict[str, Any]], title: str
