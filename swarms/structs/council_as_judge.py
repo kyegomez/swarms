@@ -1,6 +1,5 @@
 import asyncio
 import os
-from concurrent.futures import as_completed
 from functools import lru_cache
 from typing import Dict, Optional, Tuple
 
@@ -340,7 +339,7 @@ class CouncilAsAJudge:
             task (str): Task containing the response to evaluate
 
         Returns:
-            Tuple[str, str]: Tuple of (dimension name, evaluation result)
+            Tuple[str, str]: Tuple of (judge agent name, evaluation result)
 
         Raises:
             DimensionEvaluationError: If evaluation fails
@@ -350,12 +349,7 @@ class CouncilAsAJudge:
                 build_judge_prompt(dim, task), messages=[]
             )
 
-            self.conversation.add(
-                role=agent.agent_name,
-                content=result,
-            )
-
-            return dim, result.strip()
+            return agent.agent_name, result
         except Exception as e:
             raise DimensionEvaluationError(
                 f"Failed to evaluate dimension {dim}: {str(e)}"
@@ -384,38 +378,34 @@ class CouncilAsAJudge:
                 content=task,
             )
 
-            # Create tasks for all dimensions
-            tasks = [
-                (dim, agent, task)
-                for dim, agent in self.judge_agents.items()
-            ]
-
             # Run evaluations in parallel using ThreadPoolExecutor
             with ContextThreadPoolExecutor(
                 max_workers=self.max_workers
             ) as executor:
-                # Submit all tasks
-                future_to_dim = {
-                    executor.submit(
+                futures = {
+                    dim: executor.submit(
                         self._evaluate_dimension,
                         dim,
                         agent,
                         task,
-                    ): dim
-                    for dim, agent, _ in tasks
+                    )
+                    for dim, agent in self.judge_agents.items()
                 }
 
-                for future in as_completed(future_to_dim):
+                verdicts = []
+                for dim, future in futures.items():
                     try:
-                        future.result()
+                        verdicts.append(future.result())
                     except Exception as e:
-                        dim = future_to_dim[future]
                         logger.error(
                             f"Task for dimension {dim} failed: {str(e)}"
                         )
                         raise DimensionEvaluationError(
                             f"Failed to evaluate dimension {dim}: {str(e)}"
                         )
+
+            for name, verdict in verdicts:
+                self.conversation.add(role=name, content=verdict)
 
             prior, aggregation_task = split_last_turn(
                 messages_for(
