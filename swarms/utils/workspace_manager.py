@@ -31,6 +31,7 @@ CONVERSATION_FILENAME = "conversation_history.json"
 
 _INVALID_PATH_CHARS = '<>:"/\\|?*'
 _MAX_NAME_LEN = 100
+_RESULT_PREVIEW_LEN = 200
 
 
 def sanitize_name(name: str) -> str:
@@ -489,13 +490,19 @@ def _summarize(result: Any) -> Any:
         result (Any): The value returned by a swarm run.
 
     Returns:
-        Any: A short scalar or a type/length pair.
+        Any: A short scalar, or the type and length of a str, list or
+        dict. A str also gets a preview of its first characters.
     """
-    if isinstance(result, (str, int, float, bool)):
+    if isinstance(result, (int, float, bool)):
         return str(result)
-    if isinstance(result, (list, dict)):
-        return {
+
+    if isinstance(result, (str, list, dict)):
+        summary = {
             "type": type(result).__name__,
             "length": len(result),
         }
+        if isinstance(result, str):
+            summary["preview"] = result[:_RESULT_PREVIEW_LEN]
+        return summary
+
     return type(result).__name__
