@@ -278,6 +278,7 @@ def setup_argument_parser() -> argparse.ArgumentParser:
     agent.add_argument(
         "--interactive",
         action="store_true",
+        default=None,
         help="Keep prompting for input after the first response (default: off)",
     )
     agent.add_argument(
@@ -301,12 +302,14 @@ def setup_argument_parser() -> argparse.ArgumentParser:
     agent.add_argument(
         "--auto-generate-prompt",
         action="store_true",
+        default=None,
         help="Enable auto-generation of prompts",
     )
     agent.add_argument(
         "--dynamic-context-window",
-        action="store_true",
-        help="Enable dynamic context window",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Turn the dynamic context window on or off (default: on)",
     )
     agent.add_argument(
         "--output-type",
@@ -317,11 +320,13 @@ def setup_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--verbose",
         action="store_true",
+        default=None,
         help="Enable verbose output (agent, setup-check, onboarding, llm-council, heavy-swarm)",
     )
     agent.add_argument(
         "--streaming-on",
         action="store_true",
+        default=None,
         help="Enable streaming mode for the agent",
     )
     agent.add_argument(
@@ -339,11 +344,13 @@ def setup_argument_parser() -> argparse.ArgumentParser:
     agent.add_argument(
         "--return-step-meta",
         action="store_true",
+        default=None,
         help="Return step metadata from the agent",
     )
     agent.add_argument(
         "--autosave",
         action="store_true",
+        default=None,
         help="Enable autosave for the agent",
     )
     agent.add_argument(

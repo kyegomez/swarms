@@ -454,6 +454,55 @@ class TestHandleAgent:
         # model_name is passed either positionally or as keyword
         assert call_kwargs is not None
 
+    @pytest.mark.parametrize(
+        "flags, expected",
+        [
+            ([], {"model_name": "gpt-5.4"}),
+            (
+                ["--dynamic-context-window", "--verbose"],
+                {
+                    "model_name": "gpt-5.4",
+                    "dynamic_context_window": True,
+                    "verbose": True,
+                },
+            ),
+            (
+                ["--no-dynamic-context-window", "--no-interactive"]
+                + ["--model-name", "gpt-4o"],
+                {
+                    "model_name": "gpt-4o",
+                    "dynamic_context_window": False,
+                    "interactive": False,
+                },
+            ),
+        ],
+    )
+    def test_only_given_flags_reach_the_agent(self, flags, expected):
+        from swarms.cli.parser import setup_argument_parser
+
+        args = setup_argument_parser().parse_args(
+            ["agent", "--name", "A", "--description", "d"]
+            + ["--system-prompt", "s", "--task", "t", *flags]
+        )
+        with patch("swarms.cli.commands.Agent") as mock_agent, patch(
+            "swarms.cli.commands.console"
+        ) as mock_console:
+            mock_agent.return_value.run.return_value = "hi"
+            self.handle_agent(args)
+
+        mock_agent.assert_called_once_with(
+            agent_name="A",
+            agent_description="d",
+            system_prompt="s",
+            **expected,
+        )
+        panels = [
+            call.args[0].renderable
+            for call in mock_console.print.call_args_list
+            if hasattr(call.args[0], "renderable")
+        ]
+        assert expected["model_name"] in panels[0]
+
     def test_missing_task_exits_before_building_the_agent(self):
         from swarms.cli.parser import setup_argument_parser
 

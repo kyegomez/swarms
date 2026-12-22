@@ -17,6 +17,7 @@ from swarms.agents.auto_chat_agent import auto_chat_agent
 from swarms.agents.auto_generate_swarm_config import (
     generate_swarm_config,
 )
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.cli.parser import DEFAULT_HEAVY_SWARM_MODEL
 from swarms.cli.utils import (
     COLORS,
@@ -877,7 +878,7 @@ def handle_agent(args: argparse.Namespace) -> None:
             - system_prompt: Required unless marketplace_prompt_id is provided
             - marketplace_prompt_id: Optional prompt ID from Swarms marketplace
             - task: Task to run (required)
-            - model_name: Model to use (default: "gpt-4")
+            - model_name: Model to use (default: "gpt-5.4")
             - interactive: Keep prompting after the first response (default: False)
             - temperature: Temperature setting (0.0-2.0)
             - max_loops: Maximum loops (integer or "auto")
@@ -961,7 +962,7 @@ def handle_agent(args: argparse.Namespace) -> None:
         name=args.name,
         description=args.description,
         system_prompt=args.system_prompt,
-        model_name=args.model_name,
+        model_name=args.model_name or DEFAULT_MODEL_NAME,
         task=args.task,
         **additional_params,
     )
