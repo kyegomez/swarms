@@ -5,6 +5,7 @@ import shutil
 import textwrap
 from typing import Any, Dict, List, Optional
 
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.cli.utils import check_swarms_version
 
 DEFAULT_HEAVY_SWARM_MODEL: str = "gpt-5.4"
@@ -387,6 +388,7 @@ def setup_argument_parser() -> argparse.ArgumentParser:
     autoswarm.add_argument(
         "--model",
         type=str,
+        default=DEFAULT_MODEL_NAME,
         metavar="MODEL",
         help="Model name for autoswarm command",
     )

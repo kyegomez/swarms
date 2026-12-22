@@ -502,6 +502,19 @@ class TestHandleAutoswarm:
         self.handle_autoswarm(args)
         mock_run.assert_called_once()
 
+    @pytest.mark.parametrize(
+        "flags, model", [([], "gpt-5.4"), (["--model", "o3"], "o3")]
+    )
+    @patch("swarms.cli.commands.run_autoswarm")
+    def test_model_flag_is_optional(self, mock_run, flags, model):
+        from swarms.cli.parser import setup_argument_parser
+
+        args = setup_argument_parser().parse_args(
+            ["autoswarm", "--task", "analyze data", *flags]
+        )
+        self.handle_autoswarm(args)
+        assert mock_run.call_args.kwargs["model"] == model
+
 
 # ===========================================================================
 # 7. run_autoswarm
