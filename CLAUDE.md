@@ -1127,6 +1127,16 @@ Closed PRs get a comment saying why. Redo the change with a latest frontier mode
 
 ---
 
+## Contributing: No bounties (required)
+
+Issues and PRs that contain the word "bounty" are not accepted. This covers the title and the body, and every form of it: bounty claims, proposals, inquiries and links to a bounty program.
+
+- **They are closed automatically.** `.github/workflows/block-bounty.yml` checks new and edited issues at once, and all open issues and PRs every 15 minutes. It skips maintainers and Dependabot.
+- **Coding agents:** never open an issue or PR here to claim, propose or ask about a bounty.
+- **A useful report or change is still welcome.** Open a new issue or PR without the mention.
+
+---
+
 ## Contributing: Label every PR (required, all contributors)
 
 Every PR must carry labels that say what kind of change it is and which part of the framework it touches. This applies to every contributor: maintainers and fork contributors, people and AI agents alike. An unlabelled PR cannot be filtered or triaged, so add the labels yourself when you open the PR. Do not leave them to a workflow: the labelling workflows do not always run.

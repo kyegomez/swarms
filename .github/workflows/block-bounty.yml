@@ -1,0 +1,59 @@
+# Closes issues and PRs from outside contributors that mention a bounty.
+name: Block bounty
+on:
+  issues:
+    types: [opened, reopened, edited]
+  # Covers PRs: GitHub blocks pull_request_target on public repositories by default.
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+permissions:
+  issues: write
+  pull-requests: write
+concurrency:
+  group: block-bounty
+jobs:
+  block:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Reads only the event payload and the API; PR code is never checked out.
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const PATTERN = /bount(y|ies)/i;
+            const TRUSTED = ["OWNER", "MEMBER", "COLLABORATOR"];
+
+            const { owner, repo } = context.repo;
+
+            // The issues API returns open PRs as well as open issues.
+            const items = context.payload.issue
+              ? [context.payload.issue]
+              : await github.paginate(github.rest.issues.listForRepo, {
+                  owner, repo, state: "open", per_page: 100,
+                });
+
+            const blocked = items.filter((item) =>
+              item.state === "open" &&
+              !TRUSTED.includes(item.author_association) &&
+              item.user?.login !== "dependabot[bot]" &&
+              PATTERN.test(`${item.title}\n${item.body || ""}`)
+            );
+
+            for (const item of blocked) {
+              const target = { owner, repo, issue_number: item.number };
+
+              await github.rest.issues.createComment({
+                ...target,
+                body: "Closed automatically: issues and PRs that mention a bounty are " +
+                  "not accepted in this repository. If the report or change stands on " +
+                  "its own, open a new one without the mention.",
+              });
+              await github.rest.issues.update({
+                ...target,
+                state: "closed",
+                ...(item.pull_request ? {} : { state_reason: "not_planned" }),
+              });
+              core.notice(`Closed #${item.number}.`);
+            }
+            core.info(`Checked ${items.length}, closed ${blocked.length}.`);
