@@ -1,6 +1,7 @@
 import json
 import re
-from typing import Any, List, Optional, Type, get_args
+from functools import partial
+from typing import Any, Callable, List, Optional, Type, get_args
 
 from pydantic import (
     BaseModel,
@@ -23,6 +24,7 @@ from swarms.structs.serialization import SerializableMixin
 from swarms.structs.swarm_router import SwarmRouter, SwarmType
 from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import capture_init, trace_run
+from swarms.utils.litellm_wrapper import add_usage, empty_usage
 
 swarm_types = [
     "return-agents",
@@ -184,7 +186,7 @@ class AutoSwarmBuilder(SerializableMixin):
             output is malformed JSON or fails schema validation. Defaults to 1.
     """
 
-    _to_dict_exclude = ("_usage_sources", "conversation")
+    _to_dict_exclude = ("_usage", "conversation")
 
     def __init__(
         self,
@@ -212,7 +214,7 @@ class AutoSwarmBuilder(SerializableMixin):
         self.max_json_repair_attempts = 1
         self.auto_execute = auto_execute
         self.conversation = Conversation()
-        self._usage_sources = []
+        self._usage = empty_usage()
 
         self.reliability_check()
 
@@ -270,22 +272,62 @@ class AutoSwarmBuilder(SerializableMixin):
         )
 
         # A caller's usage_hook would leave the Agent's own total at 0.
-        self._usage_sources.append(boss.llm)
+        boss.llm.usage_hook = partial(
+            self._add_boss_usage, boss.llm.usage_hook
+        )
 
         return boss
 
+    def _add_boss_usage(
+        self,
+        next_hook: Optional[Callable[[dict], None]],
+        call_usage: dict,
+    ) -> None:
+        """Count one boss LLM call, then pass it to the hook it had.
+
+        Args:
+            next_hook: The caller's usage_hook, or the boss agent's own.
+            call_usage: The token usage of the call.
+        """
+        add_usage(self._usage, call_usage)
+
+        if next_hook is not None:
+            next_hook(call_usage)
+
+    def _run_router(self, router: SwarmRouter, task: str) -> Any:
+        """Run a router and count what it spent, even if it fails.
+
+        Args:
+            router: The router to run.
+            task: The task to give it.
+
+        Returns:
+            The router's output.
+        """
+        # A caller's agents may have spent tokens before this run.
+        before = total_usage(router)
+
+        try:
+            return router.run(task)
+        finally:
+            after = total_usage(router)
+            add_usage(
+                self._usage,
+                {key: after[key] - before[key] for key in after},
+            )
+
     @property
     def usage(self) -> dict:
-        """Provider token usage summed over everything this builder has run.
+        """Token usage of the boss LLM calls and swarm runs.
 
-        Adds every boss LLM call to what each executed router's agents
-        and built swarms spent.
+        A swarm run counts what its agents and built swarms spent. It
+        is added when it ends, whether it succeeds or fails.
 
         Returns:
             A new dict with input_tokens, output_tokens, cached_tokens,
             reasoning_tokens and total_tokens.
         """
-        return total_usage(self._usage_sources)
+        return dict(self._usage)
 
     @staticmethod
     def _parse_llm_json(raw: Any) -> dict:
@@ -518,9 +560,8 @@ class AutoSwarmBuilder(SerializableMixin):
             agents=agents,
             output_type="dict",
         )
-        self._usage_sources.append(swarm_router)
 
-        output = swarm_router.run(task)
+        output = self._run_router(swarm_router, task)
 
         return {
             "name": config.name,
@@ -597,10 +638,9 @@ class AutoSwarmBuilder(SerializableMixin):
                 agents=agents,
                 output_type="dict",
             )
-            self._usage_sources.append(swarm_router)
 
             self._log("info", "Running swarm router")
-            return swarm_router.run(task)
+            return self._run_router(swarm_router, task)
         except Exception as e:
             self._log("error", f"Swarm router failed: {e}")
             raise
