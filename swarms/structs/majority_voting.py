@@ -129,7 +129,7 @@ class MajorityVoting:
         consensus_agent_name: str = "Consensus-Agent",
         consensus_agent_description: str = "An agent that uses consensus to generate a final answer.",
         consensus_agent_model_name: str = "gpt-5.4",
-        additional_consensus_agent_kwargs: dict = {},
+        additional_consensus_agent_kwargs: Optional[dict] = None,
         channel: Optional[CommsChannel] = None,
         *args,
         **kwargs,
@@ -166,7 +166,7 @@ class MajorityVoting:
             model_name=consensus_agent_model_name,
             **{
                 "print_on": verbose,
-                **additional_consensus_agent_kwargs,
+                **(additional_consensus_agent_kwargs or {}),
             },
         )
 

@@ -435,7 +435,7 @@ class MultiAgentRouter:
         """
         return self.route_task(task)
 
-    def batch_run(self, tasks: List[str] = []):
+    def batch_run(self, tasks: Optional[List[str]] = None):
         """
         Route a batch of tasks sequentially.
 
@@ -444,21 +444,21 @@ class MultiAgentRouter:
         returned list (the batch does not abort on a single failure).
 
         Args:
-            tasks (List[str]): Tasks to route in order.
+            tasks (Optional[List[str]]): Tasks to route in order.
 
         Returns:
             List[Any]: Routed results for the tasks that succeeded, in input
             order.
         """
         results = []
-        for task in tasks:
+        for task in tasks or []:
             try:
                 results.append(self.route_task(task))
             except Exception as e:
                 logger.error(f"Error routing task {task!r}: {e}")
         return results
 
-    def concurrent_batch_run(self, tasks: List[str] = []):
+    def concurrent_batch_run(self, tasks: Optional[List[str]] = None):
         """
         Route a batch of tasks in parallel using a thread pool.
 
@@ -471,12 +471,13 @@ class MultiAgentRouter:
             matters.
 
         Args:
-            tasks (List[str]): Tasks to route concurrently.
+            tasks (Optional[List[str]]): Tasks to route concurrently.
 
         Returns:
             List[Any]: Routed results for the tasks that succeeded, in input
             order.
         """
+        tasks = tasks or []
         results = []
         with ContextThreadPoolExecutor() as executor:
             futures = [
