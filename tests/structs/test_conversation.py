@@ -326,16 +326,46 @@ def test_list_cached_conversations():
     temp_dir = setup_temp_conversations_dir()
     try:
         conv = Conversation(
-            name="test_list", conversations_dir=str(temp_dir)
+            name="test_list",
+            conversations_dir=str(temp_dir),
+            autosave=True,
         )
         conv.add("user", "Test message")
 
         conversations = Conversation.list_cached_conversations(
             str(temp_dir)
         )
-        assert "test_list" in conversations
+        assert conversations == ["test_list"]
     finally:
         shutil.rmtree(temp_dir)
+
+
+@pytest.mark.parametrize("export_method", ["json", "yaml"])
+def test_listed_names_load_the_saved_conversations(
+    tmp_path, export_method
+):
+    conv = Conversation(
+        name="t",
+        conversations_dir=str(tmp_path),
+        autosave=True,
+        export_method=export_method,
+    )
+    conv.add("user", "hi")
+    (tmp_path / "notes.json").write_text(
+        json.dumps([{"role": "user", "content": "by hand"}])
+    )
+
+    names = Conversation.list_cached_conversations(str(tmp_path))
+    loaded = [
+        Conversation.load_conversation(name, str(tmp_path))
+        for name in names
+    ]
+
+    assert names == ["notes", "t"]
+    assert [
+        [message["content"] for message in c.conversation_history]
+        for c in loaded
+    ] == [["by hand"], ["hi"]]
 
 
 def test_clear():
