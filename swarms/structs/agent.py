@@ -1161,10 +1161,6 @@ class Agent:
                     # The history is now the compressed summary, so the request starts over.
                     request_start = 0
 
-                # Autosave config at the start of each loop step
-                if self.autosave:
-                    self._autosave_config_step(loop_count=loop_count)
-
                 # Task prompt with optional transforms.
                 task_prompt = None
 
@@ -1353,22 +1349,25 @@ class Agent:
         self, loop_count: Optional[int] = None
     ) -> None:
         """
-        Write a config snapshot to the agent workspace, once per step.
+        Write the settings and the conversation to the agent workspace.
 
         Args:
             loop_count (Optional[int]): Current loop, recorded in the
                 saved metadata and used only for logging. Defaults to None.
 
         Note:
-            Writes ``config.json`` under
+            Writes config.json, which leaves out the conversation, and
+            conversation_history.json under
             workspace_dir/agents/{name-of-agent}-{uuid}/. Never raises -
             autosave must not interrupt a run.
         """
         if not self.autosave:
             return
 
+        self.workspace.save_conversation(self.short_memory)
         path = self.workspace.save_config(
-            additional_metadata={"loop_count": loop_count}
+            additional_metadata={"loop_count": loop_count},
+            exclude=("short_memory",),
         )
 
         if path and self.verbose and loop_count is not None:
@@ -1752,9 +1751,6 @@ Subtask Breakdown:
                 ):
                     # The history is now the compressed summary, so the request starts over.
                     request_start = 0
-
-                if self.autosave:
-                    self._autosave_config_step(loop_count=loop_count)
 
                 task_prompt = None
                 if self.transforms is not None:

@@ -5,6 +5,7 @@ import re
 import tempfile
 import threading
 import time
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -3238,3 +3239,27 @@ def test_output_schema_returns_a_validated_model(use_arun, replies):
 
     assert len(sent) == 1
     assert sent[0]["response_format"] is _Report
+
+
+@pytest.mark.parametrize("use_arun", [False, True])
+def test_autosave_files(use_arun, basic_flow, tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path))
+    agent, saved = basic_flow, defaultdict(list)
+    agent.autosave, agent.max_loops = True, 3
+    save_json = agent.workspace.save_json
+
+    def record(filename, data):
+        with open(save_json(filename, data), encoding="utf-8") as f:
+            saved[filename].append(json.load(f))
+
+    monkeypatch.setattr(agent.workspace, "save_json", record)
+    if use_arun:
+        asyncio.run(agent.arun("Helios"))
+    else:
+        agent.run("Helios")
+
+    # Before the first loop, after each of the 3 loops and at the end.
+    assert len(saved["config.json"]) == 5
+    assert "short_memory" not in saved["config.json"][-1]
+    history = saved["conversation_history.json"]
+    assert [len(messages) for messages in history] == [1, 2, 3, 4, 4]
