@@ -15,6 +15,7 @@ RouteHub is installed. Either way it stays in sync as providers ship models.
 
 from __future__ import annotations
 
+import sys
 from collections import defaultdict
 from difflib import get_close_matches
 from typing import Dict, List, Optional
@@ -80,6 +81,25 @@ def _format_int(value: Optional[int]) -> str:
         return "—"
 
 
+def _models_for_provider(
+    console: Console, provider: Optional[str]
+) -> List[str]:
+    """List models, all or one provider's; exit 1 if it has none."""
+    models = _load_model_list()
+    if not provider:
+        return models
+
+    key = provider.lower()
+    models = [m for m in models if _provider_of(m) == key]
+    if not models:
+        console.print(
+            f"[bold red]No models found for provider '{provider}'.[/bold red]\n"
+            f"[dim white]Run [bold]swarms models[/bold] (no flag) to see every provider.[/dim white]"
+        )
+        sys.exit(1)
+    return models
+
+
 # Actions.
 
 
@@ -87,18 +107,9 @@ def list_models(
     console: Console, provider: Optional[str] = None
 ) -> None:
     """Print every model, grouped by provider (or filtered to one)."""
-    models = _load_model_list()
-    grouped = _group_by_provider(models)
-
-    if provider:
-        key = provider.lower()
-        grouped = {k: v for k, v in grouped.items() if k == key}
-        if not grouped:
-            console.print(
-                f"[bold red]No models found for provider '{provider}'.[/bold red]\n"
-                f"[dim white]Run [bold]swarms models[/bold] (no flag) to see every provider.[/dim white]"
-            )
-            return
+    grouped = _group_by_provider(
+        _models_for_provider(console, provider)
+    )
 
     total = sum(len(v) for v in grouped.values())
     console.print(
@@ -134,16 +145,19 @@ def list_models(
 
 
 def search_models(
-    console: Console, pattern: str, limit: int = 40
+    console: Console,
+    pattern: str,
+    limit: int = 40,
+    provider: Optional[str] = None,
 ) -> None:
-    """Fuzzy + substring search the model list."""
+    """Fuzzy + substring search the model list (or one provider's models)."""
     if not pattern:
         console.print(
             "[bold red]--search needs a pattern, e.g. [bold]swarms models --search opus[/bold][/bold red]"
         )
         return
 
-    models = _load_model_list()
+    models = _models_for_provider(console, provider)
     lowered = pattern.lower()
 
     # Exact substring first, then fuzzy fillers to round out short results
@@ -158,11 +172,12 @@ def search_models(
     matches = (substring + fuzzy)[:limit]
 
     if not matches:
+        scope = f" for provider '{provider}'" if provider else ""
         console.print(
-            f"[bold red]No models match '[bold]{pattern}[/bold]'.[/bold red]\n"
+            f"[bold red]No models match '[bold]{pattern}[/bold]'{scope}.[/bold red]\n"
             f"[dim white]Try [bold]swarms models[/bold] for the full list.[/dim white]"
         )
-        return
+        sys.exit(1)
 
     table = Table(
         title=f"[bold red]matches for '{pattern}'[/bold red]  "
@@ -206,7 +221,7 @@ def show_model_info(console: Console, name: str) -> None:
             for s in suggestions:
                 msg += f"  • [bold]{s}[/bold]\n"
         console.print(msg)
-        return
+        sys.exit(1)
 
     table = Table(
         title=f"[bold red]{name}[/bold red]",
