@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from dotenv import set_key
+from dotenv import dotenv_values, set_key
 from rich.markup import escape as rich_escape
 from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn
@@ -70,11 +70,16 @@ def handle_init(args: argparse.Namespace) -> None:
     provider API keys, then writes a .env file into the chosen directory.
     Finishes by validating the environment is ready.
 
+    When stdin is not a terminal, every prompt is skipped: the defaults are
+    used, no keys are collected, and entries already in .env are kept.
+
     Args:
         args: Parsed command line arguments containing:
             - dir: Optional path for the new project (default: prompted)
     """
     from rich.rule import Rule
+
+    interactive = sys.stdin is not None and sys.stdin.isatty()
 
     console.print()
     console.print(
@@ -89,6 +94,12 @@ def handle_init(args: argparse.Namespace) -> None:
     )
     console.print()
 
+    if not interactive:
+        console.print(
+            "  [bold white]stdin is not a terminal, so every prompt is skipped.[/bold white]\n"
+            "  [dim white]Piped input is not read. Entries already in .env are kept.[/dim white]\n"
+        )
+
     # ── Step 1: Project directory ────────────────────────────────────────────
     console.print(
         Rule(
@@ -100,7 +111,7 @@ def handle_init(args: argparse.Namespace) -> None:
 
     if getattr(args, "dir", None):
         project_dir = Path(args.dir).expanduser().resolve()
-    else:
+    elif interactive:
         default_dir = str(Path.cwd())
         console.print(
             "  [dim white]Where should the project files be written?[/dim white]\n"
@@ -114,6 +125,8 @@ def handle_init(args: argparse.Namespace) -> None:
             if raw
             else Path(default_dir)
         )
+    else:
+        project_dir = Path.cwd()
 
     project_dir.mkdir(parents=True, exist_ok=True)
     console.print(
@@ -132,9 +145,20 @@ def handle_init(args: argparse.Namespace) -> None:
         "  [dim white]WORKSPACE_DIR is where agents read and write files.[/dim white]"
     )
     default_workspace = str(project_dir / "workspace")
-    raw = console.input(
-        f"  [bold white]Workspace directory[/bold white] [dim white]\\[{rich_escape(default_workspace)}][/dim white]: "
-    ).strip()
+    kept_workspace: Optional[str] = None
+    if interactive:
+        raw = console.input(
+            f"  [bold white]Workspace directory[/bold white] [dim white]\\[{rich_escape(default_workspace)}][/dim white]: "
+        ).strip()
+    else:
+        kept_workspace = dotenv_values(project_dir / ".env").get(
+            "WORKSPACE_DIR"
+        )
+        raw = (
+            str(project_dir / Path(kept_workspace).expanduser())
+            if kept_workspace
+            else ""
+        )
     workspace_dir = (
         Path(raw).expanduser().resolve()
         if raw
@@ -201,18 +225,24 @@ def handle_init(args: argparse.Namespace) -> None:
     console.print(table)
     console.print()
 
-    console.print(
-        "  [dim white]Enter the numbers of the providers you want to configure,[/dim white]\n"
-        "  [dim white]separated by commas. Type [bold white]all[/bold white][dim white] to configure every provider,[/dim white]\n"
-        "  [dim white]or press [bold white]Enter[/bold white][dim white] to skip this step.[/dim white]"
-    )
-    selection_raw = (
-        console.input(
-            "  [bold white]Providers[/bold white] [dim white](e.g. 1,2 or all)[/dim white]: "
+    selection_raw = ""
+    if interactive:
+        console.print(
+            "  [dim white]Enter the numbers of the providers you want to configure,[/dim white]\n"
+            "  [dim white]separated by commas. Type [bold white]all[/bold white][dim white] to configure every provider,[/dim white]\n"
+            "  [dim white]or press [bold white]Enter[/bold white][dim white] to skip this step.[/dim white]"
         )
-        .strip()
-        .lower()
-    )
+        selection_raw = (
+            console.input(
+                "  [bold white]Providers[/bold white] [dim white](e.g. 1,2 or all)[/dim white]: "
+            )
+            .strip()
+            .lower()
+        )
+    else:
+        console.print(
+            "  [dim white]→ Provider API keys skipped. Add them to .env or export them.[/dim white]"
+        )
 
     selected_providers: List[tuple] = []
     if selection_raw == "all":
@@ -276,9 +306,13 @@ def handle_init(args: argparse.Namespace) -> None:
         "  [dim white]Get one at: [bold white]https://swarms.world/platform/api-keys[/bold white][dim white][/dim white]"
     )
     try:
-        swarms_key = getpass.getpass(
-            prompt="    SWARMS_API_KEY (hidden, Enter to skip): "
-        ).strip()
+        swarms_key = (
+            getpass.getpass(
+                prompt="    SWARMS_API_KEY (hidden, Enter to skip): "
+            ).strip()
+            if interactive
+            else ""
+        )
     except (EOFError, KeyboardInterrupt):
         swarms_key = ""
     if swarms_key:
@@ -290,10 +324,9 @@ def handle_init(args: argparse.Namespace) -> None:
         )
     console.print()
 
-    # ── Step 4: Write .env ───────────────────────────────────────────────────
     console.print(
         Rule(
-            "[bold red]Step 4 — Writing Project Files[/bold red]",
+            "[bold red]Step 5 — Writing Project Files[/bold red]",
             style="dim red",
         )
     )
@@ -323,10 +356,13 @@ def handle_init(args: argparse.Namespace) -> None:
     ]
 
     if env_path.exists():
-        for env_var, value in {
-            "WORKSPACE_DIR": str(workspace_dir),
-            **collected_keys,
-        }.items():
+        updates: Dict[str, str] = (
+            {}
+            if kept_workspace
+            else {"WORKSPACE_DIR": str(workspace_dir)}
+        )
+        updates.update(collected_keys)
+        for env_var, value in updates.items():
             set_key(env_path, env_var, value, quote_mode="never")
     else:
         env_path.write_text("\n".join(env_lines) + "\n")
@@ -336,10 +372,9 @@ def handle_init(args: argparse.Namespace) -> None:
     )
     console.print()
 
-    # ── Step 5: Validate ─────────────────────────────────────────────────────
     console.print(
         Rule(
-            "[bold red]Step 5 — Validating Setup[/bold red]",
+            "[bold red]Step 6 — Validating Setup[/bold red]",
             style="dim red",
         )
     )
