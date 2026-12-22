@@ -474,9 +474,8 @@ def test_preload_no_preamble_for_header_only(tmp_path):
     assert len(preambles) == 0
 
 
-def test_preload_injects_system_preamble(tmp_path):
-    """Prior interactions produce exactly one System preamble
-    containing the full file contents."""
+def test_preload_sends_preamble_to_model(tmp_path):
+    """Requests carry the full MEMORY.md once, and the output leaves it out."""
     md_path = tmp_path / "MEMORY.md"
     file_text = (
         "# Agent Memory\n\n## Interaction Log\n\n"
@@ -487,16 +486,14 @@ def test_preload_injects_system_preamble(tmp_path):
     conv = Conversation(
         memory_md_path=str(md_path),
         conversations_dir=str(tmp_path / "convs"),
+        rules="Be brief.",
     )
-    preambles = [
-        m
-        for m in conv.conversation_history
-        if "Persistent Memory" in str(m.get("content", ""))
-    ]
-    assert len(preambles) == 1
-    assert preambles[0]["role"] == "System"
-    # Full file contents must be embedded in the preamble
-    assert file_text in preambles[0]["content"]
+    conv.add("user", "task")
+    conv.add("agent", "ok")
+
+    sent = [m["content"] for m in conv.to_messages()]
+    assert sum(file_text in content for content in sent) == 1
+    assert conv.return_all_except_first_string() == "ok"
 
 
 def test_preload_does_not_write_to_disk(tmp_path):
