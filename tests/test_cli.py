@@ -898,3 +898,25 @@ class TestMain:
         assert mock_art.called is banner
         if argv:
             assert out == f"swarms {check_swarms_version()}\n"
+
+    @patch("swarms.cli.main.formatter.print_panel")
+    @patch(
+        "swarms.cli.main.show_ascii_art",
+        side_effect=[RuntimeError("boom"), None],
+    )
+    def test_fatal_error_panel_names_a_command_that_runs(
+        self, mock_art, mock_panel
+    ):
+        from swarms.cli.main import main
+
+        with patch("sys.argv", ["swarms", "setup-check"]):
+            with pytest.raises(RuntimeError):
+                main()
+
+        panel = mock_panel.call_args.args[0]
+        command = re.search(r"run '(swarms [^']+)'", panel).group(1)
+
+        with patch("sys.argv", command.split()):
+            with pytest.raises(SystemExit) as exit_info:
+                main()
+        assert exit_info.value.code == 0
