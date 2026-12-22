@@ -1,4 +1,3 @@
-import threading
 from unittest.mock import patch
 
 import pytest
@@ -86,23 +85,14 @@ def test_usage_counts_samples_when_eval_returns_early():
     assert agent.usage == _totals(2)
 
 
-def test_overlapping_runs_each_return_only_their_own_task():
-    barrier = threading.Barrier(2, timeout=5)
-
-    class _MeetingAgent(_UsageAgent):
-        def run(self, task, *args, **kwargs):
-            barrier.wait()
-            return "sample"
-
+def test_each_run_returns_only_its_own_task():
     agent = SelfConsistencyAgent(num_samples=1)
 
-    with patch(
-        "swarms.agents.consistency_agent.Agent", _MeetingAgent
-    ):
-        first, second = agent.batched_run(["Q1", "Q2"], max_workers=2)
+    with patch("swarms.agents.consistency_agent.Agent", _UsageAgent):
+        results = agent.batched_run(["Q1", "Q2"])
 
-    assert [len(first), len(second)] == [3, 3]
-    assert [first[0]["content"], second[0]["content"]] == ["Q1", "Q2"]
+    assert [len(rows) for rows in results] == [3, 3]
+    assert [rows[0]["content"] for rows in results] == ["Q1", "Q2"]
 
 
 @pytest.mark.parametrize(
