@@ -520,15 +520,21 @@ class LiteLLM:
                   of dicts, each with "function" key
                 - If standard tool calls: Returns the tool_calls directly (as dict or list)
                   after converting BaseModel objects to dictionaries if needed
+                - If the response carries no tool calls: Returns the message content, since
+                  the model answered in plain text
 
         Note:
             MCP (Model Context Protocol) format provides a standardized structure for
             tool calls, while standard format uses the provider's native structure.
             The method automatically handles both formats based on the `mcp_call` setting.
         """
-        if self.mcp_call is True:
-            tool_calls = response.choices[0].message.tool_calls
+        message = response.choices[0].message
+        tool_calls = message.tool_calls
 
+        if not tool_calls:
+            return message.content
+
+        if self.mcp_call is True:
             # Check if there are multiple tool calls
             if len(tool_calls) > 1:
                 # Return all tool calls if there are multiple
@@ -552,7 +558,7 @@ class LiteLLM:
                 }
                 return output
         else:
-            out = response.choices[0].message.tool_calls
+            out = tool_calls
 
             if isinstance(out, BaseModel):
                 out = out.model_dump()
