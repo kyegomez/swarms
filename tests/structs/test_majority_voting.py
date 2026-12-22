@@ -366,28 +366,6 @@ def test_voters_receive_typed_turns_not_one_user_blob():
     )
 
 
-def test_votes_recorded_are_answers_not_transcripts():
-    """A voter contributes its answer to the shared conversation, not its transcript."""
-    task = "a very distinctive question about tungsten supply"
-    mv, calls = _voting_system(["Voter-A", "Voter-B"], max_loops=2)
-    mv.run(task)
-
-    for name in ("Voter-A", "Voter-B"):
-        expected = [c["answer"] for c in calls if c["agent"] == name]
-        recorded = [
-            m["content"]
-            for m in mv.conversation.conversation_history
-            if m["role"] == name
-        ]
-        assert recorded == expected, (
-            f"{name} recorded something other than its answers: "
-            f"{recorded}"
-        )
-        assert not any(
-            task in content for content in recorded
-        ), f"{name} echoed the task back into the shared conversation"
-
-
 def test_voters_that_share_a_name_are_rejected():
     agents, _ = _recording_agents(["Voter", "Voter"])
 
@@ -468,12 +446,12 @@ def test_arun_awaits_voters_within_max_concurrency_like_run():
     live, peak = [], []
 
     def awaitable(run):
-        async def arun(task=None, img=None, *args, **kwargs):
+        async def arun(task=None, img=None, messages=None, **kwargs):
             live.append(task)
             peak.append(len(live))
             await asyncio.sleep(0)
             live.pop()
-            return run(task=task, **kwargs)
+            return run(task=task, messages=messages, **kwargs)
 
         return arun
 

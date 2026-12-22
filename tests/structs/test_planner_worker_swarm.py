@@ -22,6 +22,7 @@ def _usage_agent(name, input_tokens, output_tokens, output="ok"):
                 "total_tokens": input_tokens + output_tokens,
             },
         )
+        self.short_memory.add(role=self.agent_name, content=output)
         return output
 
     agent.run = types.MethodType(run, agent)
@@ -95,3 +96,29 @@ def test_planner_and_judge_use_the_default_model():
 
     assert swarm.planner_model_name == DEFAULT_MODEL_NAME
     assert swarm.judge_model_name == DEFAULT_MODEL_NAME
+
+
+def test_worker_records_its_answer_not_the_transcript(monkeypatch):
+    from swarms.schemas.planner_worker_schemas import PlannerTask
+    from swarms.structs.conversation import Conversation
+    from swarms.structs.planner_worker_swarm import TaskQueue
+    from swarms.utils.litellm_wrapper import LiteLLM
+
+    monkeypatch.setattr(LiteLLM, "run", lambda self, *a, **k: "Done.")
+    worker = Agent(
+        agent_name="Worker",
+        model_name="gpt-5.4",
+        print_on=False,
+        output_type="json",
+    )
+    queue = TaskQueue()
+    queue.add_tasks(
+        [PlannerTask(title=t, description=t) for t in ("one", "two")]
+    )
+
+    pool = WorkerPool(
+        [worker], queue, Conversation(), poll_interval=0
+    )
+    results = pool.run()
+
+    assert list(results.values()) == ["Done.", "Done."]
