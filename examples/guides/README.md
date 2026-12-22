@@ -2,6 +2,10 @@
 
 This directory contains comprehensive guides and tutorials for using Swarms effectively.
 
+## Token Cost Control
+- [README.md](token_cost_control/README.md) - Budget a multi-agent workflow: cap loops and output, route cheap models to bulk work, shrink input, gate stages on a token budget
+- [token_cost_control_example.py](token_cost_control/token_cost_control_example.py) - Runnable budget-gate pipeline example
+
 ## AgentSH Implementation
 - [agentsh.py](agentsh_implementation/agentsh.py) - Self-organized multi-agent harness with no orchestrator (Agensh, arXiv:2609.26781)
 - [README.md](agentsh_implementation/README.md) - How the implementation works
