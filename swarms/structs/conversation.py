@@ -37,6 +37,9 @@ def generate_conversation_name() -> str:
     return f"conversation-{secrets.token_hex(4)}"
 
 
+_MEMORY_HEADER = "[Persistent Memory — MEMORY.md]"
+
+
 class Conversation:
     """
     A class to manage a conversation history, allowing for the addition, deletion,
@@ -117,7 +120,6 @@ class Conversation:
 
         # Suppressed so the static system_prompt and rules are not re-appended to MEMORY.md every construction.
         self._suppress_memory_md = True
-        self._memory_preamble: Optional[Dict[str, Any]] = None
 
         self.conversation_history = []
         self._str_cache: Optional[str] = None
@@ -253,7 +255,7 @@ class Conversation:
                 )
 
     def _preload_memory_md(self) -> None:
-        """Preload prior MEMORY.md content as a user turn the model sees.
+        """Preload prior MEMORY.md content as a user turn, since requests leave System rows out.
 
         Appends directly to ``conversation_history`` to avoid re-writing the
         preload back into MEMORY.md via ``add_in_memory``.
@@ -272,17 +274,18 @@ class Conversation:
         if "### " not in content:
             return
 
-        self._memory_preamble = {
-            "role": "user",
-            "content": (
-                "[Persistent Memory — MEMORY.md]\n"
-                "The following is this conversation's persistent "
-                "memory from prior sessions. Use it to continue "
-                "context coherently.\n\n"
-                f"{content}"
-            ),
-        }
-        self.conversation_history.append(self._memory_preamble)
+        self.conversation_history.append(
+            {
+                "role": "user",
+                "content": (
+                    f"{_MEMORY_HEADER}\n"
+                    "The following is this conversation's persistent "
+                    "memory from prior sessions. Use it to continue "
+                    "context coherently.\n\n"
+                    f"{content}"
+                ),
+            }
+        )
         self._str_cache = None
 
     def compact(
@@ -1465,9 +1468,9 @@ class Conversation:
         the history instead of guessing.
         """
         history = self.conversation_history
-        for index, row in enumerate(history):
-            # The input follows the MEMORY.md preamble, even after rules.
-            if row is self._memory_preamble:
+        # Only the system prompt and two rules rows can come before the memory.
+        for index, row in enumerate(history[:4]):
+            if str(row.get("content")).startswith(_MEMORY_HEADER):
                 return index + 2
         start = (
             1 if history and history[0].get("role") == "System" else 0
