@@ -13,6 +13,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -457,11 +459,11 @@ class TestHandleAgent:
     @pytest.mark.parametrize(
         "flags, expected",
         [
-            ([], {"model_name": "gpt-5.4"}),
+            ([], {"model_name": DEFAULT_MODEL_NAME}),
             (
                 ["--dynamic-context-window", "--verbose"],
                 {
-                    "model_name": "gpt-5.4",
+                    "model_name": DEFAULT_MODEL_NAME,
                     "dynamic_context_window": True,
                     "verbose": True,
                 },
@@ -965,7 +967,6 @@ class TestMain:
 
 @patch("swarms.cli.commands.auto_chat_agent")
 def test_chat_uses_the_default_model(mock_chat):
-    from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
     from swarms.cli.commands import handle_chat
 
     handle_chat(argparse.Namespace())

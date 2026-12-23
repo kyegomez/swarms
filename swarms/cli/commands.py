@@ -878,7 +878,7 @@ def handle_agent(args: argparse.Namespace) -> None:
             - system_prompt: Required unless marketplace_prompt_id is provided
             - marketplace_prompt_id: Optional prompt ID from Swarms marketplace
             - task: Task to run (required)
-            - model_name: Model to use (default: "gpt-5.4")
+            - model_name: Model to use (default: DEFAULT_MODEL_NAME)
             - interactive: Keep prompting after the first response (default: False)
             - temperature: Temperature setting (0.0-2.0)
             - max_loops: Maximum loops (integer or "auto")
