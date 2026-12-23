@@ -138,7 +138,7 @@ print(result)
 | `agent_name` | str | `"swarm-worker-01"` | Unique name — used for memory file paths |
 | `agent_description` | str | generic | Shown to orchestrators for routing |
 | `system_prompt` | str | built-in | The agent's persona / instructions |
-| `model_name` | str | `"gpt-5.4"` | Any LiteLLM model string |
+| `model_name` | str | `"gpt-6.2-sol"` | Any LiteLLM model string |
 | `max_loops` | int \| `"auto"` | `1` | Loops before returning; `"auto"` = autonomous until done |
 | `tools` | list[Callable] | `None` | Python functions the agent can call |
 | `streaming_on` | bool | `False` | Stream tokens to stdout |

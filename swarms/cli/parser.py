@@ -268,7 +268,7 @@ def setup_argument_parser() -> argparse.ArgumentParser:
         type=str,
         default=None,
         metavar="MODEL",
-        help="Model name to use (e.g. gpt-5.4, gpt-4o, claude-opus-4-6). Defaults to gpt-5.4 for agent, gpt-5.1 for chat.",
+        help="Model name to use (e.g. gpt-5.4, gpt-4o, claude-opus-4-6). Defaults to gpt-6.2-sol for agent, gpt-5.1 for chat.",
     )
     parser.add_argument(
         "--task",

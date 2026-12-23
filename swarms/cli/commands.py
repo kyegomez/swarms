@@ -1180,7 +1180,7 @@ def handle_autoswarm(args: argparse.Namespace) -> None:
     Args:
         args: Parsed command line arguments containing:
             - task: Required task description for the swarm
-            - model: Model name for swarm generation (default: "gpt-5.4")
+            - model: Model name for swarm generation (default: "gpt-6.2-sol")
             - output: Optional output file path for the generated script
             - no_run: Optional flag to skip execution and only write the file
 

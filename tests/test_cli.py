@@ -503,7 +503,8 @@ class TestHandleAutoswarm:
         mock_run.assert_called_once()
 
     @pytest.mark.parametrize(
-        "flags, model", [([], "gpt-5.4"), (["--model", "o3"], "o3")]
+        "flags, model",
+        [([], "gpt-6.2-sol"), (["--model", "o3"], "o3")],
     )
     @patch("swarms.cli.commands.run_autoswarm")
     def test_model_flag_is_optional(self, mock_run, flags, model):
