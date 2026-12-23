@@ -1576,22 +1576,12 @@ def test_batch_run_uses_the_swarm_batch_run_by_default():
     assert router.batch_run(["a"]) == ran
 
 
-def test_batch_run_sends_images_only_where_the_swarm_takes_them():
-    router, built = _fallback_router()
+def test_batch_run_drops_images_for_multi_agent_router():
+    router, _ = _fallback_router()
+    router.swarm_type = "MultiAgentRouter"
     router._create_swarm().batch_run = lambda tasks: tasks
 
-    assert router.batch_run(["a", "b"], img="x.png") == [
-        "SequentialWorkflow-result",
-        "SequentialWorkflow-result",
-    ]
-    assert built["SequentialWorkflow"].calls[0]["img"] == "x.png"
-
-    router, _ = _fallback_router()
-    swarm = router._create_swarm()
-    swarm.batch_run = lambda tasks: tasks
-    swarm.run = lambda task: task
-
-    assert router.batch_run(["a", "b"], img="x.png") == ["a", "b"]
+    assert router.batch_run(["a"], img="x.png") == ["a"]
 
 
 def test_run_kwargs_reach_swarm_run_not_its_constructor(monkeypatch):

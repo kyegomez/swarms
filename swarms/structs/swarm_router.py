@@ -1,5 +1,4 @@
 import copy
-import inspect
 import traceback
 from typing import (
     Any,
@@ -106,32 +105,6 @@ SwarmType = Literal[
     "RoundRobin",
     "PlannerWorkerSwarm",
 ]
-
-
-def _takes_keyword(func: Callable, name: str) -> bool:
-    """Tell whether func can be called with name as a keyword argument.
-
-    Args:
-        func: The callable to inspect.
-        name: The keyword argument name.
-
-    Returns:
-        True when func has a parameter of that name or takes arbitrary
-        keyword arguments, or when its signature cannot be read.
-    """
-    try:
-        params = inspect.signature(func).parameters.values()
-    except (TypeError, ValueError):
-        return True
-
-    return any(
-        param.kind is param.VAR_KEYWORD
-        or (
-            param.name == name
-            and param.kind is not param.POSITIONAL_ONLY
-        )
-        for param in params
-    )
 
 
 class SwarmRouterConfig(BaseModel):
@@ -1155,11 +1128,6 @@ class SwarmRouter(SerializableMixin):
         fallback swarms or max_workers are set. Otherwise the tasks run in
         parallel, each through run on its own copy of the router.
 
-        Images go to the swarm's batch_run only when it takes imgs. When it
-        does not, the tasks take the parallel run path if the swarm's run
-        takes img, and otherwise go to batch_run without the images, with
-        a warning.
-
         Args:
             tasks (List[str]): Tasks to execute.
             img (str, optional): One image given to every task.
@@ -1187,23 +1155,15 @@ class SwarmRouter(SerializableMixin):
 
         if max_workers is None and not self.fallback_swarms:
             swarm = self._create_swarm()
-            swarm_batch_run = getattr(swarm, "batch_run", None)
-
-            if callable(swarm_batch_run):
-                if imgs is None or _takes_keyword(
-                    swarm_batch_run, "imgs"
+            if callable(getattr(swarm, "batch_run", None)):
+                if (
+                    self.swarm_type == "MultiAgentRouter"
+                    and kwargs.pop("imgs", None)
                 ):
-                    return swarm_batch_run(tasks, *args, **kwargs)
-
-                if not _takes_keyword(swarm.run, "img"):
                     logger.warning(
-                        f"SwarmRouter '{self.name}': "
-                        f"{type(swarm).__name__} takes no images in "
-                        "batch_run or run, so the images were not "
-                        "passed on."
+                        "MultiAgentRouter takes no images; ignoring them."
                     )
-                    kwargs.pop("imgs")
-                    return swarm_batch_run(tasks, *args, **kwargs)
+                return swarm.batch_run(tasks, *args, **kwargs)
 
         def run_on_copy(task: str, *run_args, **run_kwargs) -> Any:
             # One swarm, and so one conversation, per concurrent task.
