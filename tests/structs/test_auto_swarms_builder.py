@@ -3,6 +3,7 @@ import json
 import pytest
 from dotenv import load_dotenv
 
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.structs.agent import Agent
 from swarms.structs.auto_swarm_builder import (
     AgentSpec,
@@ -12,6 +13,7 @@ from swarms.structs.ma_utils import (
     models,
     set_random_models_for_agents,
 )
+from swarms.structs.swarm_router import SwarmRouter
 
 load_dotenv()
 
@@ -917,12 +919,38 @@ def test_usage_sums_builder_calls_and_executed_agents(monkeypatch):
     }
 
 
+@pytest.mark.parametrize(
+    "swarm_type, own_usage",
+    [
+        ("MultiAgentRouter", lambda s: s.function_caller.usage),
+        ("HeavySwarm", lambda s: s._question_usage),
+        ("PlannerWorkerSwarm", lambda s: s._single_use_usage),
+    ],
+)
+def test_usage_counts_a_swarms_own_calls(swarm_type, own_usage):
+    router = SwarmRouter(
+        agents=[Agent(agent_name="A", model_name="gpt-5.4")],
+        swarm_type=swarm_type,
+        autosave=False,
+    )
+    own_usage(router._create_swarm())["input_tokens"] += 30
+    builder = AutoSwarmBuilder()
+    builder._usage_sources.append(router)
+
+    assert builder.usage["input_tokens"] == 30
+
+
 @pytest.mark.parametrize("max_loops", [0, -1, None])
 def test_auto_swarm_builder_rejects_non_positive_max_loops(max_loops):
     with pytest.raises(
         ValueError, match="max_loops must be greater than 0"
     ):
         AutoSwarmBuilder(max_loops=max_loops)
+
+
+def test_boss_and_agent_specs_use_the_default_model():
+    assert AutoSwarmBuilder().model_name == DEFAULT_MODEL_NAME
+    assert AgentSpec().model_name == DEFAULT_MODEL_NAME
 
 
 if __name__ == "__main__":

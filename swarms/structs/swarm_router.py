@@ -1156,6 +1156,13 @@ class SwarmRouter(SerializableMixin):
         if max_workers is None and not self.fallback_swarms:
             swarm = self._create_swarm()
             if callable(getattr(swarm, "batch_run", None)):
+                if (
+                    self.swarm_type == "MultiAgentRouter"
+                    and kwargs.pop("imgs", None)
+                ):
+                    logger.warning(
+                        "MultiAgentRouter takes no images; ignoring them."
+                    )
                 return swarm.batch_run(tasks, *args, **kwargs)
 
         def run_on_copy(task: str, *run_args, **run_kwargs) -> Any:

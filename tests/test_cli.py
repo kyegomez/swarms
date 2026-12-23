@@ -502,6 +502,20 @@ class TestHandleAutoswarm:
         self.handle_autoswarm(args)
         mock_run.assert_called_once()
 
+    @pytest.mark.parametrize(
+        "flags, model",
+        [([], "gpt-6.2-sol"), (["--model", "o3"], "o3")],
+    )
+    @patch("swarms.cli.commands.run_autoswarm")
+    def test_model_flag_is_optional(self, mock_run, flags, model):
+        from swarms.cli.parser import setup_argument_parser
+
+        args = setup_argument_parser().parse_args(
+            ["autoswarm", "--task", "analyze data", *flags]
+        )
+        self.handle_autoswarm(args)
+        assert mock_run.call_args.kwargs["model"] == model
+
 
 # ===========================================================================
 # 7. run_autoswarm
@@ -898,3 +912,15 @@ class TestMain:
         assert mock_art.called is banner
         if argv:
             assert out == f"swarms {check_swarms_version()}\n"
+
+
+@patch("swarms.cli.commands.auto_chat_agent")
+def test_chat_uses_the_default_model(mock_chat):
+    from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
+    from swarms.cli.commands import handle_chat
+
+    handle_chat(argparse.Namespace())
+
+    assert (
+        mock_chat.call_args.kwargs["model_name"] == DEFAULT_MODEL_NAME
+    )

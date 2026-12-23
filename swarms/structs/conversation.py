@@ -37,6 +37,9 @@ def generate_conversation_name() -> str:
     return f"conversation-{secrets.token_hex(4)}"
 
 
+_MEMORY_HEADER = "[Persistent Memory — MEMORY.md]"
+
+
 class Conversation:
     """
     A class to manage a conversation history, allowing for the addition, deletion,
@@ -129,7 +132,7 @@ class Conversation:
         if not self.conversation_history:
             self._initialize_new_conversation()
 
-        # Prior MEMORY.md content becomes one System preamble message
+        # Prior MEMORY.md content becomes one user preamble message
         self._suppress_memory_md = False
         if self.memory_md_path:
             self._init_memory_md()
@@ -252,7 +255,7 @@ class Conversation:
                 )
 
     def _preload_memory_md(self) -> None:
-        """Preload prior MEMORY.md content as a System preamble message.
+        """Preload prior MEMORY.md content as a user turn, since requests leave System rows out.
 
         Appends directly to ``conversation_history`` to avoid re-writing the
         preload back into MEMORY.md via ``add_in_memory``.
@@ -273,9 +276,9 @@ class Conversation:
 
         self.conversation_history.append(
             {
-                "role": "System",
+                "role": "user",
                 "content": (
-                    "[Persistent Memory — MEMORY.md]\n"
+                    f"{_MEMORY_HEADER}\n"
                     "The following is this conversation's persistent "
                     "memory from prior sessions. Use it to continue "
                     "context coherently.\n\n"
@@ -1493,6 +1496,10 @@ class Conversation:
         the history instead of guessing.
         """
         history = self.conversation_history
+        # Only the system prompt and two rules rows can come before the memory.
+        for index, row in enumerate(history[:4]):
+            if str(row.get("content")).startswith(_MEMORY_HEADER):
+                return index + 2
         start = (
             1 if history and history[0].get("role") == "System" else 0
         )
@@ -1578,12 +1585,18 @@ class Conversation:
         )
         return cls(name=name, conversations_dir=conv_dir)
 
-    def return_dict_final(self):
-        """Return the final message as a dictionary."""
+    def return_dict_final(self) -> Dict[str, Any]:
+        """Return the final message as a dictionary, or {} when empty."""
+        if not self.conversation_history:
+            return {}
+
         return self.conversation_history[-1]
 
-    def return_list_final(self):
-        """Return the final message as a list."""
+    def return_list_final(self) -> List[Any]:
+        """Return the final message's content in a list, or [] when empty."""
+        if not self.conversation_history:
+            return []
+
         return [
             self.conversation_history[-1]["content"],
         ]

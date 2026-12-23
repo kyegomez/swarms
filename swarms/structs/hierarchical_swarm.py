@@ -7,6 +7,7 @@ from typing import Any, Callable, Dict, List, Optional, Union
 
 from loguru import logger
 
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.prompts.hierarchical_swarm_prompts import (
     AGENT_TASK_TEMPLATE,
     DIRECTOR_FEEDBACK_PROMPT,
@@ -126,9 +127,9 @@ class HierarchicalSwarm:
         agents: AgentListType = None,
         max_loops: int = 1,
         output_type: OutputType = "dict-all-except-first",
-        feedback_director_model_name: str = "gpt-5.4",
+        feedback_director_model_name: str = DEFAULT_MODEL_NAME,
         director_name: str = "Director",
-        director_model_name: str = "gpt-5.4",
+        director_model_name: str = DEFAULT_MODEL_NAME,
         add_collaboration_prompt: bool = False,
         director_feedback_on: bool = False,
         interactive: bool = False,
@@ -142,7 +143,7 @@ class HierarchicalSwarm:
         parallel_execution: bool = True,
         max_workers: Optional[int] = None,
         agent_as_judge: bool = False,
-        judge_agent_model_name: str = "gpt-5.4",
+        judge_agent_model_name: str = DEFAULT_MODEL_NAME,
         director_settings: Optional[Dict[str, Any]] = None,
         max_agent_retries: int = 1,
         max_reassignment_attempts: int = 1,

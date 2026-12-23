@@ -252,6 +252,7 @@ class SelfConsistencyAgent:
         """
         responses = []
 
+        self.conversation.clear()
         self.conversation.add(role="User", content=task)
 
         # Generate multiple independent responses concurrently
