@@ -243,6 +243,7 @@ class ToolManager:
             AgentMCPConnectionError: If no server could be reached.
         """
         agent = self.agent
+        newly_listed = agent.mcp_manager._tools_cache is None
         try:
             tools = agent.mcp_manager.get_tools()
         except Exception as e:
@@ -251,7 +252,7 @@ class ToolManager:
             )
             raise
 
-        if agent.print_on:
+        if agent.print_on and newly_listed:
             agent.pretty_print(
                 f"✨ [SYSTEM] Successfully integrated {len(tools)} MCP tools into agent: {agent.agent_name} | Status: ONLINE | Time: {time.strftime('%H:%M:%S')} ✨",
                 loop_count=0,
