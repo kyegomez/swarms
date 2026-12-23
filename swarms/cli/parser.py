@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.cli.utils import check_swarms_version
 
-DEFAULT_HEAVY_SWARM_MODEL: str = "gpt-5.4"
+DEFAULT_HEAVY_SWARM_MODEL: str = DEFAULT_MODEL_NAME
 
 
 # Single source of truth: argparse validates against it, the help screen lists it and main() suggests from it.
