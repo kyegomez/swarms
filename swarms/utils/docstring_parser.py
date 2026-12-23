@@ -92,6 +92,8 @@ def parse(docstring: str) -> DocstringInfo:
     params: List[DocstringParam] = []
     in_args_section = False
     numpy_indent = None
+    # The deepest indentation at which a bare name can be a header.
+    header_limit = len(docstring)
     current_param = None
     param_indent = 0
 
@@ -101,10 +103,7 @@ def parse(docstring: str) -> DocstringInfo:
             continue
         indent = len(line) - len(line.lstrip())
         lowered = stripped.lower()
-        # A bare name inside a Google section is never a header.
-        if index in numpy_headers and (
-            not in_args_section or indent == numpy_indent
-        ):
+        if index in numpy_headers and indent <= header_limit:
             lowered += ":"
 
         # Checked before the parameter pattern, which a wrapped line with a colon would match
@@ -123,6 +122,8 @@ def parse(docstring: str) -> DocstringInfo:
                 current_param = None
             in_args_section = lowered.startswith(_PARAM_HEADERS)
             numpy_indent = indent if index in numpy_headers else None
+            google_args = in_args_section and numpy_indent is None
+            header_limit = -1 if google_args else indent
             continue
 
         if not in_args_section:
