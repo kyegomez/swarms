@@ -381,10 +381,12 @@ class AutoSwarmBuilder:
     def usage(self) -> dict:
         """Provider token usage summed over everything this builder has run.
 
-        Adds every boss LLM call to :attr:`SwarmRouter.usage` for every
-        router the builder has executed. Keys: ``input_tokens``,
-        ``output_tokens``, ``cached_tokens``, ``reasoning_tokens``,
-        ``total_tokens``.
+        Adds every boss LLM call to what each executed router's agents
+        and built swarms spent.
+
+        Returns:
+            A new dict with input_tokens, output_tokens, cached_tokens,
+            reasoning_tokens and total_tokens.
         """
         return total_usage(self._usage_sources)
 

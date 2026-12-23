@@ -1402,12 +1402,12 @@ def _agent_with_usage(name, input_tokens, output_tokens):
     return agent
 
 
-def _usage_router(agents, swarm_type="SequentialWorkflow"):
+def _usage_router(agents):
     with patch("swarms.agents.tool_manager.LiteLLM"):
         return SwarmRouter(
             name="usage-router",
             agents=agents,
-            swarm_type=swarm_type,
+            swarm_type="SequentialWorkflow",
             autosave=False,
         )
 
@@ -1439,32 +1439,26 @@ def test_usage_sums_the_configured_agents():
     }
 
 
-@pytest.mark.parametrize(
-    "swarm_type, own_usage",
-    [
-        ("MultiAgentRouter", lambda s: s.function_caller.usage),
-        ("HeavySwarm", lambda s: s._question_usage),
-        ("PlannerWorkerSwarm", lambda s: s._single_use_usage),
-    ],
-)
-def test_usage_includes_what_a_swarm_spends_outside_its_agents(
-    swarm_type, own_usage
-):
-    router = _usage_router(
-        [_agent_with_usage("A", 100, 10)], swarm_type
+def test_usage_includes_agents_a_swarm_holds_on_its_own():
+    """A HierarchicalSwarm director or an MoA aggregator is not in
+    ``router.agents`` but its spend is part of the run."""
+    from types import SimpleNamespace
+
+    worker = _agent_with_usage("Worker", 100, 10)
+    director = _agent_with_usage("Director", 30, 3)
+    router = _usage_router([worker])
+    router._swarm_cache["fake"] = SimpleNamespace(
+        director=director, agents=[worker], conversation=None
     )
-    with patch("swarms.agents.tool_manager.LiteLLM"):
-        swarm = router._create_swarm()
-    own_usage(swarm)["input_tokens"] += 30
 
     assert router.usage["input_tokens"] == 130
+    assert router.usage["output_tokens"] == 13
 
 
 def test_usage_counts_a_shared_agent_once():
     agent = _agent_with_usage("A", 100, 10)
     router = _usage_router([agent])
-    with patch("swarms.agents.tool_manager.LiteLLM"):
-        assert agent in router._create_swarm().agents
+    router._swarm_cache["fake"] = type("S", (), {"agents": [agent]})()
 
     assert router.usage["input_tokens"] == 100
 
