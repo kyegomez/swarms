@@ -16,7 +16,6 @@ if __name__ == "__main__":
         model_name="groq/llama-3.1-70b-versatile",
         max_loops=1,
         persistent_memory=False,
-        dynamic_temperature_enabled=True,
         user_name="swarms_corp",
         tools_list_dictionary=[RESPOND_TOOL],
     )
@@ -27,7 +26,6 @@ if __name__ == "__main__":
         model_name="groq/llama-3.1-70b-versatile",
         max_loops=1,
         persistent_memory=False,
-        dynamic_temperature_enabled=True,
         user_name="swarms_corp",
         tools_list_dictionary=[RESPOND_TOOL],
     )

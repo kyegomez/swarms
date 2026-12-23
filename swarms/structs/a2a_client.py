@@ -66,12 +66,28 @@ class A2AClient:
             transport=transport,
         )
 
-        self.card = self._fetch_card(url, card_path)
-        self.agent_name = agent_name or self.card["name"]
-        self.agent_description = agent_description or self.card.get(
-            "description", ""
-        )
-        self.url = self._rpc_url(url)
+        try:
+            self.card = self._fetch_card(url, card_path)
+            self.agent_name = agent_name or self.card["name"]
+            self.agent_description = (
+                agent_description or self.card.get("description", "")
+            )
+            self.url = self._rpc_url(url)
+        except Exception:
+            self.client.close()
+            raise
+
+    def close(self) -> None:
+        """Release the underlying HTTP connection pool."""
+        self.client.close()
+
+    def __enter__(self) -> "A2AClient":
+        """Return the client for use in a with block."""
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        """Close the client when the with block exits."""
+        self.close()
 
     def run(self, task: str) -> str:
         """Send a task to the remote agent and return its reply.

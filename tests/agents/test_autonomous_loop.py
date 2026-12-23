@@ -105,7 +105,8 @@ def script_llm(agent, monkeypatch, responses):
     """
     Replace ``agent.call_llm`` with a scripted sequence.
 
-    Each call pops the next canned response. Running past the end returns a
+    Each call pops the next canned response, raising it if it is an
+    exception. Running past the end returns a
     plain string, which the loop treats as a no-op turn — that keeps a test
     from hanging if the loop iterates more than expected.
     """
@@ -114,9 +115,10 @@ def script_llm(agent, monkeypatch, responses):
 
     def fake_call_llm(task=None, *args, **kwargs):
         calls.append(task)
-        if queue:
-            return queue.pop(0)
-        return "no further action"
+        response = queue.pop(0) if queue else "no further action"
+        if isinstance(response, Exception):
+            raise response
+        return response
 
     monkeypatch.setattr(agent, "call_llm", fake_call_llm)
     return calls
@@ -416,6 +418,7 @@ class TestToolErrorFeedback:
         target = tmp_path / "after_bad_json.txt"
 
         bad = {
+            "id": "bad_call",
             "type": "function",
             "function": {"name": "think", "arguments": "{not json"},
         }
@@ -425,6 +428,7 @@ class TestToolErrorFeedback:
             monkeypatch,
             [
                 plan(("step1", [])),
+                RuntimeError("step blew up"),
                 [
                     bad,
                     tool_call(
@@ -455,7 +459,9 @@ class TestToolErrorFeedback:
         assert (
             target.exists()
         ), "a malformed call aborted the whole response"
-        assert "ERROR: think failed" in history(agent)
+        sent = str(agent.autonomous_loop._transcript.to_messages())
+        assert "ERROR: think failed" in sent
+        assert "RuntimeError: step blew up" in sent
 
     def test_failed_subtask_done_does_not_complete_the_subtask(
         self, monkeypatch

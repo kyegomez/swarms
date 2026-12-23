@@ -1,4 +1,3 @@
-import json
 import os
 import re
 import shutil
@@ -45,24 +44,6 @@ def sanitize_file_path(file_path: str):
         return None
 
 
-def load_json(json_string: str):
-    """
-    Loads a JSON string and returns the corresponding Python object.
-
-    Args:
-        json_string (str): The JSON string to be loaded.
-
-    Returns:
-        object: The Python object representing the JSON data.
-    """
-    try:
-        json_data = json.loads(json_string)
-        return json_data
-    except json.JSONDecodeError as e:
-        logger.error(f"Failed to decode JSON: {e}")
-        return None
-
-
 def create_file_in_folder(
     folder_path: str, file_name: str, content: Any
 ):
@@ -89,10 +70,9 @@ def create_file_in_folder(
         raise ValueError(f"{file_name} is outside {folder_path}")
 
     try:
-        if not os.path.exists(folder_path):
-            os.makedirs(folder_path)
+        os.makedirs(os.path.dirname(file_path), exist_ok=True)
 
-        with open(file_path, "w") as file:
+        with open(file_path, "w", encoding="utf-8") as file:
             file.write(content)
 
         return file_path

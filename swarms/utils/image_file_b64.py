@@ -1,31 +1,25 @@
-"""
-Image file utilities for converting images to base64 data URIs.
-
-This module provides functions for handling various image input formats and
-converting them to base64-encoded data URIs suitable for use with LLM APIs.
-"""
-
 import base64
 import ipaddress
 import socket
 import uuid
 from functools import lru_cache
 from pathlib import Path
+from typing import Optional
 from urllib.parse import urljoin, urlparse
 
 import requests
-from loguru import logger
 
 
 def _ip_is_blocked(addr: ipaddress._BaseAddress) -> bool:
-    """Return True for any address that must never be reached over the network.
+    """Return True if the address must not be reached over the network.
 
-    Covers loopback, private (RFC 1918), link-local (incl. the 169.254.169.254
-    cloud-metadata range), reserved, unspecified, and multicast space. IPv4
-    addresses embedded in IPv6 (``::ffff:a.b.c.d`` and 6to4) are unwrapped and
-    re-checked, so a mapped metadata address cannot slip through.
+    Args:
+        addr (ipaddress._BaseAddress): The address to check.
+
+    Returns:
+        bool: True for loopback, private, link-local, reserved,
+            unspecified, or multicast addresses.
     """
-    # Unwrap IPv4-in-IPv6 so ::ffff:169.254.169.254 is judged as the v4 address.
     mapped = getattr(addr, "ipv4_mapped", None)
     if mapped is not None:
         addr = mapped
@@ -44,20 +38,13 @@ def _ip_is_blocked(addr: ipaddress._BaseAddress) -> bool:
 
 
 def _is_safe_url(url: str) -> bool:
-    """
-    Reject URLs that target private/link-local networks (SSRF prevention).
+    """Return True if the URL is http or https and resolves only to public IPs.
 
-    Only ``http``/``https`` are permitted, and the host is **resolved** before
-    the verdict: a hostname that maps to a private or cloud-metadata address is
-    blocked, and *every* address it resolves to must be public (so a name with
-    one public and one internal A-record cannot be used to pivot). Numeric host
-    forms (decimal, hex, octal) and IPv4-in-IPv6 are normalized rather than
-    trusted as opaque strings.
+    Args:
+        url (str): The URL to check.
 
-    Note: this checks the addresses known at call time. A determined attacker
-    controlling DNS can still rebind between this check and the subsequent
-    request (TOCTOU); eliminating that requires pinning the resolved IP for the
-    actual connection, which the calling HTTP client does not currently do.
+    Returns:
+        bool: True if the URL is safe to fetch.
     """
     try:
         parsed = urlparse(url)
@@ -96,23 +83,44 @@ def _is_safe_url(url: str) -> bool:
         return False
 
 
+def _mime_from_bytes(data: bytes) -> Optional[str]:
+    """Return the image MIME type from magic bytes, or None.
+
+    Args:
+        data (bytes): The image bytes.
+
+    Returns:
+        Optional[str]: The MIME type, or None if it is not recognised.
+    """
+    if data.startswith(b"\x89PNG"):
+        return "image/png"
+    if data.startswith(b"GIF8"):
+        return "image/gif"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
 _MAX_REDIRECTS = 5
 _MAX_IMAGE_BYTES = 20 * 1024 * 1024
 
 
 @lru_cache(maxsize=32)
 def _fetch_image_url(url: str) -> bytes:
-    """Fetch an image URL once per process; an agent re-sends the same img
-    every loop.
+    """Fetch an image from a URL, following redirects that pass the URL check.
 
-    URLs only: file paths stay uncached so a mutated file is still re-read.
-    The guard sits inside the cache on purpose -- a hit makes no request, and
-    lru_cache does not memoize the raise, so a blocked URL fails every call.
-    Entries are bounded by count and size: 32 images of at most
-    _MAX_IMAGE_BYTES each, read in chunks so a larger body is never
-    downloaded in full.
-    Redirects are followed here rather than by requests, so every hop
-    passes the guard, up to _MAX_REDIRECTS hops.
+    Args:
+        url (str): The image URL.
+
+    Returns:
+        bytes: The image bytes.
+
+    Raises:
+        ValueError: If the URL is blocked, there are too many redirects,
+            or the image is over 20 MB.
+        requests.HTTPError: If the request fails.
     """
     target = url
     for _ in range(_MAX_REDIRECTS + 1):
@@ -120,79 +128,61 @@ def _fetch_image_url(url: str) -> bytes:
             raise ValueError(
                 f"Blocked URL '{target}': only external HTTP/HTTPS URLs are permitted."
             )
-        with requests.get(
+        response = requests.get(
             target, timeout=30, allow_redirects=False, stream=True
-        ) as response:
-            if not response.is_redirect:
-                response.raise_for_status()
-                data = bytearray()
-                for chunk in response.iter_content(65536):
-                    data += chunk
-                    if len(data) > _MAX_IMAGE_BYTES:
-                        raise ValueError(
-                            f"Image at '{url}' is larger than {_MAX_IMAGE_BYTES} bytes."
-                        )
-                return bytes(data)
-            target = urljoin(target, response.headers["location"])
+        )
+        if not response.is_redirect:
+            response.raise_for_status()
+            data = bytearray()
+            for chunk in response.iter_content(65536):
+                data += chunk
+                if len(data) > _MAX_IMAGE_BYTES:
+                    raise ValueError(
+                        f"Image at '{url}' is larger than {_MAX_IMAGE_BYTES} bytes."
+                    )
+            return bytes(data)
+        target = urljoin(target, response.headers["location"])
     raise ValueError(
         f"Too many redirects fetching '{url}' (limit {_MAX_REDIRECTS})."
     )
 
 
 def is_base64_encoded(image_source: str) -> bool:
-    """
-    Check if a string is already base64 encoded (either as data URI or raw base64).
+    """Return True if the string is a data URI or raw base64.
 
     Args:
         image_source (str): The string to check.
 
     Returns:
-        bool: True if the string appears to be base64 encoded, False otherwise.
+        bool: True if the string appears to be base64 encoded.
     """
     # Check if it's a data URI
     if image_source.startswith("data:image"):
         return True
 
-    if len(image_source) > 100:
-        try:
-            base64.b64decode(image_source, validate=True)
-            return True
-        except ValueError as e:
-            logger.debug(f"Base64 check failed: {e}")
+    try:
+        decoded = base64.b64decode(image_source, validate=True)
+    except ValueError:
+        return False
 
-    return False
+    if len(image_source) > 100:
+        return True
+    return _mime_from_bytes(decoded) is not None
 
 
 def get_image_base64(image_source: str) -> str:
-    """
-    Convert image data from a URL, local file path, data URI, or raw base64 string to a base64-encoded string in data URI format.
-
-    If the input is already a data URI, it is returned unchanged. If it's a raw base64 string (without data URI prefix),
-    it is converted to a data URI format. Otherwise, the image is loaded from the specified source, encoded as base64,
-    and returned as a data URI with the appropriate MIME type.
+    """Return the image as a base64 data URI.
 
     Args:
-        image_source (str): The path, URL, data URI, or raw base64-encoded string of the image.
+        image_source (str): A file path, URL, data URI, or raw base64 string.
 
     Returns:
-        str: The image as a base64-encoded data URI string.
+        str: The image as a data URI.
 
     Raises:
         requests.HTTPError: If fetching the image from a URL fails.
         FileNotFoundError: If the local image file does not exist.
-        ValueError: If the base64 string is invalid, or a URL image is larger than _MAX_IMAGE_BYTES.
-
-    Example:
-        >>> # From file path
-        >>> uri = get_image_base64("example.jpg")
-        >>> print(uri[:40])
-        data:image/jpeg;base64,/9j/4AAQSkZJRg...
-
-        >>> # From URL
-        >>> uri = get_image_base64("https://example.com/image.png")
-
-        >>> # Already a data URI (returns as-is)
-        >>> uri = get_image_base64("data:image/png;base64,iVBORw0KGgo...")
+        ValueError: If the URL is blocked or the base64 string is invalid.
     """
     # If already a data URI, return as-is
     if image_source.startswith("data:image"):
@@ -203,13 +193,7 @@ def get_image_base64(image_source: str) -> str:
         image_source
     ) and not image_source.startswith(("http://", "https://")):
         head = base64.b64decode(image_source[:16])
-        mime_type = "image/jpeg"
-        if head.startswith(b"\x89PNG"):
-            mime_type = "image/png"
-        elif head.startswith(b"GIF8"):
-            mime_type = "image/gif"
-        elif head[:4] == b"RIFF" and head[8:12] == b"WEBP":
-            mime_type = "image/webp"
+        mime_type = _mime_from_bytes(head) or "image/jpeg"
         return f"data:{mime_type};base64,{image_source}"
 
     # Handle URLs
@@ -232,7 +216,11 @@ def get_image_base64(image_source: str) -> str:
         ".tif": "image/tiff",
         ".svg": "image/svg+xml",
     }
-    mime_type = mime_type_mapping.get(extension, "image/jpeg")
+    mime_type = (
+        mime_type_mapping.get(extension)
+        or _mime_from_bytes(image_data)
+        or "image/jpeg"
+    )
     encoded_string = base64.b64encode(image_data).decode("utf-8")
     return f"data:{mime_type};base64,{encoded_string}"
 
@@ -241,31 +229,28 @@ def save_base64_as_image(
     base64_data: str,
     output_dir: str = "images",
 ) -> str:
-    """
-    Decode base64-encoded image data and save it as an image file in the specified directory.
-
-    This function supports both raw base64 strings and data URIs (data:image/...;base64,...).
-    The image format is determined from the MIME type if present, otherwise defaults to JPEG.
-    The image is saved with a randomly generated filename.
+    """Decode base64 image data and save it to a file.
 
     Args:
-        base64_data (str): The base64-encoded image data, either as a raw string or a data URI.
-        output_dir (str, optional): Directory to save the image file. Defaults to "images".
-            If None, saves to the current working directory.
+        base64_data (str): Raw base64 or a data URI.
+        output_dir (str, optional): Directory to save the file. Defaults to
+            "images". None uses the current working directory.
 
     Returns:
-        str: The full path to the saved image file.
+        str: The path of the saved image file.
 
     Raises:
-        ValueError: If the base64 data is not a valid data URI or is otherwise invalid.
+        ValueError: If the base64 data is invalid.
         IOError: If the image cannot be written to disk.
     """
     import os
 
     if output_dir is None:
         output_dir = os.getcwd()
+
     os.makedirs(output_dir, exist_ok=True)
 
+    base64_data = "".join(base64_data.split())
     if base64_data.startswith("data:image"):
         try:
             header, encoded_data = base64_data.split(",", 1)
@@ -291,22 +276,14 @@ def save_base64_as_image(
     file_path = os.path.join(output_dir, filename)
 
     try:
-        logger.debug(
-            f"Attempting to decode base64 data of length: {len(encoded_data)}"
-        )
-        logger.debug(
-            f"Base64 data (first 100 chars): {encoded_data[:100]}..."
-        )
-        image_data = base64.b64decode(encoded_data)
+        image_data = base64.b64decode(encoded_data, validate=True)
+    except ValueError as e:
+        raise ValueError(f"Invalid base64 image data: {e}") from e
+
+    try:
         with open(file_path, "wb") as f:
             f.write(image_data)
-        logger.info(f"Image saved successfully to: {file_path}")
-        return file_path
-    except Exception as e:
-        logger.error(
-            f"Base64 decoding failed. Data length: {len(encoded_data)}"
-        )
-        logger.error(
-            f"First 100 chars of data: {encoded_data[:100]}..."
-        )
-        raise IOError(f"Failed to save image: {str(e)}")
+    except OSError as e:
+        raise IOError(f"Failed to save image: {e}") from e
+
+    return file_path

@@ -5,7 +5,6 @@ agent = Agent(
     agent_name="Quantitative-Trading-Agent",
     agent_description="Advanced quantitative trading and algorithmic analysis agent",
     model_name="anthropic/claude-sonnet-4-5",
-    dynamic_temperature_enabled=True,
     max_loops="auto",
     dynamic_context_window=True,
     top_p=None,

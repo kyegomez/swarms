@@ -11,7 +11,6 @@ agent = Agent(
     + "Output the <DONE> token when you're done creating a portfolio of etfs, index, funds, and more for AI",
     max_loops=1,
     model_name="claude-3-sonnet-20240229",
-    dynamic_temperature_enabled=True,
     user_name="Kye",
     retry_attempts=3,
     # streaming_on=True,

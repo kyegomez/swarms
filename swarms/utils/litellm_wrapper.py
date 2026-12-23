@@ -1,20 +1,4 @@
-"""
-LiteLLM Wrapper Module
-
-This module provides a comprehensive wrapper around the LiteLLM library for interacting
-with various Large Language Models (LLMs) through a unified interface. It supports:
-
-- Multiple model providers (OpenAI, Anthropic, Google, etc.)
-- Vision capabilities (image processing)
-- Tool/function calling
-- Reasoning models
-- Streaming responses
-- Batch processing
-- Error handling and network connectivity checks
-
-The main class `LiteLLM` provides a simple interface for running LLM tasks with support
-for various input modalities and output formats.
-"""
+"""LiteLLM wrapper for chat completions, streaming, tools, and vision."""
 
 import copy
 import re
@@ -34,7 +18,6 @@ from swarms.utils.image_file_b64 import (
 )
 from swarms.utils.llm_backend import acompletion, completion
 
-
 # Only a yes is remembered: RouteHub answers no while OpenRouter's model list is unreachable.
 _VISION_MODELS = set()
 
@@ -48,13 +31,13 @@ _RESPONSES_ONLY_TOOL_MODELS = re.compile(
 
 
 def _model_supports_vision(model: str) -> bool:
-    """Whether the model accepts images.
+    """Return whether the model accepts images.
 
     Args:
-        model (str): The model name.
+        model: The model name.
 
     Returns:
-        bool: The LLM backend's answer.
+        True if the model is known to accept images.
     """
     if model in _VISION_MODELS:
         return True
@@ -65,29 +48,17 @@ def _model_supports_vision(model: str) -> bool:
 
 
 class NetworkConnectionError(Exception):
-    """
-    Exception raised when network connectivity issues are detected.
-
-    This exception is raised when the wrapper cannot establish a connection
-    to the LLM API, either due to network problems, local model server issues,
-    or connectivity failures. It provides detailed troubleshooting information
-    to help resolve the issue.
-    """
+    """Raised when the wrapper cannot reach the LLM API."""
 
 
 def gemini_output_img_handler(response: any):
-    """
-    Handle Gemini model output that may contain a base64-encoded image string.
-
-    If the response content is a base64-encoded image (i.e., a string starting with a known image data URI prefix),
-    this function saves the image to disk and returns the file path. Otherwise, it returns the content as is.
+    """Save a Gemini base64 image to disk, or return the text content.
 
     Args:
-        response (any): The response object from the Gemini model. It is expected to have
-            a structure such that `response.choices[0].message.content` contains the output.
+        response: The Gemini completion response.
 
     Returns:
-        str: The file path to the saved image if the content is a base64 image, or the original content otherwise.
+        The saved image path, or the original message content.
     """
     response_content = response.choices[0].message.content
 
@@ -112,7 +83,11 @@ def gemini_output_img_handler(response: any):
 
 
 def empty_usage() -> dict:
-    """A zeroed usage dict, the shape ``Agent.usage`` returns."""
+    """Return a zeroed usage dict matching Agent.usage.
+
+    Returns:
+        Token counts all set to 0.
+    """
     return {
         "input_tokens": 0,
         "output_tokens": 0,
@@ -123,20 +98,32 @@ def empty_usage() -> dict:
 
 
 def _field(obj: any, name: str, default: any = None) -> any:
+    """Return a named field from a dict or object, or default.
+
+    Args:
+        obj: A dict or object to read from.
+        name: The field name.
+        default: Value returned when the field is missing.
+
+    Returns:
+        The field value, or default.
+    """
     if isinstance(obj, dict):
         return obj.get(name, default)
     return getattr(obj, name, default)
 
 
 def usage_from_response(response: any) -> Optional[dict]:
-    """Normalise a completion response's ``usage`` block, or None if absent.
+    """Normalise a completion usage block into Agent.usage fields.
 
-    LiteLLM reports every provider in the OpenAI shape: ``prompt_tokens``,
-    ``completion_tokens``, ``total_tokens``, with cache reads under
-    ``prompt_tokens_details.cached_tokens`` and hidden reasoning under
-    ``completion_tokens_details.reasoning_tokens``. Both are breakdowns of
-    the input and output counts, not additions to them; a provider that
-    does not report a breakdown yields 0, which means unknown.
+    Cache reads and reasoning tokens are breakdowns of the input and
+    output counts, not additions. A missing breakdown is recorded as 0.
+
+    Args:
+        response: A completion response, as a dict or object.
+
+    Returns:
+        Token counts keyed like Agent.usage, or None if usage is absent.
     """
     usage = _field(response, "usage")
     if not usage:
@@ -210,53 +197,48 @@ def _image_blocks(message: Any) -> List[dict]:
 
 
 class LiteLLM:
-    """
-    A comprehensive wrapper for LiteLLM that provides a unified interface for interacting
-    with various Large Language Models (LLMs).
+    """Wrapper that calls language models through LiteLLM.
 
-    This class supports multiple model providers including OpenAI, Anthropic, Google,
-    and many others through the LiteLLM library. It provides features such as:
-
-    - Text generation with customizable parameters
-    - Vision capabilities (image understanding)
-    - Audio processing
-    - Tool/function calling
-    - Reasoning model support
-    - Streaming responses
-    - Batch processing
-    - Automatic error handling and retries
-
-    The class intelligently handles different model requirements, automatically converting
-    images to appropriate formats, managing message history, and providing detailed
-    error messages for troubleshooting.
-
-    Attributes:
-        model_name (str): The name of the model to use.
-        system_prompt (str): The system prompt for the conversation.
-        stream (bool): Whether to stream responses.
-        temperature (float): Sampling temperature for generation.
-        max_tokens (int): Maximum number of tokens to generate.
-        messages (list): Conversation message history.
-
-    Example:
-        Basic usage:
-        ```python
-        llm = LiteLLM(model_name="gpt-4", temperature=0.7)
-        response = llm.run("What is the capital of France?")
-        ```
-
-        With vision:
-        ```python
-        llm = LiteLLM(model_name="gpt-4-vision-preview")
-        response = llm.run("Describe this image", img="path/to/image.jpg")
-        ```
-
-        With tools:
-        ```python
-        tools = [{"type": "function", "function": {...}}]
-        llm = LiteLLM(model_name="gpt-4", tools_list_dictionary=tools)
-        response = llm.run("Use the weather tool to get today's weather")
-        ```
+    Args:
+        model_name: LiteLLM model id. Defaults to gpt-5.4.
+        system_prompt: System message. Defaults to None.
+        stream: Stream tokens as they arrive. Defaults to False.
+        temperature: Sampling temperature. None uses the provider
+            default.
+        max_tokens: Output token cap. Defaults to 4000.
+        ssl_verify: Verify TLS certificates. Defaults to False.
+        tools_list_dictionary: OpenAI-format tool definitions.
+        tool_choice: auto, none, or a tool name. Defaults to auto.
+        parallel_tool_calls: Allow parallel tool calls. Defaults to
+            False.
+        retries: Retry attempts for failed calls. Defaults to 3.
+        verbose: Enable verbose logging. Defaults to False.
+        caching: Cache identical full responses. Defaults to False.
+        prompt_caching: Insert provider prompt-cache breakpoints.
+            Defaults to False.
+        cache_config: Prompt-caching options used when
+            prompt_caching is True. Keys: ttl, cache_system_prompt,
+            cache_messages, cache_tools, override, prompt_cache_key,
+            prompt_cache_retention.
+        mcp_call: Format tool calls for MCP. Defaults to False.
+        top_p: Nucleus sampling. None uses the provider default.
+        functions: Legacy function definitions. Defaults to None.
+        return_all: Return the full response object. Defaults to
+            False.
+        base_url: Custom API base URL. Defaults to None.
+        api_key: API key. Defaults to env or LiteLLM config.
+        api_version: Provider API version. Defaults to None.
+        reasoning_effort: low, medium, or high. Defaults to None.
+        drop_params: Drop unsupported parameters. Defaults to True.
+        thinking_tokens: Thinking token budget. Defaults to None.
+        reasoning_enabled: Enable reasoning mode. Defaults to False.
+        response_format: Provider response format, such as JSON
+            mode.
+        agent_name: Name used in thinking-panel titles.
+        usage_hook: Called after each non-streaming call with its
+            token usage.
+        *args: Extra positional args stored for run.
+        **kwargs: Extra keyword args stored for run.
     """
 
     def __init__(
@@ -292,102 +274,6 @@ class LiteLLM:
         *args,
         **kwargs,
     ):
-        """
-        Initialize the LiteLLM with the given parameters.
-
-        Args:
-            model_name (str, optional): The name of the model to use. Supports any model
-                available through LiteLLM (e.g., "gpt-4", "claude-3-opus", "gemini-pro").
-                Defaults to "gpt-5.4".
-            system_prompt (str, optional): The system prompt to use for the conversation.
-                This sets the behavior and context for the model. Defaults to None.
-            stream (bool, optional): Whether to stream the output token by token.
-                Useful for real-time responses. Defaults to False.
-            temperature (float, optional): The sampling temperature for generation.
-                Higher values (e.g., 0.9) make output more random, lower values (e.g., 0.1)
-                make it more deterministic. Defaults to 0.5.
-            max_tokens (int, optional): The maximum number of tokens to generate in the
-                response. Defaults to 4000.
-            ssl_verify (bool, optional): Whether to verify SSL certificates when making
-                API requests. Set to False for self-signed certificates. Defaults to False.
-            tools_list_dictionary (List[dict], optional): List of tool/function definitions
-                for function calling. Each dict should follow the OpenAI function calling
-                format. Defaults to None.
-            tool_choice (str, optional): Tool choice strategy. Can be "auto", "none", or
-                a specific tool name. Defaults to "auto".
-            parallel_tool_calls (bool, optional): Whether to enable parallel tool calls
-                when multiple tools are available. Defaults to False.
-            retries (int, optional): Number of retry attempts for failed API calls.
-                Defaults to 3.
-            verbose (bool, optional): Whether to enable verbose logging for debugging.
-                Defaults to False.
-            caching (bool, optional): Whether to enable LiteLLM response caching for
-                identical requests (a full-response cache). Defaults to False.
-            prompt_caching (bool, optional): Whether to enable provider-side prompt
-                caching. When True, ephemeral ``cache_control`` breakpoints are added to
-                the system prompt and the final message so the large, stable prefix of
-                each request is cached and re-billed at a discount (Anthropic model
-                family: Claude on Anthropic / Bedrock / Vertex). Providers that cache
-                automatically (e.g. OpenAI) are left untouched. Defaults to False.
-            cache_config (dict, optional): Fine-grained prompt-caching options; only
-                consulted when ``prompt_caching=True``. Recognized keys (all optional):
-
-                    ttl (str): "5m" (default) or "1h" for Anthropic's extended cache.
-                    cache_system_prompt (bool): cache the system prefix (default True).
-                    cache_messages (bool): cache through the last message (default True).
-                    cache_tools (bool): cache the tool definitions block (default True).
-                    override (bool): force cache_control injection on/off regardless of
-                        the detected provider — e.g. to opt Gemini/Vertex in, or a
-                        custom alias out. Default None (auto-detect: Anthropic only).
-                    prompt_cache_key (str): OpenAI routing hint for higher hit rates.
-                    prompt_cache_retention (str): OpenAI cache TTL ("in_memory" | "24h").
-
-                Defaults to None (all defaults above apply).
-            mcp_call (bool, optional): Whether this is an MCP (Model Context Protocol) call.
-                Affects how tool calls are formatted in the response. Defaults to False.
-            top_p (float, optional): Top-p (nucleus) sampling parameter. Controls diversity
-                via nucleus sampling. Defaults to None, so the provider's default applies.
-            functions (List[dict], optional): Legacy function definitions (deprecated in
-                favor of tools_list_dictionary). Defaults to None.
-            return_all (bool, optional): Whether to return the complete response object
-                instead of just the content. Useful for accessing metadata. Defaults to False.
-            base_url (str, optional): Custom base URL for the API endpoint. Useful for
-                local models or custom deployments. Defaults to None.
-            api_key (str, optional): API key for authentication. If not provided, uses
-                environment variables or LiteLLM configuration. Defaults to None.
-            api_version (str, optional): API version to use. Some providers support
-                multiple API versions. Defaults to None.
-            reasoning_effort (str, optional): Reasoning effort level for reasoning-enabled
-                models (e.g., "low", "medium", "high"). Defaults to None.
-            drop_params (bool, optional): Whether to drop unsupported parameters when
-                making API calls. Helps with compatibility across different providers.
-                Defaults to True.
-            thinking_tokens (int, optional): Budget for thinking tokens in reasoning models.
-                Required for Anthropic reasoning models. Defaults to None.
-            reasoning_enabled (bool, optional): Whether to enable reasoning mode for
-                supported models. Automatically adjusts temperature and other parameters.
-                Defaults to False.
-            response_format (any, optional): Response format specification (e.g., JSON mode).
-                Format depends on the model provider. Defaults to None.
-            usage_hook (Callable[[dict], None], optional): Called after every
-                non-streaming completion with that call's token usage
-                (``input_tokens``, ``output_tokens``, ``cached_tokens``,
-                ``total_tokens``). The running total is also kept on
-                ``self.usage``. Defaults to None.
-            *args: Additional positional arguments that will be stored and used in run method.
-                If a single dictionary is passed, it will be merged into completion parameters.
-            **kwargs: Additional keyword arguments that will be stored and used in run method.
-                These will be merged into completion parameters with lower priority than
-                runtime kwargs passed to the run method.
-
-        Note:
-            Parameter priority order (highest to lowest):
-            1. Runtime kwargs (passed to run method)
-            2. Runtime args (if dictionary, passed to run method)
-            3. Init kwargs (passed to __init__)
-            4. Init args (if dictionary, passed to __init__)
-            5. Default parameters
-        """
         self.model_name = model_name
         self.system_prompt = system_prompt
         self.stream = stream
@@ -456,24 +342,11 @@ class LiteLLM:
     def _process_additional_args(
         self, completion_params: dict, runtime_args: tuple
     ):
-        """
-        Process additional arguments from both initialization and runtime.
-
-        This method merges additional arguments from initialization and runtime into the
-        completion parameters dictionary. It handles both dictionary arguments (which are
-        merged directly) and other argument types (which are stored for debugging).
+        """Merge init and runtime extra arguments into completion_params.
 
         Args:
-            completion_params (dict): The completion parameters dictionary to update.
-                This dictionary will be modified in-place with merged parameters.
-            runtime_args (tuple): Runtime positional arguments passed to the run method.
-                If a single dictionary is provided, it will be merged with highest priority.
-
-        Note:
-            Priority order for merging:
-            1. Runtime args (if dictionary) - highest priority
-            2. Init args (if dictionary) - lower priority
-            3. Other argument types are stored for debugging purposes
+            completion_params: Parameters to update in place.
+            runtime_args: Positional arguments passed to run.
         """
         # Process initialization args
         if self.init_args:
@@ -498,32 +371,13 @@ class LiteLLM:
                 completion_params["runtime_args"] = runtime_args
 
     def output_for_tools(self, response: any):
-        """
-        Process and extract tool call information from the LLM response.
-
-        This method handles the output for tool-based responses, supporting both
-        MCP (Model Context Protocol) and standard tool call formats. It extracts
-        the relevant function name and arguments from the response, handling both
-        BaseModel and dictionary outputs.
+        """Extract tool calls from a completion response.
 
         Args:
-            response (any): The response object returned by the LLM API call.
-                Expected to have `response.choices[0].message.tool_calls` containing
-                the tool call information.
+            response: The LLM completion response.
 
         Returns:
-            dict or list: The format depends on the configuration:
-                - If MCP call is enabled and there's a single tool call: Returns a dict
-                  with "function" key containing "name" and "arguments"
-                - If MCP call is enabled and there are multiple tool calls: Returns a list
-                  of dicts, each with "function" key
-                - If standard tool calls: Returns the tool_calls directly (as dict or list)
-                  after converting BaseModel objects to dictionaries if needed
-
-        Note:
-            MCP (Model Context Protocol) format provides a standardized structure for
-            tool calls, while standard format uses the provider's native structure.
-            The method automatically handles both formats based on the `mcp_call` setting.
+            MCP-formatted function dicts, or the raw tool_calls list.
         """
         if self.mcp_call is True:
             tool_calls = response.choices[0].message.tool_calls
@@ -559,32 +413,13 @@ class LiteLLM:
             return out
 
     def output_for_reasoning(self, response: any):
-        """
-        Handle output for reasoning models, formatting reasoning content and thinking blocks.
-
-        This method processes responses from reasoning-enabled models (e.g., o1, o3, Claude
-        with thinking) and formats the output to include all reasoning components:
-        - Reasoning content (if available)
-        - Thinking blocks (for Anthropic models)
-        - Tool calls (if any)
-        - Main content
+        """Print reasoning or thinking content and return the main text.
 
         Args:
-            response (any): The response object from the LLM API call. Expected to have
-                a structure with `response.choices[0].message` containing the message data.
+            response: The LLM completion response.
 
         Returns:
-            str: A formatted string containing all reasoning components, thinking blocks,
-                tool calls, and the main content, separated by clear sections.
-
-        Note:
-            The method checks for various optional attributes in the response:
-            - `reasoning_content`: High-level reasoning explanation
-            - `thinking_blocks`: Detailed thinking steps (Anthropic models)
-            - `tool_calls`: Function/tool calls made during reasoning
-            - `content`: The final output content
-
-            All available components are included in the formatted output.
+            The message content, or an empty string.
         """
         message = response.choices[0].message
         thinking_parts = []
@@ -628,47 +463,17 @@ class LiteLLM:
         imgs: Optional[List[str]] = None,
         messages: Optional[List[dict]] = None,
     ):
-        """
-        Prepare the messages list for the LLM API call.
-
-        This method constructs the message list that will be sent to the LLM API. It
-        handles both text-only and vision (image + text) inputs, ensuring proper
-        message formatting for the model.
+        """Build the message list for a completion call.
 
         Args:
-            task (Optional[str]): The text task/prompt. If None, no user message is added.
-                Defaults to None.
-            img (Optional[str]): Image input (file path, URL, data URI, or base64 string).
-                If provided, the task and image are combined into a vision message.
-                Defaults to None.
-            messages (Optional[List[dict]]): A prebuilt conversation body in
-                OpenAI chat format - user/assistant turns, ``tool_calls`` on
-                assistant messages, and ``{"role": "tool", "tool_call_id": ...}``
-                results. When given, it is appended after the system prompt and
-                ``task`` is ignored. This is the path an agentic loop uses to
-                preserve real tool-call structure instead of flattening the
-                conversation into a single user string.
+            task: Text prompt. Omitted when None.
+            img: One image path, URL, data URI, or base64 string.
+            imgs: Additional images in the same formats.
+            messages: Prebuilt OpenAI chat messages. When set, task is
+                ignored and these messages are used instead.
 
         Returns:
-            list: A list of messages formatted for the LLM API. Includes the system
-                prompt (if set) and the user message with optional image content.
-
-        Note:
-            - Some higher-level orchestrators may wrap prompts in a pseudo-format like:
-
-                  "System: ...\\n\\nHuman: ..."
-
-              For Anthropic-compatible backends this can be auto-parsed into separate
-              system/user blocks. However, if the "System:" section is effectively
-              empty (e.g. "System: \\n\\nHuman: Say hi"), Anthropic will reject the
-              request with "system: text content blocks must be non-empty".
-              To avoid this, we normalize such prompts by stripping the empty
-              system section and keeping only the human text.
-            - If an image is provided, both task and image are included in a single
-              vision message via `vision_processing`.
-            - If only a task is provided, a simple text message is added.
-            - The method creates a copy of the existing messages to avoid modifying
-              the original message history.
+            Messages ready to send, including the system prompt when set.
         """
         # An empty System section ("System: \n\nHuman: hi") makes Anthropic reject the system block.
         if isinstance(task, str) and "Human:" in task:
@@ -746,35 +551,28 @@ class LiteLLM:
         return messages
 
     def _cache_opt(self, key: str, default):
-        """Read a single option out of ``self.cache_config`` with a default."""
+        """Read one cache_config option, or return default.
+
+        Args:
+            key: The cache_config key.
+            default: Value used when the key is missing or None.
+
+        Returns:
+            The configured value, or default.
+        """
         if isinstance(self.cache_config, dict):
             val = self.cache_config.get(key, default)
             return default if val is None else val
         return default
 
     def _supports_prompt_caching(self) -> bool:
-        """
-        Whether to inject ``cache_control`` breakpoints for the current model.
+        """Return whether to inject cache_control breakpoints.
 
-        ``cache_control`` ephemeral blocks are the explicit prompt-caching
-        mechanism for the **Anthropic model family** — Claude on the Anthropic
-        API, on AWS Bedrock, and on Google Vertex AI. Only those are marked by
-        default.
+        True for Anthropic Claude models unless cache_config override
+        forces the result.
 
-        Every other provider is intentionally left alone:
-          * OpenAI / xAI / Deepseek cache automatically (no markers needed).
-          * Gemini / Google AI Studio uses its own context-caching API, not
-            ``cache_control`` — injecting the blocks there corrupts the request
-            ("contents is not specified"), so we must not touch it.
-
-        Override: ``cache_config={"override": True/False}`` forces injection on
-        or off regardless of the model — useful for proxies, custom aliases, or
-        to opt Gemini/Vertex into the ``cache_control`` path (which LiteLLM's
-        docs say it supports, though behavior varies by version).
-
-        Note: ``litellm.utils.supports_prompt_caching`` is deliberately NOT used
-        here — it returns True for providers (e.g. Gemini) whose caching is not
-        driven by ``cache_control``, which would break those requests.
+        Returns:
+            True when prompt-cache markers should be added.
         """
         override = self._cache_opt("override", None)
         if override is not None:
@@ -785,12 +583,11 @@ class LiteLLM:
     _COMPLETION_TOKEN_FAMILIES = ("o1", "o3", "o4", "gpt-5", "gpt-6")
 
     def _output_token_key(self) -> str:
-        """The request key the provider accepts for the output-token cap.
+        """Return the output-token parameter name for this model.
 
-        OpenAI's reasoning-era models reject ``max_tokens`` outright and
-        require ``max_completion_tokens``; every other provider LiteLLM
-        routes to takes ``max_tokens``. LiteLLM does not translate between
-        them, so the choice has to be made here.
+        Returns:
+            max_completion_tokens for OpenAI reasoning-era models,
+            otherwise max_tokens.
         """
         name = (self.model_name or "").lower().split("/")[-1]
         if name.startswith(self._COMPLETION_TOKEN_FAMILIES):
@@ -801,11 +598,15 @@ class LiteLLM:
     def _swap_token_key_for(
         error: Exception, params: dict
     ) -> Optional[dict]:
-        """Params with the output-token key renamed, if that is what ``error`` asks for.
+        """Rename the output-token key when the error asks for the other one.
 
-        The family list above cannot know every model in advance, so a
-        rejection that names the other key is retried once with it. Returns
-        None when the error is about something else.
+        Args:
+            error: The provider rejection.
+            params: The completion parameters that were sent.
+
+        Returns:
+            A copy of params with the key swapped, or None if the error
+            is unrelated.
         """
         text = str(error)
         if "max_tokens" in params and "max_completion_tokens" in text:
@@ -827,35 +628,28 @@ class LiteLLM:
         return None
 
     def _is_anthropic_model(self) -> bool:
-        """
-        Whether the configured model is in the Anthropic Claude family, incl.
-        "bedrock/anthropic.claude-*" and "vertex_ai/claude-*". Excludes
-        Gemini/Vertex-Gemini and OpenAI.
+        """Return whether the model is an Anthropic Claude model.
+
+        Returns:
+            True for Claude names, including Bedrock and Vertex routes.
         """
         name = (self.model_name or "").lower()
         return "claude" in name or "anthropic" in name
 
     def _is_gemini_model(self) -> bool:
-        """
-        Whether the configured model is a Google Gemini model, on any route,
-        such as "gemini/...", "vertex_ai/gemini-..." or "openrouter/google/gemini-...".
+        """Return whether the model is a Google Gemini model.
 
         Returns:
-            bool: True for a Gemini model name.
+            True for a Gemini model name on any route.
         """
         return "gemini" in (self.model_name or "").lower()
 
     def _needs_closing_user_turn(self) -> bool:
-        """
-        Whether a request that ends on the model's own turn needs a user turn after it.
-
-        Gemini 3.5+ rejects such a request, and so do Claude models without
-        assistant prefill (Claude 4.6 and later). Older Claude models keep the
-        trailing turn as a prefill.
+        """Return whether a trailing assistant turn needs a user turn after it.
 
         Returns:
-            bool: True for Gemini, and for a Claude model the LLM backend
-            does not list as supporting assistant prefill.
+            True for Gemini, and for Claude models without assistant
+            prefill.
         """
         if self._is_gemini_model():
             return True
@@ -871,11 +665,10 @@ class LiteLLM:
         return not model_info.get("supports_assistant_prefill")
 
     def _cache_control_value(self) -> dict:
-        """
-        Build the ``cache_control`` marker, honoring the configured TTL.
+        """Return the cache_control marker for the configured TTL.
 
-        Default TTL is 5 minutes (``{"type": "ephemeral"}``); ``ttl="1h"`` opts
-        into Anthropic's 1-hour cache (2x write cost, survives longer gaps).
+        Returns:
+            An ephemeral cache_control dict, with ttl set when not 5m.
         """
         marker = {"type": "ephemeral"}
         ttl = self._cache_opt("ttl", "5m")
@@ -884,10 +677,10 @@ class LiteLLM:
         return marker
 
     def _add_cache_control(self, message: dict) -> None:
-        """
-        Attach a ``cache_control`` breakpoint to a single message in-place,
-        converting plain string content into the block form that
-        LiteLLM/Anthropic require for cache markers.
+        """Attach a cache_control breakpoint to one message in place.
+
+        Args:
+            message: The message to mark.
         """
         content = message.get("content")
         if content is None:
@@ -918,21 +711,10 @@ class LiteLLM:
                 last["cache_control"] = marker
 
     def _apply_prompt_caching(self, messages: list) -> None:
-        """
-        Insert ``cache_control`` breakpoints for provider-side prompt caching.
+        """Insert cache_control breakpoints when the provider needs them.
 
-        By default two breakpoints are used (Anthropic allows up to four): the
-        system prompt (stable across the whole run) and the final message (so the
-        growing conversation prefix is cached incrementally across loops). Each is
-        individually toggleable via ``cache_config``:
-
-            cache_config = {
-                "cache_system_prompt": True,   # cache the system prefix
-                "cache_messages": True,        # cache through the last message
-            }
-
-        No-op for providers that do not support ``cache_control``; those (e.g.
-        OpenAI) cache automatically and need no markers.
+        Args:
+            messages: The request messages, changed in place.
         """
         if not self._supports_prompt_caching():
             return
@@ -961,14 +743,13 @@ class LiteLLM:
             self._add_cache_control(messages[-1])
 
     def _maybe_cache_tools(self, tools: list) -> list:
-        """
-        Optionally add a ``cache_control`` breakpoint to the tool definitions.
+        """Return tools with a cache_control marker on the last tool.
 
-        Tool schemas render before ``system`` in the prefix and are large and
-        stable, so caching them is a big win for tool-heavy agents. Marking the
-        LAST tool caches the entire tool block. Controlled by
-        ``cache_config={"cache_tools": True}`` (default True); only applied for
-        Anthropic-family models with ``prompt_caching`` enabled.
+        Args:
+            tools: Tool definitions to send.
+
+        Returns:
+            The original list, or a copy with the last tool marked.
         """
         if not tools:
             return tools
@@ -990,13 +771,10 @@ class LiteLLM:
     def _apply_cache_request_params(
         self, completion_params: dict
     ) -> None:
-        """
-        Apply request-level caching parameters that are not message annotations.
+        """Add request-level cache parameters from cache_config.
 
-        * OpenAI (automatic caching): pass through ``prompt_cache_key`` and
-          ``prompt_cache_retention`` from ``cache_config`` when set.
-        * Anthropic 1-hour TTL: attach the beta header LiteLLM needs for the
-          extended cache when ``cache_config={"ttl": "1h"}``.
+        Args:
+            completion_params: Parameters to update in place.
         """
         if not self.prompt_caching:
             return
@@ -1026,12 +804,13 @@ class LiteLLM:
     )
 
     def _build_image_block(self, image: str) -> dict:
-        """
-        Build one `image_url` content block for the given image.
+        """Build one image_url content block for an image.
 
-        Uses direct URL passing when the model supports it; otherwise converts
-        the image (file path, URL, data URI, or raw base64) to a base64 data
-        URI via `get_image_base64` and annotates it with its MIME type.
+        Args:
+            image: File path, URL, data URI, or raw base64 string.
+
+        Returns:
+            An image_url content block.
         """
         if self._should_use_direct_url(image):
             image_block = {
@@ -1061,12 +840,14 @@ class LiteLLM:
     def _build_vision_message(
         self, task: str, images: Union[str, List[str]]
     ) -> dict:
-        """
-        Build one user message carrying the task text plus every image.
+        """Build one user message with the task text and every image.
 
-        All images ride in a single request rather than one request per image,
-        which is what every vision-capable provider expects and what lets the
-        model reason across the images together.
+        Args:
+            task: The text prompt.
+            images: One image or a list of images.
+
+        Returns:
+            A user message whose content holds images then the text.
         """
         if isinstance(images, str):
             images = [images]
@@ -1084,14 +865,13 @@ class LiteLLM:
         images: List[str],
         task_turn: Optional[int] = None,
     ) -> None:
-        """
-        Add the images to one user message of a prebuilt body.
+        """Add the images to one user message of a prebuilt body.
 
         Args:
             messages: The request messages, changed in place.
             images: Image sources in any supported format.
-            task_turn: Index of the user's task turn, which gets them.
-                Defaults to None, which picks the last user message.
+            task_turn: Index of the user's task turn. None picks the
+                last user message.
         """
         blocks = [self._build_image_block(image) for image in images]
         users = [
@@ -1117,25 +897,13 @@ class LiteLLM:
         }
 
     def _should_use_direct_url(self, image: str) -> bool:
-        """
-        Determine if we should use direct URL passing instead of base64 conversion.
-
-        This method intelligently decides whether to pass an image URL directly to the API
-        or convert it to base64 first. Direct URL passing is more efficient but not all
-        models and configurations support it.
+        """Return whether to pass the image URL through without base64.
 
         Args:
-            image (str): The image source (URL, file path, or base64 string).
+            image: URL, file path, or base64 string.
 
         Returns:
-            bool: True if we should use direct URL passing, False if we need base64 conversion.
-
-        Note:
-            Direct URLs are only used when:
-            - The image is an HTTP/HTTPS URL (not a file path or base64)
-            - The model is not a local model (Ollama, LlamaCPP, etc.)
-            - The model supports vision capabilities
-            - The model supports direct URL passing (checked via LiteLLM)
+            True when a remote URL can be sent as-is.
         """
         # Don't use direct URL for base64 strings (data URI or raw base64)
         if is_base64_encoded(image):
@@ -1184,22 +952,15 @@ class LiteLLM:
         image: Union[str, List[str]],
         messages: Optional[list] = None,
     ) -> list:
-        """
-        Append a vision message for the given task and image to `messages`.
-
-        Supports file paths, HTTP/HTTPS URLs, data URIs, and raw base64
-        strings. Chooses between direct URL passing and base64 conversion
-        based on the image source and model capabilities; Anthropic models
-        get their MIME type clamped to the formats Claude accepts.
+        """Append a vision user message to messages.
 
         Args:
-            task (str): The text task/prompt associated with the image.
-            image (str): The image source in any supported format.
-            messages (Optional[list]): The current message list. If None, an
-                empty list is used.
+            task: The text prompt.
+            image: One image or a list of images.
+            messages: Message list to append to. None starts a new list.
 
         Returns:
-            list: The updated messages list with the vision message appended.
+            The messages list with the vision message appended.
         """
         if messages is None:
             messages = []
@@ -1209,14 +970,10 @@ class LiteLLM:
         return messages
 
     def check_if_model_supports_vision(self, img: str = None):
-        """
-        Warn when the backend cannot confirm that the model accepts images.
-
-        The image is sent either way: model catalogs lag behind providers,
-        so a missing entry is not proof that the model is text-only.
+        """Warn when the backend cannot confirm that the model accepts images.
 
         Args:
-            img (str, optional): The image about to be sent. None skips the check.
+            img: The image about to be sent. None skips the check.
         """
         if img is None or _model_supports_vision(self.model_name):
             return
@@ -1228,22 +985,15 @@ class LiteLLM:
     def _route_tools_through_responses_api(
         self, params: dict
     ) -> None:
-        """
-        Send a tool call to OpenAI's Responses API for the models that need it.
-
-        OpenAI's GPT Sol and Astra models refuse function tools on Chat
-        Completions. litellm reaches the Responses API with the
-        openai/responses/ model prefix, but passes tools through unchanged, so
-        each tool is flattened to the Responses shape here. A tool_choice
-        naming one function goes as "required" with only that tool.
+        """Rewrite a tool call for OpenAI models that require the Responses API.
 
         Args:
-            params (dict): The completion parameters, changed in place.
+            params: Completion parameters, changed in place.
         """
         match = _RESPONSES_ONLY_TOOL_MODELS.match(
             self.model_name or ""
         )
-        if match is None or llm_backend.select_backend() != "litellm":
+        if match is None or llm_backend.BACKEND != "litellm":
             return
 
         params["model"] = f"openai/responses/{match.group(1)}"
@@ -1279,18 +1029,20 @@ class LiteLLM:
         runtime_kwargs: Optional[dict] = None,
         messages: Optional[List[dict]] = None,
     ) -> dict:
-        """
-        Assemble the full parameter dict for a litellm completion call.
+        """Assemble the parameter dict for a completion call.
 
-        Handles message preparation (including vision), parameter merging,
-        tool/function config, reasoning/thinking constraints, and caching.
+        Runtime args and kwargs override init args and kwargs.
 
-        Parameter priority order (highest to lowest):
-            1. Runtime args (if a single dictionary)
-            2. Runtime kwargs
-            3. Init kwargs
-            4. Init args (if a single dictionary)
-            5. Defaults from __init__
+        Args:
+            task: Text prompt.
+            img: Optional image.
+            imgs: Optional extra images.
+            runtime_args: Positional args from run.
+            runtime_kwargs: Keyword args from run.
+            messages: Optional prebuilt chat messages.
+
+        Returns:
+            Parameters ready to pass to completion.
         """
         completion_params = {
             **self._backend_options,
@@ -1393,9 +1145,12 @@ class LiteLLM:
     def _apply_anthropic_thinking_constraints(
         self, completion_params: dict, threshold: int, target: int
     ) -> None:
-        """
-        Anthropic requires temperature=1, no top_p, and sufficient max_tokens
-        when reasoning/thinking is enabled. No-op for other providers.
+        """Set Anthropic thinking constraints on completion_params.
+
+        Args:
+            completion_params: Parameters to update in place.
+            threshold: Minimum max_tokens required.
+            target: max_tokens value applied when below threshold.
         """
         if not self._is_anthropic_model():
             return
@@ -1405,7 +1160,11 @@ class LiteLLM:
             completion_params["max_tokens"] = target
 
     def _accumulate_usage(self, call_usage: Optional[dict]) -> None:
-        """Fold one call's token counts into ``self.usage`` and tell the hook."""
+        """Add one call's token counts into self.usage and notify the hook.
+
+        Args:
+            call_usage: Token counts for one call, or None to skip.
+        """
         if call_usage is None:
             return
         for key in self.usage:
@@ -1414,11 +1173,10 @@ class LiteLLM:
             self.usage_hook(call_usage)
 
     def _record_usage(self, response: any) -> None:
-        """Add the provider-reported token counts of one response to ``self.usage``.
+        """Record token counts and finish metadata from one response.
 
-        A stream's usage arrives in its final chunk and is recorded by
-        :meth:`_track_streaming_usage` as the stream is consumed; a
-        response without a ``usage`` block is skipped.
+        Args:
+            response: A non-streaming completion response, or None.
         """
         if self.stream or response is None:
             return
@@ -1430,12 +1188,13 @@ class LiteLLM:
         self.last_response_model = _field(response, "model")
 
     def _track_streaming_usage(self, stream: any):
-        """Yield the stream's chunks, recording the trailing usage chunk.
+        """Yield stream chunks while recording the trailing usage chunk.
 
-        With ``stream_options={"include_usage": True}`` the provider ends
-        the stream with a chunk that carries ``usage`` and no ``choices``.
-        It is consumed for accounting and not forwarded, so consumers never
-        see an empty token.
+        Args:
+            stream: The provider chunk stream.
+
+        Yields:
+            Each chunk that carries choices.
         """
         self.last_finish_reason = None
         self.last_response_model = None
@@ -1444,13 +1203,13 @@ class LiteLLM:
                 yield chunk
 
     async def _atrack_streaming_usage(self, stream: any):
-        """Yield an async stream's chunks, recording the trailing usage chunk.
+        """Yield async stream chunks while recording the trailing usage chunk.
 
         Args:
             stream: The async chunk stream from the provider.
 
         Yields:
-            Any: Each chunk that carries choices.
+            Each chunk that carries choices.
         """
         self.last_finish_reason = None
         self.last_response_model = None
@@ -1459,13 +1218,14 @@ class LiteLLM:
                 yield chunk
 
     def _note_stream_chunk(self, chunk: any) -> bool:
-        """Record one chunk's finish reason, model and usage.
+        """Record one chunk's finish reason, model, and usage.
 
         Args:
             chunk: A chunk from the provider stream.
 
         Returns:
-            bool: False for the usage-only trailing chunk, which is not forwarded.
+            False for the usage-only trailing chunk, which is not
+            forwarded.
         """
         choices = _field(chunk, "choices") or []
         if choices and _field(choices[0], "finish_reason"):
@@ -1482,9 +1242,13 @@ class LiteLLM:
         return True
 
     def _process_response(self, response: any):
-        """
-        Route a completion response to the right output handler based on
-        streaming, tools, reasoning, return_all, and model type.
+        """Route a completion response to the matching output handler.
+
+        Args:
+            response: The completion response.
+
+        Returns:
+            Processed output, or None if the response is empty.
         """
         if not response:
             logger.error(
@@ -1518,9 +1282,13 @@ class LiteLLM:
         return response.choices[0].message.content
 
     def _raise_network_error(self, network_error: Exception):
-        """
-        Convert a low-level network exception into a NetworkConnectionError
-        that keeps the original error and adds troubleshooting guidance.
+        """Raise NetworkConnectionError with the original network error.
+
+        Args:
+            network_error: The low-level connectivity exception.
+
+        Raises:
+            NetworkConnectionError: Always, wrapping network_error.
         """
         error_msg = (
             f"Network error while connecting to '{self.model_name}': "
@@ -1549,36 +1317,25 @@ class LiteLLM:
         *args,
         **kwargs,
     ):
-        """
-        Run the LLM model for the given task with optional multimodal inputs.
+        """Run the model on a task, optionally with images.
 
         Args:
-            task (str): The text task or prompt to send to the model.
-            img (Optional[str]): Image file path, URL, data URI, or base64
-                string, for vision-capable models.
-            *args: If a single dictionary is passed, it is merged into the
-                completion parameters with highest priority.
-            **kwargs: Runtime parameter overrides (e.g. temperature,
-                max_tokens); they override init kwargs.
+            task: Text prompt. Ignored when messages is set.
+            img: Image path, URL, data URI, or base64 string.
+            imgs: Additional images in the same formats.
+            messages: Prebuilt OpenAI chat messages. When set, task is
+                ignored.
+            *args: A single dict is merged into completion parameters
+                with highest priority.
+            **kwargs: Runtime overrides of init parameters.
 
         Returns:
-            str | Generator | dict | list: Text content for standard
-            responses; a generator when stream=True; tool-call structures
-            when tools are configured; the full response dict when
-            return_all=True; a file path for Gemini image generation.
+            Text content, a stream generator, tool-call data, the full
+            response dict, or a Gemini image file path, depending on
+            configuration.
 
         Raises:
-            NetworkConnectionError: On connectivity failures, with
-                troubleshooting guidance.
-            ValueError: If an image is provided to a non-vision model.
-
-        Example:
-            ```python
-            llm = LiteLLM(model_name="gpt-4")
-            llm.run("Explain quantum computing")
-            llm.run("Describe this image", img="photo.jpg")
-            llm.run("Write a story", temperature=0.9, max_tokens=2000)
-            ```
+            NetworkConnectionError: On connectivity failures.
         """
         self.last_request = None
         self.last_response = None
@@ -1630,12 +1387,26 @@ class LiteLLM:
         *args,
         **kwargs,
     ):
-        """
-        Async version of `run`, using litellm's acompletion.
+        """Run the model asynchronously.
 
-        Accepts the same arguments and returns the same output types as
-        `run` (see its docstring), except that stream=True returns an
-        async generator of chunks.
+        Same arguments as run. When stream is True, returns an async
+        generator of chunks instead of a sync generator.
+
+        Args:
+            task: Text prompt. Ignored when messages is set.
+            img: Image path, URL, data URI, or base64 string.
+            imgs: Additional images in the same formats.
+            messages: Prebuilt OpenAI chat messages. When set, task is
+                ignored.
+            *args: A single dict is merged into completion parameters
+                with highest priority.
+            **kwargs: Runtime overrides of init parameters.
+
+        Returns:
+            The same values as run, or an async generator when streaming.
+
+        Raises:
+            NetworkConnectionError: On connectivity failures.
         """
         self.last_request = None
         self.last_response = None
@@ -1682,49 +1453,28 @@ class LiteLLM:
             raise
 
     def __call__(self, task: str, *args, **kwargs):
-        """
-        Make the LiteLLM instance callable, allowing direct invocation.
-
-        This method enables the instance to be called like a function, providing a
-        convenient interface for running tasks. It delegates to the `run` method.
+        """Run a task by calling the instance.
 
         Args:
-            task (str): The task to run the model for.
-            *args: Additional positional arguments to pass to the run method.
-            **kwargs: Additional keyword arguments to pass to the run method.
+            task: The task to run.
+            *args: Passed through to run.
+            **kwargs: Passed through to run.
 
         Returns:
-            The return type depends on the configuration (see `run` method documentation).
-
-        Example:
-            ```python
-            llm = LiteLLM(model_name="gpt-4")
-            response = llm("What is AI?")  # Equivalent to llm.run("What is AI?")
-            ```
+            The same value run returns.
         """
         return self.run(task, *args, **kwargs)
 
     def batched_run(self, tasks: List[str], batch_size: int = 10):
-        """
-        Run multiple tasks in batches synchronously.
-
-        Tasks are processed concurrently within each batch (via a thread pool), and
-        batches run one after another — useful for managing API rate limits.
+        """Run tasks in sequential batches of concurrent calls.
 
         Args:
-            tasks (List[str]): List of text tasks/prompts to process.
-            batch_size (int): Number of tasks to process concurrently per batch. Defaults to 10.
+            tasks: Prompts to process.
+            batch_size: Concurrent tasks per batch. Defaults to 10.
 
         Returns:
-            List[str]: Responses in the same order as the input tasks.
-
-        Example:
-            ```python
-            llm = LiteLLM(model_name="gpt-4")
-            responses = llm.batched_run(["Task 1", "Task 2", "Task 3"], batch_size=2)
-            ```
+            Responses in the same order as tasks.
         """
-        # Local import, a module-level one is circular via swarms.structs
         from swarms.structs.execution_utils import run_concurrently
 
         return run_concurrently(

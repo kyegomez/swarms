@@ -28,9 +28,7 @@ def create_vc_legal_agent():
         max_loops="auto",  # Allows multiple iterations until completion
         stopping_token="<DONE>",  # Agent will continue until this token is output
         autosave=True,
-        dashboard=True,  # Enable dashboard for monitoring
         verbose=True,
-        dynamic_temperature_enabled=False,  # Disable for consistency in legal documents
         saved_state_path="vc_legal_agent_state.json",
         user_name="legal_corp",
         retry_attempts=3,

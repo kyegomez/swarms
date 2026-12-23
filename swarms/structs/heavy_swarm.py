@@ -2,12 +2,13 @@ import concurrent.futures
 import json
 import traceback
 from contextlib import nullcontext
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
 from swarms.agents.heavy_swarm_agents import (
     SwarmVariant,
     build_heavy_swarm_agents,
 )
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.prompts.heavy_swarm_prompts import (
     grok_heavy_schema,
     grok_schema,
@@ -17,7 +18,6 @@ from swarms.structs.agent import Agent, reset_agents
 from swarms.structs.context_utils import messages_for
 from swarms.structs.conversation import Conversation
 from swarms.structs.serialization import SerializableMixin
-from swarms.tools.tool_type import tool_type
 from swarms.utils.formatter import formatter
 from swarms.utils.get_cpu_cores import max_workers_95_percent
 from swarms.utils.heavy_swarm_dashboard import (
@@ -86,8 +86,8 @@ class HeavySwarm(SerializableMixin):
             >>> swarm = HeavySwarm(
             ...     name="AnalysisSwarm",
             ...     description="Market analysis swarm",
-            ...     question_agent_model_name="gpt-5.4",
-            ...     worker_model_name="gpt-5.4",
+            ...     question_agent_model_name="gpt-6.2-sol",
+            ...     worker_model_name="gpt-6.2-sol",
             ...     show_dashboard=True,
             ...     max_loops=3
             ... )
@@ -109,13 +109,13 @@ class HeavySwarm(SerializableMixin):
             "A swarm of agents that can analyze a task and generate "
             "specialized questions for each agent role"
         ),
-        question_agent_model_name: str = "gpt-5.4",
-        worker_model_name: str = "gpt-5.4",
+        question_agent_model_name: str = DEFAULT_MODEL_NAME,
+        worker_model_name: str = DEFAULT_MODEL_NAME,
         verbose: bool = False,
         show_dashboard: bool = False,
         agent_prints_on: bool = False,
         output_type: str = "dict-all-except-first",
-        worker_tools: Optional[tool_type] = None,
+        worker_tools: Optional[List[Callable]] = None,
         max_loops: Optional[int] = 1,
         variant: SwarmVariant = "default",
     ) -> None:
@@ -127,9 +127,9 @@ class HeavySwarm(SerializableMixin):
             description (str, optional): Description of the swarm's purpose and capabilities.
                 Defaults to standard description.
             question_agent_model_name (str, optional): Language model for
-                question generation. Defaults to "gpt-5.4".
+                question generation. Defaults to the Agent default model.
             worker_model_name (str, optional): Language model for specialized
-                worker agents. Defaults to "gpt-5.4".
+                worker agents. Defaults to the Agent default model.
             verbose (bool, optional): Enable detailed logging and debug output. Defaults to False.
             show_dashboard (bool, optional): Enable rich dashboard with
                 progress visualization. Defaults to False.
@@ -137,7 +137,7 @@ class HeavySwarm(SerializableMixin):
                 output printing. Defaults to False.
             output_type (str, optional): Output format type for conversation
                 history. Defaults to "dict-all-except-first".
-            worker_tools (tool_type, optional): Tools available to worker
+            worker_tools (List[Callable], optional): Tools available to worker
                 agents for enhanced functionality. Defaults to None.
             max_loops (int, optional): Maximum number of execution loops for
                 the entire swarm. Each loop builds upon previous results for
@@ -1014,7 +1014,7 @@ class HeavySwarm(SerializableMixin):
 
         question_agent = LiteLLM(
             system_prompt=prompt,
-            model=self.question_agent_model_name,
+            model_name=self.question_agent_model_name,
             tools_list_dictionary=active_schema,
             max_tokens=max_tokens,
             top_p=None,  # Anthropic rejects temperature and top_p together

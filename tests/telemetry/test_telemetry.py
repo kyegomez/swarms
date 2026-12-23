@@ -1692,6 +1692,85 @@ class TestSpanParentageInvariant:
                 == parent.get_span_context().span_id
             ), "Agent.run in a worker thread is not a child of the workflow run"
 
+    def test_parallel_handoffs_nest_under_the_caller(self, spans):
+        from swarms.tools.handoffs_tool import handoff_task
+
+        names = ["Hand-1", "Hand-2"]
+        registry = {name: fake_agent(name) for name in names}
+        handoffs = [
+            {"agent_name": name, "task": "hi", "reasoning": "r"}
+            for name in names
+        ]
+        tracer = swarm_telemetry()._provider.get_tracer("test")
+        with tracer.start_as_current_span("caller") as caller:
+            handoff_task(handoffs, registry)
+
+        agent_runs = _by_name_all(spans, "Agent.run")
+        assert len(agent_runs) == 2
+        caller_id = caller.get_span_context().span_id
+        for ar in agent_runs:
+            assert ar.parent is not None
+            assert ar.parent.span_id == caller_id
+
+    def test_batch_agent_execution_nests_under_the_caller(
+        self, spans
+    ):
+        from swarms import batch_agent_execution
+
+        agents = [fake_agent("Batch-1"), fake_agent("Batch-2")]
+        tracer = swarm_telemetry()._provider.get_tracer("test")
+        with tracer.start_as_current_span("caller") as caller:
+            batch_agent_execution(agents, ["hi", "hi"])
+
+        agent_runs = _by_name_all(spans, "Agent.run")
+        assert len(agent_runs) == 2
+        caller_id = caller.get_span_context().span_id
+        for ar in agent_runs:
+            assert ar.parent is not None
+            assert ar.parent.span_id == caller_id
+
+    def test_self_consistency_samples_nest_under_the_caller(
+        self, spans
+    ):
+        from swarms import SelfConsistencyAgent
+
+        agent = SelfConsistencyAgent(
+            num_samples=2,
+            preset_agents=False,
+            aggregator_agent=fake_agent("Vote"),
+        )
+        agent._create_reasoning_agent = lambda: fake_agent("Sample")
+        tracer = swarm_telemetry()._provider.get_tracer("test")
+        with tracer.start_as_current_span("caller") as caller:
+            agent.run("hi")
+
+        agent_runs = _by_name_all(spans, "Agent.run")
+        assert len(agent_runs) == 3
+        caller_id = caller.get_span_context().span_id
+        for ar in agent_runs:
+            assert ar.parent is not None
+            assert ar.parent.span_id == caller_id
+
+    def test_self_organizing_members_nest_under_the_caller(
+        self, spans
+    ):
+        from swarms import SelfOrganizingSwarm
+
+        swarm = SelfOrganizingSwarm(
+            num_agents=2, agent_kwargs={"llm": FakeLLM("done")}
+        )
+        tracer = swarm_telemetry()._provider.get_tracer("test")
+        with tracer.start_as_current_span("caller") as caller:
+            swarm.run("hi")
+
+        # Each member runs once in the work pool and once in the final pool.
+        agent_runs = _by_name_all(spans, "Agent.run")
+        assert len(agent_runs) == 4
+        caller_id = caller.get_span_context().span_id
+        for ar in agent_runs:
+            assert ar.parent is not None
+            assert ar.parent.span_id == caller_id
+
 
 # ===========================================================================
 # 2. Telemetry is off by default

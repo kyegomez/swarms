@@ -765,9 +765,7 @@ def test_prepare_messages_adds_the_continue_turn_when_needed(
 def test_sol_and_astra_tool_calls_go_to_the_responses_api(
     monkeypatch, backend, model_name, sent_model, flattened
 ):
-    monkeypatch.setattr(
-        llm_backend, "select_backend", lambda: backend
-    )
+    monkeypatch.setattr(llm_backend, "BACKEND", backend)
     function = {"name": "search", "parameters": {"type": "object"}}
     forced = {"type": "function", "function": {"name": "search"}}
     llm = LiteLLM(

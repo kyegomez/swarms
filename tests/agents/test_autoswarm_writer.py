@@ -265,14 +265,12 @@ class TestGeneratedFileCreatesRealAgents:
                     "max_tokens": 4096,
                     "autosave": True,
                     "verbose": True,
-                    "dynamic_temperature_enabled": True,
                     "context_length": 100000,
                     "output_type": "json",
                     "saved_state_path": "state.json",
                     "user_name": "tester",
                     "retry_attempts": 5,
                     "return_step_meta": True,
-                    "dashboard": False,
                     "auto_generate_prompt": False,
                 },
             ],
@@ -289,7 +287,6 @@ class TestGeneratedFileCreatesRealAgents:
         assert agent.max_tokens == 4096
         assert agent.autosave is True
         assert agent.verbose is True
-        assert agent.dynamic_temperature_enabled is True
         # context_length and saved_state_path are passed correctly in generated
         # code but Agent.__init__ overwrites them unconditionally — verify the
         # code emits them, not the runtime values
@@ -301,7 +298,6 @@ class TestGeneratedFileCreatesRealAgents:
         # return_step_meta is not a current Agent attribute but the generated
         # code should still emit it (Agent accepts **kwargs)
         assert "return_step_meta=True" in source
-        assert agent.dashboard is False
         assert agent.auto_generate_prompt is False
 
 

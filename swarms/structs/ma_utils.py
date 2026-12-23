@@ -132,61 +132,6 @@ def set_random_models_for_agents(
     return agents
 
 
-def create_agent_map(
-    agents: List[Union[Callable, Any]],
-) -> Dict[str, Union[Callable, Any]]:
-    """Creates a map of agent names to agents for fast lookup.
-
-    Args:
-        agents (List[Union[Callable, Any]]): List of agents to create a map of. Each agent should either be:
-            - A callable with a __name__ attribute
-            - An object with an agent_name or name attribute
-
-    Returns:
-        Dict[str, Union[Callable, Any]]: Map of agent names to agents
-
-    Examples:
-        >>> def agent1(): pass
-        >>> def agent2(): pass
-        >>> agents = [agent1, agent2]
-        >>> agent_map = create_agent_map(agents)
-        >>> print(agent_map.keys())
-        dict_keys(['agent1', 'agent2'])
-
-        >>> class Agent:
-        ...     def __init__(self, name):
-        ...         self.agent_name = name
-        >>> agents = [Agent("bot1"), Agent("bot2")]
-        >>> agent_map = create_agent_map(agents)
-        >>> print(agent_map.keys())
-        dict_keys(['bot1', 'bot2'])
-
-    Raises:
-        ValueError: If agents list is empty or contains duplicate agent names
-        TypeError: If any agent lacks required name attributes
-    """
-    if not agents:
-        raise ValueError("Agents list cannot be empty")
-
-    names: List[str] = []
-
-    for agent in agents:
-        name = (
-            getattr(agent, "agent_name", None)
-            or getattr(agent, "name", None)
-            or getattr(agent, "__name__", None)
-        )
-        if not name or not isinstance(name, str):
-            raise TypeError(
-                f"Agent {agent!r} lacks required name attribute (agent_name, name, or __name__)"
-            )
-        names.append(name)
-
-    check_duplicate_agent_names(names)
-
-    return dict(zip(names, agents))
-
-
 def check_duplicate_agent_names(
     agents: List[Any], allow_repeats: bool = False
 ) -> None:

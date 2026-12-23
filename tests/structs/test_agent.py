@@ -409,16 +409,6 @@ class TestAgentFeatures:
 
         assert agent.run("Generate a positive message") is not None
 
-    def test_agent_with_dynamic_temperature(self):
-        agent = Agent(
-            agent_name="Dynamic-Temp-Agent",
-            model_name="gpt-5.4",
-            max_loops=2,
-            dynamic_temperature_enabled=True,
-        )
-
-        assert agent.run("Generate a creative story.") is not None
-
 
 def _file_tool(filename: str, content: str) -> str:
     """Write content to a file."""
@@ -3146,6 +3136,25 @@ class TestIntegerLoopRequest:
             assert (
                 agent._context_compressor is not None
             ) is expected, kwargs
+
+    def test_dynamic_loops_matches_an_explicit_auto_agent(self):
+        class Answer(BaseModel):
+            answer: str
+
+        dynamic = self._agent(max_loops=1, dynamic_loops=True)
+        explicit = self._agent(max_loops="auto")
+
+        assert dynamic.max_loops == "auto"
+        assert dynamic.system_prompt == explicit.system_prompt
+
+        with pytest.raises(
+            ValueError, match="output_schema is not supported"
+        ):
+            self._agent(
+                max_loops=1,
+                dynamic_loops=True,
+                output_schema=Answer,
+            )
 
 
 class TestAgentOutputCleanerRemoval:

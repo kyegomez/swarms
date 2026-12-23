@@ -482,6 +482,15 @@ class SwarmRouter(SerializableMixin):
                     f"[pro, con, judge], got {agent_count}."
                 )
 
+            if (
+                "MixtureOfAgents" in self._swarm_type_chain()
+                and agent_count == 0
+            ):
+                raise SwarmRouterConfigError(
+                    "SwarmRouter: MixtureOfAgents needs at least 1 agent, "
+                    "the last of which aggregates the rest, got 0."
+                )
+
             self.setup()
 
         except SwarmRouterConfigError as e:
@@ -1147,6 +1156,13 @@ class SwarmRouter(SerializableMixin):
         if max_workers is None and not self.fallback_swarms:
             swarm = self._create_swarm()
             if callable(getattr(swarm, "batch_run", None)):
+                if (
+                    self.swarm_type == "MultiAgentRouter"
+                    and kwargs.pop("imgs", None)
+                ):
+                    logger.warning(
+                        "MultiAgentRouter takes no images; ignoring them."
+                    )
                 return swarm.batch_run(tasks, *args, **kwargs)
 
         def run_on_copy(task: str, *run_args, **run_kwargs) -> Any:

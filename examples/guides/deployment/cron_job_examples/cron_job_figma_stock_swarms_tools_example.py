@@ -41,7 +41,6 @@ def analyze_figma_with_agent():
             max_loops=1,
             model_name="gpt-5.4",
             tools=[yahoo_finance_api],
-            dynamic_temperature_enabled=True,
         )
 
         # Ask the agent to analyze Figma

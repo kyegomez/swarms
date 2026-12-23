@@ -149,7 +149,6 @@ class LegalSwarm:
                 agent_description="Handles client data intake and validation",
                 system_prompt=CLARA_SYS_PROMPT,
                 max_loops=self.max_loops,
-                dynamic_temperature_enabled=True,
                 output_type="final",
             ),
             # Agent(
@@ -157,7 +156,6 @@ class LegalSwarm:
             #     agent_description="Generates client reports from intake data",
             #     system_prompt=RILEY_SYS_PROMPT,
             #     max_loops=self.max_loops,
-            #     dynamic_temperature_enabled=True,
             #     output_type = "final"
             # ),
             Agent(
@@ -165,7 +163,6 @@ class LegalSwarm:
                 agent_description="Creates and updates legal contracts",
                 system_prompt=MASON_SYS_PROMPT,
                 max_loops=self.max_loops,
-                dynamic_temperature_enabled=True,
                 output_type="final",
             ),
             Agent(
@@ -173,7 +170,6 @@ class LegalSwarm:
                 agent_description="Provides legal advice and compliance checks",
                 system_prompt=SOPHIA_SYS_PROMPT,
                 max_loops=self.max_loops,
-                dynamic_temperature_enabled=True,
                 output_type="final",
             ),
             # Agent(
@@ -181,7 +177,6 @@ class LegalSwarm:
             #     agent_description="Manages workflow and communication",
             #     system_prompt=ETHAN_SYS_PROMPT,
             #     max_loops=self.max_loops,
-            #     dynamic_temperature_enabled=True,
             #     output_type = "final"
             # ),
         ]

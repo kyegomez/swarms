@@ -12,7 +12,6 @@ agent = Agent(
     "compliance.",
     max_loops=1,
     model_name="claude-opus-4-20250514",
-    dynamic_temperature_enabled=True,
     output_type="final",
 )
 

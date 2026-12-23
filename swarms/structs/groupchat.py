@@ -1,71 +1,28 @@
 """
-GroupChat
-================
+Turn-based groupchat: agents bid each turn and one speaker takes the floor.
 
-Flow (turn-based, one speaker per turn):
-
-    task -> posted to the shared conversation; every agent sees it
-    -> each turn, all agents privately "bid" via respond(score, message):
-       a self-rated desire to speak plus the reply they would give
-    -> the single highest bidder above `threshold` takes the floor; only its
-       message is posted to the conversation
-    -> a recency penalty discourages the same agent from speaking twice in a
-       row, so the floor passes around the room
-    -> stop when no agent bids above `threshold` for a turn (a conversational
-       lull), or `max_loops` total messages have been posted
-
-Only one agent speaks per turn, mirroring human turn-taking: everyone listens,
-the most motivated/relevant participant jumps in, and the rest stay silent
-unless they have something better to add.
-
-Key concepts:
-
-    RESPOND_TOOL
-        A function-calling schema used to make every agent return a
-        structured `(score, message)` bid instead of free-form text.
-
-    threshold
-        The minimum (recency-adjusted) score required to take the floor.
-        Raising it makes the room more selective; lowering it livelier.
-
-    recency_penalty / recency_window
-        How much to subtract from the bid of an agent that spoke within the
-        last `recency_window` turns. Prevents one agent from monologuing.
-
-    max_loops
-        A hard cap on total posted messages, including the initial user task.
-
-Example:
-
-    from swarms import Agent
-
-    agents = [
-        Agent(agent_name="Researcher", model_name="gpt-5.4"),
-        Agent(agent_name="Critic", model_name="gpt-5.4"),
-    ]
-
-    chat = GroupChat(agents=agents, max_loops=10, threshold=0.6)
-    result = chat.run("Discuss the tradeoffs of autonomous multi-agent systems.")
+Each agent calls respond with a score and a reply. The highest recency-adjusted
+bid above threshold is posted. The chat stops at a lull or max_loops messages.
 """
 
-import ast
 import asyncio
-import json
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, List, Optional, Tuple
 
-from swarms.structs.execution_utils import batched_run
 from swarms.prompts.groupchat_prompt import GROUPCHAT_DECIDE_PROMPT
-from swarms.structs.context_utils import messages_for
 from swarms.structs.agent import Agent
 from swarms.structs.comms_channel import (
     CommsChannel,
     claim_agents,
 )
+from swarms.structs.context_utils import messages_for
 from swarms.structs.conversation import Conversation
+from swarms.structs.execution_utils import batched_run
 from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.serialization import SerializableMixin
+from swarms.structs.usage_utils import total_usage
+from swarms.telemetry.otel import capture_init, trace_run
 from swarms.utils.finite_float import finite_float
 from swarms.utils.formatter import formatter
 from swarms.utils.history_output_formatter import (
@@ -73,8 +30,7 @@ from swarms.utils.history_output_formatter import (
 )
 from swarms.utils.litellm_wrapper import LiteLLM
 from swarms.utils.loguru_logger import initialize_logger
-from swarms.telemetry.otel import capture_init, trace_run
-from swarms.structs.usage_utils import total_usage
+from swarms.utils.tool_call_utils import first_tool_call_args
 
 logger = initialize_logger(log_folder="groupchat")
 
@@ -106,6 +62,26 @@ RESPOND_TOOL = {
     },
 }
 
+CALL_AGENT_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "call_agent",
+        "description": (
+            "Address one participant by name: they answer next, without "
+            "bidding. Use instead of respond when they should answer."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "agent_name": {"type": "string"},
+                "score": {"type": "number"},
+                "message": {"type": "string"},
+            },
+            "required": ["agent_name", "score", "message"],
+        },
+    },
+}
+
 SCORE_ONLY_TOOL = {
     "type": "function",
     "function": {
@@ -127,86 +103,61 @@ BID_ONLY_NOTE = (
 )
 
 FLOOR_NOTE = (
-    "\nYou bid highest and have the floor: call respond with your"
-    " score and your full reply to the group in message."
+    "\nYou have the floor: call respond with your score and your full"
+    " reply to the group in message."
+)
+
+CALL_NOTE = (
+    "\nCall exactly one function. Use call_agent, not respond, whenever"
+    " your message asks a named participant to do something, such as"
+    " check your work or supply a fact: put their name in agent_name and"
+    " your whole message in message. They answer next, without bidding."
 )
 
 
 def _extract_args(tool_output: Any) -> Tuple[float, str]:
-    """Parse and normalize a ``respond()`` tool call.
+    """Parse a respond tool call into a score and message.
 
     Args:
-        tool_output: Raw provider output from the tool invocation. Some
-            providers return a single tool-call dictionary, while others return
-            a list of tool-call dictionaries.
+        tool_output: Raw provider output from the tool invocation.
 
     Returns:
-        A ``(score, message)`` pair. Invalid or missing output is treated as a
-        silent decision: ``(0.0, "")``. Scores are clamped into the ``0..1``
-        range and messages are stripped of surrounding whitespace.
+        A score and message pair. Invalid output becomes 0.0 and an
+        empty string.
     """
-    # An agent whose output_type renders to text hands back the repr of the tool-call list, not the list.
-    if isinstance(tool_output, str):
-        try:
-            tool_output = ast.literal_eval(tool_output)
-        except (ValueError, SyntaxError):
-            return 0.0, ""
-
-    if isinstance(tool_output, list):
-        tool_output = tool_output[0] if tool_output else None
-    if not tool_output:
-        return 0.0, ""
-
-    # Providers return either a plain dict or a pydantic object whose function/arguments are attributes.
-    if not isinstance(tool_output, dict) and hasattr(
-        tool_output, "model_dump"
-    ):
-        try:
-            tool_output = tool_output.model_dump()
-        except Exception:
-            pass
-
-    if isinstance(tool_output, dict):
-        fn = tool_output.get("function")
-    else:
-        fn = getattr(tool_output, "function", None)
-    if not fn:
-        return 0.0, ""
-
-    if isinstance(fn, dict):
-        args = fn.get("arguments")
-    else:
-        args = getattr(fn, "arguments", None)
-    if isinstance(args, str):
-        try:
-            args = json.loads(args)
-        except json.JSONDecodeError:
-            return 0.0, ""
-    if not isinstance(args, dict):
-        return 0.0, ""
-
+    args = first_tool_call_args(tool_output, allow_literal_eval=True)
     score = finite_float(args.get("score", 0.0)) or 0.0
     message = str(args.get("message", "")).strip()
+    # A call_agent message opens with @name, which hands that agent the floor.
+    target = str(args.get("agent_name", "")).strip().lstrip("@")
+    if target and message:
+        message = f"@{target} {message}"
     return max(0.0, min(1.0, score)), message
 
 
 class GroupChat(SerializableMixin):
-    """Coordinate a turn-based, self-selecting agent groupchat.
+    """
+    Coordinate a turn-based groupchat with one speaker per turn.
 
-    Each turn every agent privately bids on whether to speak; the single
-    highest (recency-adjusted) bidder above ``threshold`` takes the floor and
-    its reply is the only message posted. This mirrors human turn-taking:
-    everyone listens to the same conversation, the most motivated participant
-    jumps in, and the rest stay silent unless they can do better next turn.
+    Agents bid each turn. The highest recency-adjusted bid above
+    threshold takes the floor. The chat stops at a lull or max_loops
+    messages.
 
-    There is no fixed speaking order — who speaks emerges from the bids — but a
-    ``recency_penalty`` discourages one agent from monologuing so the floor
-    moves around the room.
+    Args:
+        name: Name used in logs and serialized state.
+        description: Short description of the chat.
+        agents: Participating agents. At least two are required.
+        max_loops: Maximum messages posted, including the user task.
+        threshold: Minimum recency-adjusted bid required to speak.
+        recency_penalty: Amount subtracted from recent speakers.
+        recency_window: How many recent speakers get the penalty.
+        output_type: Format passed to history_output_formatter.
+        verbose: Whether to log and print each posted message.
+        auto_equip: Inject RESPOND_TOOL into agents that lack it.
+        channel: Optional shared communications channel.
+        score_only_bids: Bid a score only; the winner writes the reply.
+        agent_calls: Let a speaker call one agent by name to answer next.
 
-    The conversation stops when either:
-
-    - ``max_loops`` total messages have been posted, or
-    - no agent bids above ``threshold`` for a turn (a conversational lull).
     """
 
     _to_dict_exclude = ("agents", "conversation")
@@ -225,38 +176,8 @@ class GroupChat(SerializableMixin):
         auto_equip: bool = True,
         channel: Optional[CommsChannel] = None,
         score_only_bids: bool = False,
+        agent_calls: bool = True,
     ):
-        """Initialize the turn-based groupchat runtime.
-
-        Args:
-            name: Human-readable name used in logs and serialized state.
-            description: Short description of the chat structure.
-            agents: Agents participating in the conversation. At least two are
-                required for a meaningful discussion.
-            max_loops: Maximum number of messages posted before stopping. The
-                initial user task counts as the first message.
-            threshold: Minimum (recency-adjusted) bid required to take the
-                floor. A turn where no agent clears it ends the chat.
-            recency_penalty: Amount subtracted from the bid of any agent that
-                spoke within the last ``recency_window`` turns. Discourages a
-                single agent from monologuing. Set to ``0.0`` to disable.
-            recency_window: How many of the most recent speakers are subject to
-                the recency penalty. Set to 0 to disable.
-            output_type: Format passed to ``history_output_formatter``.
-            verbose: Whether to emit internal log messages and print each
-                posted message as a panel to stdout.
-            auto_equip: When ``True`` (default), automatically inject
-                ``RESPOND_TOOL`` into any agent that doesn't already carry it,
-                so every agent can produce a machine-readable speaking bid.
-                Set to ``False`` if your agents already declare the tool
-                themselves.
-            score_only_bids: When True, agents bid a score alone and only
-                the winner writes a reply, at one extra call per turn.
-
-        Raises:
-            ValueError: If fewer than two agents are provided, two
-                agents share a name, or recency_window is negative.
-        """
         self.name = name
         self.description = description
         self.agents = agents
@@ -268,6 +189,7 @@ class GroupChat(SerializableMixin):
         self.verbose = verbose
         self.auto_equip = auto_equip
         self.score_only_bids = score_only_bids
+        self.agent_calls = agent_calls
 
         if self.recency_window < 0:
             raise ValueError("recency_window must be 0 or more.")
@@ -291,28 +213,43 @@ class GroupChat(SerializableMixin):
         capture_init(self)
 
     def _ensure_respond_tool(self) -> None:
-        """Inject ``RESPOND_TOOL`` into agents that do not already carry it.
-
-        Without the ``respond`` tool an agent's speaking decision can never be
-        parsed, so it would sit silent for the whole chat. The agent's LLM
-        client bakes ``tools_list_dictionary`` in at construction time, so
-        after appending the schema the client is rebuilt via
-        ``llm_handling()``.
-        """
+        """Inject the chat tools into agents that do not already carry them."""
+        wanted = [RESPOND_TOOL]
+        if self.agent_calls:
+            wanted.append(CALL_AGENT_TOOL)
         for agent in self.agents:
             tools = agent.tools_list_dictionary or []
-            if any(
-                tool.get("function", {}).get("name") == "respond"
+            names = {
+                tool.get("function", {}).get("name")
                 for tool in tools
                 if isinstance(tool, dict)
-            ):
+            }
+            missing = [
+                tool
+                for tool in wanted
+                if tool["function"]["name"] not in names
+            ]
+            if not missing:
                 continue
-            agent.tools_list_dictionary = [*tools, RESPOND_TOOL]
+            agent.tools_list_dictionary = [*tools, *missing]
             agent.llm = agent.llm_handling()
             self._log(
                 "info",
-                f"Injected respond tool into {agent.agent_name}",
+                f"Injected chat tools into {agent.agent_name}",
             )
+
+    def _callee(self, speaker: Agent, reply: str) -> Optional[Agent]:
+        """Return the peer a reply opens by calling with @name, if any."""
+        called = [
+            agent
+            for agent in self.agents
+            if self.agent_calls
+            and agent is not speaker
+            and reply.startswith(f"@{agent.agent_name} ")
+        ]
+        return max(
+            called, key=lambda a: len(a.agent_name), default=None
+        )
 
     def _other_agents(self, exclude: str) -> str:
         """Return a comma-separated list of peers visible to one agent."""
@@ -329,23 +266,19 @@ class GroupChat(SerializableMixin):
         message: str,
         floor: bool = False,
     ) -> Tuple[float, str]:
-        """Ask one agent whether it wants to respond to a message.
-
-        Runs the agent (which carries the ``respond`` tool in its
-        ``tools_list_dictionary``) and extracts the structured ``(score,
-        message)`` from the resulting tool call. Synchronous because
-        ``Agent.run`` is blocking; the async agent loop invokes this method
-        via ``asyncio.to_thread`` so one slow model call cannot block the
-        whole groupchat.
-        """
+        """Ask one agent for a speaking bid and reply."""
         prompt = GROUPCHAT_DECIDE_PROMPT.format(
             agent_name=agent.agent_name,
             other_agents=self._other_agents(agent.agent_name),
             sender=sender,
             message=message,
         )
-        if self.score_only_bids:
-            prompt += FLOOR_NOTE if floor else BID_ONLY_NOTE
+        if self.agent_calls:
+            prompt += CALL_NOTE
+        if floor:
+            prompt += FLOOR_NOTE
+        elif self.score_only_bids:
+            prompt += BID_ONLY_NOTE
         previous_output_type = getattr(agent, "output_type", None)
         agent.output_type = "final"
         llm = getattr(agent, "llm", None)
@@ -395,18 +328,7 @@ class GroupChat(SerializableMixin):
             Callable[[str, str, bool], None]
         ] = None,
     ) -> None:
-        """Record a message in the shared conversation and optionally print it.
-
-        There are no per-agent inboxes: every agent reads the same
-        ``Conversation`` when it builds its next bid, so a single append makes
-        the message visible to everyone the following turn.
-
-        When ``streaming_callback`` is provided, the posted message is replayed
-        token-by-token to the callback before being recorded, so consumers can
-        render the speaker's reply as it "arrives" — mirroring the live
-        streaming of ``SequentialWorkflow`` / ``AgentRearrange`` where one agent
-        speaks at a time.
-        """
+        """Record a message in the shared conversation."""
         if streaming_callback is not None:
             self._stream_reply(sender, content, streaming_callback)
 
@@ -434,18 +356,7 @@ class GroupChat(SerializableMixin):
         content: str,
         streaming_callback: Callable[[str, str, bool], None],
     ) -> None:
-        """Replay a posted message to ``streaming_callback`` as token chunks.
-
-        The groupchat is turn-based — exactly one agent holds the floor per
-        turn — so its reply is generated atomically (inside the bid) rather than
-        streamed live. To still offer the token-over-time experience of the
-        other swarm structures, the finished reply is chunked on whitespace and
-        emitted one piece at a time, followed by a final empty-chunk sentinel.
-
-        The callback signature matches the rest of the framework:
-        ``streaming_callback(agent_name: str, chunk: str, is_final: bool)``.
-        ``is_final=True`` marks the end of this speaker's turn.
-        """
+        """Replay a posted message to streaming_callback as token chunks."""
         words = content.split(" ")
         for i, word in enumerate(words):
             chunk = word if i == len(words) - 1 else f"{word} "
@@ -454,28 +365,28 @@ class GroupChat(SerializableMixin):
         streaming_callback(sender, "", True)
 
     async def _collect_bids(
-        self, sender: str, message: str
+        self,
+        sender: str,
+        message: str,
+        callee: Optional[Agent] = None,
     ) -> List[Tuple[Agent, float, str]]:
-        """Ask every agent, concurrently, for a speaking bid this turn.
-
-        Each agent returns a ``(score, message)`` pair: how much it wants the
-        floor and the reply it would give. Bidding is the cheap "do I have
-        something to add right now?" instinct — it runs in parallel for speed,
-        but at most one bid is ever posted (see ``_select_speaker``). Agent
-        calls are blocking, so each runs in its own thread via
-        ``asyncio.to_thread`` and one slow model cannot stall the turn.
-        """
+        """Ask every agent for a bid, or only a called agent for its reply."""
+        agents = self.agents if callee is None else [callee]
         results = await asyncio.gather(
             *(
                 asyncio.to_thread(
-                    self._decide_sync, agent, sender, message
+                    self._decide_sync,
+                    agent,
+                    sender,
+                    message,
+                    callee is not None,
                 )
-                for agent in self.agents
+                for agent in agents
             )
         )
         return [
             (agent, score, reply)
-            for agent, (score, reply) in zip(self.agents, results)
+            for agent, (score, reply) in zip(agents, results)
         ]
 
     def _select_speaker(
@@ -485,16 +396,8 @@ class GroupChat(SerializableMixin):
     ) -> Optional[Tuple[Agent, float, str]]:
         """Pick the single agent that takes the floor this turn.
 
-        The winner is the highest *recency-adjusted* bid that (a) carries a
-        non-empty reply, unless score_only_bids is set, and (b) clears
-        ``threshold``. Agents that spoke within
-        the last ``recency_window`` turns have ``recency_penalty`` subtracted
-        from their score, so the floor passes around instead of one agent
-        monologuing. Returns ``None`` when nobody clears the bar — a lull that
-        ends the conversation.
-
         Returns:
-            ``(agent, raw_score, reply)`` for the chosen speaker, or ``None``.
+            The chosen agent, raw score, and reply, or None on a lull.
         """
         best: Optional[Tuple[Agent, float, str]] = None
         best_adjusted = self.threshold
@@ -521,20 +424,12 @@ class GroupChat(SerializableMixin):
     ) -> Any:
         """Run the turn-based groupchat and return formatted history.
 
-        Each turn: collect a bid from every agent,
-        let the single highest (recency-adjusted) bidder speak, and post only
-        that reply. The loop stops at the first lull — a turn where no agent
-        clears ``threshold`` — or once ``max_loops`` messages have been posted.
-
         Args:
             task: Initial user message that seeds the conversation.
-            streaming_callback: Optional ``(agent_name, chunk, is_final)``
-                callback. Each posted message — the initial user task and every
-                speaker's reply — is streamed to it token-by-token, with an
-                ``is_final=True`` sentinel marking the end of each turn.
+            streaming_callback: Optional agent_name, chunk, is_final callback.
 
         Returns:
-            Conversation history formatted according to ``self.output_type``.
+            Conversation history formatted according to output_type.
         """
         asyncio.get_running_loop().set_default_executor(
             ThreadPoolExecutor(
@@ -555,11 +450,19 @@ class GroupChat(SerializableMixin):
 
         recent: "deque[str]" = deque(maxlen=self.recency_window)
         message_count = 1  # the user task counts as the first message
+        callee: Optional[Agent] = None
 
         while message_count < self.max_loops:
-            bids = await self._collect_bids(last_sender, last_message)
+            bids = await self._collect_bids(
+                last_sender, last_message, callee
+            )
+            if callee is not None and not bids[0][2]:
+                callee = None  # no answer: reopen bidding
+                continue
 
             selection = self._select_speaker(bids, set(recent))
+            if callee is not None:
+                selection = bids[0]
             if selection is None:
                 # No reply at all on the first turn is almost never a lull; it is a bad model name or missing key.
                 if message_count == 1 and not any(
@@ -582,7 +485,7 @@ class GroupChat(SerializableMixin):
                 break
 
             agent, score, reply = selection
-            if self.score_only_bids:
+            if self.score_only_bids and callee is None:
                 _, reply = await asyncio.to_thread(
                     self._decide_sync,
                     agent,
@@ -604,6 +507,7 @@ class GroupChat(SerializableMixin):
             recent.append(agent.agent_name)
             last_sender, last_message = agent.agent_name, reply
             message_count += 1
+            callee = self._callee(agent, reply)
 
         return history_output_formatter(
             conversation=self.conversation, type=self.output_type
@@ -617,18 +521,14 @@ class GroupChat(SerializableMixin):
             Callable[[str, str, bool], None]
         ] = None,
     ) -> Any:
-        """Synchronously run the groupchat until a lull or ``max_loops``.
+        """Synchronously run the groupchat until a lull or max_loops.
 
         Args:
             task: Initial user task or message for the group.
-            streaming_callback: Optional ``(agent_name, chunk, is_final)``
-                callback that receives each posted message as a stream of token
-                chunks, with ``is_final=True`` marking the end of a speaker's
-                turn. Matches the streaming signature used across the framework
-                (``ConcurrentWorkflow``, ``HierarchicalSwarm``, etc.).
+            streaming_callback: Optional agent_name, chunk, is_final callback.
 
         Returns:
-            Formatted conversation output from ``_run_async``.
+            Formatted conversation output.
         """
         return asyncio.run(
             self._run_async(
@@ -643,17 +543,15 @@ class GroupChat(SerializableMixin):
             tasks: List of user tasks or messages for the group.
 
         Returns:
-            List of formatted conversation outputs from ``_run_async``.
+            List of formatted conversation outputs.
         """
         return batched_run(self.run, tasks)
 
     @property
     def usage(self) -> dict:
-        """
-        Provider token usage summed over every agent this structure holds.
+        """Return provider token usage summed over every agent.
 
         Returns:
-            A new dict with input_tokens, output_tokens, cached_tokens,
-            reasoning_tokens and total_tokens, totalled across every run.
+            A dict of input, output, cached, reasoning, and total tokens.
         """
         return total_usage(self)

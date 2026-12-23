@@ -41,7 +41,7 @@ def circular_swarm(
     # Ensure agents is a flat list of Agent objects
     flat_agents = (
         [agent for sublist in agents for agent in sublist]
-        if isinstance(agents[0], list)
+        if agents and isinstance(agents[0], list)
         else agents
     )
 

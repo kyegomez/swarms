@@ -147,9 +147,9 @@ providers = {
 
 class ModelOutput(BaseModel):
     rationale: Optional[str]
-    model: Optional[str]
-    provider: Optional[str]
-    task: Optional[str] = Field(
+    model: str
+    provider: str
+    task: str = Field(
         description="The task to be executed for the model. It should be a clear, concise, and detailed task that the model can execute. It should only include details of the task, not the reasoning or the rationale, model, provider, or anything else. Do not include any other information in the task."
     )
     max_tokens: Optional[int] = Field(
@@ -345,7 +345,7 @@ class ModelRouter:
         except Exception as e:
             raise RuntimeError(f"Batch execution failed: {str(e)}")
 
-    def __call__(self, task: str, *args, **kwargs):
+    def __call__(self, task: str):
         """
         Make the class callable to directly execute tasks.
 
@@ -355,7 +355,7 @@ class ModelRouter:
         Returns:
             str: Model output
         """
-        return self.run(task, *args, **kwargs)
+        return self.run(task)
 
     def __batch_call__(self, tasks: list):
         """

@@ -37,7 +37,6 @@ blood_analysis_agent = Agent(
     model_name="claude-haiku-4-5",
     max_loops=1,
     top_p=None,
-    dynamic_temperature_enabled=True,
     system_prompt=blood_analysis_system_prompt,
     tags=["lab", "hematology", "metabolic", "education"],
     capabilities=[

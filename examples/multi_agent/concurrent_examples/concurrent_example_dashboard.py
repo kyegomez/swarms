@@ -12,7 +12,6 @@ market_researcher = Agent(
     5. Providing actionable market insights""",
     model_name="claude-3-sonnet-20240229",
     max_loops=1,
-    dynamic_temperature_enabled=True,
     # streaming_on=True,
 )
 
@@ -27,7 +26,6 @@ financial_analyst = Agent(
     5. Recommending financial strategies""",
     model_name="gpt-5.4",
     max_loops=1,
-    dynamic_temperature_enabled=True,
 )
 
 # Initialize technical analyst agent

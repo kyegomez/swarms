@@ -54,12 +54,11 @@ from swarms.schemas.mcp_schemas import (
     MCPConnection,
     MCPOAuthConfig,
 )
-from swarms.structs.agent_roles import agent_roles
 from swarms.structs.autonomous_loop_utils import (
-    get_autonomous_loop_tool_names,
     MAX_PLANNING_ATTEMPTS,
     MAX_SUBTASK_ITERATIONS,
     MAX_SUBTASK_LOOPS,
+    get_autonomous_loop_tool_names,
     get_summary_prompt,
 )
 from swarms.structs.comms_channel import CommsChannel
@@ -87,6 +86,7 @@ from swarms.tools.dynamic_tool_loader import (
     DynamicToolLoader,
 )
 from swarms.tools.mcp_manager import MCPManager
+from swarms.utils import llm_backend
 from swarms.utils.file_processing import create_file_in_folder
 from swarms.utils.formatter import formatter
 from swarms.utils.generate_id import generate_id
@@ -98,7 +98,6 @@ from swarms.utils.index import (
     exists,
     format_data_structure,
 )
-from swarms.utils import llm_backend
 from swarms.utils.litellm_tokenizer import count_tokens
 from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
 from swarms.utils.output_types import OutputType
@@ -191,13 +190,11 @@ class Agent:
         stopping_token (str): A stop sequence sent to the provider, which ends generation when the model produces it.
         dynamic_loops (bool): Enable dynamic loops
         interactive (bool): Enable interactive mode
-        dashboard (bool): Enable dashboard
         agent_name (str): The name of the agent
         agent_description (str): The description of the agent
         description (Optional[str]): Another name for agent_description, used when agent_description is left unset. If both are set, agent_description wins.
         system_prompt (Optional[str]): The system prompt. Defaults to None, which sends no system prompt. With max_loops="auto" the autonomous loop prompt is used, and a custom prompt has it appended.
         tools (List[BaseTool]): The tools to use
-        dynamic_temperature_enabled (bool): Enable dynamic temperature
         saved_state_path (str): The path to the saved state
         autosave (bool): Autosave the state
         context_length (Optional[int]): The model's input window in tokens. Defaults to 128000. None looks it up from the model.
@@ -221,7 +218,7 @@ class Agent:
         rules (str): The rules
         planning_prompt (str): The planning prompt
         max_tokens (Optional[int]): The most tokens per response. Defaults to 16384. None looks up the model's own output limit.
-        temperature (float): The temperature
+        temperature (Optional[float]): Sampling temperature. Defaults to None, which sends none and leaves the provider's default.
         workspace_dir (str, optional): Ignored - workspace directory is always read from
             the 'workspace_dir' environment variable. Defaults to 'agent_workspace' if
             the environment variable is not set.
@@ -313,7 +310,6 @@ class Agent:
         save_state: Save the state
         truncate_history: Truncate the history
         add_task_to_memory: Add the task to the memory
-        print_dashboard: Print the dashboard
         loop_count_print: Print the loop count
         streaming: Stream the content
         _history: Generate the history
@@ -369,9 +365,7 @@ class Agent:
         stopping_token: Optional[str] = None,
         dynamic_loops: Optional[bool] = False,
         interactive: Optional[bool] = False,
-        dashboard: Optional[bool] = False,
         tools: List[Callable] = None,
-        dynamic_temperature_enabled: Optional[bool] = False,
         saved_state_path: Optional[str] = None,
         autosave: Optional[bool] = False,
         context_length: Optional[int] = 128000,
@@ -405,7 +399,7 @@ class Agent:
         prompt_caching: bool = False,
         cache_config: dict = None,
         load_state_path: str = None,
-        role: agent_roles = "worker",
+        role: str = "worker",
         print_on: bool = True,
         tools_list_dictionary: Optional[List[Dict[str, Any]]] = None,
         mcp_url: Optional[Union[str, MCPConnection, Dict]] = None,
@@ -473,14 +467,15 @@ class Agent:
             ] + [SEARCH_TOOL_NAME]
         self.selected_tools = selected_tools
         self.llm = llm
+        if dynamic_loops is True:
+            logger.info("Dynamic loops enabled")
+            max_loops = "auto"
         self.max_loops = max_loops
         self.stopping_condition = stopping_condition
         self.loop_interval = loop_interval
         self.retry_attempts = retry_attempts
         self.stopping_token = stopping_token
         self.interactive = interactive
-        self.dashboard = dashboard
-        self.dynamic_temperature_enabled = dynamic_temperature_enabled
         self.dynamic_loops = dynamic_loops
         self.user_name = user_name
         self.context_length = context_length
@@ -687,7 +682,6 @@ class Agent:
 
         self.setup_config()
 
-        # Resolved after setup_config, which can switch max_loops to "auto"
         if self.context_compression is None:
             self.context_compression = self.max_loops == "auto"
         self._context_compressor = (
@@ -734,9 +728,6 @@ class Agent:
         ) is None and hasattr(self.llm, "usage_hook"):
             # A caller-supplied LiteLLM reports into this agent too.
             self.llm.usage_hook = self._add_usage
-
-        if self.dashboard is True:
-            self.print_dashboard()
 
         self.reliability_check()
 
@@ -954,11 +945,6 @@ class Agent:
         self.marketplace.load_prompt()
 
     def setup_config(self):
-        # The max_loops will be set dynamically if the dynamic_loop
-        if self.dynamic_loops is True:
-            logger.info("Dynamic loops enabled")
-            self.max_loops = "auto"
-
         # The default is False, so an "is not None" check gave every agent the preset.
         if self.preset_stopping_token:
             self.stopping_token = "<DONE>"
@@ -1015,50 +1001,6 @@ class Agent:
                 f"Error checking stopping condition: {error}"
             )
 
-    def dynamic_temperature(self):
-        """
-        Randomly reset the LLM's temperature on a 0.0-1.0 scale between loops.
-        Falls back to 0.5 when the LLM exposes no temperature attribute.
-        """
-        self.llm_manager.randomize_temperature()
-
-    def print_dashboard(self):
-        """
-        Print a dashboard displaying the agent's current status and configuration.
-        Uses square brackets instead of emojis for section headers and bullet points.
-        """
-        tools_activated = True if self.tools is not None else False
-        mcp_activated = self.mcp_enabled
-        formatter.print_panel(
-            f"""
-            
-            [Agent {self.agent_name} Dashboard]
-            ===========================================================
-            
-            [Agent {self.agent_name} Status]: ONLINE & OPERATIONAL
-            -----------------------------------------------------------
-            
-            [Agent Identity]
-            - [Name]: {self.agent_name}
-            - [Description]: {self.agent_description}
-            
-            [Technical Specifications]
-            - [Model]: {self.model_name}
-            - [Internal Loops]: {self.max_loops}
-            - [Max Tokens]: {self.max_tokens}
-            - [Dynamic Temperature]: {self.dynamic_temperature_enabled}
-            
-            [System Modules]
-            - [Tools Activated]: {tools_activated}
-            - [MCP Activated]: {mcp_activated}
-            
-            ===========================================================
-            [Ready for Tasks]
-                              
-            """,
-            title=f"Agent {self.agent_name} Dashboard",
-        )
-
     # Main function
     def _run(
         self,
@@ -1091,7 +1033,6 @@ class Agent:
         3. **Main Loop:**
            - Runs for max_loops iterations (or until stopping condition)
            - Each iteration:
-             * Applies dynamic temperature if enabled
              * Applies message transforms if configured
              * Calls LLM with task prompt
              * Parses and validates LLM response
@@ -1219,14 +1160,6 @@ class Agent:
                 ):
                     # The history is now the compressed summary, so the request starts over.
                     request_start = 0
-
-                # Autosave config at the start of each loop step
-                if self.autosave:
-                    self._autosave_config_step(loop_count=loop_count)
-
-                # Dynamic temperature
-                if self.dynamic_temperature_enabled is True:
-                    self.dynamic_temperature()
 
                 # Task prompt with optional transforms.
                 task_prompt = None
@@ -1815,12 +1748,6 @@ Subtask Breakdown:
                 ):
                     # The history is now the compressed summary, so the request starts over.
                     request_start = 0
-
-                if self.autosave:
-                    self._autosave_config_step(loop_count=loop_count)
-
-                if self.dynamic_temperature_enabled is True:
-                    self.dynamic_temperature()
 
                 task_prompt = None
                 if self.transforms is not None:

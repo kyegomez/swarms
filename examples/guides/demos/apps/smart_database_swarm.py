@@ -682,7 +682,6 @@ database_creator_agent = Agent(
     model_name="claude-sonnet-4-20250514",
     max_loops=1,
     temperature=0.3,
-    dynamic_temperature_enabled=True,
     tools=[create_database, get_database_schema],
 )
 
@@ -726,7 +725,6 @@ table_manager_agent = Agent(
     model_name="claude-sonnet-4-20250514",
     max_loops=1,
     temperature=0.3,
-    dynamic_temperature_enabled=True,
     tools=[create_table, get_database_schema],
 )
 
@@ -777,7 +775,6 @@ data_operations_agent = Agent(
     model_name="claude-sonnet-4-20250514",
     max_loops=1,
     temperature=0.3,
-    dynamic_temperature_enabled=True,
     tools=[insert_data, update_table_data],
 )
 
@@ -828,7 +825,6 @@ query_specialist_agent = Agent(
     model_name="claude-sonnet-4-20250514",
     max_loops=1,
     temperature=0.3,
-    dynamic_temperature_enabled=True,
     tools=[query_database, get_database_schema],
 )
 
@@ -884,7 +880,6 @@ database_director_agent = Agent(
     model_name="claude-sonnet-4-20250514",
     max_loops=1,
     temperature=0.5,
-    dynamic_temperature_enabled=True,
 )
 
 # =============================================================================

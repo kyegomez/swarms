@@ -98,7 +98,6 @@ agent = Agent(
     agent_description="A hackathon judger agent that evaluates projects based on the judging criteria and produces a ranked report of the top 3 projects.",
     model_name="claude-haiku-4-5",
     system_prompt=HACKATHON_JUDGER_AGENT_PROMPT,
-    dynamic_temperature_enabled=True,
     max_loops=1,
     dynamic_context_window=True,
     streaming_on=False,

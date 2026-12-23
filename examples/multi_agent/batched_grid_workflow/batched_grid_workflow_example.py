@@ -64,7 +64,6 @@ def multi_agent_research_workflow():
         name="Multi-Domain Research",
         description="Parallel research across technology, business, and science",
         agents=[tech_agent, business_agent, science_agent],
-        conversation_args={"message_id_on": True},
         max_loops=2,
     )
 
