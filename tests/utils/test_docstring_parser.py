@@ -89,6 +89,37 @@ class TestDocstringParser:
             "age", "The age parameter"
         )
 
+        docstring = """
+        Parameters
+        ----------
+        a : str
+            A: a
+        b: B
+        Other Parameters
+        ----------------
+        c (int) : C
+
+        Attributes
+        ----------
+            d : D
+
+        Arguments:
+        ----------
+        key : str
+
+        Args:
+            ----
+        e : E
+        Notes
+        -----
+        f: F
+        """
+        result = parse(docstring)
+        assert result.description is None
+        assert dict(result.params) == dict(
+            a="A: a", b="B", c="C", d="D", e="E", f="F"
+        )
+
     def test_docstring_with_multiline_param_description(self):
         """Test parsing of docstring with multiline parameter descriptions."""
         docstring = """
