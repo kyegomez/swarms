@@ -160,7 +160,7 @@ def _stub_fetch(monkeypatch, gets, safe=True, body=(JPEG,)):
     monkeypatch.setattr(
         image_file_b64, "_is_safe_url", lambda url: safe
     )
-    monkeypatch.setattr(image_file_b64.requests, "get", _get)
+    monkeypatch.setattr("requests.get", _get)
 
 
 def test_repeated_url_fetches_hit_the_network_once(monkeypatch):
@@ -259,7 +259,7 @@ def test_redirect_targets_pass_the_guard(
         gets.append(url)
         return _Resp(url)
 
-    monkeypatch.setattr(image_file_b64.requests, "get", _get)
+    monkeypatch.setattr("requests.get", _get)
 
     if followed is None:
         with pytest.raises(ValueError, match="Blocked URL"):
