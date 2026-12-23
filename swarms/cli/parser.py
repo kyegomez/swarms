@@ -33,9 +33,8 @@ COMMAND_CHOICES: List[str] = list(COMMANDS)
 
 HELP_EXAMPLES: List[str] = [
     "chat",
-    "chat --model-name gpt-5.4",
-    "chat --model-name claude-opus-4-6",
-    "chat --model-name gpt-4o",
+    "chat --model-name gpt-6-luna",
+    "chat --model-name claude-opus-5-6",
     "chat --model-name gemini/gemini-3.6-flash",
     "agent --name 'MyAgent' --task 'Summarize this'",
     "autoswarm --task 'analyze data' --model gpt-4",
@@ -268,7 +267,7 @@ def setup_argument_parser() -> argparse.ArgumentParser:
         type=str,
         default=None,
         metavar="MODEL",
-        help="Model name to use (e.g. gpt-5.4, gpt-4o, claude-opus-4-6). Defaults to gpt-6.2-sol for agent, gpt-5.1 for chat.",
+        help=f"Model name to use (e.g. gpt-6-luna, claude-opus-5-6). Defaults to {DEFAULT_MODEL_NAME}.",
     )
     parser.add_argument(
         "--task",

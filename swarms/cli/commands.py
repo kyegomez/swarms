@@ -17,6 +17,7 @@ from swarms.agents.auto_chat_agent import auto_chat_agent
 from swarms.agents.auto_generate_swarm_config import (
     generate_swarm_config,
 )
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.cli.parser import DEFAULT_HEAVY_SWARM_MODEL
 from swarms.cli.utils import (
     COLORS,
@@ -1009,15 +1010,17 @@ def handle_chat(args: argparse.Namespace) -> Optional[Agent]:
             or "A Swarms agent that can chat with the user."
         )
         system_prompt = getattr(args, "system_prompt", None)
-        model_name = getattr(args, "model_name", None) or "gpt-5.1"
+        model_name = (
+            getattr(args, "model_name", None) or DEFAULT_MODEL_NAME
+        )
         task = getattr(args, "task", None)
 
         console.print(
             f"\n[bold white]{name}[/bold white]  [dim white]({model_name})[/dim white]"
         )
         console.print(
-            "[dim white]  Switch model: [/dim white][white]swarms chat --model-name gpt-5.4[/white]"
-            "[dim white]  ·  other options: claude-opus-4-6, gpt-4o, gemini/gemini-2.0-flash[/dim white]\n"
+            "[dim white]  Switch model: [/dim white][white]swarms chat --model-name claude-opus-5-6[/white]"
+            "[dim white]  ·  other options: gpt-6-luna, gemini/gemini-3.6-flash[/dim white]\n"
         )
 
         # Create and run the chat agent (no progress spinner to avoid blocking input)
