@@ -77,6 +77,8 @@ class TestDocstringParser:
             age (int): The age parameter
 
         Returns:
+            Attributes
+            ----------
             None: Nothing is returned
         """
         result = parse(docstring)
@@ -90,14 +92,14 @@ class TestDocstringParser:
         )
 
         docstring = """
-        Parameters
-        ----------
-        a : str
-            A: a
-        b: B
-        Other Parameters
-        ----------------
-        c (int) : C
+            Parameters
+            ----------
+            a : str
+                A: a
+            b: B
+            Other Parameters
+            ----------------
+            c (int) : C
 
         Attributes
         ----------
