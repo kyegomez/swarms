@@ -544,6 +544,12 @@ def test_selected_agents_run_concurrently():
     assert (
         elapsed < 0.35 * 3 * 0.7
     ), f"three 0.35s agents took {elapsed:.2f}s, so they ran in series"
+    history = router.conversation.conversation_history
+    assert [(m["role"], m["content"]) for m in history] == [
+        ("S0", "S0-out"),
+        ("S1", "S1-out"),
+        ("S2", "S2-out"),
+    ]
 
 
 def test_an_unknown_agent_raises_before_any_agent_runs():
