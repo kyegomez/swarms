@@ -18,8 +18,9 @@ from swarms.structs.execution_utils import batched_run
 from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.multi_agent_exec import get_agents_info
 from swarms.structs.swarm_router import SwarmRouter, SwarmType
+from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import capture_init, trace_run
-from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
+from swarms.utils.litellm_wrapper import LiteLLM
 
 swarm_types = [
     "return-agents",
@@ -380,23 +381,14 @@ class AutoSwarmBuilder:
     def usage(self) -> dict:
         """Provider token usage summed over everything this builder has run.
 
-        Adds every boss LLM call to :attr:`SwarmRouter.usage` for every
-        router the builder has executed. Keys: ``input_tokens``,
-        ``output_tokens``, ``cached_tokens``, ``reasoning_tokens``,
-        ``total_tokens``.
+        Adds every boss LLM call to what each executed router's agents
+        and built swarms spent.
+
+        Returns:
+            A new dict with input_tokens, output_tokens, cached_tokens,
+            reasoning_tokens and total_tokens.
         """
-        sources = {}
-        for source in self._usage_sources:
-            if isinstance(source, SwarmRouter):
-                for agent in source._usage_agents():
-                    sources.setdefault(id(agent), agent)
-            else:
-                sources.setdefault(id(source), source)
-        total = empty_usage()
-        for source in sources.values():
-            for key, value in source.usage.items():
-                total[key] += value
-        return total
+        return total_usage(self._usage_sources)
 
     @staticmethod
     def _parse_llm_json(raw: Any) -> dict:

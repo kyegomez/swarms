@@ -12,6 +12,7 @@ from swarms.structs.ma_utils import (
     models,
     set_random_models_for_agents,
 )
+from swarms.structs.swarm_router import SwarmRouter
 
 load_dotenv()
 
@@ -915,6 +916,27 @@ def test_usage_sums_builder_calls_and_executed_agents(monkeypatch):
         "reasoning_tokens": 6,
         "total_tokens": 220,
     }
+
+
+@pytest.mark.parametrize(
+    "swarm_type, own_usage",
+    [
+        ("MultiAgentRouter", lambda s: s.function_caller.usage),
+        ("HeavySwarm", lambda s: s._question_usage),
+        ("PlannerWorkerSwarm", lambda s: s._single_use_usage),
+    ],
+)
+def test_usage_counts_a_swarms_own_calls(swarm_type, own_usage):
+    router = SwarmRouter(
+        agents=[Agent(agent_name="A", model_name="gpt-5.4")],
+        swarm_type=swarm_type,
+        autosave=False,
+    )
+    own_usage(router._create_swarm())["input_tokens"] += 30
+    builder = AutoSwarmBuilder()
+    builder._usage_sources.append(router)
+
+    assert builder.usage["input_tokens"] == 30
 
 
 @pytest.mark.parametrize("max_loops", [0, -1, None])
