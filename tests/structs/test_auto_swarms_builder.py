@@ -3,6 +3,7 @@ import json
 import pytest
 from dotenv import load_dotenv
 
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.structs.agent import Agent
 from swarms.structs.auto_swarm_builder import (
     AgentSpec,
@@ -945,6 +946,11 @@ def test_auto_swarm_builder_rejects_non_positive_max_loops(max_loops):
         ValueError, match="max_loops must be greater than 0"
     ):
         AutoSwarmBuilder(max_loops=max_loops)
+
+
+def test_boss_and_agent_specs_use_the_default_model():
+    assert AutoSwarmBuilder().model_name == DEFAULT_MODEL_NAME
+    assert AgentSpec().model_name == DEFAULT_MODEL_NAME
 
 
 if __name__ == "__main__":

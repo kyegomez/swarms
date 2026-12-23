@@ -12,6 +12,7 @@ from pydantic import (
     model_validator,
 )
 
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import batched_run
@@ -163,8 +164,8 @@ class AgentSpec(BaseModel):
         description="The initial instruction or context provided to the agent, guiding its behavior and responses during execution.",
     )
     model_name: Optional[str] = Field(
-        "gpt-5.4",
-        description="The name of the AI model that the agent will utilize for processing tasks and generating outputs. For example: gpt-4o, gpt-4o-mini, openai/o3-mini",
+        DEFAULT_MODEL_NAME,
+        description="The name of the AI model that the agent will utilize for processing tasks and generating outputs. For example: gpt-6.2-sol, gpt-6-luna, claude-opus-5-6",
     )
     auto_generate_prompt: Optional[bool] = Field(
         False,
@@ -278,7 +279,7 @@ class AutoSwarmBuilder:
         description (str): A description of the swarm's purpose. Defaults to "Auto Swarm Builder".
         verbose (bool): Whether to output detailed logs. Defaults to True.
         max_loops (int): Maximum number of execution loops for the constructed swarm. Defaults to 1.
-        model_name (str): The LLM model to use for the boss agent. Defaults to "gpt-5.4".
+        model_name (str): The LLM model to use for the boss agent. Defaults to the Agent default model.
         max_tokens (int): Maximum tokens for the boss LLM's responses. Defaults to 8000.
         swarm_type (str): Which spec-only result to return from ``run()`` when
             ``execute`` is not requested. One of "return-agents", "return-swarm-router-config",
@@ -303,7 +304,7 @@ class AutoSwarmBuilder:
         description: str = "Auto Swarm Builder",
         verbose: bool = True,
         max_loops: int = 1,
-        model_name: str = "gpt-5.4",
+        model_name: str = DEFAULT_MODEL_NAME,
         max_tokens: int = 8000,
         swarm_type: str = "return-agents",
         system_prompt: str = BOSS_SYSTEM_PROMPT,
