@@ -1576,6 +1576,14 @@ def test_batch_run_uses_the_swarm_batch_run_by_default():
     assert router.batch_run(["a"]) == ran
 
 
+def test_batch_run_drops_images_for_multi_agent_router():
+    router, _ = _fallback_router()
+    router.swarm_type = "MultiAgentRouter"
+    router._create_swarm().batch_run = lambda tasks: tasks
+
+    assert router.batch_run(["a"], img="x.png") == ["a"]
+
+
 def test_run_kwargs_reach_swarm_run_not_its_constructor(monkeypatch):
     from swarms.structs.concurrent_workflow import ConcurrentWorkflow
 
