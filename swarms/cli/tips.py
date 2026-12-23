@@ -33,7 +33,7 @@ COMMAND_TIPS: List[str] = [
     "Run a multi-model debate with [bold]swarms llm-council --task '...'[/bold]",
     "Load agents from YAML with [bold]swarms run-agents --yaml-file agents.yaml[/bold]",
     "Load agents from a folder of markdown files with [bold]swarms load-markdown --markdown-path ./agents/[/bold]",
-    "Run a one-shot agent task with [bold]swarms agent --name '...' --task '...'[/bold]",
+    "Run a one-shot agent task with [bold]swarms agent --name '...' --description '...' --system-prompt '...' --task '...'[/bold]",
     "Upgrade the CLI with [bold]swarms upgrade[/bold]",
     "Get a fresh tip any time with [bold]swarms tips[/bold]",
     "See a bunch of tips at once with [bold]swarms tips --count 5[/bold]",
@@ -54,7 +54,6 @@ AGENT_FLAG_TIPS: List[str] = [
     "Combine [bold]--streaming-on --verbose[/bold] to watch the model think token by token",
     "Cap context with [bold]--context-length 32000[/bold] so long sessions stay snappy",
     "Persist agent state with [bold]--autosave --saved-state-path ./state.json[/bold]",
-    "Resume an agent later by pointing [bold]--saved-state-path[/bold] at an existing file",
     "Use a marketplace prompt with [bold]--marketplace-prompt-id <id>[/bold]",
     "Tune retries on flaky models with [bold]--retry-attempts 3[/bold]",
     "Pick the response shape with [bold]--output-type json[/bold] (or [bold]str[/bold] / [bold]dict[/bold])",
@@ -68,21 +67,21 @@ SWARM_FLAG_TIPS: List[str] = [
     "Choose the heavy-swarm worker model with [bold]--worker-model-name claude-opus-4-7[/bold]",
     "Choose the heavy-swarm question agent with [bold]--question-agent-model-name gpt-4o[/bold]",
     "Generate a swarm spec without running it: [bold]swarms autoswarm --task '...' --no-run[/bold]",
-    "Save the autoswarm output anywhere with [bold]swarms autoswarm -o ./my_swarm.py[/bold]",
-    "Drop autoswarm output in a folder with [bold]swarms autoswarm -d ./swarms/[/bold]",
+    "Save the autoswarm output anywhere with [bold]swarms autoswarm --task '...' -o ./my_swarm.py[/bold]",
+    "Drop autoswarm output in a folder with [bold]swarms autoswarm --task '...' -d ./swarms/[/bold]",
     "Tweak autoswarm's planner with [bold]swarms autoswarm --model gpt-4o --task '...'[/bold]",
     "Run a sequential YAML pipeline: [bold]swarms run-agents --yaml-file pipeline.yaml[/bold]",
-    "Process many markdown agents in parallel — [bold]--concurrent[/bold] is on by default",
+    "Load many markdown agents in parallel — [bold]--concurrent[/bold] is on by default",
 ]
 
 CLI_PRO_TRICKS: List[str] = [
-    "Pipe a task from stdin: [bold]echo 'summarize this' | swarms agent --name X --task -[/bold]",
+    'Read a long task from a file with [bold]--task "$(cat task.txt)"[/bold]',
     "Run long autonomous loops inside [bold]tmux[/bold] so they survive a disconnect",
     "Combine [bold]--autosave[/bold] with a cron job for self-archiving daily agents",
     "Capture full output to a file: [bold]swarms agent ... > run.log 2>&1[/bold]",
     "Use [bold]direnv[/bold] to scope API keys per project — Swarms picks up .env automatically",
     "Diagnose any issue with [bold]swarms setup-check --verbose[/bold] before opening a bug report",
-    "Hit Ctrl-C once to interrupt a chat — your session state is autosaved",
+    "End a chat by typing [bold]exit[/bold], [bold]quit[/bold], [bold]bye[/bold] or [bold]q[/bold]",
     "Re-launch the banner any time by running [bold]swarms[/bold] with no args",
     "Quick model A/B: run the same task with two different [bold]--model-name[/bold] values",
 ]
@@ -94,13 +93,13 @@ DID_YOU_KNOW: List[str] = [
     "[bold]swarms tips --category pro --all[/bold] dumps every power-user trick",
     "The banner shows which provider is active based on the API keys in your environment",
     "Every CLI command has [bold]--help[/bold] flags surfaced via [bold]swarms --help[/bold]",
-    "[bold]swarms init[/bold] creates a [bold].env[/bold], [bold]agents.yaml[/bold], and a workspace dir in one shot",
+    "[bold]swarms init[/bold] creates a [bold].env[/bold] and a workspace dir in one shot",
 ]
 
 ENV_TIPS: List[str] = [
     "Store your API keys in [bold].env[/bold] — Swarms loads it automatically from the cwd",
     "Set [bold]WORKSPACE_DIR[/bold] to control where agents read and write files",
-    "Set [bold]SWARMS_VERBOSE=1[/bold] for detailed logging on every CLI run",
+    "Set [bold]SWARMS_LOG_FILES=true[/bold] to also write logs to [bold]WORKSPACE_DIR/logs[/bold]",
     "Run [bold]swarms setup-check --verbose[/bold] to spot missing env vars",
     "Set [bold]OPENAI_API_KEY[/bold] and [bold]ANTHROPIC_API_KEY[/bold] together — Swarms picks per-agent",
     "Override the workspace per command with [bold]WORKSPACE_DIR=/tmp/runX swarms agent ...[/bold]",
@@ -109,10 +108,10 @@ ENV_TIPS: List[str] = [
 
 MODEL_FLAG_TIPS: List[str] = [
     "Any LiteLLM-supported model works in [bold]--model-name[/bold] — OpenAI, Anthropic, Groq, Gemini, Mistral, Cohere…",
-    "[bold]--model-name claude-opus-4-7[/bold] picks the latest frontier Anthropic model",
-    "[bold]--model-name groq/llama-3.3-70b-versatile[/bold] is the fastest open-weight option",
+    "[bold]--model-name claude-opus-5-6[/bold] picks Anthropic's Claude Opus 5.6",
+    "[bold]--model-name groq/openai/gpt-oss-120b[/bold] runs an open-weight model on Groq",
     "[bold]--model-name gemini/gemini-3.6-flash[/bold] gives you million-token context natively",
-    "Local models work via Ollama or vLLM — point [bold]--model-name[/bold] at the endpoint",
+    "Local models work via Ollama or vLLM — use [bold]--model-name ollama/<model>[/bold] or [bold]hosted_vllm/<model>[/bold]",
     "[bold]swarms agent[/bold] and [bold]swarms chat[/bold] use the same default model — change it with [bold]--model-name[/bold]",
 ]
 
@@ -121,7 +120,7 @@ COMMUNITY_TIPS: List[str] = [
     "Join the Discord at [bold]https://discord.gg/EamjgSaEQf[/bold]",
     "Full CLI docs at [bold]https://docs.swarms.world/cli/overview[/bold]",
     "Report a CLI bug at [bold]github.com/kyegomez/swarms/issues[/bold]",
-    "Browse the prompt marketplace at [bold]https://swarms.world/prompts[/bold] — use IDs with [bold]--marketplace-prompt-id[/bold]",
+    "Browse the prompt marketplace at [bold]https://swarms.world/explorer[/bold] — use IDs with [bold]--marketplace-prompt-id[/bold]",
 ]
 
 

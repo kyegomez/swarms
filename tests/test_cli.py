@@ -8,12 +8,14 @@ Run with: pytest tests/test_cli.py -v
 
 import argparse
 import re
+import shlex
 import sys
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
+from swarms.cli.parser import HELP_EXAMPLES
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -974,3 +976,28 @@ def test_chat_uses_the_default_model(mock_chat):
     assert (
         mock_chat.call_args.kwargs["model_name"] == DEFAULT_MODEL_NAME
     )
+
+
+@pytest.mark.parametrize("example", HELP_EXAMPLES)
+@patch("swarms.cli.main.show_ascii_art")
+@patch("swarms.cli.main.run_setup_check")
+@patch("swarms.cli.commands.run_llm_council")
+@patch("swarms.cli.commands.run_heavy_swarm")
+@patch("swarms.cli.commands.run_autoswarm")
+@patch("swarms.cli.commands.create_swarm_agent")
+@patch("swarms.cli.commands.auto_chat_agent")
+def test_help_examples_run(
+    mock_chat,
+    mock_agent,
+    mock_autoswarm,
+    mock_heavy,
+    mock_council,
+    mock_setup,
+    mock_art,
+    example,
+):
+    """Every example on the help screen is accepted as written."""
+    from swarms.cli.main import main
+
+    with patch("sys.argv", ["swarms", *shlex.split(example)]):
+        main()
