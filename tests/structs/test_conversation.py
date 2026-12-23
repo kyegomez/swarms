@@ -5,13 +5,18 @@ import re
 import shutil
 from datetime import datetime
 from pathlib import Path
+from typing import get_args
 
 import pytest
 from loguru import logger
 
 from swarms.structs import conversation as conversation_module
 from swarms.structs.conversation import Conversation
+from swarms.utils.history_output_formatter import (
+    history_output_formatter,
+)
 from swarms.utils.litellm_tokenizer import count_tokens
+from swarms.utils.output_types import HistoryOutputType
 
 
 def setup_temp_conversations_dir():
@@ -469,9 +474,8 @@ def test_preload_no_preamble_for_header_only(tmp_path):
     assert len(preambles) == 0
 
 
-def test_preload_injects_system_preamble(tmp_path):
-    """Prior interactions produce exactly one System preamble
-    containing the full file contents."""
+def test_preload_sends_preamble_to_model(tmp_path):
+    """Requests carry the full MEMORY.md once, and the output leaves it out."""
     md_path = tmp_path / "MEMORY.md"
     file_text = (
         "# Agent Memory\n\n## Interaction Log\n\n"
@@ -482,16 +486,14 @@ def test_preload_injects_system_preamble(tmp_path):
     conv = Conversation(
         memory_md_path=str(md_path),
         conversations_dir=str(tmp_path / "convs"),
+        rules="Be brief.",
     )
-    preambles = [
-        m
-        for m in conv.conversation_history
-        if "Persistent Memory" in str(m.get("content", ""))
-    ]
-    assert len(preambles) == 1
-    assert preambles[0]["role"] == "System"
-    # Full file contents must be embedded in the preamble
-    assert file_text in preambles[0]["content"]
+    conv.add("user", "task")
+    conv.add("agent", "ok")
+
+    sent = [m["content"] for m in conv.to_messages()]
+    assert sum(file_text in content for content in sent) == 1
+    assert conv.return_all_except_first_string() == "ok"
 
 
 def test_preload_does_not_write_to_disk(tmp_path):
@@ -1203,6 +1205,18 @@ def test_return_dict_final_returns_last_message_dict():
     assert isinstance(result, dict)
     assert result["role"] == "assistant"
     assert result["content"] == "Last"
+
+
+def test_every_output_type_handles_empty_conversation():
+    conv = Conversation()
+
+    results = {
+        output_type: history_output_formatter(conv, output_type)
+        for output_type in get_args(HistoryOutputType)
+    }
+
+    assert results["dict-final"] == {}
+    assert results["list-final"] == []
 
 
 def _tool_call(name, call_id="call_1", **arguments):

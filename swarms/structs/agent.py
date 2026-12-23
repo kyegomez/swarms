@@ -1161,10 +1161,6 @@ class Agent:
                     # The history is now the compressed summary, so the request starts over.
                     request_start = 0
 
-                # Autosave config at the start of each loop step
-                if self.autosave:
-                    self._autosave_config_step(loop_count=loop_count)
-
                 # Task prompt with optional transforms.
                 task_prompt = None
 
@@ -1752,9 +1748,6 @@ Subtask Breakdown:
                 ):
                     # The history is now the compressed summary, so the request starts over.
                     request_start = 0
-
-                if self.autosave:
-                    self._autosave_config_step(loop_count=loop_count)
 
                 task_prompt = None
                 if self.transforms is not None:

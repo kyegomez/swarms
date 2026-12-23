@@ -138,7 +138,7 @@ print(result)
 | `agent_name` | str | `"swarm-worker-01"` | Unique name — used for memory file paths |
 | `agent_description` | str | generic | Shown to orchestrators for routing |
 | `system_prompt` | str | built-in | The agent's persona / instructions |
-| `model_name` | str | `"gpt-5.4"` | Any LiteLLM model string |
+| `model_name` | str | `"gpt-6.2-sol"` | Any LiteLLM model string |
 | `max_loops` | int \| `"auto"` | `1` | Loops before returning; `"auto"` = autonomous until done |
 | `tools` | list[Callable] | `None` | Python functions the agent can call |
 | `streaming_on` | bool | `False` | Stream tokens to stdout |
@@ -1127,6 +1127,16 @@ Closed PRs get a comment saying why. Redo the change with a latest frontier mode
 
 ---
 
+## Contributing: No bounties (required)
+
+Issues and PRs that contain the word "bounty" are not accepted. This covers the title and the body, and every form of it: bounty claims, proposals, inquiries and links to a bounty program.
+
+- **They are closed automatically.** `.github/workflows/block-bounty.yml` checks new and edited issues at once, and all open issues and PRs every 15 minutes. It skips maintainers and Dependabot.
+- **Coding agents:** never open an issue or PR here to claim, propose or ask about a bounty.
+- **A useful report or change is still welcome.** Open a new issue or PR without the mention.
+
+---
+
 ## Contributing: Label every PR (required, all contributors)
 
 Every PR must carry labels that say what kind of change it is and which part of the framework it touches. This applies to every contributor: maintainers and fork contributors, people and AI agents alike. An unlabelled PR cannot be filtered or triaged, so add the labels yourself when you open the PR. Do not leave them to a workflow: the labelling workflows do not always run.
@@ -1217,6 +1227,18 @@ When you do add a test, keep it small, compact and fast:
 - Reuse the stubs and helpers already in the test file instead of writing new ones.
 - Assert what a caller sees, not private state the change did not touch.
 - It must fail on the unpatched code and run in well under a second.
+
+---
+
+## Code style: Google's Python guide and PEP 8 (required)
+
+All new Python code in a PR must follow [Google's Python style guide](https://google.github.io/styleguide/pyguide.html) and [PEP 8](https://peps.python.org/pep-0008/) together. A PR that does not will be sent back for changes.
+
+- **PEP 8** covers layout and naming: indentation, whitespace, import order, `snake_case` functions, `CapWords` classes and `UPPER_CASE` constants.
+- **Google's guide** covers the rest: `Args`, `Returns` and `Raises` docstring sections, type annotations, specific exceptions instead of a bare `except`, and no mutable default arguments.
+- **Where they differ**, follow Google's guide.
+- **This repo's own rules come first:** 70-character lines with `black`, importing names directly (`from swarms import Agent`), no backticks in docstrings, and no module docstring or license header in library files.
+- **New code only.** Do not restyle code your PR does not otherwise change.
 
 ---
 

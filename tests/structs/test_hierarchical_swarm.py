@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from swarms import Agent, PlannerGeneratorEvaluator
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.prompts.hierarchical_swarm_prompts import (
     DIRECTOR_LOOP_REPORT_PROMPT,
     DIRECTOR_SYNTHESIS_PROMPT,
@@ -1938,6 +1939,17 @@ def test_a_worker_is_told_to_do_only_its_order():
     swarm.run("task")
 
     assert seen == ["go" + WORKER_ORDER_PROMPT]
+
+
+def test_director_feedback_and_judge_use_the_default_model():
+    swarm = HierarchicalSwarm(agents=[StubAgent("Worker", ["ok"])])
+
+    assert (
+        swarm.director_model_name
+        == swarm.feedback_director_model_name
+        == swarm.judge_agent_model_name
+        == DEFAULT_MODEL_NAME
+    )
 
 
 if __name__ == "__main__":
