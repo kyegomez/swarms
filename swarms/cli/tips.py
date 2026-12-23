@@ -113,7 +113,7 @@ MODEL_FLAG_TIPS: List[str] = [
     "[bold]--model-name groq/llama-3.3-70b-versatile[/bold] is the fastest open-weight option",
     "[bold]--model-name gemini/gemini-3.6-flash[/bold] gives you million-token context natively",
     "Local models work via Ollama or vLLM — point [bold]--model-name[/bold] at the endpoint",
-    "Different commands have different defaults: [bold]swarms agent[/bold] uses gpt-4, [bold]swarms chat[/bold] uses gpt-5.4",
+    "[bold]swarms agent[/bold] and [bold]swarms chat[/bold] use the same default model — change it with [bold]--model-name[/bold]",
 ]
 
 COMMUNITY_TIPS: List[str] = [

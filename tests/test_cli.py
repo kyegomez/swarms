@@ -912,3 +912,15 @@ class TestMain:
         assert mock_art.called is banner
         if argv:
             assert out == f"swarms {check_swarms_version()}\n"
+
+
+@patch("swarms.cli.commands.auto_chat_agent")
+def test_chat_uses_the_default_model(mock_chat):
+    from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
+    from swarms.cli.commands import handle_chat
+
+    handle_chat(argparse.Namespace())
+
+    assert (
+        mock_chat.call_args.kwargs["model_name"] == DEFAULT_MODEL_NAME
+    )
