@@ -430,6 +430,27 @@ class TestDuplicateAgentNames:
         # Both are in the router
         assert len(ns["swarm"].agents) == 2
 
+    def test_three_agents_with_one_name_each_get_a_variable(self):
+        prompts = ["First.", "Second.", "Third."]
+        config = {
+            "agents": [
+                {"agent_name": "Worker", "system_prompt": prompt}
+                for prompt in prompts
+            ],
+        }
+        _, source = _generate_file(config=config)
+        tree = ast.parse(source)
+
+        defined = [
+            node.targets[0].id
+            for node in tree.body
+            if isinstance(node, ast.Assign)
+        ]
+        assert defined == ["worker", "worker_2", "worker_3", "swarm"]
+        assert "agents=[worker, worker_2, worker_3]" in source
+        for prompt in prompts:
+            assert source.count(prompt) == 1
+
 
 class TestMultilinePrompts:
     """System prompts with newlines should produce valid, executable code."""
