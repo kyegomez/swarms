@@ -60,7 +60,7 @@ AGENT_FLAG_TIPS: List[str] = [
     "Pick the response shape with [bold]--output-type json[/bold] (or [bold]str[/bold] / [bold]dict[/bold])",
     "Force non-interactive runs with [bold]--no-interactive[/bold] — handy for CI",
     "Connect an MCP tool server with [bold]--mcp-url http://localhost:8000/sse[/bold]",
-    "Let the model self-extend context with [bold]--dynamic-context-window[/bold]",
+    "Send the whole history instead of the latest part that fits with [bold]--no-dynamic-context-window[/bold]",
     "Tag runs with [bold]--user-name '...'[/bold] for cleaner logs",
 ]
 
