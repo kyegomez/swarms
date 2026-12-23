@@ -15,7 +15,7 @@ from swarms.utils.formatter import formatter
 from swarms.utils.index import exists
 from swarms.utils.litellm_wrapper import LiteLLM
 
-DEFAULT_MODEL_NAME = "gpt-5.4"
+DEFAULT_MODEL_NAME = "gpt-6.2-sol"
 
 # Messages already logged, so a capability gap is reported once per process.
 _logged_capability_messages = set()
