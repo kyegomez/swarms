@@ -89,10 +89,10 @@ class TestSelectBackend:
             llm_backend.select_backend()
 
 
-def test_import_swarms_loads_neither_library():
+def test_import_swarms_skips_the_backends_and_requests():
     code = (
         "import sys, swarms; from swarms import Agent; "
-        "print('litellm' in sys.modules, 'routehub' in sys.modules)"
+        "print(*(m in sys.modules for m in ('litellm', 'routehub', 'requests')))"
     )
     out = subprocess.run(
         [sys.executable, "-c", code],
@@ -100,7 +100,7 @@ def test_import_swarms_loads_neither_library():
         text=True,
         check=True,
     )
-    assert out.stdout.split()[-2:] == ["False", "False"]
+    assert out.stdout.split()[-3:] == ["False"] * 3
 
 
 def test_litellm_telemetry_is_off_once_loaded(monkeypatch):
