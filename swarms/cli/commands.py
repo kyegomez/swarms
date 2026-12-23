@@ -905,7 +905,7 @@ def handle_agent(args: argparse.Namespace) -> None:
             "Missing required arguments",
             f"Required arguments: {', '.join(missing_args)}\n\n"
             "Example usage:\n"
-            "python cli.py agent \\\n"
+            "swarms agent \\\n"
             "  --name 'Trading Agent' \\\n"
             "  --description 'Advanced trading agent' \\\n"
             "  --system-prompt 'You are an expert trader...' \\\n"
@@ -1180,7 +1180,7 @@ def handle_autoswarm(args: argparse.Namespace) -> None:
     Args:
         args: Parsed command line arguments containing:
             - task: Required task description for the swarm
-            - model: Required model name for swarm generation
+            - model: Model name for swarm generation (default: "gpt-5.4")
             - output: Optional output file path for the generated script
             - no_run: Optional flag to skip execution and only write the file
 
