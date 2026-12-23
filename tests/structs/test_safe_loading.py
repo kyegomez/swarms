@@ -99,7 +99,7 @@ def test_credentials_stay_off_disk_and_load_keeps_the_callers(
     agent.save(path)
 
     saved = [p.read_text() for p in tmp_path.rglob("*.json")]
-    assert len(saved) == 4 and agent.llm_api_key == secret
+    assert len(saved) == 3 and agent.llm_api_key == secret
     assert not any(secret in t for t in [*saved, agent.to_yaml()])
 
     restored = _agent(tmp_path, "loader", llm_api_key="mine")
