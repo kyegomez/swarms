@@ -1325,9 +1325,9 @@ def run_heavy_swarm(
     Args:
         task: The task or query for the HeavySwarm to process. Must be non-empty.
         question_agent_model_name: Model name for the question generation agent.
-            Defaults to "gpt-5.4".
+            Defaults to the Agent default model.
         worker_model_name: Model name for specialized worker agents that process
-            the questions. Defaults to "gpt-5.4".
+            the questions. Defaults to the Agent default model.
         verbose: Whether to show verbose output during execution. Defaults to False.
 
     Returns:
@@ -1409,8 +1409,8 @@ def handle_heavy_swarm(args: argparse.Namespace) -> None:
         args: Parsed command line arguments containing:
             - task: Required task for HeavySwarm to process
             - question_agent_model_name: Model for question generation
-                (default: "gpt-5.4")
-            - worker_model_name: Model for worker agents (default: "gpt-5.4")
+                (default: the Agent default model)
+            - worker_model_name: Model for worker agents (default: the Agent default model)
             - verbose: Optional boolean flag for verbose output
 
     Exits:
