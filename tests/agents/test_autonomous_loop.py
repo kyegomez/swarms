@@ -199,6 +199,29 @@ class TestDependencyResolution:
         assert status_of(agent, "b") == "skipped"
         assert status_of(agent, "c") == "skipped"
 
+    def test_ready_subtasks_run_by_priority_then_plan_order(self):
+        agent = build_agent()
+        loop = AutonomousAgentLoop(agent)
+        ids = ["low", "odd", "medium", "high", "critical"]
+        ranks = ["low", ["high"], "medium", "High", "critical"]
+        steps = [
+            {"step_id": step_id, "priority": rank}
+            for step_id, rank in zip(ids, ranks)
+        ]
+        blocked = {"step_id": "blocked", "dependencies": ["critical"]}
+        loop._create_plan_tool("t", [*steps, blocked])
+
+        for step_id in ("critical", "high", "odd", "medium", "low"):
+            step = loop._get_next_executable_subtask()
+            assert step["step_id"] == step_id
+            assert status_of(agent, "blocked") == "pending"
+            loop._subtask_done_tool(
+                step_id, "", step_id != "critical"
+            )
+
+        assert loop._get_next_executable_subtask() is None
+        assert status_of(agent, "blocked") == "skipped"
+
     def test_unknown_dependency_is_dropped_at_plan_time(self):
         agent = build_agent()
         loop = AutonomousAgentLoop(agent)
