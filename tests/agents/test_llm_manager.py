@@ -204,11 +204,11 @@ class TestBuild:
         result = agent.llm_manager.build()
         assert isinstance(result, LiteLLM)
 
-    def test_none_model_name_defaults_to_gpt_5_4(self, agent):
+    def test_none_model_name_uses_the_default(self, agent):
         agent.model_name = None
         result = agent.llm_manager.build()
-        assert agent.model_name == "gpt-5.4"
-        assert result.model_name == "gpt-5.4"
+        assert agent.model_name == llm_manager.DEFAULT_MODEL_NAME
+        assert result.model_name == llm_manager.DEFAULT_MODEL_NAME
 
     def test_kwargs_and_single_dict_positional_arg_merge(self, agent):
         result = agent.llm_manager.build(

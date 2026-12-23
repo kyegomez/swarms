@@ -33,10 +33,6 @@ def custom_conversation_workflow():
         name="Custom Research Pipeline",
         description="Research, writing, and review pipeline with custom conversation tracking",
         agents=[researcher, writer, reviewer],
-        conversation_args={
-            "message_id_on": True,
-            "conversation_id": "research-pipeline-001",
-        },
         max_loops=2,
     )
 

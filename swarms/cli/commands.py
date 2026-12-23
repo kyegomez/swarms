@@ -17,6 +17,7 @@ from swarms.agents.auto_chat_agent import auto_chat_agent
 from swarms.agents.auto_generate_swarm_config import (
     generate_swarm_config,
 )
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.cli.parser import DEFAULT_HEAVY_SWARM_MODEL
 from swarms.cli.utils import (
     COLORS,
@@ -877,7 +878,7 @@ def handle_agent(args: argparse.Namespace) -> None:
             - system_prompt: Required unless marketplace_prompt_id is provided
             - marketplace_prompt_id: Optional prompt ID from Swarms marketplace
             - task: Task to run (required)
-            - model_name: Model to use (default: "gpt-4")
+            - model_name: Model to use (default: DEFAULT_MODEL_NAME)
             - interactive: Keep prompting after the first response (default: False)
             - temperature: Temperature setting (0.0-2.0)
             - max_loops: Maximum loops (integer or "auto")
@@ -905,7 +906,7 @@ def handle_agent(args: argparse.Namespace) -> None:
             "Missing required arguments",
             f"Required arguments: {', '.join(missing_args)}\n\n"
             "Example usage:\n"
-            "python cli.py agent \\\n"
+            "swarms agent \\\n"
             "  --name 'Trading Agent' \\\n"
             "  --description 'Advanced trading agent' \\\n"
             "  --system-prompt 'You are an expert trader...' \\\n"
@@ -961,7 +962,7 @@ def handle_agent(args: argparse.Namespace) -> None:
         name=args.name,
         description=args.description,
         system_prompt=args.system_prompt,
-        model_name=args.model_name,
+        model_name=args.model_name or DEFAULT_MODEL_NAME,
         task=args.task,
         **additional_params,
     )
@@ -1009,15 +1010,17 @@ def handle_chat(args: argparse.Namespace) -> Optional[Agent]:
             or "A Swarms agent that can chat with the user."
         )
         system_prompt = getattr(args, "system_prompt", None)
-        model_name = getattr(args, "model_name", None) or "gpt-5.1"
+        model_name = (
+            getattr(args, "model_name", None) or DEFAULT_MODEL_NAME
+        )
         task = getattr(args, "task", None)
 
         console.print(
             f"\n[bold white]{name}[/bold white]  [dim white]({model_name})[/dim white]"
         )
         console.print(
-            "[dim white]  Switch model: [/dim white][white]swarms chat --model-name gpt-5.4[/white]"
-            "[dim white]  ·  other options: claude-opus-4-6, gpt-4o, gemini/gemini-2.0-flash[/dim white]\n"
+            "[dim white]  Switch model: [/dim white][white]swarms chat --model-name claude-opus-5-6[/white]"
+            "[dim white]  ·  other options: gpt-6-luna, gemini/gemini-3.6-flash[/dim white]\n"
         )
 
         # Create and run the chat agent (no progress spinner to avoid blocking input)
@@ -1180,7 +1183,7 @@ def handle_autoswarm(args: argparse.Namespace) -> None:
     Args:
         args: Parsed command line arguments containing:
             - task: Required task description for the swarm
-            - model: Required model name for swarm generation
+            - model: Model name for swarm generation (default: "gpt-6.2-sol")
             - output: Optional output file path for the generated script
             - no_run: Optional flag to skip execution and only write the file
 
@@ -1312,10 +1315,8 @@ def handle_llm_council(args: argparse.Namespace) -> None:
 
 def run_heavy_swarm(
     task: str,
-    loops_per_agent: int = 1,
     question_agent_model_name: str = DEFAULT_HEAVY_SWARM_MODEL,
     worker_model_name: str = DEFAULT_HEAVY_SWARM_MODEL,
-    random_loops_per_agent: bool = False,
     verbose: bool = False,
 ) -> Optional[Any]:
     """
@@ -1326,14 +1327,10 @@ def run_heavy_swarm(
 
     Args:
         task: The task or query for the HeavySwarm to process. Must be non-empty.
-        loops_per_agent: Number of execution loops each agent should perform.
-            Defaults to 1. Higher values allow more iterative refinement.
         question_agent_model_name: Model name for the question generation agent.
-            Defaults to "gpt-5.4".
+            Defaults to the Agent default model.
         worker_model_name: Model name for specialized worker agents that process
-            the questions. Defaults to "gpt-5.4".
-        random_loops_per_agent: If True, enables random number of loops per agent
-            in the range 1-10. Defaults to False.
+            the questions. Defaults to the Agent default model.
         verbose: Whether to show verbose output during execution. Defaults to False.
 
     Returns:
@@ -1366,10 +1363,8 @@ def run_heavy_swarm(
                 description="Creating HeavySwarm with specialized agents...",
             )
             swarm = HeavySwarm(
-                loops_per_agent=loops_per_agent,
                 question_agent_model_name=question_agent_model_name,
                 worker_model_name=worker_model_name,
-                random_loops_per_agent=random_loops_per_agent,
                 verbose=verbose,
             )
 
@@ -1416,11 +1411,9 @@ def handle_heavy_swarm(args: argparse.Namespace) -> None:
     Args:
         args: Parsed command line arguments containing:
             - task: Required task for HeavySwarm to process
-            - loops_per_agent: Number of loops per agent (default: 1)
             - question_agent_model_name: Model for question generation
-                (default: "gpt-5.4")
-            - worker_model_name: Model for worker agents (default: "gpt-5.4")
-            - random_loops_per_agent: Enable random loops (1-10 range)
+                (default: the Agent default model)
+            - worker_model_name: Model for worker agents (default: the Agent default model)
             - verbose: Optional boolean flag for verbose output
 
     Exits:
@@ -1438,10 +1431,8 @@ def handle_heavy_swarm(args: argparse.Namespace) -> None:
         exit(1)
     run_heavy_swarm(
         task=args.task,
-        loops_per_agent=args.loops_per_agent,
         question_agent_model_name=args.question_agent_model_name,
         worker_model_name=args.worker_model_name,
-        random_loops_per_agent=args.random_loops_per_agent,
         verbose=args.verbose,
     )
 

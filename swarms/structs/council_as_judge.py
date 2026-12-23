@@ -6,6 +6,7 @@ from typing import Dict, Optional, Tuple
 
 from loguru import logger
 
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.structs.agent import Agent
 from swarms.structs.context_utils import (
     messages_for,
@@ -221,11 +222,11 @@ class CouncilAsAJudge:
         id: Optional[str] = None,
         name: str = "CouncilAsAJudge",
         description: str = "Evaluates task responses across multiple dimensions",
-        model_name: str = "gpt-5.4",
+        model_name: str = DEFAULT_MODEL_NAME,
         output_type: str = "final",
         random_model_name: bool = False,
         max_loops: int = 1,
-        aggregation_model_name: str = "gpt-5.4",
+        aggregation_model_name: str = DEFAULT_MODEL_NAME,
         judge_agent_model_name: Optional[str] = None,
     ):
         """

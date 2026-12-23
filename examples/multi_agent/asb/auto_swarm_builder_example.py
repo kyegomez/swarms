@@ -1,13 +1,12 @@
 import json
-
-from swarms.structs.auto_swarm_builder import AutoSwarmBuilder
+from swarms import AutoSwarmBuilder
 
 swarm = AutoSwarmBuilder(
     name="My Swarm",
     description="A swarm of agents",
     verbose=True,
     max_loops=1,
-    model_name="claude-sonnet-4-20250514",
+    model_name="gpt-5.4",
     swarm_type="return-agents",
 )
 

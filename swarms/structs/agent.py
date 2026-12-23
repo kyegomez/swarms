@@ -1161,10 +1161,6 @@ class Agent:
                     # The history is now the compressed summary, so the request starts over.
                     request_start = 0
 
-                # Autosave config at the start of each loop step
-                if self.autosave:
-                    self._autosave_config_step(loop_count=loop_count)
-
                 # Task prompt with optional transforms.
                 task_prompt = None
 
@@ -1588,13 +1584,11 @@ Subtask Breakdown:
                     task,
                     streaming_callback,
                     messages,
-                    img,
-                    imgs,
                 )
             )
         else:
             task, streaming_callback, messages = self._prepare_run(
-                task, streaming_callback, messages, img, imgs
+                task, streaming_callback, messages
             )
 
         if self.max_loops == "auto":
@@ -1635,7 +1629,7 @@ Subtask Breakdown:
                     )
         finally:
             self._run_streaming_callback = None
-            self._run_images = None
+            self.llm_manager.run_images = {}
 
     async def _adispatch(
         self,
@@ -1659,6 +1653,8 @@ Subtask Breakdown:
         Returns:
             Any: The run's output.
         """
+        self.llm_manager.run_task = task
+        self.llm_manager.run_images = {"img": img, "imgs": imgs}
         if self.max_loops == "auto":
             if messages:
                 self.short_memory.add_messages(messages)
@@ -1755,9 +1751,6 @@ Subtask Breakdown:
                 ):
                     # The history is now the compressed summary, so the request starts over.
                     request_start = 0
-
-                if self.autosave:
-                    self._autosave_config_step(loop_count=loop_count)
 
                 task_prompt = None
                 if self.transforms is not None:
@@ -2940,7 +2933,7 @@ Subtask Breakdown:
                 return None
 
         task, streaming_callback, messages = self._prepare_run(
-            task, streaming_callback, messages, img, imgs
+            task, streaming_callback, messages
         )
 
         models = self.fallback_models or [self.model_name]
@@ -2991,7 +2984,7 @@ Subtask Breakdown:
 
         finally:
             self._run_streaming_callback = None
-            self._run_images = None
+            self.llm_manager.run_images = {}
 
     @staticmethod
     def _task_missing(task: Any) -> bool:
@@ -3045,8 +3038,6 @@ Subtask Breakdown:
         task: Any,
         streaming_callback: Optional[Callable[[str], Any]],
         messages: Optional[List[Dict[str, Any]]],
-        img: Optional[str] = None,
-        imgs: Optional[List[str]] = None,
     ) -> tuple:
         """Load skills, settle the streaming callback and read the channel before a run.
 
@@ -3054,8 +3045,6 @@ Subtask Breakdown:
             task: The task for this run.
             streaming_callback: The per-call callback, if any.
             messages: Prior turns passed by the caller, if any.
-            img: The image for this run, if any.
-            imgs: More images for this run, if any.
 
         Returns:
             tuple: The task as text, the callback to stream to, and the prior turns.
@@ -3073,12 +3062,6 @@ Subtask Breakdown:
         # Side calls such as the tool summary stream to this run's callback too.
         self._run_streaming_callback = streaming_callback
         self.llm_manager.stream_mid_line = False
-
-        # Side calls also get this run's task and images.
-        self._run_task = task
-        self._run_images = [
-            image for image in (img, *(imgs or [])) if image
-        ]
 
         # A caller passing messages manages the transcript, so only the answer is posted.
         if self.channel is not None and messages is None:
@@ -3116,6 +3099,8 @@ Subtask Breakdown:
         Returns:
             Any: The run's output.
         """
+        self.llm_manager.run_task = task
+        self.llm_manager.run_images = {"img": img, "imgs": imgs}
         if self.max_loops == "auto":
             # Constructor messages are already in short_memory; per-call ones are not.
             if messages:

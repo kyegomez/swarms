@@ -5,6 +5,7 @@ from typing import Callable, List, Optional, Union
 from loguru import logger
 
 from swarms.structs.agent import Agent
+from swarms.telemetry.otel import ContextThreadPoolExecutor
 from swarms.utils.formatter import formatter
 
 
@@ -61,7 +62,7 @@ def batch_agent_execution(
                 f"Executing {len(agents)} agents on {len(tasks)} tasks using {max_workers} workers"
             )
 
-        with concurrent.futures.ThreadPoolExecutor(
+        with ContextThreadPoolExecutor(
             max_workers=max_workers
         ) as executor:
             future_to_index = {

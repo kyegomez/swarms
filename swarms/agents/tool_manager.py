@@ -846,8 +846,7 @@ class ToolManager:
             summary = agent.llm_manager.run_side_call(
                 self.temp_llm_instance_for_tool_summary(),
                 TOOL_SUMMARY_PROMPT.format(
-                    task=getattr(agent, "_run_task", ""),
-                    output=output,
+                    task=agent.llm_manager.run_task, output=output
                 ),
                 current_loop=loop_count,
             )
@@ -887,8 +886,7 @@ class ToolManager:
             summary = await agent.llm_manager.arun_side_call(
                 self.temp_llm_instance_for_tool_summary(),
                 TOOL_SUMMARY_PROMPT.format(
-                    task=getattr(agent, "_run_task", ""),
-                    output=output,
+                    task=agent.llm_manager.run_task, output=output
                 ),
                 current_loop=loop_count,
             )

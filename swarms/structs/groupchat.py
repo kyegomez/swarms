@@ -62,6 +62,26 @@ RESPOND_TOOL = {
     },
 }
 
+CALL_AGENT_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "call_agent",
+        "description": (
+            "Address one participant by name: they answer next, without "
+            "bidding. Use instead of respond when they should answer."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "agent_name": {"type": "string"},
+                "score": {"type": "number"},
+                "message": {"type": "string"},
+            },
+            "required": ["agent_name", "score", "message"],
+        },
+    },
+}
+
 SCORE_ONLY_TOOL = {
     "type": "function",
     "function": {
@@ -83,8 +103,15 @@ BID_ONLY_NOTE = (
 )
 
 FLOOR_NOTE = (
-    "\nYou bid highest and have the floor: call respond with your"
-    " score and your full reply to the group in message."
+    "\nYou have the floor: call respond with your score and your full"
+    " reply to the group in message."
+)
+
+CALL_NOTE = (
+    "\nCall exactly one function. Use call_agent, not respond, whenever"
+    " your message asks a named participant to do something, such as"
+    " check your work or supply a fact: put their name in agent_name and"
+    " your whole message in message. They answer next, without bidding."
 )
 
 
@@ -101,6 +128,10 @@ def _extract_args(tool_output: Any) -> Tuple[float, str]:
     args = first_tool_call_args(tool_output, allow_literal_eval=True)
     score = finite_float(args.get("score", 0.0)) or 0.0
     message = str(args.get("message", "")).strip()
+    # A call_agent message opens with @name, which hands that agent the floor.
+    target = str(args.get("agent_name", "")).strip().lstrip("@")
+    if target and message:
+        message = f"@{target} {message}"
     return max(0.0, min(1.0, score)), message
 
 
@@ -125,6 +156,7 @@ class GroupChat(SerializableMixin):
         auto_equip: Inject RESPOND_TOOL into agents that lack it.
         channel: Optional shared communications channel.
         score_only_bids: Bid a score only; the winner writes the reply.
+        agent_calls: Let a speaker call one agent by name to answer next.
 
     """
 
@@ -144,6 +176,7 @@ class GroupChat(SerializableMixin):
         auto_equip: bool = True,
         channel: Optional[CommsChannel] = None,
         score_only_bids: bool = False,
+        agent_calls: bool = True,
     ):
         self.name = name
         self.description = description
@@ -156,6 +189,7 @@ class GroupChat(SerializableMixin):
         self.verbose = verbose
         self.auto_equip = auto_equip
         self.score_only_bids = score_only_bids
+        self.agent_calls = agent_calls
 
         if self.recency_window < 0:
             raise ValueError("recency_window must be 0 or more.")
@@ -179,21 +213,43 @@ class GroupChat(SerializableMixin):
         capture_init(self)
 
     def _ensure_respond_tool(self) -> None:
-        """Inject RESPOND_TOOL into agents that do not already carry it."""
+        """Inject the chat tools into agents that do not already carry them."""
+        wanted = [RESPOND_TOOL]
+        if self.agent_calls:
+            wanted.append(CALL_AGENT_TOOL)
         for agent in self.agents:
             tools = agent.tools_list_dictionary or []
-            if any(
-                tool.get("function", {}).get("name") == "respond"
+            names = {
+                tool.get("function", {}).get("name")
                 for tool in tools
                 if isinstance(tool, dict)
-            ):
+            }
+            missing = [
+                tool
+                for tool in wanted
+                if tool["function"]["name"] not in names
+            ]
+            if not missing:
                 continue
-            agent.tools_list_dictionary = [*tools, RESPOND_TOOL]
+            agent.tools_list_dictionary = [*tools, *missing]
             agent.llm = agent.llm_handling()
             self._log(
                 "info",
-                f"Injected respond tool into {agent.agent_name}",
+                f"Injected chat tools into {agent.agent_name}",
             )
+
+    def _callee(self, speaker: Agent, reply: str) -> Optional[Agent]:
+        """Return the peer a reply opens by calling with @name, if any."""
+        called = [
+            agent
+            for agent in self.agents
+            if self.agent_calls
+            and agent is not speaker
+            and reply.startswith(f"@{agent.agent_name} ")
+        ]
+        return max(
+            called, key=lambda a: len(a.agent_name), default=None
+        )
 
     def _other_agents(self, exclude: str) -> str:
         """Return a comma-separated list of peers visible to one agent."""
@@ -217,8 +273,12 @@ class GroupChat(SerializableMixin):
             sender=sender,
             message=message,
         )
-        if self.score_only_bids:
-            prompt += FLOOR_NOTE if floor else BID_ONLY_NOTE
+        if self.agent_calls:
+            prompt += CALL_NOTE
+        if floor:
+            prompt += FLOOR_NOTE
+        elif self.score_only_bids:
+            prompt += BID_ONLY_NOTE
         previous_output_type = getattr(agent, "output_type", None)
         agent.output_type = "final"
         llm = getattr(agent, "llm", None)
@@ -305,20 +365,28 @@ class GroupChat(SerializableMixin):
         streaming_callback(sender, "", True)
 
     async def _collect_bids(
-        self, sender: str, message: str
+        self,
+        sender: str,
+        message: str,
+        callee: Optional[Agent] = None,
     ) -> List[Tuple[Agent, float, str]]:
-        """Ask every agent, concurrently, for a speaking bid this turn."""
+        """Ask every agent for a bid, or only a called agent for its reply."""
+        agents = self.agents if callee is None else [callee]
         results = await asyncio.gather(
             *(
                 asyncio.to_thread(
-                    self._decide_sync, agent, sender, message
+                    self._decide_sync,
+                    agent,
+                    sender,
+                    message,
+                    callee is not None,
                 )
-                for agent in self.agents
+                for agent in agents
             )
         )
         return [
             (agent, score, reply)
-            for agent, (score, reply) in zip(self.agents, results)
+            for agent, (score, reply) in zip(agents, results)
         ]
 
     def _select_speaker(
@@ -382,11 +450,19 @@ class GroupChat(SerializableMixin):
 
         recent: "deque[str]" = deque(maxlen=self.recency_window)
         message_count = 1  # the user task counts as the first message
+        callee: Optional[Agent] = None
 
         while message_count < self.max_loops:
-            bids = await self._collect_bids(last_sender, last_message)
+            bids = await self._collect_bids(
+                last_sender, last_message, callee
+            )
+            if callee is not None and not bids[0][2]:
+                callee = None  # no answer: reopen bidding
+                continue
 
             selection = self._select_speaker(bids, set(recent))
+            if callee is not None:
+                selection = bids[0]
             if selection is None:
                 # No reply at all on the first turn is almost never a lull; it is a bad model name or missing key.
                 if message_count == 1 and not any(
@@ -409,7 +485,7 @@ class GroupChat(SerializableMixin):
                 break
 
             agent, score, reply = selection
-            if self.score_only_bids:
+            if self.score_only_bids and callee is None:
                 _, reply = await asyncio.to_thread(
                     self._decide_sync,
                     agent,
@@ -431,6 +507,7 @@ class GroupChat(SerializableMixin):
             recent.append(agent.agent_name)
             last_sender, last_message = agent.agent_name, reply
             message_count += 1
+            callee = self._callee(agent, reply)
 
         return history_output_formatter(
             conversation=self.conversation, type=self.output_type

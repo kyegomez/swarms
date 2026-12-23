@@ -1898,7 +1898,7 @@ class TestTextReplyFromAToolAgent:
         # The summary answers this run's task and sees its images.
         prompt, call_args = summary_calls[0]
         assert "price of X" in prompt
-        assert call_args == {"imgs": ["chart.png", "more.png"]}
+        assert call_args == {"img": "chart.png", "imgs": ["more.png"]}
 
     def test_a_tool_turn_makes_no_summary_call_by_default(self):
         summary_calls = []

@@ -5,9 +5,10 @@ import shutil
 import textwrap
 from typing import Any, Dict, List, Optional
 
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.cli.utils import check_swarms_version
 
-DEFAULT_HEAVY_SWARM_MODEL: str = "gpt-5.4"
+DEFAULT_HEAVY_SWARM_MODEL: str = DEFAULT_MODEL_NAME
 
 
 # Single source of truth: argparse validates against it, the help screen lists it and main() suggests from it.
@@ -32,9 +33,8 @@ COMMAND_CHOICES: List[str] = list(COMMANDS)
 
 HELP_EXAMPLES: List[str] = [
     "chat",
-    "chat --model-name gpt-5.4",
-    "chat --model-name claude-opus-4-6",
-    "chat --model-name gpt-4o",
+    "chat --model-name gpt-6-luna",
+    "chat --model-name claude-opus-5-6",
     "chat --model-name gemini/gemini-3.6-flash",
     "agent --name 'MyAgent' --task 'Summarize this'",
     "autoswarm --task 'analyze data' --model gpt-4",
@@ -267,7 +267,7 @@ def setup_argument_parser() -> argparse.ArgumentParser:
         type=str,
         default=None,
         metavar="MODEL",
-        help="Model name to use (e.g. gpt-5.4, gpt-4o, claude-opus-4-6). Defaults to gpt-5.4 for agent, gpt-5.1 for chat.",
+        help=f"Model name to use (e.g. gpt-6-luna, claude-opus-5-6). Defaults to {DEFAULT_MODEL_NAME}.",
     )
     parser.add_argument(
         "--task",
@@ -278,6 +278,7 @@ def setup_argument_parser() -> argparse.ArgumentParser:
     agent.add_argument(
         "--interactive",
         action="store_true",
+        default=None,
         help="Keep prompting for input after the first response (default: off)",
     )
     agent.add_argument(
@@ -301,12 +302,14 @@ def setup_argument_parser() -> argparse.ArgumentParser:
     agent.add_argument(
         "--auto-generate-prompt",
         action="store_true",
+        default=None,
         help="Enable auto-generation of prompts",
     )
     agent.add_argument(
         "--dynamic-context-window",
-        action="store_true",
-        help="Enable dynamic context window",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Turn the dynamic context window on or off (default: on)",
     )
     agent.add_argument(
         "--output-type",
@@ -317,11 +320,13 @@ def setup_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--verbose",
         action="store_true",
+        default=None,
         help="Enable verbose output (agent, setup-check, onboarding, llm-council, heavy-swarm)",
     )
     agent.add_argument(
         "--streaming-on",
         action="store_true",
+        default=None,
         help="Enable streaming mode for the agent",
     )
     agent.add_argument(
@@ -339,11 +344,13 @@ def setup_argument_parser() -> argparse.ArgumentParser:
     agent.add_argument(
         "--return-step-meta",
         action="store_true",
+        default=None,
         help="Return step metadata from the agent",
     )
     agent.add_argument(
         "--autosave",
         action="store_true",
+        default=None,
         help="Enable autosave for the agent",
     )
     agent.add_argument(
@@ -371,13 +378,6 @@ def setup_argument_parser() -> argparse.ArgumentParser:
         help="Fetch system prompt from Swarms marketplace using this prompt ID",
     )
     heavy.add_argument(
-        "--loops-per-agent",
-        type=int,
-        default=1,
-        metavar="N",
-        help="Number of execution loops each agent should perform (default: 1)",
-    )
-    heavy.add_argument(
         "--question-agent-model-name",
         type=str,
         default=DEFAULT_HEAVY_SWARM_MODEL,
@@ -391,14 +391,10 @@ def setup_argument_parser() -> argparse.ArgumentParser:
         metavar="MODEL",
         help=f"Model name for specialized worker agents (default: {DEFAULT_HEAVY_SWARM_MODEL})",
     )
-    heavy.add_argument(
-        "--random-loops-per-agent",
-        action="store_true",
-        help="Enable random number of loops per agent (1-10 range)",
-    )
     autoswarm.add_argument(
         "--model",
         type=str,
+        default=DEFAULT_MODEL_NAME,
         metavar="MODEL",
         help="Model name for autoswarm command",
     )
