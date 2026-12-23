@@ -199,12 +199,14 @@ def get_image_base64(image_source: str) -> str:
     # Handle URLs
     if image_source.startswith(("http://", "https://")):
         image_data = _fetch_image_url(image_source)
+        image_path = urlparse(image_source).path
     else:
         # Assume it's a file path
         with open(image_source, "rb") as file:
             image_data = file.read()
+        image_path = image_source
 
-    extension = Path(image_source).suffix.lower()
+    extension = Path(image_path).suffix.lower()
     mime_type_mapping = {
         ".jpg": "image/jpeg",
         ".jpeg": "image/jpeg",
