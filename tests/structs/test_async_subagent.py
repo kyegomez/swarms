@@ -223,6 +223,24 @@ class TestSubagentRegistry:
         assert isinstance(results[0], RuntimeError)
         reg.shutdown()
 
+    def test_gather_waits_for_a_task_it_can_see(self, monkeypatch):
+        reg = SubagentRegistry()
+        agent = MagicMock(agent_name="seen-agent")
+        agent.run.return_value = "done"
+        seen = []
+
+        def gather_when_spawn_logs(message):
+            if "Spawned task" in message:
+                seen.append((list(reg.tasks), reg.gather()))
+
+        monkeypatch.setattr(
+            "swarms.structs.async_subagent.logger.info",
+            gather_when_spawn_logs,
+        )
+        task_id = reg.spawn(agent, "task")
+        assert seen == [([task_id], ["done"])]
+        reg.shutdown()
+
     def test_tasks_property(self):
         reg = SubagentRegistry()
         agent = make_agent("tasks-prop-agent")
