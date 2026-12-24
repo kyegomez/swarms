@@ -14,9 +14,21 @@ from swarms.prompts.agent_conversation_aggregator import (
 )
 
 
-def aggregator_agent_task_prompt(task: str, workers: List[Agent]):
-    """The aggregator's instruction. The conversation itself is sent
-    alongside it as chat turns, not pasted in here as one string."""
+def aggregator_agent_task_prompt(
+    task: str, workers: List[Agent]
+) -> str:
+    """Build the aggregator's instruction for a finished conversation.
+
+    The conversation itself is sent alongside it as chat turns, not
+    pasted in here as one string.
+
+    Args:
+        task: The task the workers were given.
+        workers: The agents that took part.
+
+    Returns:
+        The instruction for the aggregator agent.
+    """
     return f"""
     Please analyze and summarize the multi-agent conversation in the messages above, following your guidelines for comprehensive synthesis:
 
