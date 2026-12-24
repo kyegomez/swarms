@@ -696,6 +696,31 @@ def test_a_failing_agent_raises_instead_of_returning_none(
         forest.run("File my corporate taxes")
 
 
+def test_run_uses_the_agent_from_a_single_lookup(monkeypatch):
+    agent = TreeAgent(
+        agent_name="tax",
+        system_prompt="You file corporate taxes.",
+        print_on=False,
+    )
+    agent.run = lambda task=None, *args, **kwargs: "filed"
+    tree = Tree("Experts", [agent])
+    lookups = []
+
+    def match_once(task):
+        lookups.append(task)
+        return agent if len(lookups) == 1 else None
+
+    monkeypatch.setattr(tree, "find_relevant_agent", match_once)
+    forest = ForestSwarm(trees=[tree])
+
+    assert forest.run("File my taxes") == "filed"
+    assert lookups == ["File my taxes"]
+    assert (
+        forest.run("Bake bread")
+        == "No relevant agent found to handle this task."
+    )
+
+
 def test_each_text_is_embedded_once_per_model(monkeypatch):
     sent = []
 
