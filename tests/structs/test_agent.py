@@ -1085,6 +1085,7 @@ def test_system_prompt_defaults_follow_max_loops():
     from swarms.prompts.max_loop_prompt import (
         generate_reasoning_prompt,
     )
+    from swarms.tools.dynamic_tool_loader import DYNAMIC_TOOLS_NOTICE
 
     auto = get_autonomous_agent_prompt(include_think_tool=False)
     for options, expected in (
@@ -1095,6 +1096,10 @@ def test_system_prompt_defaults_follow_max_loops():
             {"system_prompt": "Be terse.", "max_loops": "auto"},
             f"Be terse.\n\n{auto}",
         ),
+        (
+            {"max_loops": "auto", "dynamic_tools": True},
+            auto + DYNAMIC_TOOLS_NOTICE,
+        ),
     ):
         agent = Agent(
             agent_name="Prompt-Agent",
@@ -1103,7 +1108,14 @@ def test_system_prompt_defaults_follow_max_loops():
             persistent_memory=False,
             **options,
         )
+        history = agent.short_memory.conversation_history
         assert agent.system_prompt == expected
+        assert agent.short_memory.system_prompt == expected
+        assert [
+            row["content"]
+            for row in history
+            if row["role"] == "System"
+        ] == ([expected] if expected else [])
 
 
 class TestAutonomousAgentLoop:
