@@ -431,7 +431,7 @@ class LiteLLM:
         # Anthropic carries the same text in both fields, so collect only one.
         if has_thinking_blocks:
             for block in message.thinking_blocks:
-                thinking = block.get("thinking", "")
+                thinking = _field(block, "thinking", "")
                 if thinking:
                     thinking_parts.append(thinking)
         elif (
