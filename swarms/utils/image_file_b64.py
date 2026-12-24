@@ -171,7 +171,14 @@ def is_base64_encoded(image_source: str) -> bool:
 
 
 def file_extension(source: str) -> str:
-    """Return the lowercase extension of a path or URL, ignoring any URL query."""
+    """Return the lowercase extension of a path or URL.
+
+    Args:
+        source: A file path or URL. A URL's query string is ignored.
+
+    Returns:
+        The extension with its leading dot, or an empty string.
+    """
     if source.startswith(("http://", "https://")):
         source = urlparse(source).path
     return Path(source).suffix.lower()
@@ -189,7 +196,8 @@ def get_image_base64(image_source: str) -> str:
     Raises:
         requests.HTTPError: If fetching the image from a URL fails.
         FileNotFoundError: If the local image file does not exist.
-        ValueError: If the URL is blocked, the base64 string is invalid, or a data URI is neither an image nor a base64 PDF.
+        ValueError: If the URL is blocked, the base64 string is
+            invalid, or a data URI is neither an image nor a base64 PDF.
     """
     # If already an image data URI, return as-is
     if image_source[:10].lower() == "data:image":
