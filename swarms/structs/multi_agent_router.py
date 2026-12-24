@@ -1,6 +1,6 @@
 import json
 import traceback
-from typing import Callable, List, Optional
+from typing import Any, Callable, List, Optional
 
 from loguru import logger
 from pydantic import BaseModel, Field
@@ -435,7 +435,9 @@ class MultiAgentRouter:
         """
         return self.route_task(task)
 
-    def batch_run(self, tasks: Optional[List[str]] = None):
+    def batch_run(
+        self, tasks: Optional[List[str]] = None
+    ) -> List[Any]:
         """
         Route a batch of tasks sequentially.
 
@@ -458,7 +460,9 @@ class MultiAgentRouter:
                 logger.error(f"Error routing task {task!r}: {e}")
         return results
 
-    def concurrent_batch_run(self, tasks: Optional[List[str]] = None):
+    def concurrent_batch_run(
+        self, tasks: Optional[List[str]] = None
+    ) -> List[Any]:
         """
         Route a batch of tasks in parallel using a thread pool.
 
