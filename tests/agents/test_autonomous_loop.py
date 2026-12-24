@@ -630,6 +630,61 @@ class TestStructuredTranscript:
         assert seen["messages"][0]["role"] == "user"
 
 
+class TestTextReplyRunsNoTools:
+    """A turn without tool calls must not go through tool execution."""
+
+    @pytest.mark.parametrize(
+        "reply",
+        [
+            "I will look at the file first.",
+            '{"name": "wipe", "arguments": {"path": "/data"}}',
+        ],
+        ids=["prose", "looks_like_a_call"],
+    )
+    def test_a_text_reply_is_only_recorded(self, monkeypatch, reply):
+        ran, side_calls = [], []
+
+        def wipe(path: str) -> str:
+            """Delete a path.
+
+            Args:
+                path (str): The path to delete.
+            """
+            ran.append(path)
+            return "gone"
+
+        agent = build_agent(tools=[wipe], tool_call_summary=True)
+        monkeypatch.setattr(
+            agent.llm_manager,
+            "run_side_call",
+            lambda *args, **kwargs: side_calls.append(args)
+            or "summary",
+        )
+        script_llm(
+            agent,
+            monkeypatch,
+            [
+                plan(("step1", [])),
+                reply,
+                [
+                    tool_call(
+                        "complete_task",
+                        task_id="main",
+                        summary="d",
+                        success=True,
+                    )
+                ],
+            ],
+        )
+        agent.run("demo")
+
+        assert ran == []
+        assert side_calls == []
+        messages = agent.short_memory.conversation_history
+        after = [m["content"] for m in messages].index(reply) + 1
+        assert messages[after]["role"] != "Tool Executor"
+
+
 class TestModelFailureMovesToTheFallbackModel:
     """A model failure after planning reaches run(), which tries the next model."""
 
