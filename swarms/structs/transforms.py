@@ -480,21 +480,18 @@ def apply_transforms_to_messages(
 
 def handle_transforms(
     transforms: MessageTransforms,
-    short_memory: Conversation = None,
+    short_memory: Conversation,
     model_name: Optional[str] = "gpt-5.4",
 ) -> str:
     """
     Handle message transforms and return a formatted task prompt.
 
-    Applies message transforms to the provided messages using the given
-    MessageTransforms instance. If compression occurs, logs the results.
-    Returns the formatted string of messages after transforms, or the
-    original message history as a string if no transforms are enabled.
+    Applies the transforms to the messages in short_memory and logs the
+    result when compression occurs.
 
     Args:
-        messages: List of message dictionaries to process.
         transforms: MessageTransforms instance to apply.
-        short_memory: Object with methods to return messages as dictionary or string.
+        short_memory: Conversation whose messages are transformed.
         model_name: Name of the model for context.
 
     Returns:
