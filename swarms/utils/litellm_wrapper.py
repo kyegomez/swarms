@@ -1248,6 +1248,9 @@ class LiteLLM:
 
         Returns:
             Processed output, or None if the response is empty.
+
+        Raises:
+            ValueError: If the provider returned no choices and return_all is off.
         """
         if not response:
             logger.error(
@@ -1258,6 +1261,14 @@ class LiteLLM:
         # Streaming: hand back the generator, with usage recorded as it drains
         if self.stream:
             return self._track_streaming_usage(response)
+
+        if not _field(response, "choices"):
+            if self.return_all is True:
+                return response.model_dump()
+            raise ValueError(
+                f"'{self.model_name}' returned no choices, so there is no "
+                f"answer to read. Provider response: {response}"
+            )
 
         # Before the reasoning branch: reasoning models still emit tool_calls, which would be dropped.
         if self.tools_list_dictionary is not None and getattr(
