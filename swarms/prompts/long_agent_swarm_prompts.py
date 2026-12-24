@@ -1,5 +1,3 @@
-"""Prompts for LongAgentSwarm, after LongAgent (arXiv:2402.11550)."""
-
 from typing import Dict
 
 # The paper's prompt-built experts: one prompt per kind of long-text task.

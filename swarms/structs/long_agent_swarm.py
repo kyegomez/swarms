@@ -1,10 +1,3 @@
-"""
-LongAgentSwarm: a leader questions members that each read one chunk.
-
-After LongAgent: Scaling Language Models to 128k Context through
-Multi-Agent Collaboration (arXiv:2402.11550).
-"""
-
 from typing import Any, Callable, Dict, List, Literal, Optional, Type
 
 from pydantic import BaseModel, Field
@@ -74,11 +67,12 @@ def _chunk_text(
 class LongAgentSwarm:
     """Answer a task about a context too long for one agent.
 
-    Follows the four steps of LongAgent. The leader picks the expert its
-    members are built from, and the context is split into chunks, one
-    member per chunk. Each round the leader sends every member an
-    instruction, then asks a follow-up, has the members that disagree
-    share their chunks in pairs and answer again, or gives the answer.
+    Follows the four steps of LongAgent (arXiv:2402.11550). The leader
+    picks the expert its members are built from, and the context is split
+    into chunks, one member per chunk. Each round the leader sends every
+    member an instruction, then asks a follow-up, has the members that
+    disagree share their chunks in pairs and answer again, or gives the
+    answer.
 
     Args:
         leader_agent: Picks the expert, writes the instructions and decides
