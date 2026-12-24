@@ -3334,7 +3334,7 @@ Subtask Breakdown:
         """
         token_queue: asyncio.Queue = asyncio.Queue()
         _DONE = object()
-        _STREAM_END = object()
+        stream_end = object()
 
         async def _on_token(token):
             if isinstance(token, dict):
@@ -3345,7 +3345,7 @@ Subtask Breakdown:
         original_streaming_on = self.streaming_on
         self.streaming_on = True
         self._stream_end_hook = lambda: token_queue.put_nowait(
-            _STREAM_END
+            stream_end
         )
         run = asyncio.ensure_future(
             self.arun(
@@ -3362,7 +3362,7 @@ Subtask Breakdown:
                 item = await token_queue.get()
                 if item is _DONE:
                     break
-                if item is _STREAM_END:
+                if item is stream_end:
                     if on_stream_end is not None:
                         on_stream_end()
                     continue

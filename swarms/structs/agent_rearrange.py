@@ -1053,7 +1053,7 @@ class AgentRearrange(SerializableMixin):
                 ended
             )
 
-        async def stream():
+        async def stream() -> None:
             try:
                 async for token in agent.arun_stream(**run_kwargs):
                     tokens.put_nowait(token)
