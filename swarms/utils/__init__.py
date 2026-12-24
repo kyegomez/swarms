@@ -1,8 +1,6 @@
 from swarms.utils.file_processing import (
     create_file_in_folder,
     sanitize_file_path,
-    zip_folders,
-    zip_workspace,
 )
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
@@ -23,9 +21,7 @@ from swarms.utils.workspace_manager import WorkspaceManager
 
 __all__ = [
     "sanitize_file_path",
-    "zip_workspace",
     "create_file_in_folder",
-    "zip_folders",
     "count_tokens",
     "HistoryOutputType",
     "history_output_formatter",
