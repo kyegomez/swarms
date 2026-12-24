@@ -42,8 +42,9 @@ def _print_result(
     Print a command's result in a red panel and return it, or print a
     warning and return None when it is empty.
 
-    ``body`` defaults to ``str(result)``, and ``success`` to
-    "<label> completed successfully!".
+    A given body is parsed as Rich markup; by default it is the
+    result text, escaped so it prints as written. The success line
+    defaults to "<label> completed successfully!".
     """
     if not result:
         console.print(
@@ -54,7 +55,7 @@ def _print_result(
     console.print(f"\n[bold white]✓ {success}[/bold white]")
     console.print(
         Panel(
-            str(result) if body is None else body,
+            rich_escape(str(result)) if body is None else body,
             title=title,
             border_style="red",
             padding=(1, 2),
@@ -845,10 +846,10 @@ def create_swarm_agent(
                     label=f"Agent '{name}'",
                     title="Agent Execution Results",
                     success=f"Agent '{name}' completed the task successfully!",
-                    body=f"[bold]Agent Name:[/bold] {name}\n"
-                    f"[bold]Model:[/bold] {model_name}\n"
-                    f"[bold]Task:[/bold] {task}\n"
-                    f"[bold]Result:[/bold]\n{result}",
+                    body=f"[bold]Agent Name:[/bold] {rich_escape(name)}\n"
+                    f"[bold]Model:[/bold] {rich_escape(str(model_name))}\n"
+                    f"[bold]Task:[/bold] {rich_escape(task)}\n"
+                    f"[bold]Result:[/bold]\n{rich_escape(str(result))}",
                 )
 
     except Exception as e:
