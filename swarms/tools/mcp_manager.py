@@ -36,6 +36,7 @@ from typing import (
     Dict,
     List,
     Literal,
+    NamedTuple,
     Optional,
     Tuple,
     Union,
@@ -391,6 +392,21 @@ class _CallbackRequestHandler(BaseHTTPRequestHandler):
         return
 
 
+class _AuthorizationCode(NamedTuple):
+    """The code and state from the redirect.
+
+    mcp 1.x unpacks it as a (code, state) pair; mcp 2.x reads its code,
+    state and iss attributes.
+    """
+
+    code: str
+    state: Optional[str]
+
+    @property
+    def iss(self) -> None:
+        return None
+
+
 class _OAuthCallbackServer:
     """Short-lived loopback HTTP server for the authorization-code redirect."""
 
@@ -431,7 +447,7 @@ class _OAuthCallbackServer:
         )
         self._thread.start()
 
-    def wait(self, timeout: float) -> Tuple[str, Optional[str]]:
+    def wait(self, timeout: float) -> _AuthorizationCode:
         if self._server is None:
             raise AgentMCPConnectionError(
                 "OAuth callback server was never started."
@@ -452,7 +468,9 @@ class _OAuthCallbackServer:
                 raise AgentMCPConnectionError(
                     "OAuth redirect did not include an authorization code."
                 )
-            return self._server.auth_code, self._server.auth_state
+            return _AuthorizationCode(
+                self._server.auth_code, self._server.auth_state
+            )
         finally:
             self.stop()
 
