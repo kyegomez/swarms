@@ -1303,6 +1303,14 @@ class TestContextCompression:
         assert "CANNED SUMMARY" in first_exec[0]["content"]
         assert "step1" in first_exec[1]["content"]
 
+        # The final summary ends with the last turn, its result, the prompt.
+        assert bodies[2], "the summary request has no messages"
+        turn, result, prompt = bodies[2][-3:]
+        (call,) = turn["tool_calls"]
+        assert call["function"]["name"] == "subtask_done"
+        assert result["tool_call_id"] == call["id"]
+        assert "final summary" in prompt["content"]
+
     def test_compression_failure_does_not_break_the_loop(
         self, monkeypatch
     ):
