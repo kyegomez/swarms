@@ -44,7 +44,8 @@ class CronJob:
             else is called directly as ``agent(task)``.
         interval: How often to run, as ``"<number><unit>"`` where unit is one of
             ``second(s)``, ``minute(s)``, ``hour(s)``. For example ``"30seconds"``,
-            ``"10minutes"``, ``"1hour"``. Must be greater than zero.
+            ``"10 minutes"``, ``"1hour"``; a space between number and unit is
+            allowed. Must be greater than zero.
         job_id: Unique identifier. Generated if omitted.
         callback: Optional post-processor, called as
             ``callback(output, task, metadata)`` and returning the value the job
@@ -159,8 +160,8 @@ class CronJob:
         """Parse the interval string and set up the schedule.
 
         Args:
-            interval: String in format "Xunit" where X is a number and unit is
-                     seconds, minutes, or hours (e.g., "5seconds", "10minutes")
+            interval: String in format "Xunit" or "X unit" where X is a number and
+                     unit is seconds, minutes, or hours (e.g., "5seconds", "10 minutes")
 
         Raises:
             CronJobConfigError: If the interval format is invalid or unit is unsupported
@@ -169,7 +170,9 @@ class CronJob:
             # Extract number and unit from interval string
             import re
 
-            match = re.match(r"(\d+)(\w+)", interval.lower())
+            match = re.fullmatch(
+                r"(\d+)\s*(\w+)", interval.strip().lower()
+            )
             if not match:
                 raise CronJobConfigError(
                     f"Invalid interval format: {interval}. Expected format: '<number><unit>' (e.g., '5seconds', '10minutes')"
@@ -212,6 +215,8 @@ class CronJob:
             ](number, task, **kwargs)
             logger.debug(f"Configured {number} {unit} interval")
 
+        except CronJobConfigError:
+            raise
         except ValueError as e:
             raise CronJobConfigError(
                 f"Invalid interval number: {str(e)}"
@@ -236,6 +241,12 @@ class CronJob:
             CronJobConfigError: If agent or interval is not configured
             CronJobExecutionError: If task execution fails
         """
+        job = self._schedule(task, **kwargs)
+        self.start()
+        logger.info(f"Successfully started job {self.job_id}")
+        return job
+
+    def _schedule(self, task: str, **kwargs):
         try:
             if not self.agent:
                 raise CronJobConfigError(
@@ -248,20 +259,18 @@ class CronJob:
                 )
 
             logger.info(f"Scheduling task for job {self.job_id}")
-            # Schedule the task with additional parameters
-            job = self._interval_method(task, **kwargs)
+            return self._interval_method(task, **kwargs)
 
-            # Start the job
-            self.start()
-            logger.info(f"Successfully started job {self.job_id}")
-            return job
-
+        except CronJobConfigError:
+            raise
         except Exception as e:
             logger.error(
-                f"CronJob: Failed to run job {self.job_id}: {str(e)}"
+                f"CronJob: Failed to schedule task for job "
+                f"{self.job_id}: {str(e)}"
             )
             raise CronJobExecutionError(
-                f"Failed to run job: {str(e)} Traceback: {traceback.format_exc()}"
+                f"Failed to schedule job: {str(e)} "
+                f"Traceback: {traceback.format_exc()}"
             )
 
     def _raise_if_stopped_by_errors(self):
@@ -351,8 +360,10 @@ class CronJob:
         """
         outputs = []
         for task in tasks:
-            output = self._run(task, **kwargs)
+            output = self._schedule(task, **kwargs)
             outputs.append(output)
+        if outputs:
+            self.start()
         self._block_forever()
         self._raise_if_stopped_by_errors()
         return outputs
