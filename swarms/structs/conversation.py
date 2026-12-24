@@ -1464,16 +1464,6 @@ class Conversation:
             self.return_messages_as_dictionary(), indent=4
         )
 
-    def get_final_message(self):
-        """Return the final message from the conversation history.
-
-        Returns:
-            str: The final message formatted as 'role: content'.
-        """
-        if self.conversation_history:
-            return f"{self.conversation_history[-1]['role']}: {self.conversation_history[-1]['content']}"
-        return ""
-
     def get_final_message_content(self):
         """Return the content of the final message from the conversation history.
 

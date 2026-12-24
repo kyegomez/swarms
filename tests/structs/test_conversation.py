@@ -254,15 +254,6 @@ def test_return_messages_as_dictionary():
     assert result[0]["content"] == "Hello"
 
 
-def test_get_final_message():
-    logger.info("Running test_get_final_message")
-    conv = Conversation()
-    conv.add("user", "First")
-    conv.add("assistant", "Last")
-    result = conv.get_final_message()
-    assert result == "assistant: Last"
-
-
 def test_get_final_message_content():
     logger.info("Running test_get_final_message_content")
     conv = Conversation()
