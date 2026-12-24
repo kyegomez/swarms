@@ -1,5 +1,7 @@
+import threading
 import time
 import uuid
+import weakref
 from contextlib import contextmanager
 from typing import Any, Callable, Dict, List, Optional
 
@@ -17,6 +19,11 @@ from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.output_types import OutputType
 
 logger = initialize_logger(log_folder="social_algorithms")
+
+_AGENT_LOCKS: "weakref.WeakKeyDictionary[Agent, threading.RLock]" = (
+    weakref.WeakKeyDictionary()
+)
+_AGENT_LOCKS_GUARD = threading.Lock()
 
 
 class SocialAlgorithmError(Exception):
@@ -205,21 +212,31 @@ class SocialAlgorithms:
         Route every agent's run and talk_to through the conversation log.
 
         Patches the agent instances rather than the Agent class, so agents
-        outside this swarm and concurrent runs elsewhere are unaffected.
+        outside this swarm are unaffected. Runs that share an agent take
+        turns, so each records only its own calls and restores what it found.
 
         Yields:
             None: For the duration of the algorithm call.
         """
+        agents = sorted(set(self.agents), key=id)
+        with _AGENT_LOCKS_GUARD:
+            locks = [
+                _AGENT_LOCKS.setdefault(agent, threading.RLock())
+                for agent in agents
+            ]
+        for lock in locks:
+            lock.acquire()
+
         saved = [
             (
                 agent,
                 agent.__dict__.get("run"),
                 agent.__dict__.get("talk_to"),
             )
-            for agent in self.agents
+            for agent in agents
         ]
 
-        for agent in self.agents:
+        for agent in agents:
             agent.run = self._recorded_run(agent)
             agent.talk_to = self._recorded_talk_to(agent)
 
@@ -229,6 +246,8 @@ class SocialAlgorithms:
             for agent, original_run, original_talk_to in saved:
                 self._restore(agent, "run", original_run)
                 self._restore(agent, "talk_to", original_talk_to)
+            for lock in reversed(locks):
+                lock.release()
 
     @staticmethod
     def _restore(agent: Agent, name: str, original: Any) -> None:
