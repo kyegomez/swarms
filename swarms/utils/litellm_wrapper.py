@@ -791,7 +791,9 @@ class LiteLLM:
             self._supports_prompt_caching()
             and self._cache_opt("ttl", "5m") == "1h"
         ):
-            headers = completion_params.get("extra_headers") or {}
+            headers = dict(
+                completion_params.get("extra_headers") or {}
+            )
             headers.setdefault(
                 "anthropic-beta", "extended-cache-ttl-2025-04-11"
             )
