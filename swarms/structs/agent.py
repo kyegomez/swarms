@@ -37,7 +37,6 @@ from swarms.agents.tool_manager import ToolManager
 from swarms.prompts.autonomous_agent_prompt import (
     get_autonomous_agent_prompt,
 )
-from swarms.prompts.max_loop_prompt import generate_reasoning_prompt
 from swarms.prompts.prompt_generator_optimizer import (
     OPENAI_PROMPT_GENERATOR_SYS_PROMPT,
 )
@@ -427,7 +426,6 @@ class Agent:
         tool_call_summary: bool = False,
         tool_retry_attempts: int = 3,
         channel: Optional[CommsChannel] = None,
-        reasoning_prompt_on: bool = True,
         dynamic_context_window: bool = True,
         show_tool_execution_output: bool = True,
         reasoning_effort: Optional[ReasoningEffort] = None,
@@ -556,7 +554,6 @@ class Agent:
         self.tool_call_summary = tool_call_summary
         self.tool_retry_attempts = tool_retry_attempts
         self.channel = channel
-        self.reasoning_prompt_on = reasoning_prompt_on
         self.dynamic_context_window = dynamic_context_window
         self.show_tool_execution_output = show_tool_execution_output
         self.reasoning_effort = reasoning_effort
@@ -703,18 +700,6 @@ class Agent:
             or exists(self.list_base_models)
         ):
             self.tool_manager.setup_tools()
-
-        if self.interactive is True:
-            self.reasoning_prompt_on = False
-
-        if (
-            self.reasoning_prompt_on is True
-            and isinstance(self.max_loops, int)
-            and self.max_loops >= 2
-        ):
-            self.system_prompt += generate_reasoning_prompt(
-                self.max_loops
-            )
 
         if self.react_on is True:
             self.system_prompt += REACT_SYS_PROMPT
