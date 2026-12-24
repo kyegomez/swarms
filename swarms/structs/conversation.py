@@ -987,7 +987,9 @@ class Conversation:
         return "\n\n".join(self._format_messages())
 
     @staticmethod
-    def _strip_embedded_data(value: Any, key: str = None) -> Any:
+    def _strip_embedded_data(
+        value: Any, key: Optional[str] = None
+    ) -> Any:
         """Replace embedded data under an attachment's data keys, keeping references.
 
         Args:
