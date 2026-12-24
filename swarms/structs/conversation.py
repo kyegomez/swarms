@@ -668,6 +668,8 @@ class Conversation:
 
         Returns:
             List[Dict[str, Any]]: Chat messages, each tool call followed by its result.
+                A row whose speaker is set, on the row or in its metadata, starts
+                with "<speaker>: "; Agent sets it on channel posts from other speakers.
         """
         messages = []
         for row in [*prefix, *self.conversation_history[start:]]:
@@ -712,6 +714,9 @@ class Conversation:
                 "System",
                 "Tool Executor",
             ):
+                speaker = {**(row.get("metadata") or {}), **row}.get(
+                    "speaker"
+                )
                 messages.append(
                     {
                         "role": (
@@ -719,7 +724,11 @@ class Conversation:
                             if role == agent_name
                             else "user"
                         ),
-                        "content": str(content),
+                        "content": (
+                            f"{speaker}: {content}"
+                            if speaker
+                            else str(content)
+                        ),
                     }
                 )
         return messages
