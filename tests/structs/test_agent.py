@@ -1839,7 +1839,9 @@ class TestTextReplyFromAToolAgent:
         agent.call_llm = lambda task=None, *a, **k: reply
         agent.tool_manager.temp_llm_instance_for_tool_summary = (
             lambda: SimpleNamespace(
-                run=lambda prompt: summary_calls.append(prompt)
+                run=lambda prompt, **kwargs: summary_calls.append(
+                    (prompt, kwargs)
+                )
                 or "SUMMARY"
             )
         )
@@ -1883,7 +1885,7 @@ class TestTextReplyFromAToolAgent:
             [tool_call], summary_calls, tool_call_summary=True
         )
 
-        agent.run("price of X")
+        agent.run("price of X", img="chart.png", imgs=["more.png"])
 
         history = agent.short_memory.conversation_history
         executor = [
@@ -1892,6 +1894,11 @@ class TestTextReplyFromAToolAgent:
         assert len(executor) == 1 and "100" in executor[0]["content"]
         assert len(summary_calls) == 1
         assert history[-1]["content"] == "SUMMARY"
+
+        # The summary answers this run's task and sees its images.
+        prompt, call_args = summary_calls[0]
+        assert "price of X" in prompt
+        assert call_args == {"img": "chart.png", "imgs": ["more.png"]}
 
     def test_a_tool_turn_makes_no_summary_call_by_default(self):
         summary_calls = []
