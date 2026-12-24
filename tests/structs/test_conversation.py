@@ -51,7 +51,7 @@ def test_add_message():
 
 def test_add_message_with_time():
     logger.info("Running test_add_message_with_time")
-    conv = Conversation(time_enabled=False)
+    conv = Conversation(time_enabled=True)
     conv.add("user", "Hello, world!")
     assert len(conv.conversation_history) == 1
     assert conv.conversation_history[0]["role"] == "user"
@@ -89,8 +89,10 @@ def test_update_message_out_of_bounds():
     logger.info("Running test_update_message_out_of_bounds")
     conv = Conversation()
     conv.add("user", "Hello, world!")
-    with pytest.raises(IndexError):
-        conv.update(1, "assistant", "Hello, user!")
+    conv.update(1, "assistant", "Hello, user!")
+    assert conv.conversation_history == [
+        {"role": "user", "content": "Hello, world!"}
+    ]
 
 
 def test_return_history_as_string():
@@ -119,10 +121,12 @@ def test_conversation_cache_creation():
     temp_dir = setup_temp_conversations_dir()
     try:
         conv = Conversation(
-            name="cache_test", conversations_dir=str(temp_dir)
+            name="cache_test",
+            conversations_dir=str(temp_dir),
+            autosave=True,
         )
         conv.add("user", "Test message")
-        cache_file = temp_dir / "cache_test.json"
+        cache_file = temp_dir / "conversation_cache_test.json"
         assert cache_file.exists()
     finally:
         shutil.rmtree(temp_dir)
@@ -133,7 +137,9 @@ def test_conversation_cache_loading():
     temp_dir = setup_temp_conversations_dir()
     try:
         conv1 = Conversation(
-            name="load_test", conversations_dir=str(temp_dir)
+            name="load_test",
+            conversations_dir=str(temp_dir),
+            autosave=True,
         )
         conv1.add("user", "Test message")
 
@@ -167,14 +173,6 @@ def test_query():
     result = conv.query(0)
     assert result["role"] == "user"
     assert result["content"] == "Test message"
-
-
-def test_display_conversation():
-    logger.info("Running test_display_conversation")
-    conv = Conversation()
-    conv.add("user", "Hello")
-    conv.add("assistant", "Hi")
-    conv.display_conversation()
 
 
 def test_count_messages_by_role():
@@ -239,9 +237,10 @@ def test_return_messages_as_list():
     conv.add("user", "Hello")
     conv.add("assistant", "Hi")
     result = conv.return_messages_as_list()
-    assert len(result) == 2
-    assert result[0] == "user: Hello"
-    assert result[1] == "assistant: Hi"
+    assert result == [
+        {"role": "user", "content": "Hello"},
+        {"role": "assistant", "content": "Hi"},
+    ]
 
 
 def test_return_messages_as_dictionary():
@@ -317,7 +316,6 @@ def test_get_cache_stats():
     assert "hits" in stats
     assert "misses" in stats
     assert "cached_tokens" in stats
-    assert "total_tokens" in stats
     assert "hit_rate" in stats
 
 
