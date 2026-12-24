@@ -1,3 +1,5 @@
+# Swarms 多智能体框架
+
 <div align="left">
   <a href="https://swarms.world">
     <img src="https://github.com/kyegomez/swarms/blob/master/images/new_logo.png" style="margin: 15px; max-width: 350px" width="70%" alt="Logo">
@@ -49,28 +51,18 @@
 >
 > Swarms：企业级、可直接投入生产的多智能体编排框架
 
-Swarms 是当今最可靠、最具扩展性、最具适应性的多智能体编排框架。我们提供一整套可直接投入生产的预置多智能体架构，包括顺序、并发和分层系统。此外，Swarms 向后兼容主流智能体框架，并可与 MCP、x402、skills 等协议互操作。
-
+使用 Swarms Python 构建、部署和扩展高性能多智能体系统。它是一个快速、灵活、经过优化的智能体框架，为顺序、并发和分层架构提供可直接投入生产的运行框架，与主流框架无缝兼容，并集成了 MCP、x402 和 skills。
 
 ## 安装
 
-### 使用 pip
-
 ```bash
+# pip
 $ pip3 install -U swarms
-```
 
-### 使用 uv（推荐）
-
-[uv](https://github.com/astral-sh/uv) 是一个用 Rust 编写的高速 Python 包安装器与依赖解析器。
-
-```bash
+# uv (recommended): https://github.com/astral-sh/uv
 $ uv pip install swarms
-```
 
-### 使用 poetry
-
-```bash
+# poetry
 $ poetry add swarms
 ```
 
@@ -83,6 +75,35 @@ $ cd swarms
 $ pip install -r requirements.txt
 ```
 
+### 使用 `swarms[fast]` 加速模型调用和图
+
+`swarms[fast]` 提供两项可选的加速：
+
+- [RouteHub](https://github.com/The-Swarm-Corporation/RouteHub)：即插即用的 LLM 网关，让模型调用更快，无需修改代码。如需切换回 litellm，请设置 `SWARMS_LLM_BACKEND=litellm`。
+- [rustworkx](https://github.com/Qiskit/rustworkx)：用 Rust 编写的图计算库，让 `GraphWorkflow` 的图运行更快。通过 `GraphWorkflow(backend="rustworkx")` 启用。
+
+```bash
+$ pip3 install -U "swarms[fast]"
+```
+
+
+### 使用 Docker
+
+官方镜像 [`swarmscorp/swarms`](https://hub.docker.com/r/swarmscorp/swarms) 发布在 Docker Hub 上，基于 Python 3.13，已安装 swarms 及其 CLI，支持 `linux/amd64` 和 `linux/arm64`。
+
+```bash
+# Pull the image
+$ docker pull swarmscorp/swarms:latest
+
+# Run a script from the current directory, passing your API key from the shell
+$ docker run --rm -e OPENAI_API_KEY -v "$PWD:/app" swarmscorp/swarms python agent.py
+
+# Open a Python shell with swarms installed
+$ docker run -it --rm -e OPENAI_API_KEY swarmscorp/swarms
+```
+
+如需自行构建镜像，请在仓库根目录运行 `docker build -t swarms .`。
+
 ---
 
 ## 环境配置
@@ -94,6 +115,7 @@ OPENAI_API_KEY=""
 WORKSPACE_DIR="agent_workspace"
 ANTHROPIC_API_KEY=""
 GROQ_API_KEY=""
+SWARMS_TELEMETRY_ON
 ```
 
 
@@ -131,12 +153,12 @@ agent = Agent(
         "execute each step thoroughly, and signal completion only when the full task is done."
     ),
     model_name="gpt-5.4",
-    max_loops="auto",       # Agent decides when it's done — no fixed iteration cap
+    max_loops="auto",       # Agent decides when it's done; no fixed iteration cap
     autosave=True,
     verbose=True,
 )
 
-# The agent will keep looping — planning, executing, and reflecting — until it
+# The agent will keep looping (planning, executing, and reflecting) until it
 # determines the task is fully complete.
 result = agent.run(
     "Research the current state of quantum computing, identify the top three "
@@ -145,18 +167,11 @@ result = agent.run(
 print(result)
 ```
 
-**何时使用 `max_loops="auto"`：**
-- 开放式的研究或分析任务
-- 需要反复打磨的任务（例如：撰写 → 审阅 → 修改）
-- 步骤数取决于中间结果的任何工作流
-
-**何时使用固定的 `max_loops` 值：**
-- 对延迟或成本敏感的生产流水线
-- 步骤数明确且有限的任务
+对于开放式研究、反复打磨，或步骤数取决于中间结果的任务，请使用 `max_loops="auto"`。对于对延迟或成本敏感的生产流水线，以及步骤数明确的任务，请使用固定的 `max_loops` 值。
 
 ## MCP 集成
 
-[模型上下文协议（MCP）](https://modelcontextprotocol.io) 让智能体只需指向一个 MCP 服务器 URL，即可轻松访问外部工具和数据，所需工具会自动提供给智能体。通过设置 `mcp_url` 或 `mcp_urls`，智能体即可启用 MCP，并且无需手动配置就能使用一个或多个服务器上的工具。像 [DeepWiki](https://mcp.deepwiki.com/mcp) 这样免费、公开的 MCP 服务器开箱即用，可立即为智能体提供实用工具。
+设置 `mcp_url` 或 `mcp_urls`，智能体即可使用一个或多个 [MCP](https://modelcontextprotocol.io) 服务器上的工具。像 [DeepWiki](https://mcp.deepwiki.com/mcp) 这样的公开服务器开箱即用。
 
 ```python
 from swarms import Agent
@@ -211,20 +226,9 @@ client = Agent(
 client.run("Use the researcher tool to summarise the state of solid-state batteries.")
 ```
 
-鉴权方式可以是静态 API 密钥、你自己编写的读取请求头的 `auth` 可调用对象，或带有必需 scope 的 `mcp` `TokenVerifier`。未配置任何鉴权的服务器会拒绝启动，除非显式传入 `allow_anonymous=True`。支持的传输方式：可流式 HTTP（默认）、SSE，以及面向桌面 MCP 宿主的 stdio。
-
-| 示例 | 展示内容 |
-|---|---|
-| [single_agent_api_key.py](examples/mcp/mcp_deployer/single_agent_api_key.py) | 一个智能体，使用静态密钥保护 |
-| [multiple_agents_one_server.py](examples/mcp/mcp_deployer/multiple_agents_one_server.py) | 两个智能体、一个 `SequentialWorkflow` 和两个函数，各自作为独立工具 |
-| [custom_auth_per_tenant.py](examples/mcp/mcp_deployer/custom_auth_per_tenant.py) | 自定义的异步鉴权可调用对象，读取 `x-tenant` 请求头 |
-| [token_verifier_with_scopes.py](examples/mcp/mcp_deployer/token_verifier_with_scopes.py) | 带必需 scope 的 `TokenVerifier` |
-| [background_server_and_client_agent.py](examples/mcp/mcp_deployer/background_server_and_client_agent.py) | 在同一进程中启动服务、由第二个智能体调用、然后停止 |
-| [全部 MCPDeployer 示例](examples/mcp/mcp_deployer/) | 覆盖每种目标类型、鉴权方式和传输方式 |
-
 ### 你的第一个 Swarm：多智能体协作
 
-一个 **Swarm** 由多个协同工作的智能体组成。下面这个简单示例创建了一个双智能体工作流，用于研究并撰写一篇博客文章。[了解更多关于 SequentialWorkflow 的信息](https://docs.swarms.world/api/sequential-workflow)
+一个 **Swarm** 由多个协同工作的智能体组成。下面的示例将一个研究智能体和一个写作智能体串联起来，生成一篇博客文章。[了解更多关于 SequentialWorkflow 的信息](https://docs.swarms.world/api/sequential-workflow)
 
 ```python
 from swarms import Agent, SequentialWorkflow
@@ -277,29 +281,25 @@ print(final_post)
 
 ### SequentialWorkflow
 
-`SequentialWorkflow` 按严格顺序执行任务，形成一条流水线，每个智能体都在前一个智能体的工作基础上继续。`SequentialWorkflow` 非常适合步骤清晰、有先后顺序的流程，能确保带依赖关系的任务得到正确处理。
+`SequentialWorkflow` 按严格顺序运行智能体，每个智能体都在前一个智能体的输出基础上继续工作。适用于步骤清晰、有先后顺序且相互依赖的流程。
 
 ```python
 from swarms import Agent, SequentialWorkflow
 
-# Agent 1: The Researcher
 researcher = Agent(
     agent_name="Researcher",
     system_prompt="Your job is to research the provided topic and provide a detailed summary.",
     model_name="gpt-5.4",
 )
 
-# Agent 2: The Writer
 writer = Agent(
     agent_name="Writer",
     system_prompt="Your job is to take the research summary and write a beautiful, engaging blog post about it.",
     model_name="gpt-5.4",
 )
 
-# Create a sequential workflow where the researcher's output feeds into the writer's input
 workflow = SequentialWorkflow(agents=[researcher, writer])
 
-# Run the workflow on a task
 final_post = workflow.run("The history and future of artificial intelligence")
 print(final_post)
 ```
@@ -309,12 +309,11 @@ print(final_post)
 
 ### ConcurrentWorkflow
 
-`ConcurrentWorkflow` 同时运行多个智能体，实现任务的并行执行。对于可并行完成的任务，这种架构能大幅缩短执行时间，非常适合多个智能体并发处理相似任务的高吞吐量场景。
+`ConcurrentWorkflow` 让多个智能体并行处理同一个任务。对于智能体之间互不依赖的高吞吐量工作，它能缩短执行时间。
 
 ```python
 from swarms import Agent, ConcurrentWorkflow
 
-# Create agents for different analysis tasks
 market_analyst = Agent(
     agent_name="Market-Analyst",
     system_prompt="Analyze market trends and provide insights on the given topic.",
@@ -336,13 +335,11 @@ risk_analyst = Agent(
     max_loops=1,
 )
 
-# Create concurrent workflow
 concurrent_workflow = ConcurrentWorkflow(
     agents=[market_analyst, financial_analyst, risk_analyst],
     max_loops=1,
 )
 
-# Run all agents concurrently on the same task
 results = concurrent_workflow.run(
     "Analyze the potential impact of AI technology on the healthcare industry"
 )
@@ -354,27 +351,22 @@ print(results)
 
 ### AgentRearrange
 
-受 `einsum` 启发，`AgentRearrange` 让你可以用简单的字符串语法定义智能体之间复杂的非线性关系。[了解更多](https://docs.swarms.world/api/agent-rearrange)。这种架构非常适合编排动态工作流，智能体可以并行、串行，或以你选择的任意组合方式工作。
+受 `einsum` 启发，`AgentRearrange` 用简单的字符串语法定义智能体之间的关系：`->` 表示按顺序运行，`,` 表示并行运行。你可以用它以任意组合混合顺序步骤和并行步骤。[了解更多](https://docs.swarms.world/api/agent-rearrange)
 
 ```python
 from swarms import Agent, AgentRearrange
 
-# Define agents
 researcher = Agent(agent_name="researcher", model_name="gpt-5.4")
 writer = Agent(agent_name="writer", model_name="gpt-5.4")
 editor = Agent(agent_name="editor", model_name="gpt-5.4")
 
-# Define a flow: researcher sends work to both writer and editor simultaneously
-# This is a one-to-many relationship
 flow = "researcher -> writer, editor"
 
-# Create the rearrangement system
 rearrange_system = AgentRearrange(
     agents=[researcher, writer, editor],
     flow=flow,
 )
 
-# Run the swarm
 outputs = rearrange_system.run("Analyze the impact of AI on modern cinema.")
 print(outputs)
 ```
@@ -382,47 +374,28 @@ print(outputs)
 
 ### GraphWorkflow
 
-`GraphWorkflow` 将智能体编排为有向无环图（DAG）中的节点。每个节点是一个智能体，每条边声明一个依赖关系，因此一个节点只有在所有上游节点完成后才会运行。拓扑排序保证了正确的执行顺序，而相互独立的分支会自动并行运行。
-
-当你的工作流包含扇出/扇入模式、条件依赖，或任何无法用一条直线或一个扁平并行批次表达的结构时，`GraphWorkflow` 是正确的选择。[了解更多关于 GraphWorkflow 的信息](https://docs.swarms.world/api/graph-workflow)
+`GraphWorkflow` 将智能体作为有向无环图（DAG）中的节点运行，每条边代表一个依赖关系，相互独立的分支会并行运行。适用于扇出/扇入、菱形模式，或任何不是简单直线或并行批次的结构。[了解更多关于 GraphWorkflow 的信息](https://docs.swarms.world/api/graph-workflow)
 
 ```python
 from swarms import Agent, GraphWorkflow
 
-# Define agents
-researcher = Agent(agent_name="Researcher", system_prompt="Research the given topic and produce key findings.", model_name="gpt-5.4")
-writer     = Agent(agent_name="Writer",     system_prompt="Write a clear article from the research provided.", model_name="gpt-5.4")
-reviewer   = Agent(agent_name="Reviewer",   system_prompt="Review the article for accuracy and clarity.",      model_name="gpt-5.4")
-publisher  = Agent(agent_name="Publisher",  system_prompt="Format the final reviewed article for publication.", model_name="gpt-5.4")
+researcher = Agent(agent_name="Researcher", system_prompt="Research the topic and list the key findings.", model_name="gpt-5.4")
+writer = Agent(agent_name="Writer", system_prompt="Write a clear article from the research.", model_name="gpt-5.4")
+reviewer = Agent(agent_name="Reviewer", system_prompt="Review the article for accuracy and clarity.", model_name="gpt-5.4")
 
-# Build the graph: Researcher -> Writer -> Reviewer -> Publisher
 workflow = GraphWorkflow()
-workflow.add_nodes([researcher, writer, reviewer, publisher])
-
+workflow.add_nodes([researcher, writer, reviewer])
 workflow.add_edge(researcher, writer)
 workflow.add_edge(writer, reviewer)
-workflow.add_edge(reviewer, publisher)
 
-workflow.set_entry_points(["Researcher"])
-workflow.set_end_points(["Publisher"])
-
-# Run the graph
-results = workflow.run("Produce a short article on the rise of small language models.")
-print(results)
+print(workflow.run("Write a short article on the rise of small language models."))
 ```
-
-`GraphWorkflow` 的优势：
-- **复杂依赖**：可表达任意 DAG，包括扇出、扇入和菱形模式
-- **自动并行**：相互独立的分支无需额外配置即可并发执行
-- **节点级可观测性**：通过回调钩住节点完成事件，用于流式输出和进度跟踪
 
 ----
 
 ### SwarmRouter：通用 Swarm 编排器
 
-`SwarmRouter` 提供单一接口来运行任意类型的 swarm，从而简化复杂工作流的构建。你不必导入和管理不同的 swarm 类，只需修改 `swarm_type` 参数即可动态选择所需的类型。[阅读完整文档](https://docs.swarms.world/api/swarm-router)
-
-这让你的代码更简洁、更灵活，可以轻松在不同的多智能体策略之间切换。修改 `swarm_type`（例如改为 `"ConcurrentWorkflow"` 或 `"HierarchicalSwarm"`）即可用不同的协作策略运行同一组智能体。
+`SwarmRouter` 提供单一接口来运行任意类型的 swarm。修改 `swarm_type`（例如改为 `"ConcurrentWorkflow"` 或 `"HierarchicalSwarm"`），即可用不同的策略运行同一组智能体。[阅读完整文档](https://docs.swarms.world/api/swarm-router)
 
 ```python
 from swarms import Agent, SwarmRouter
@@ -438,20 +411,16 @@ router = SwarmRouter(
 print(router.run("Write a short story about a robot who discovers music."))
 ```
 
-
-`SwarmRouter` 是简化多智能体编排的强大工具。它以一致而灵活的方式部署不同的协作策略，让你用更少的代码构建更复杂的应用。
-
 -------
 
 ### AutoSwarmBuilder：自动生成智能体
 
-`AutoSwarmBuilder` 会根据你的任务描述自动生成专门的智能体及其工作流。只需描述你的需求，它就会创建一个完整的多智能体系统，包含详细的提示词和最优的智能体配置。[了解更多关于 AutoSwarmBuilder 的信息](https://docs.swarms.world/api/auto-swarm-builder)
+`AutoSwarmBuilder` 根据你的任务描述生成专门的智能体、它们的提示词以及工作流。适用于快速原型开发，或在不逐个手动配置智能体的情况下组建团队。[了解更多关于 AutoSwarmBuilder 的信息](https://docs.swarms.world/api/auto-swarm-builder)
 
 ```python
 from swarms import AutoSwarmBuilder
 import json
 
-# Initialize the AutoSwarmBuilder
 swarm = AutoSwarmBuilder(
     name="My Swarm",
     description="A swarm of agents",
@@ -460,7 +429,6 @@ swarm = AutoSwarmBuilder(
     model_name="gpt-5.4",
 )
 
-# Let the builder automatically create agents and workflows
 result = swarm.run(
     task="Create an accounting team to analyze crypto transactions, "
          "there must be 5 agents in the team with extremely extensive prompts. "
@@ -468,48 +436,33 @@ result = swarm.run(
          "Make sure to include all the details of the task in the prompts."
 )
 
-# The result contains the generated agents and their configurations
 print(json.dumps(result, indent=4))
 ```
-
-`AutoSwarmBuilder` 提供：
-
-- **自动生成智能体**：根据任务需求创建专门的智能体
-- **智能提示词工程**：为每个智能体生成全面、详细的提示词
-- **最优工作流设计**：确定最佳的智能体交互方式和工作流结构
-- **可直接投入生产的配置**：返回配置完整、可随时部署的智能体
-- **灵活的架构**：支持多种 swarm 类型和智能体专长
-
-这一功能非常适合快速原型开发、复杂任务分解，以及无需手动配置即可创建专门的智能体团队。
 
 -------
 
 ### MixtureOfAgents (MoA)
 
-`MixtureOfAgents` 架构将任务并行交给多个"专家"智能体处理，然后由一个聚合智能体综合它们各不相同的输出，得到最终的高质量结果。[点击这里了解更多](https://docs.swarms.world/examples/mixture-of-agents-example)
+`MixtureOfAgents` 将任务并行发送给多个专家智能体，然后由一个聚合智能体将它们的输出综合为一个最终答案。[点击这里了解更多](https://docs.swarms.world/examples/mixture-of-agents-example)
 
 ```python
 from swarms import Agent, MixtureOfAgents
 
-# Define expert agents
 financial_analyst = Agent(agent_name="FinancialAnalyst", system_prompt="Analyze financial data.", model_name="gpt-5.4")
 market_analyst = Agent(agent_name="MarketAnalyst", system_prompt="Analyze market trends.", model_name="gpt-5.4")
 risk_analyst = Agent(agent_name="RiskAnalyst", system_prompt="Analyze investment risks.", model_name="gpt-5.4")
 
-# Define the aggregator agent
 aggregator = Agent(
     agent_name="InvestmentAdvisor",
     system_prompt="Synthesize the financial, market, and risk analyses to provide a final investment recommendation.",
     model_name="gpt-5.4"
 )
 
-# Create the MoA swarm
 moa_swarm = MixtureOfAgents(
     agents=[financial_analyst, market_analyst, risk_analyst],
     aggregator_agent=aggregator,
 )
 
-# Run the swarm
 recommendation = moa_swarm.run("Should we invest in NVIDIA stock right now?")
 print(recommendation)
 ```
@@ -518,12 +471,11 @@ print(recommendation)
 
 ### GroupChat
 
-`GroupChat` 是一个异步、自选择的群聊。所有智能体并行监听；对于每条广播消息，其他每个智能体都会执行一次强制的 `respond(score, message)` 函数调用来决定是否发言，得分高于 `threshold` 的回复会被广播。当已发布的消息数达到 `max_loops`，或没有任何回复的得分高于 `threshold` 时，群聊结束。没有固定的发言顺序：多个智能体可以同时对同一条消息作出反应，而选择沉默的智能体则保持沉默。
+在 `GroupChat` 中，每个智能体每轮都会用一个分数来竞价，表示自己有多想发言；分数高于 `threshold` 且最高的智能体会发布它的回复。当没有智能体的分数超过 `threshold`，或已发布 `max_loops` 条消息时，群聊结束。每个智能体都必须带有 `RESPOND_TOOL` 才能参与竞价。
 
 ```python
 from swarms import Agent, GroupChat, RESPOND_TOOL
 
-# Every agent MUST carry RESPOND_TOOL so the chat can ask it whether to speak.
 tech_optimist = Agent(
     agent_name="TechOptimist",
     system_prompt="Argue for the benefits of AI in society.",
@@ -543,8 +495,8 @@ tech_critic = Agent(
 
 chat = GroupChat(
     agents=[tech_optimist, tech_critic],
-    max_loops=10,       # hard cap on total messages posted
-    threshold=0.5,      # min decision score (0..1) to publish a reply
+    max_loops=10,
+    threshold=0.5,
 )
 
 result = chat.run("Let's discuss the societal impact of artificial intelligence.")
@@ -555,12 +507,11 @@ print(result)
 
 ### HierarchicalSwarm
 
-`HierarchicalSwarm` 实现了主管-工作者（director-worker）模式：一个中心主管智能体制定全面的计划，并将具体任务分发给专门的工作智能体。主管会评估结果，并可在反馈循环中下达新的指令，因此非常适合复杂的项目管理和团队协调场景。
+在 `HierarchicalSwarm` 中，主管（director）智能体制定计划，并将任务分配给专门的工作智能体。随后主管会审查它们的结果，并可在多轮循环中下达新的指令。
 
 ```python
 from swarms import Agent, HierarchicalSwarm
 
-# Define specialized worker agents
 content_strategist = Agent(
     agent_name="Content-Strategist",
     system_prompt="You are a senior content strategist. Develop comprehensive content strategies, editorial calendars, and content roadmaps.",
@@ -585,16 +536,14 @@ brand_strategist = Agent(
     model_name="gpt-5.4"
 )
 
-# Create the hierarchical swarm with a director
 marketing_swarm = HierarchicalSwarm(
     name="Marketing-Team-Swarm",
     description="A comprehensive marketing team with specialized agents coordinated by a director",
     agents=[content_strategist, creative_director, seo_specialist, brand_strategist],
-    max_loops=2,  # Allow for feedback and refinement
+    max_loops=2,
     verbose=True
 )
 
-# Run the swarm on a complex marketing challenge
 result = marketing_swarm.run(
     "Develop a comprehensive marketing strategy for a new SaaS product launch. "
     "The product is a project management tool targeting small to medium businesses. "
@@ -605,22 +554,15 @@ result = marketing_swarm.run(
 print(result)
 ```
 
-`HierarchicalSwarm` 的优势：
-- **复杂的项目管理**：将大任务拆解为专门的子任务
-- **团队协调**：确保所有智能体朝着统一目标努力
-- **质量控制**：主管提供反馈和迭代打磨的循环
-- **可扩展的工作流**：可按需轻松加入新的专门智能体
-
 ---
 
 ### HeavySwarm
 
-`HeavySwarm` 实现了一个精巧的五阶段工作流，灵感来自 X.AI 的 Grok heavy 实现。它使用专门的智能体（研究、分析、备选方案、验证），通过智能的问题生成、并行执行和综合，提供全面的任务分析。这种架构擅长需要深入调查和多角度视角的复杂研究与分析任务。
+受 Grok Heavy 启发，`HeavySwarm` 会针对任务生成问题，并行运行专门负责研究、分析、备选方案和验证的智能体，再综合它们的发现。下面的示例使用了 `swarms-tools` 中的 `exa_search`（`pip install swarms-tools`）。[了解更多关于 HeavySwarm 的信息](https://docs.swarms.world/api/heavy-swarm)
 
 ```python
 from swarms import HeavySwarm
 
-# Pip install swarms-tools
 from swarms_tools import exa_search
 
 swarm = HeavySwarm(
@@ -642,50 +584,27 @@ prompt = (
 
 out = swarm.run(prompt)
 print(out)
-
 ```
-
-`HeavySwarm` 提供：
-
-- **五阶段分析**：问题生成、研究、分析、备选方案和验证
-
-- **专门的智能体**：每个阶段使用专门构建的智能体，以获得最佳结果
-
-- **全面覆盖**：多角度视角与深入调查
-
-- **实时仪表盘**：可选的分析过程可视化
-
-- **结构化输出**：条理清晰、可直接采取行动的结果
-
-这种架构非常适合金融分析、战略规划、研究报告，以及任何需要深入、多维度分析的任务。[了解更多关于 HeavySwarm 的信息](https://docs.swarms.world/api/heavy-swarm)
 
 ---
 
 ### 社交算法（Social Algorithms）
 
-**社交算法** 提供了一个灵活的框架，用于定义智能体之间的自定义通信模式。你可以将任意社交算法作为可调用对象上传，由它定义通信顺序，让智能体以精巧的方式相互交流。[了解更多关于社交算法的信息](https://docs.swarms.world/api/social-algorithms)
+**社交算法** 让你可以定义智能体之间的自定义通信模式。你只需传入一个可调用对象，由它决定哪个智能体与哪个智能体对话，以及对话的顺序。[了解更多关于社交算法的信息](https://docs.swarms.world/api/social-algorithms)
 
 ```python
 from swarms import Agent, SocialAlgorithms
 
-# Define a custom social algorithm
 def research_analysis_synthesis_algorithm(agents, task, **kwargs):
-    # Agent 1 researches the topic
     research_result = agents[0].run(f"Research: {task}")
-    
-    # Agent 2 analyzes the research
     analysis = agents[1].run(f"Analyze this research: {research_result}")
-    
-    # Agent 3 synthesizes the findings
     synthesis = agents[2].run(f"Synthesize: {research_result} + {analysis}")
-    
     return {
         "research": research_result,
         "analysis": analysis,
         "synthesis": synthesis
     }
 
-# Create agents
 researcher = Agent(
   agent_name="Researcher",
   agent_description="Expert in comprehensive research and information gathering.",
@@ -702,7 +621,6 @@ synthesizer = Agent(
   model_name="gpt-5.4"
 )
 
-# Create social algorithm
 social_alg = SocialAlgorithms(
     name="Research-Analysis-Synthesis",
     agents=[researcher, analyst, synthesizer],
@@ -710,12 +628,9 @@ social_alg = SocialAlgorithms(
     verbose=True
 )
 
-# Run the algorithm
 result = social_alg.run("The impact of AI on healthcare")
 print(result)
 ```
-
-非常适合实现复杂的多智能体工作流、协作式问题求解和自定义通信协议。
 
 ---
 
@@ -727,7 +642,8 @@ print(result)
 |---|---|---|
 | **主文档** | [docs.swarms.world](https://docs.swarms.world) | 指南、API 参考、教程 |
 | **`llms.txt`（可供 LLM 摄取的文档）** | [docs.swarms.world/llms.txt](https://docs.swarms.world/llms.txt) | 整套文档的单一机器可读索引，专为 LLM 和 AI IDE（Cursor、Claude Code 等）一次性获取而格式化 |
-| **MCP 集成指南** | [docs.swarms.world/mcp](https://docs.swarms.world/mcp) | 如何将 Swarms `Agent` 连接到任意 [模型上下文协议](https://modelcontextprotocol.io) 服务器、自动发现其工具，并在 swarm 中调用 |
+| **文档 MCP 服务器** | `https://docs.swarms.world/mcp` | 一个[模型上下文协议](https://modelcontextprotocol.io)服务器，让助手可以搜索和阅读最新文档。参见[在 AI 编程助手中使用 Swarms](#在-ai-编程助手中使用-swarms) |
+| **MCP 集成指南** | [docs.swarms.world/integrations/mcp](https://docs.swarms.world/integrations/mcp) | 如何将 Swarms `Agent` 连接到任意 MCP 服务器、自动发现其工具，并在 swarm 中调用 |
 | **API 参考** | [docs.swarms.world/api](https://docs.swarms.world/api) | `Agent`、`SequentialWorkflow`、`ConcurrentWorkflow`、`AgentRearrange`、`GraphWorkflow`、`SwarmRouter` 以及每一种多智能体架构的逐类参考 |
 | **环境设置** | [docs.swarms.world/environment-setup](https://docs.swarms.world/environment-setup) | API 密钥、模型提供商和配置选项 |
 
@@ -737,9 +653,40 @@ print(result)
 
 ## 在 AI 编程助手中使用 Swarms
 
-本仓库根目录附带了一份 [`CLAUDE.md`](./CLAUDE.md)，这是一份精炼的指南，教 Claude Code、Cursor 和其他 AI 编程助手如何使用 Swarms 进行开发。它涵盖了 `Agent` 原语、每一种多智能体架构（`SequentialWorkflow`、`ConcurrentWorkflow`、`AgentRearrange`、`GraphWorkflow`、`MixtureOfAgents`、`HierarchicalSwarm`、`SwarmRouter` 等）、工具、流式输出、记忆、MCP 集成，以及各种场景下应采用的模式。
+本仓库附带了 [`AGENTS.md`](./AGENTS.md) 和 [`CLAUDE.md`](./CLAUDE.md) 两份指南，教 AI 编程助手（Claude Code、Cursor、Codex、Copilot 等）如何使用 Swarms 进行开发，内容涵盖 `Agent` 原语、每一种多智能体架构、工具、流式输出、记忆和 MCP。
 
-把 `CLAUDE.md` 放进任何依赖 `swarms` 的项目（或将其软链接为 `AGENTS.md` / `.cursorrules`），你的助手就能一次写出地道的 Swarms 代码，无需额外提示。
+将 `CLAUDE.md` 复制到任何使用 `swarms` 的项目中（或将其软链接为 `AGENTS.md` / `.cursorrules`），你的助手从一开始就能写出地道的 Swarms 代码。
+
+两个托管的 MCP 服务器可为助手提供实时的 Swarms 上下文，避免依赖可能早于某次重命名的训练数据：
+
+| 服务器 | URL | 密钥 | 功能 |
+|---|---|---|---|
+| 文档 | `https://docs.swarms.world/mcp` | 无需 | 搜索和阅读最新文档 |
+| 市场 | `https://swarms.world/mcp` | 调用时需要 Swarms API 密钥 | 搜索、阅读和发布 [swarms.world](https://swarms.world) 上的智能体、提示词和工具 |
+
+整套文档也以纯文本形式提供：[docs.swarms.world/llms.txt](https://docs.swarms.world/llms.txt)（索引）和 [docs.swarms.world/llms-full.txt](https://docs.swarms.world/llms-full.txt)（全部页面）。
+
+Claude Code：
+
+```bash
+claude mcp add --transport http swarms-docs https://docs.swarms.world/mcp
+claude mcp add --transport http swarms-marketplace https://swarms.world/mcp \
+  --header "Authorization: Bearer $SWARMS_API_KEY"
+```
+
+Cursor，在 `.cursor/mcp.json` 中：
+
+```json
+{
+  "mcpServers": {
+    "swarms-docs": { "url": "https://docs.swarms.world/mcp" },
+    "swarms-marketplace": {
+      "url": "https://swarms.world/mcp",
+      "headers": { "Authorization": "Bearer ${env:SWARMS_API_KEY}" }
+    }
+  }
+}
+```
 
 ---
 
@@ -763,6 +710,7 @@ Swarms 与行业标准协议和开放规范无缝集成，为工具集成、支�
 | 协议 | 说明 | 文档 |
 |----------|-------------|---------------|
 | **[MCP（模型上下文协议）](https://docs.swarms.world/integrations/mcp)** | 供 AI 智能体通过 MCP 服务器与外部工具和服务交互的标准化协议。支持动态工具发现与执行。 | [MCP 集成指南](https://docs.swarms.world/integrations/mcp) |
+| **[A2A（Agent2Agent）](https://a2a-protocol.org)** | 开放协议，让基于不同框架构建的智能体能够相互发现和调用。`A2AServer` 通过公开的智能体卡片（agent card）和 `SendMessage` 端点对外提供任意智能体或 swarm，`A2AClient` 可调用任意远程 A2A 1.0 智能体。 | [A2A 示例](examples/a2a/) |
 | **[X402](https://docs.swarms.world/examples/integrations/x402-payment)** | 面向 API 端点的加密货币支付协议。支持以按次付费模式将智能体商业化。 | [X402 快速入门](https://docs.swarms.world/examples/integrations/x402-payment) |
 | **[Swarms 市场](https://swarms.world)** | 用于发现和分享可直接投入生产的提示词、智能体和工具的平台。支持从市场自动加载提示词，也支持直接从代码发布你自己的提示词。 | [市场教程](https://docs.swarms.world/integrations/marketplace) |
 | **[Open Responses](https://www.openresponses.org/)** | 基于 OpenAI Responses API 的多提供商、可互操作 LLM 接口的开源规范与生态。提供统一的 schema 和工具，用于调用语言模型、流式返回结果和组合智能体工作流，与具体提供商无关。 | [Open Responses 官网](https://www.openresponses.org/) |
@@ -806,12 +754,14 @@ Swarms 是一个开源、社区驱动的框架，旨在通过为部署和编排�
 </a>
 
 
-## 我们在招聘
+## 加入 Swarms
 
-Swarms 正在招聘。我们正在为一个自主智能体的世界构建基础设施，寻找希望在多智能体 AI 前沿交付成果的工程师、研究人员和运营人员。
+我们的使命是构建并扩展集体超级智能（CSI）。我们相信，大规模的多智能体协作将远比 AGI 和 ASI 更加智能。我们正在积极招募多个岗位的优秀人才，以加速实现这一愿景。加入我们的团队，一起构建、维护和扩展 Swarms Python 包、Swarms 市场以及我们不断壮大的产品系列。
 
-- **在招职位：** [swarms.ai/hiring](https://swarms.ai/hiring)
+- **查看在招职位：** [swarms.ai/hiring](https://swarms.ai/hiring)
+
 - **联系我们：** 发送邮件至 [kye@swarms.world](mailto:kye@swarms.world) 了解更多
+
 
 
 ## 加入 Discord
