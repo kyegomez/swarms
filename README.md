@@ -1,5 +1,7 @@
+# Swarms Multi-Agent Framework
+
 <div align="left">
-  <a href="https://swarms.world">
+  <a href="https://swarms.ai">
     <img src="https://github.com/kyegomez/swarms/blob/master/images/new_logo.png" style="margin: 15px; max-width: 350px" width="70%" alt="Logo">
   </a>
 </div>
