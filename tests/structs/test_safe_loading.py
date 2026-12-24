@@ -3,7 +3,10 @@ import os
 import pytest
 
 from swarms import Agent
-from swarms.structs.safe_loading import SafeLoaderUtils
+from swarms.structs.safe_loading import (
+    SafeLoaderUtils,
+    SafeStateManager,
+)
 
 
 class _StubLLM:
@@ -105,3 +108,12 @@ def test_credentials_stay_off_disk_and_load_keeps_the_callers(
     restored = _agent(tmp_path, "loader", llm_api_key="mine")
     restored.load(path)
     assert restored.llm_api_key == "mine"
+
+
+def test_save_to_bare_filename_does_not_raise(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    obj = _agent(tmp_path, "bare")
+
+    SafeStateManager.save_state(obj, "state.json")
+
+    assert os.path.exists("state.json")
