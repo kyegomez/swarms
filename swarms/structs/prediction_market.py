@@ -582,7 +582,11 @@ class PredictionMarket:
                 executor,
             )
             trades.extend(round_trades)
-            beliefs.update(round_beliefs)
+            beliefs.update(
+                (name, row)
+                for name, row in round_beliefs.items()
+                if row
+            )
             position = spent
 
         closing = market.prices()
