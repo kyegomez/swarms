@@ -1,4 +1,4 @@
-from typing import Callable, List, Union
+from typing import Any, Callable, List, Union
 
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
@@ -7,12 +7,14 @@ from swarms.structs.multi_agent_exec import (
     copy_for_task,
     get_swarms_info,
 )
+from swarms.structs.phased_fan_out_workflow import fresh_agent
 from swarms.structs.swarm_router import SwarmRouter
 from swarms.structs.usage_utils import total_usage
 from swarms.utils.history_output_formatter import (
     HistoryOutputType,
     history_output_formatter,
 )
+from swarms.utils.litellm_wrapper import add_usage, empty_usage
 from swarms.utils.str_to_dict import str_to_dict
 from swarms.utils.tool_call_utils import normalize_tool_calls
 
@@ -123,6 +125,7 @@ class HybridHierarchicalClusterSwarm:
         self.output_type = output_type
 
         self.conversation = Conversation()
+        self._batch_usage = empty_usage()
 
         self.router_agent = Agent(
             agent_name="Router Agent",
@@ -233,11 +236,49 @@ class HybridHierarchicalClusterSwarm:
         if not tasks:
             raise ValueError("Task list cannot be empty.")
 
+        copies: List[HybridHierarchicalClusterSwarm] = []
+
+        def run_on_copy(task: str) -> Any:
+            swarm = copy_for_task(
+                self,
+                router_agent=fresh_agent(self.router_agent),
+                swarms=[
+                    (
+                        copy_for_task(
+                            member, _swarm_cache={}, swarm=None
+                        )
+                        if isinstance(member, SwarmRouter)
+                        else member
+                    )
+                    for member in self.swarms
+                ],
+            )
+            copies.append(swarm)
+            return swarm.run(task)
+
         results = run_concurrently(
-            lambda task: copy_for_task(self).run(task),
-            tasks,
-            return_exceptions=True,
+            run_on_copy, tasks, return_exceptions=True
         )
+
+        if isinstance(self.router_agent, Agent):
+            for swarm in copies:
+                add_usage(
+                    self.router_agent._usage, swarm.router_agent.usage
+                )
+
+        # Shared agents keep their own totals; count only what the copies built.
+        shared = [
+            agent
+            for member in self.swarms
+            for agent in [member, *(member.agents or [])]
+        ]
+        add_usage(
+            self._batch_usage,
+            total_usage(
+                [swarm.swarms for swarm in copies], exclude=shared
+            ),
+        )
+
         # A failed task still gets a slot, so results[i] is always tasks[i].
         return [
             (
