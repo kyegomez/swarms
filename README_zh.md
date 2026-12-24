@@ -1,5 +1,5 @@
 <div align="left">
-  <a href="https://swarms.world">
+  <a href="https://swarms.ai">
     <img src="https://raw.githubusercontent.com/kyegomez/swarms/master/images/swarms_banner.svg" width="100%" alt="Swarms">
   </a>
 </div>
