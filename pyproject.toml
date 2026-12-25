@@ -100,11 +100,6 @@ ruff = ">=0.5.1,<0.16.2"
 pytest = ">=8.1.1,<10.0.0"
 pytest-asyncio = ">=0.26.0"
 
-[tool.poetry.group.dev.dependencies]
-black = "*"
-ruff = "*"
-pytest = "*"
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
