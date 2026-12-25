@@ -483,6 +483,7 @@ class HierarchicalSwarm:
             role=self.director.agent_name,
             content=self._orders_text(function_call),
         )
+        self._director_notes = []
 
         return function_call
 
@@ -564,25 +565,28 @@ class HierarchicalSwarm:
         ):
             feedback = self.feedback_director(outputs)
             self._note_for_director(
-                "Your feedback on the last loop", feedback
+                "Your feedback on the last loop",
+                feedback,
+                author=self.director.agent_name,
             )
             return feedback
 
         return outputs
 
     def _note_for_director(
-        self, title: str, text: Optional[str]
+        self, title: str, text: Optional[str], author: str
     ) -> None:
         """Keep a helper's text for the director's next request.
 
-        The director is not sent rows recorded under its own name, and its
-        helpers record theirs that way.
+        The director is not sent rows recorded under its own name. A row
+        under any other name reaches it through the history.
 
         Args:
             title: What the text is.
             text: The helper's output, or None when its call failed.
+            author: The name the helper's row was recorded under.
         """
-        if text:
+        if text and author == self.director.agent_name:
             self._director_notes.append(f"{title}:\n{text}")
 
     @trace_run(
@@ -644,7 +648,6 @@ class HierarchicalSwarm:
                         ]
                     )
                 )
-                self._director_notes = []
                 loop_ok = False
 
                 try:
@@ -677,6 +680,7 @@ class HierarchicalSwarm:
                     self._note_for_director(
                         "Your report on the last loop",
                         self._write_director_report(final=False),
+                        author=self.director_name,
                     )
 
             if not any_loop_succeeded and last_error is not None:

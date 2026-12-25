@@ -1778,11 +1778,14 @@ def test_director_reports_each_loop_and_closes_the_run():
     assert output == "report 2"
 
 
+@pytest.mark.parametrize("name", ["Director", "Boss"])
 @pytest.mark.parametrize("planning", [True, False])
-def test_the_director_is_sent_its_feedback_and_loop_report(planning):
+def test_the_director_is_sent_its_feedback_and_loop_report(
+    planning, name
+):
     """Each request after the first carries the last loop's review, once."""
     tasks = []
-    director = StubAgent("Director", [])
+    director = StubAgent(name, [])
 
     def direct(task, img=None):
         tasks.append(task)
@@ -1808,7 +1811,7 @@ def test_the_director_is_sent_its_feedback_and_loop_report(planning):
 
     requests = tasks[1::2] if planning else tasks
     sent = [
-        re.findall(r"(?:FEEDBACK|REPORT)-\d", request)
+        sorted(re.findall(r"(?:FEEDBACK|REPORT)-\d", request))
         for request in requests
     ]
     assert sent == [
@@ -1816,6 +1819,29 @@ def test_the_director_is_sent_its_feedback_and_loop_report(planning):
         ["FEEDBACK-1", "REPORT-1"],
         ["FEEDBACK-2", "REPORT-2"],
     ]
+
+
+def test_a_failed_director_call_does_not_lose_the_feedback():
+    tasks = []
+    director = StubAgent("Director", [])
+
+    def direct(task, img=None):
+        tasks.append(task)
+        if len(tasks) == 2:
+            raise RuntimeError("provider down")
+        return _orders(("Worker", "go"))
+
+    director.run = direct
+    swarm = make_recovery_swarm(
+        director, [StubAgent("Worker", ["one", "two"])], max_loops=3
+    )
+    swarm.director_feedback_on = True
+    swarm._helpers["feedback"] = StubAgent("Director", ["FEEDBACK-1"])
+
+    swarm.run("task")
+
+    assert "FEEDBACK-1" in tasks[1]
+    assert "FEEDBACK-1" in tasks[2]
 
 
 def test_the_misspelled_names_still_import():
