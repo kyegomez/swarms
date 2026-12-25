@@ -1311,6 +1311,8 @@ class Agent:
                     self.short_memory.add(
                         role=self.user_name, content=user_input
                     )
+                    if user_input.strip():
+                        self._run_task = user_input
 
                 if self.loop_interval:
                     logger.info(
@@ -1604,6 +1606,7 @@ Subtask Breakdown:
                     self.model_name = model
                     self.llm_handling()
                 try:
+                    self._run_task = task
                     output = await self._adispatch(
                         task,
                         img,
@@ -1628,6 +1631,7 @@ Subtask Breakdown:
                         f"trying '{models[i + 1]}': {error}"
                     )
         finally:
+            self._run_task = None
             self._run_streaming_callback = None
 
     async def _adispatch(
@@ -1893,6 +1897,8 @@ Subtask Breakdown:
                     self.short_memory.add(
                         role=self.user_name, content=user_input
                     )
+                    if user_input.strip():
+                        self._run_task = user_input
 
                 if self.loop_interval:
                     logger.info(
@@ -2941,6 +2947,7 @@ Subtask Breakdown:
                     self.model_name = model
                     self.llm_handling()
                 try:
+                    self._run_task = task
                     output = self._dispatch(
                         task,
                         img,
@@ -2980,6 +2987,7 @@ Subtask Breakdown:
             raise KeyboardInterrupt
 
         finally:
+            self._run_task = None
             self._run_streaming_callback = None
 
     @staticmethod
@@ -3050,7 +3058,6 @@ Subtask Breakdown:
 
         if not isinstance(task, str):
             task = format_data_structure(task)
-        self._run_task = task
 
         if streaming_callback is None:
             if self.streaming_callback is not None:

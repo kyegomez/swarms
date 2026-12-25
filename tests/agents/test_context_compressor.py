@@ -563,6 +563,47 @@ class TestTaskSurvivesCompression:
         assert summaries == 1
         assert all(self.TASK in request for request in requests)
 
+    @pytest.mark.parametrize("run_async", [False, True])
+    def test_an_interactive_run_keeps_the_newest_request(
+        self, run_async, monkeypatch
+    ):
+        import asyncio
+
+        rows = "row 1 " * self.CONTEXT_LENGTH
+        typed = iter(["Second request", "", "exit"])
+        monkeypatch.setattr(
+            "swarms.structs.agent.formatter.console.input",
+            lambda prompt: next(typed),
+        )
+        agent = Agent(
+            max_loops=5,
+            interactive=True,
+            context_length=self.CONTEXT_LENGTH,
+            context_compression=True,
+            print_on=False,
+        )
+        requests = []
+        replies = iter(["first answer", rows])
+
+        def llm_run(task=None, messages=None, **kwargs):
+            requests.append(str(messages))
+            return next(replies, "done")
+
+        agent.llm = SimpleNamespace(run=llm_run)
+        with patch(
+            "swarms.agents.context_compressor.completion",
+            return_value=_make_completion_response("Rows were read."),
+        ):
+            if run_async:
+                asyncio.run(agent.arun("First request"))
+            else:
+                agent.run("First request")
+            after_the_run = ContextCompressor().compress(agent)
+        assert len(requests) == 3
+        assert "Second request" in requests[-1]
+        assert "First request" not in requests[-1]
+        assert after_the_run == "Rows were read."
+
     def test_a_task_larger_than_the_window_is_shortened_once(self):
         task = f"START {'word ' * 2 * self.CONTEXT_LENGTH} END"
         requests, summaries = self._requests(4, task, [])

@@ -219,19 +219,21 @@ class ContextCompressor:
 
     @staticmethod
     def _with_task(agent: Any, summary: str) -> str:
-        """Put the run's task ahead of a summary of its history.
+        """Put the user's latest request ahead of a history summary.
 
         The history handed to the summarizer is cut to the newest turns
-        that fit the context window, so the task can be missing from it.
-        A task over a quarter of the window keeps only its start and end,
-        so the compressed history always has room to grow again.
+        that fit the context window, so the request can be missing from
+        it. The request is the run's task, or in an interactive run the
+        newest message typed at the prompt. One over a quarter of the
+        window keeps only its start and end, so the compressed history
+        always has room to grow again.
 
         Args:
             agent: The agent whose history was summarized.
             summary: The summarizer's reply.
 
         Returns:
-            str: The task followed by the summary, or the summary alone
+            str: The request followed by the summary, or the summary alone
             when the agent is not running a task.
         """
         task = getattr(agent, "_run_task", None)
@@ -245,13 +247,13 @@ class ContextCompressor:
             size = size * limit // tokens
             half = size // 2
             kept = (
-                f"{task[:half]}\n[middle of the task left out]\n"
+                f"{task[:half]}\n[middle of the request left out]\n"
                 f"{task[len(task) - half:]}"
             )
             tokens = count_tokens(kept, agent.model_name)
 
         return (
-            f"Task given for this run:\n{kept}\n\n"
+            f"Latest request from the user:\n{kept}\n\n"
             f"Summary of the work so far:\n{summary}"
         )
 
