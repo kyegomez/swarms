@@ -536,7 +536,7 @@ class ToolManager:
             turn_results: Results keyed by tool call id, updated in place.
 
         Raises:
-            AgentToolExecutionError: If the callable tools fail every retry.
+            AgentToolExecutionError: If any callable tool call fails every retry.
         """
         agent = self.agent
         turn_calls = turn_calls or []
@@ -604,7 +604,7 @@ class ToolManager:
             turn_results: Results keyed by tool call id, updated in place.
 
         Raises:
-            AgentToolExecutionError: If the callable tools fail every retry.
+            AgentToolExecutionError: If any callable tool call fails every retry.
         """
         agent = self.agent
         turn_calls = turn_calls or []

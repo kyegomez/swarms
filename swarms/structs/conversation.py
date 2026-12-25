@@ -730,7 +730,7 @@ class Conversation:
         """Add the model's turn and return the tool calls it made.
 
         Args:
-            parsed (Any): The parsed response, a list of tool-call dicts or text.
+            parsed (Any): The parsed response, text or a list of tool-call dicts, whose missing ids are filled in place.
             role (str): The role to record the turn under.
 
         Returns:
