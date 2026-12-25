@@ -1,4 +1,4 @@
-# Swarms Multi-Agent Framework
+# Swarms 👾
 
 <p align="left">
   <a href="https://swarms.ai">
