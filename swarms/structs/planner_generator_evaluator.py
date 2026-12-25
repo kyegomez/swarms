@@ -7,7 +7,8 @@ coordinates long-running autonomous tasks from a short natural-language prompt,
 using an iterative generate-evaluate feedback loop to converge on high-quality
 output across any domain.
 
-All three agents communicate through a single shared file on disk.
+All three agents read one shared conversation, sent as chat turns. A file on
+disk keeps an audit log of it.
 
 Flow:
 1. User provides a short prompt
@@ -40,7 +41,7 @@ from swarms.prompts.planner_generator_evaluator_prompts import (
     STEP_CONTRACT_NEGOTIATION_PROMPT,
 )
 from swarms.structs.agent import Agent
-from swarms.structs.context_utils import messages_for
+from swarms.structs.context_utils import agent_answer, messages_for
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import batched_run
 from swarms.structs.usage_utils import total_usage
@@ -149,8 +150,8 @@ class PlannerGeneratorEvaluator:
     Generator, and Evaluator in a GAN-style feedback loop.
 
     The harness coordinates long-running autonomous tasks from a short
-    natural-language prompt. All inter-agent communication flows through
-    a single shared file on disk.
+    natural-language prompt. The agents read one shared conversation, and
+    a file on disk keeps an audit log of it.
 
     Architecture:
         prompt --> [ Planner ] --> [ Generator ] <-----> [ Evaluator ]
@@ -179,7 +180,7 @@ class PlannerGeneratorEvaluator:
         max_steps: Upper bound on plan steps to execute.
         max_retries_per_step: Max evaluation failures before advancing to next step.
         working_directory: Directory where output is produced.
-        shared_state_path: Path for the shared state file. Auto-generated if None.
+        shared_state_path: Path for the audit log file. Auto-generated if None.
         default_thresholds: Fallback score thresholds by criterion name.
         output_type: Format for the output conversation history.
         verbose: Whether to enable verbose logging.
@@ -335,19 +336,23 @@ class PlannerGeneratorEvaluator:
     def _ask(self, agent: Agent, task: str) -> str:
         """Run an agent on this task's conversation so far.
 
+        Only the answer is returned: by default an agent's run returns its
+        whole memory, which holds earlier tasks.
+
         Args:
             agent: The Planner, Generator or Evaluator.
             task: The instruction for this call.
 
         Returns:
-            The agent's output.
+            The agent's answer to this call.
         """
-        return agent.run(
+        output = agent.run(
             task=task,
             messages=messages_for(
                 agent.agent_name, self.conversation
             ),
         )
+        return agent_answer(agent, fallback=output)
 
     def _append_to_shared_state(self, section: str, content: str):
         """Append a new section to the shared state file.
