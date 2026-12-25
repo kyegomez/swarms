@@ -47,7 +47,6 @@ from swarms.structs.autonomous_loop_utils import (
     TOOL_OUTPUT_CONTEXT_SHARE,
     read_file_tool,
 )
-from swarms.tools.mcp_manager import MCPManager
 from swarms.utils.litellm_tokenizer import count_tokens
 
 # --------------------------------------------------------------------------
@@ -550,10 +549,11 @@ def test_a_single_mcp_call_without_arguments_runs(
         ran.extend(manager._normalize_tool_calls(response))
         return [{"result": "pong"}]
 
+    manager = "swarms.tools.mcp_manager.MCPManager"
     monkeypatch.setattr(
-        MCPManager, "get_tools", lambda manager: [schema]
+        f"{manager}.get_tools", lambda manager: [schema]
     )
-    monkeypatch.setattr(MCPManager, "execute_tool_calls", execute)
+    monkeypatch.setattr(f"{manager}.execute_tool_calls", execute)
     agent = build_agent(mcp_url="http://mcp.invalid/mcp")
     monkeypatch.setattr(
         agent.llm_manager, "run_side_call", lambda *a, **k: "s"
