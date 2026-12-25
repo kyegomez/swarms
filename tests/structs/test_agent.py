@@ -3029,6 +3029,8 @@ class TestIntegerLoopRequest:
             agent.llm_manager, "arun_side_call", side_call
         )
         calls = [("cut", "delete_rows", '{"where": "id = 1')]
+        if source == "mcp":
+            calls.append(("list", "delete_rows", '["id = 1"]'))
         if with_good_calls:
             calls += [
                 ("good", "delete_rows", '{"where": "id = 2"}'),
@@ -3068,7 +3070,7 @@ class TestIntegerLoopRequest:
         assert list(answers) == [call_id for call_id, _, _ in calls]
         for call_id, answer in answers.items():
             failed = answer.startswith("ERROR: delete_rows failed")
-            assert failed == (call_id == "cut")
+            assert failed == (call_id in ("cut", "list"))
         for message in messages:
             for call in message.get("tool_calls") or []:
                 arguments = json.loads(call["function"]["arguments"])
