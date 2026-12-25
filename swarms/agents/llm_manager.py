@@ -49,6 +49,53 @@ def _model_supports_parallel_function_calling(
     return llm_backend.supports_parallel_function_calling(model_name)
 
 
+def _provider_of(model_name: str) -> Optional[str]:
+    """Name the provider that serves a model.
+
+    Args:
+        model_name: The model to look up.
+
+    Returns:
+        Optional[str]: The provider, or None when the backend cannot
+        identify it.
+    """
+    try:
+        return llm_backend.get_llm_provider(model_name)[1]
+    except llm_backend.BadRequestError:
+        return None
+
+
+def may_send_api_key(agent: Any) -> bool:
+    """Whether the agent's API key may go out with the model now running.
+
+    The key belongs to the primary model's provider. A fallback model on
+    another provider, or on one that cannot be identified, goes without
+    it and uses the key in its own environment variable. An agent with a
+    custom endpoint sends every model there, so its key always goes out.
+
+    Args:
+        agent: The agent making the model call.
+
+    Returns:
+        bool: False when the key could reach a provider it is not for.
+    """
+    models = getattr(agent, "fallback_models", None) or []
+    if agent.model_name not in models[1:]:
+        return True
+
+    llm_args = agent.llm_args or {}
+    if agent.llm_base_url or any(
+        llm_args.get(name)
+        for name in ("base_url", "api_base", "custom_llm_provider")
+    ):
+        return True
+
+    primary = _provider_of(models[0])
+    return primary is not None and primary == _provider_of(
+        agent.model_name
+    )
+
+
 def _log_once(level: str, message: str) -> None:
     """Log a message the first time it occurs in this process.
 
@@ -279,6 +326,8 @@ class LLMManager:
         else:
             parallel_tool_calls = False
 
+        send_api_key = may_send_api_key(agent)
+
         try:
             # Base configuration that's always included
             common_args = {
@@ -300,7 +349,9 @@ class LLMManager:
                 "usage_hook": agent._add_usage,
                 # Omitting these sends custom-endpoint traffic to the default provider instead.
                 "base_url": agent.llm_base_url,
-                "api_key": agent.llm_api_key,
+                "api_key": (
+                    agent.llm_api_key if send_api_key else None
+                ),
             }
 
             # Runs before the tool list is read, because deferring updates tools_list_dictionary in place.
@@ -343,6 +394,8 @@ class LLMManager:
 
             if agent.llm_args is not None:
                 additional_args.update(agent.llm_args)
+                if not send_api_key:
+                    additional_args.pop("api_key", None)
 
             if tools_list:
                 additional_args.update(

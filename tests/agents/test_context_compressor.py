@@ -220,6 +220,20 @@ class TestSummarize:
         assert "base_url" not in kwargs
         assert "api_key" not in kwargs
 
+    def test_a_fallback_on_another_provider_goes_without_the_key(
+        self,
+    ):
+        agent = _make_agent(model_name="anthropic/claude-sonnet-4-6")
+        agent.fallback_models = ["gpt-4o", agent.model_name]
+        agent.llm_args = agent.llm_base_url = None
+        agent.llm_api_key = "primary-key"
+        with patch(
+            "swarms.agents.context_compressor.completion",
+            return_value=_make_completion_response(),
+        ) as mock_comp:
+            ContextCompressor()._summarize(agent, "history")
+        assert "api_key" not in mock_comp.call_args.kwargs
+
     def test_passes_temperature_and_max_tokens(self):
         cc = ContextCompressor(
             summarizer_model="gpt-5.4",
