@@ -49,7 +49,6 @@ from swarms.structs.autonomous_loop_utils import (
 )
 from swarms.utils.litellm_tokenizer import count_tokens
 
-
 # --------------------------------------------------------------------------
 # helpers
 # --------------------------------------------------------------------------
@@ -495,6 +494,44 @@ class TestToolErrorFeedback:
         # The handler never recorded anything, so the subtask must not be
         # reported as completed on the strength of the call alone.
         assert status_of(agent, "step1") != "completed"
+
+
+def test_empty_and_unreadable_arguments_in_the_loop(monkeypatch):
+    """An empty string runs the tool; a cut-off call is not replayed."""
+    pings = []
+
+    def ping() -> str:
+        """Check the connection."""
+        pings.append("ping")
+        return "pong"
+
+    agent = build_agent(tools=[ping])
+    empty, cut = tool_call("ping"), tool_call("ping")
+    empty["function"]["arguments"] = ""
+    cut["function"]["arguments"] = '{"a": "b'
+    script_llm(
+        agent,
+        monkeypatch,
+        [
+            plan(("s1", [])),
+            [empty, cut],
+            [
+                tool_call(
+                    "subtask_done",
+                    task_id="s1",
+                    summary="d",
+                    success=True,
+                )
+            ],
+        ],
+    )
+
+    agent.run("go")
+
+    assert pings == ["ping"]
+    for message in agent.autonomous_loop._transcript.to_messages():
+        for call in message.get("tool_calls") or []:
+            json.loads(call["function"]["arguments"])
 
 
 # --------------------------------------------------------------------------
