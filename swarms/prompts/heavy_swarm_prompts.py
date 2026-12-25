@@ -1,8 +1,8 @@
-WORKER_TASK_PROMPT = """The user's task, given to every agent on the team:
+WORKER_TASK_PROMPT = """The task your team is working on:
 
 {task}
 
-Your part of it. Answer this question, using the task above as your source:
+Your part of it is to answer this question:
 
 {question}"""
 

@@ -666,7 +666,7 @@ class HeavySwarm(SerializableMixin):
                 Args:
                     key (str): The worker's role key.
                     agent (Agent): The worker agent.
-                    question (str): The worker's question.
+                    question (str): The team's task and the worker's question.
 
                 Returns:
                     str: The worker's answer, or the error it raised.
