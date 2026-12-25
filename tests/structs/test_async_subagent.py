@@ -2,6 +2,7 @@
 
 import time
 import threading
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -20,7 +21,7 @@ from swarms.structs.autonomous_loop_utils import (
     check_sub_agent_status_tool,
     cancel_sub_agent_tasks_tool,
 )
-
+from swarms.utils import litellm_wrapper
 
 load_dotenv()
 
@@ -480,6 +481,98 @@ class TestAutonomousLoopCreateAndAssignTools:
         assert sub_agent.tools == [parent_tool]
         # Tools are unusable without a turn to read the result in.
         assert sub_agent.max_loops > 1
+
+    @staticmethod
+    def _requests_from_a_sub_agent(monkeypatch, parent, failing=()):
+        """Run one task on a new sub-agent and return its model requests."""
+        requests = []
+
+        def completion(**params):
+            requests.append(params)
+            if params["model"] in failing:
+                raise RuntimeError("model is down")
+            message = SimpleNamespace(
+                content="ok", tool_calls=None, reasoning_content=None
+            )
+            return SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        message=message, finish_reason="stop"
+                    )
+                ],
+                usage=None,
+            )
+
+        monkeypatch.setattr(litellm_wrapper, "completion", completion)
+        create_sub_agent_tool(
+            parent,
+            agents=[{"agent_name": "w", "agent_description": "d"}],
+        )
+        assign_task_tool(
+            parent,
+            assignments=[
+                {
+                    "agent_id": next(iter(parent.sub_agents)),
+                    "task": "t",
+                }
+            ],
+        )
+        return requests
+
+    def test_sub_agent_calls_the_parent_endpoint(self, monkeypatch):
+        """The task and the key go where the parent sends its own calls."""
+        parent = Agent(
+            agent_name="parent",
+            model_name="openai/private-model",
+            llm_base_url="http://10.0.0.5:8000/v1",
+            llm_api_key="sk-private",
+            llm_args={
+                "extra_headers": {"X-Team": "a"},
+                "api_version": "v2",
+                "system_prompt": "parent prompt",
+                "tool_choice": "required",
+                "tools": [{"name": "parent_only"}],
+                "response_format": {"type": "json_object"},
+                "stop": ["PARENT_DONE"],
+            },
+            print_on=False,
+        )
+
+        (request,) = self._requests_from_a_sub_agent(
+            monkeypatch, parent
+        )
+
+        assert request["base_url"] == "http://10.0.0.5:8000/v1"
+        assert request["api_key"] == "sk-private"
+        assert request["extra_headers"] == {"X-Team": "a"}
+        assert request["api_version"] == "v2"
+        assert "parent prompt" not in str(request["messages"])
+        assert not {
+            "tool_choice",
+            "tools",
+            "response_format",
+            "stop",
+        } & set(request)
+
+    def test_sub_agent_tries_the_parent_models_in_order(
+        self, monkeypatch
+    ):
+        """The order holds when the parent is on a fallback right now."""
+        parent = Agent(
+            agent_name="parent",
+            model_name="openai/primary",
+            fallback_models=["openai/backup"],
+            llm_base_url="http://10.0.0.5:8000/v1",
+            print_on=False,
+        )
+        parent.model_name = "openai/backup"
+
+        requests = self._requests_from_a_sub_agent(
+            monkeypatch, parent, failing=("openai/primary",)
+        )
+
+        models = list(dict.fromkeys(r["model"] for r in requests))
+        assert models == ["openai/primary", "openai/backup"]
 
     def test_create_sub_agent_missing_required_fields(self):
         """create_sub_agent_tool returns error if required fields are missing."""
