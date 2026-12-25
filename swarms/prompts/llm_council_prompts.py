@@ -175,50 +175,24 @@ ADDITIONAL OBSERVATIONS:
 Remember: The goal is honest, objective evaluation. If another model's response is genuinely better, acknowledge it."""
 
 
-def get_synthesis_prompt(
-    query: str,
-    original_responses: Dict[str, str],
-    evaluations: Dict[str, str],
-    id_to_member: Dict[str, str],
-) -> str:
+def get_synthesis_prompt(id_to_member: Dict[str, str]) -> str:
     """
-    Create synthesis prompt for the Chairman.
+    Create the synthesis task for the Chairman.
+
+    The query, the responses and the evaluations are not repeated here:
+    the Chairman receives them as conversation turns before this task.
 
     Args:
-        query: Original user query
-        original_responses: Dict mapping member names to their responses
-        evaluations: Dict mapping evaluator names to their evaluation texts
         id_to_member: Mapping from anonymous IDs to member names
 
     Returns:
         Formatted synthesis prompt
     """
-    responses_section = "\n\n".join(
-        [
-            f"=== {name} ===\n{response}"
-            for name, response in original_responses.items()
-        ]
-    )
+    return f"""As the Chairman of the LLM Council, synthesize the conversation above into a final, comprehensive answer.
 
-    evaluations_section = "\n\n".join(
-        [
-            f"=== Evaluation by {name} ===\n{evaluation}"
-            for name, evaluation in evaluations.items()
-        ]
-    )
+It starts with the original query. Each council member's response follows under the member's name, then each member's evaluation and ranking under the name followed by "-Evaluation".
 
-    return f"""As the Chairman of the LLM Council, synthesize the following information into a final, comprehensive answer.
-
-ORIGINAL QUERY:
-{query}
-
-COUNCIL MEMBER RESPONSES:
-{responses_section}
-
-COUNCIL MEMBER EVALUATIONS AND RANKINGS:
-{evaluations_section}
-
-ANONYMOUS ID MAPPING (for reference):
+ANONYMOUS ID MAPPING (the evaluations refer to responses by these IDs):
 {chr(10).join([f"  {aid} = {name}" for aid, name in id_to_member.items()])}
 
 Your task:
