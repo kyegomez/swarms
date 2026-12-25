@@ -71,7 +71,7 @@ def _arguments(tool_call: dict) -> dict:
 
 
 def _fill_empty_arguments(tool_call: Any) -> Any:
-    """Give a tool call sent without arguments an empty JSON object.
+    """Give a tool call without arguments, or with null, an empty object.
 
     Args:
         tool_call: One item of a model reply.
@@ -79,7 +79,12 @@ def _fill_empty_arguments(tool_call: Any) -> Any:
     Returns:
         Any: The item, or a copy whose arguments are "{}".
     """
-    if not _name(tool_call) or tool_call["function"].get("arguments"):
+    if not _name(tool_call):
+        return tool_call
+    arguments = tool_call["function"].get("arguments")
+    if isinstance(arguments, str):
+        arguments = arguments.strip()
+    if arguments and arguments != "null":
         return tool_call
     return {
         **tool_call,
@@ -759,7 +764,8 @@ class ToolManager:
         """
         Answer the calls whose arguments cannot be read, without running them.
 
-        A handoff_task call is left to _run_handoff_calls.
+        A call the agent has no way to run is its output, so it is kept. A
+        handoff_task call is left to _run_handoff_calls.
 
         Args:
             response: The parsed model response.
@@ -776,13 +782,18 @@ class ToolManager:
             getattr(tool, "__name__", None)
             for tool in agent.tools or []
         }
+        runnable = set(python_tools)
+        if agent.tool_loader:
+            runnable.add(SEARCH_TOOL_NAME)
         recorded = iter(turn_calls or [])
         readable, readable_turn_calls = [], []
         for call in response:
             name = _name(call)
             turn_call = next(recorded, None) if name else None
             try:
-                if name and name != "handoff_task":
+                if name != "handoff_task" and (
+                    name in runnable or (name and agent.mcp_enabled)
+                ):
                     arguments = _arguments(call)
                     if (
                         not isinstance(arguments, dict)

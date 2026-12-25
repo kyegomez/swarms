@@ -3036,6 +3036,7 @@ class TestIntegerLoopRequest:
                 ("good", "delete_rows", '{"where": "id = 2"}'),
                 ("empty", "ping", ""),
                 ("braces", "ping", "{}"),
+                ("null", "ping", "null"),
             ]
         reply = [
             {
@@ -3057,6 +3058,7 @@ class TestIntegerLoopRequest:
                 ("delete_rows", {"where": "id = 2"}),
                 ("ping", {}),
                 ("ping", {}),
+                ("ping", {}),
             ]
             if with_good_calls
             else []
@@ -3075,6 +3077,42 @@ class TestIntegerLoopRequest:
             for call in message.get("tool_calls") or []:
                 arguments = json.loads(call["function"]["arguments"])
                 assert isinstance(arguments, dict)
+
+    @pytest.mark.parametrize("use_arun", [False, True])
+    @pytest.mark.parametrize("with_tool", [False, True])
+    def test_a_cut_off_call_the_agent_cannot_run_is_its_reply(
+        self, monkeypatch, with_tool, use_arun
+    ):
+        def ping() -> str:
+            """Check the connection."""
+            return "pong"
+
+        def order(call_id, arguments):
+            return {
+                "id": call_id,
+                "type": "function",
+                "function": {"name": "order", "arguments": arguments},
+            }
+
+        agent = self._agent(
+            max_loops=1,
+            output_type="final",
+            tools_list_dictionary=[
+                {"type": "function", "function": {"name": "order"}}
+            ],
+            tools=[ping] if with_tool else None,
+        )
+        reply = [order("cut", '{"item": "te')]
+        if not with_tool:
+            reply.insert(0, order("good", '{"item": "tea"}'))
+        self._capture(monkeypatch, agent, [reply])
+
+        if use_arun:
+            output = asyncio.run(agent.arun("order tea"))
+        else:
+            output = agent.run("order tea")
+
+        assert output == reply
 
     @pytest.mark.parametrize("use_arun", [False, True])
     @pytest.mark.parametrize(
