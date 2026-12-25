@@ -12,6 +12,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 from dotenv import load_dotenv
+from litellm import ModelResponse
 from pydantic import BaseModel
 
 import swarms.utils.litellm_wrapper as litellm_wrapper
@@ -1497,6 +1498,136 @@ def test_run_stream_close_stops_the_run():
     assert len(calls) == 1
     assert agent.streaming_on is False
     assert agent.llm.stream is False
+
+
+def _reply(content=None, tool_calls=None):
+    """A complete provider response."""
+    return ModelResponse(
+        choices=[
+            {
+                "message": {
+                    "content": content,
+                    "tool_calls": tool_calls,
+                }
+            }
+        ]
+    )
+
+
+def _user_turns(params):
+    """The user messages one provider request carried."""
+    return [
+        message["content"]
+        for message in params["messages"]
+        if message["role"] == "user"
+    ]
+
+
+@pytest.mark.parametrize(
+    "stop", ["arun_timeout", "arun_stream", "run_stream"]
+)
+def test_a_stopped_run_does_not_leave_its_question_behind(stop):
+    """The next run sends its own question, not the one that was abandoned."""
+    calls = []
+
+    def completion(**params):
+        calls.append(params)
+
+        def chunks():
+            for _ in range(300):
+                yield _stream_chunk("a")
+                time.sleep(0.01)
+
+        return chunks() if params.get("stream") else _reply("done")
+
+    async def acompletion(**params):
+        calls.append(params)
+
+        async def chunks():
+            for _ in range(300):
+                yield _stream_chunk("a")
+                await asyncio.sleep(0.01)
+
+        if params.get("stream"):
+            return chunks()
+        await asyncio.sleep(3)
+
+    async def close_early(agent):
+        if stop == "arun_timeout":
+            with pytest.raises(asyncio.TimeoutError):
+                await asyncio.wait_for(agent.arun("first"), 0.1)
+            return
+        stream = agent.arun_stream("first")
+        await stream.__anext__()
+        await stream.aclose()
+
+    with patch.object(
+        litellm_wrapper, "completion", completion
+    ), patch.object(litellm_wrapper, "acompletion", acompletion):
+        agent = Agent(
+            agent_name="stopped",
+            model_name="gpt-5.4",
+            max_loops=1,
+            print_on=False,
+            output_type="final",
+        )
+        if stop == "run_stream":
+            stream = agent.run_stream("first")
+            next(stream)
+            stream.close()
+        else:
+            asyncio.run(close_early(agent))
+        assert _user_turns(calls[0]) == ["first"]
+
+        assert agent.run("second") == "done"
+
+    assert _user_turns(calls[-1]) == ["second"]
+
+
+def test_a_run_stopped_after_a_tool_ran_keeps_that_turn():
+    """A retry must be able to see that the tool already did its work."""
+    paid = []
+
+    def pay(amount: int) -> str:
+        """Send a payment.
+
+        Args:
+            amount: How much to send.
+        """
+        paid.append(amount)
+        return f"paid {amount}"
+
+    calls = []
+
+    async def acompletion(**params):
+        calls.append(params)
+        if len(calls) > 1:
+            await asyncio.sleep(3)
+        function = {"name": "pay", "arguments": '{"amount": 5}'}
+        return _reply(
+            tool_calls=[
+                {"id": "c1", "type": "function", "function": function}
+            ]
+        )
+
+    async def run(agent):
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(agent.arun("pay 5"), 0.5)
+
+    with patch.object(litellm_wrapper, "acompletion", acompletion):
+        agent = Agent(
+            agent_name="payer",
+            model_name="gpt-5.4",
+            max_loops=2,
+            tools=[pay],
+            print_on=False,
+        )
+        asyncio.run(run(agent))
+
+    assert len(calls) == 2 and paid == [5]
+    sent = agent.short_memory.to_messages(agent.agent_name)
+    assert {"role": "user", "content": "pay 5"} in sent
+    assert "paid 5" in sent[-1]["content"]
 
 
 def test_run_stream_close_returns_while_the_run_is_silent():

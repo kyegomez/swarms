@@ -1105,6 +1105,7 @@ class Agent:
             ... )
         """
         history_start = len(self.short_memory.conversation_history)
+        response = None
         try:
             if messages:
                 self.short_memory.add_messages(messages)
@@ -1123,9 +1124,6 @@ class Agent:
 
             # A caller's messages stand in for the earlier history.
             request_start = 0 if messages is None else history_start
-
-            # Clear the short memory
-            response = None
 
             # Autosave
             if self.autosave:
@@ -1314,12 +1312,13 @@ class Agent:
 
         except Exception as error:
             # Drop this run's turns so a fallback model starts from clean history.
-            while (
-                len(self.short_memory.conversation_history)
-                > history_start
-            ):
-                self.short_memory.delete(-1)
+            self._drop_turns_since(history_start)
             self._handle_run_error(error)
+
+        except _StreamClosed:
+            if response is None:
+                self._drop_turns_since(history_start)
+            raise
 
         except KeyboardInterrupt as error:
             # Save config on interrupt
@@ -1329,6 +1328,19 @@ class Agent:
                 except Exception:
                     pass  # Don't let autosave errors mask the interrupt
             self._handle_run_error(error)
+
+    def _drop_turns_since(self, history_start: int) -> None:
+        """
+        Remove every turn added to the history after a given length.
+
+        Args:
+            history_start (int): The history length to go back to.
+        """
+        while (
+            len(self.short_memory.conversation_history)
+            > history_start
+        ):
+            self.short_memory.delete(-1)
 
     def _autosave_config_step(
         self, loop_count: Optional[int] = None
@@ -1691,6 +1703,7 @@ Subtask Breakdown:
             AgentLLMError: If the model call fails. arun then tries the next fallback model.
         """
         history_start = len(self.short_memory.conversation_history)
+        response = None
         try:
             if messages:
                 self.short_memory.add_messages(messages)
@@ -1710,7 +1723,6 @@ Subtask Breakdown:
             loop_count = 0
             # A caller's messages stand in for the earlier history.
             request_start = 0 if messages is None else history_start
-            response = None
 
             if self.autosave:
                 self.save()
@@ -1895,12 +1907,13 @@ Subtask Breakdown:
 
         except Exception as error:
             # Drop this run's turns so a fallback model starts from clean history.
-            while (
-                len(self.short_memory.conversation_history)
-                > history_start
-            ):
-                self.short_memory.delete(-1)
+            self._drop_turns_since(history_start)
             self._handle_run_error(error)
+
+        except asyncio.CancelledError:
+            if response is None:
+                self._drop_turns_since(history_start)
+            raise
 
     def __call__(
         self,
