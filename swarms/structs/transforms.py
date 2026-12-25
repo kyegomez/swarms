@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Optional
 
 from loguru import logger
@@ -65,11 +65,16 @@ class MessageTransforms:
 
         Args:
             messages: List of message dictionaries with 'role' and 'content' keys
-            target_model: Optional target model name to determine context limits
+            target_model: Model whose context limit and tokenizer to use,
+                in place of the config's model_name
 
         Returns:
             TransformResult containing transformed messages and metadata
         """
+        if target_model and target_model != self.config.model_name:
+            config = replace(self.config, model_name=target_model)
+            return type(self)(config).transform_messages(messages)
+
         if not self.config.enabled or not messages:
             return TransformResult(
                 messages=messages,
@@ -85,10 +90,8 @@ class MessageTransforms:
                 was_compressed=False,
             )
 
-        # Use target model if provided, otherwise use config model
-        model_name = target_model or self.config.model_name
-
         # Get model context limits
+        model_name = self.config.model_name
         max_tokens = self._get_model_context_limit(model_name)
         max_messages = self._get_model_message_limit(model_name)
 

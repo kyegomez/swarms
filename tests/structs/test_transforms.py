@@ -133,3 +133,35 @@ def test_compression_drops_system_rows_when_not_preserved(
     result = MessageTransforms(config).transform_messages(messages)
 
     assert result.messages == expected
+
+
+def test_target_model_sets_both_the_limit_and_the_token_count(
+    monkeypatch,
+):
+    """A history that fits target_model by its own tokenizer is kept."""
+    limits = {"config-model": 100, "target-model": 10}
+    tokens_per_word = {"config-model": 5, "target-model": 1}
+    monkeypatch.setattr(
+        llm_backend,
+        "get_model_info",
+        lambda model: {"max_input_tokens": limits[model]},
+        raising=False,
+    )
+    monkeypatch.setattr(
+        transforms,
+        "count_tokens",
+        lambda text, model: len(text.split())
+        * tokens_per_word[model],
+    )
+    messages = [
+        {"role": "user", "content": "one two"} for _ in range(4)
+    ]
+    config = TransformConfig(enabled=True, model_name="config-model")
+
+    result = MessageTransforms(config).transform_messages(
+        messages, target_model="target-model"
+    )
+
+    assert result.messages == messages
+    assert result.original_token_count == 8
+    assert config.model_name == "config-model"
