@@ -115,10 +115,11 @@ class ToolManager:
         self, tools: Optional[List[Any]]
     ) -> List[Any]:
         """
-        Leave out tools whose name the autonomous loop keeps for itself.
+        Leave out tools whose name the agent keeps for a built-in tool.
 
-        These are the loop-control names, and handoff_task when the agent
-        has handoffs.
+        These are tool_search with dynamic_tools on and, in the autonomous
+        loop, the loop-control names and handoff_task when the agent has
+        handoffs.
 
         Args:
             tools: Tool callables or OpenAI tool schemas.
@@ -126,12 +127,14 @@ class ToolManager:
         Returns:
             List[Any]: The tools the model may be offered, in order.
         """
-        if self.agent.max_loops != "auto":
-            return list(tools or [])
-
-        reserved = set(LOOP_CONTROL_TOOLS)
-        if exists(self.agent.handoffs):
-            reserved.add("handoff_task")
+        agent = self.agent
+        reserved = set()
+        if agent.dynamic_tools:
+            reserved.add(SEARCH_TOOL_NAME)
+        if agent.max_loops == "auto":
+            reserved |= LOOP_CONTROL_TOOLS
+            if exists(agent.handoffs):
+                reserved.add("handoff_task")
 
         offered = []
         for tool in tools or []:
@@ -141,9 +144,9 @@ class ToolManager:
             elif name not in self._reserved_names_warned:
                 self._reserved_names_warned.add(name)
                 logger.warning(
-                    f"Agent '{self.agent.agent_name}': ignoring its "
-                    f"tool '{name}'. max_loops='auto' has its own tool "
-                    "with that name. Rename the tool to use it."
+                    f"Agent '{agent.agent_name}': ignoring its tool "
+                    f"'{name}'. A built-in tool uses that name. "
+                    "Rename the tool to use it."
                 )
         return offered
 

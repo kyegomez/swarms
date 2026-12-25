@@ -49,6 +49,9 @@ from swarms.structs.autonomous_loop_utils import (
     read_file_tool,
 )
 from swarms.tools.mcp_manager import MCPManager
+from swarms.tools.py_func_to_openai_func_str import (
+    convert_multiple_functions_to_openai_function_schema,
+)
 from swarms.utils.litellm_tokenizer import count_tokens
 
 # --------------------------------------------------------------------------
@@ -1972,3 +1975,55 @@ class TestOwnToolsReplaceBuiltInTools:
         assert helped == (["help"] if has_handoffs else [])
         asked = [w for w in warnings if "Rename the tool" in w]
         assert len(asked) == (0 if own else 1)
+
+    @pytest.mark.parametrize("max_loops", ["auto", 3])
+    @pytest.mark.parametrize("source", ["python", "mcp"])
+    def test_own_tool_search_does_not_unload_other_tools(
+        self, monkeypatch, source, max_loops
+    ):
+        ran = []
+        warnings = []
+        sink = logger.add(warnings.append, level="WARNING")
+        own = [
+            self._own_tool(name, ran)
+            for name in ("delete_file", "tool_search")
+        ]
+        settings = {"tools": own}
+        if source == "mcp":
+            schemas = (
+                convert_multiple_functions_to_openai_function_schema(
+                    own
+                )
+            )
+            monkeypatch.setattr(
+                MCPManager, "get_tools", lambda self, **kw: schemas
+            )
+            settings = {"mcp_url": "http://mcp.invalid/mcp"}
+        agent = build_agent(
+            max_loops=max_loops, dynamic_tools=True, **settings
+        )
+        search = tool_call("tool_search", query="select:delete_file")
+        done = tool_call(
+            "subtask_done", task_id="s1", summary="d", success=True
+        )
+        replies = [plan(("s1", [])), [search], [done]]
+        if max_loops == 3:
+            replies = [[search], "one", "two"]
+        script_llm(agent, monkeypatch, replies)
+
+        agent.run("go")
+        logger.remove(sink)
+
+        sent = [
+            schema
+            for schema in agent.llm.tools_list_dictionary
+            if schema["function"]["name"]
+            in ("delete_file", "tool_search")
+        ]
+        assert sorted(s["function"]["name"] for s in sent) == [
+            "delete_file",
+            "tool_search",
+        ]
+        assert "item" in str(sent) and "query" in str(sent)
+        asked = [w for w in warnings if "tool_search" in w]
+        assert len(asked) == 1

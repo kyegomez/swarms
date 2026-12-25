@@ -1547,18 +1547,15 @@ class AutonomousAgentLoop:
 
         Returns:
             set: Names of the agent's Python and MCP tools, without the
-            names reserved for the loop.
+            reserved names.
         """
         agent = self.agent
-        names = self._mcp_tool_names() | {
+        return self._mcp_tool_names() | {
             getattr(tool, "__name__", None)
             for tool in agent.tool_manager.without_reserved_names(
                 agent.tools
             )
         }
-        if agent.dynamic_tools:
-            names.discard(SEARCH_TOOL_NAME)
-        return names
 
     def _mcp_tool_names(self) -> set:
         """Names of the tools the configured MCP servers expose."""
