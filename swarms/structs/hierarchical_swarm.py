@@ -200,6 +200,7 @@ class HierarchicalSwarm:
         )
         self.swarm_workspace_dir = self.workspace.dir
         self._delivered: Dict[str, int] = {}
+        self._director_notes: List[str] = []
 
         self.channel = channel
         self.conversation = Conversation(
@@ -561,9 +562,28 @@ class HierarchicalSwarm:
             and self.max_loops > 1
             and not is_final_loop
         ):
-            return self.feedback_director(outputs)
+            feedback = self.feedback_director(outputs)
+            self._note_for_director(
+                "Your feedback on the last loop", feedback
+            )
+            return feedback
 
         return outputs
+
+    def _note_for_director(
+        self, title: str, text: Optional[str]
+    ) -> None:
+        """Keep a helper's text for the director's next request.
+
+        The director is not sent rows recorded under its own name, and its
+        helpers record theirs that way.
+
+        Args:
+            title: What the text is.
+            text: The helper's output, or None when its call failed.
+        """
+        if text:
+            self._director_notes.append(f"{title}:\n{text}")
 
     @trace_run(
         "HierarchicalSwarm.run",
@@ -597,6 +617,7 @@ class HierarchicalSwarm:
 
             self.conversation.reset()
             self._delivered = {}
+            self._director_notes = []
             reset_agents((self.director, *self._helpers.values()))
             list_all_agents(
                 agents=self.agents,
@@ -616,8 +637,14 @@ class HierarchicalSwarm:
                 loop_task = (
                     FIRST_LOOP_PROMPT
                     if current_loop == 0
-                    else LOOP_CONTINUATION_PROMPT
+                    else "\n\n".join(
+                        [
+                            *self._director_notes,
+                            LOOP_CONTINUATION_PROMPT,
+                        ]
+                    )
                 )
+                self._director_notes = []
                 loop_ok = False
 
                 try:
@@ -647,7 +674,10 @@ class HierarchicalSwarm:
                     and loop_ok
                     and not is_final_loop
                 ):
-                    self._write_director_report(final=False)
+                    self._note_for_director(
+                        "Your report on the last loop",
+                        self._write_director_report(final=False),
+                    )
 
             if not any_loop_succeeded and last_error is not None:
                 raise last_error

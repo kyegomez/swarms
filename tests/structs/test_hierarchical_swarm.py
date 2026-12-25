@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import threading
 from typing import Any
 
@@ -1775,6 +1776,46 @@ def test_director_reports_each_loop_and_closes_the_run():
     assert "report 1" in str(seen[1]["messages"])
     assert "Worker: second" in str(seen[1]["messages"])
     assert output == "report 2"
+
+
+@pytest.mark.parametrize("planning", [True, False])
+def test_the_director_is_sent_its_feedback_and_loop_report(planning):
+    """Each request after the first carries the last loop's review, once."""
+    tasks = []
+    director = StubAgent("Director", [])
+
+    def direct(task, img=None):
+        tasks.append(task)
+        return _orders(("Worker", f"order {len(tasks)}"))
+
+    director.run = direct
+    swarm = make_recovery_swarm(
+        director,
+        [StubAgent("Worker", ["one", "two", "three"])],
+        max_loops=3,
+        director_synthesis=True,
+    )
+    swarm.planning_enabled = planning
+    swarm.director_feedback_on = True
+    swarm._helpers["feedback"] = StubAgent(
+        "Director", ["FEEDBACK-1", "FEEDBACK-2"]
+    )
+    swarm._helpers["synthesis"] = StubAgent(
+        "Director", ["REPORT-1", "REPORT-2", "closing"]
+    )
+
+    swarm.run("task")
+
+    requests = tasks[1::2] if planning else tasks
+    sent = [
+        re.findall(r"(?:FEEDBACK|REPORT)-\d", request)
+        for request in requests
+    ]
+    assert sent == [
+        [],
+        ["FEEDBACK-1", "REPORT-1"],
+        ["FEEDBACK-2", "REPORT-2"],
+    ]
 
 
 def test_the_misspelled_names_still_import():
