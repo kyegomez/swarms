@@ -21,7 +21,6 @@ from swarms.structs.autonomous_loop_utils import (
     cancel_sub_agent_tasks_tool,
 )
 
-
 load_dotenv()
 
 MODEL = "gpt-5.4"
@@ -243,6 +242,25 @@ class TestSubagentRegistry:
         assert len(results) == 10
         reg.shutdown()
 
+    def test_agent_locks_are_released_when_tasks_finish(self):
+        reg = SubagentRegistry()
+        agents = [make_agent(f"lock-cleanup-{i}") for i in range(10)]
+        agents[-1].run = MagicMock(
+            side_effect=RuntimeError("task failed")
+        )
+        try:
+            for i, agent in enumerate(agents):
+                reg.spawn(agent, f"task-{i}")
+
+            results = reg.gather()
+            assert len(results) == len(agents)
+            assert any(
+                isinstance(result, RuntimeError) for result in results
+            )
+            assert reg._agent_locks == {}
+        finally:
+            reg.shutdown()
+
     def test_tasks_on_one_agent_run_one_at_a_time(self):
         reg = SubagentRegistry()
         agent = make_agent("shared-agent")
@@ -267,6 +285,55 @@ class TestSubagentRegistry:
         assert sorted(reg.gather()) == ["first", "second"]
         assert not overlapped.is_set()
         reg.shutdown()
+
+    def test_agent_lock_stays_until_waiting_tasks_finish(self):
+        reg = SubagentRegistry(max_workers=2)
+        agent = make_agent("shared-lock-agent")
+        first_started = threading.Event()
+        second_started = threading.Event()
+        release_first = threading.Event()
+        release_second = threading.Event()
+        poll = threading.Event()
+
+        def run(task, *args, **kwargs):
+            if task == "first":
+                first_started.set()
+                release_first.wait(5)
+            else:
+                second_started.set()
+                release_second.wait(5)
+            return task
+
+        agent.run = run
+        try:
+            first_id = reg.spawn(agent, "first")
+            assert first_started.wait(3)
+            lock_entry = reg._agent_locks[id(agent)]
+            reg.spawn(agent, "second")
+
+            deadline = time.monotonic() + 3
+            while (
+                lock_entry.active_tasks < 2
+                and time.monotonic() < deadline
+            ):
+                poll.wait(0.001)
+            assert lock_entry.active_tasks == 2
+
+            release_first.set()
+            first_task = reg.get_task(first_id)
+            assert first_task.future is not None
+            first_task.future.result(timeout=3)
+            assert second_started.wait(3)
+            assert reg._agent_locks.get(id(agent)) is lock_entry
+            assert lock_entry.active_tasks == 1
+
+            release_second.set()
+            assert sorted(reg.gather()) == ["first", "second"]
+            assert reg._agent_locks == {}
+        finally:
+            release_first.set()
+            release_second.set()
+            reg.shutdown()
 
     def test_lifecycle_logging(self, caplog):
         """Verify lifecycle events are logged."""

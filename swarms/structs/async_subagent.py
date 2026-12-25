@@ -48,6 +48,15 @@ class SubagentTask:
     completed_at: Optional[float] = None
 
 
+@dataclass
+class _AgentLockEntry:
+    """Track an agent lock while tasks for that agent are pending or running."""
+
+    agent: Any
+    lock: Any = field(default_factory=threading.Lock)
+    active_tasks: int = 0
+
+
 class SubagentRegistry:
     """
     Manages async subagent tasks with status tracking,
@@ -63,7 +72,7 @@ class SubagentRegistry:
         self._tasks: Dict[str, SubagentTask] = {}
         self._executor = ThreadPoolExecutor(max_workers=max_workers)
         self._lock = threading.Lock()
-        self._agent_locks: Dict[int, threading.Lock] = {}
+        self._agent_locks: dict[int, _AgentLockEntry] = {}
 
     def spawn(
         self,
@@ -118,59 +127,68 @@ class SubagentRegistry:
         agent_name = getattr(st.agent, "agent_name", str(st.agent))
         last_error = None
 
+        agent_id = id(st.agent)
         with self._lock:
-            agent_lock = self._agent_locks.setdefault(
-                id(st.agent), threading.Lock()
-            )
+            lock_entry = self._agent_locks.get(agent_id)
+            if lock_entry is None or lock_entry.agent is not st.agent:
+                lock_entry = _AgentLockEntry(st.agent)
+                self._agent_locks[agent_id] = lock_entry
+            lock_entry.active_tasks += 1
 
-        for attempt in range(st.max_retries + 1):
-            try:
-                if attempt > 0:
+        try:
+            for attempt in range(st.max_retries + 1):
+                try:
+                    if attempt > 0:
+                        logger.info(
+                            f"[SubagentRegistry] Retry {attempt}/{st.max_retries} for task {st.id}"
+                        )
+                        st.retries = attempt
+
+                    with lock_entry.lock:
+                        result = st.agent.run(st.task_str)
+                    st.result = result
+                    st.status = TaskStatus.COMPLETED
+                    st.completed_at = time.time()
                     logger.info(
-                        f"[SubagentRegistry] Retry {attempt}/{st.max_retries} for task {st.id}"
+                        f"[SubagentRegistry] Task {st.id} completed | agent={agent_name} | "
+                        f"duration={st.completed_at - st.created_at:.2f}s"
                     )
-                    st.retries = attempt
+                    return result
 
-                with agent_lock:
-                    result = st.agent.run(st.task_str)
-                st.result = result
-                st.status = TaskStatus.COMPLETED
-                st.completed_at = time.time()
-                logger.info(
-                    f"[SubagentRegistry] Task {st.id} completed | agent={agent_name} | "
-                    f"duration={st.completed_at - st.created_at:.2f}s"
-                )
-                return result
-
-            except Exception as e:
-                last_error = e
-                should_retry = attempt < st.max_retries and (
-                    not st.retry_on
-                    or any(
-                        isinstance(e, exc_type)
-                        for exc_type in st.retry_on
+                except Exception as e:
+                    last_error = e
+                    should_retry = attempt < st.max_retries and (
+                        not st.retry_on
+                        or any(
+                            isinstance(e, exc_type)
+                            for exc_type in st.retry_on
+                        )
                     )
-                )
-                if should_retry:
-                    continue
+                    if should_retry:
+                        continue
 
-                st.error = e
-                st.status = TaskStatus.FAILED
-                st.completed_at = time.time()
-                logger.error(
-                    f"[SubagentRegistry] Task {st.id} failed | agent={agent_name} | error={e}"
-                )
-                if fail_fast:
-                    raise
-                return None
+                    st.error = e
+                    st.status = TaskStatus.FAILED
+                    st.completed_at = time.time()
+                    logger.error(
+                        f"[SubagentRegistry] Task {st.id} failed | agent={agent_name} | error={e}"
+                    )
+                    if fail_fast:
+                        raise
+                    return None
 
-        # Should not reach here, but handle edge case
-        st.error = last_error
-        st.status = TaskStatus.FAILED
-        st.completed_at = time.time()
-        if fail_fast:
-            raise last_error
-        return None
+            st.error = last_error
+            st.status = TaskStatus.FAILED
+            st.completed_at = time.time()
+            if fail_fast:
+                raise last_error
+            return None
+        finally:
+            with self._lock:
+                if self._agent_locks.get(agent_id) is lock_entry:
+                    lock_entry.active_tasks -= 1
+                    if lock_entry.active_tasks == 0:
+                        del self._agent_locks[agent_id]
 
     def get_task(self, task_id: str) -> SubagentTask:
         """Get a task by ID."""
