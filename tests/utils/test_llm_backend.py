@@ -131,7 +131,7 @@ class TestOptionsPerCall:
         sent = self._sent()
         assert {name: sent[name] for name in BACKEND_OPTIONS} == {
             "set_verbose": False,
-            "ssl_verify": False,
+            "ssl_verify": True,
             "drop_params": True,
         }
 
@@ -141,6 +141,7 @@ class TestOptionsPerCall:
         sent = self._sent()
 
         assert not set(BACKEND_OPTIONS) & set(sent)
+        assert importlib.import_module("litellm").ssl_verify is True
 
     @pytest.mark.parametrize("backend", ["litellm", "routehub"])
     def test_retries_travel_with_every_request(

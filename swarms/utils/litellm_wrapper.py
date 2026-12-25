@@ -205,7 +205,8 @@ class LiteLLM:
         temperature: Sampling temperature. None uses the provider
             default.
         max_tokens: Output token cap. Defaults to 4000.
-        ssl_verify: Verify TLS certificates. Defaults to False.
+        ssl_verify: Verify TLS certificates. Also takes the path of a
+            CA bundle. Defaults to True.
         tools_list_dictionary: OpenAI-format tool definitions.
         tool_choice: auto, none, or a tool name. Defaults to auto.
         parallel_tool_calls: Allow parallel tool calls. Defaults to
@@ -247,7 +248,7 @@ class LiteLLM:
         stream: bool = False,
         temperature: Optional[float] = None,
         max_tokens: int = 4000,
-        ssl_verify: bool = False,
+        ssl_verify: Union[bool, str] = True,
         tools_list_dictionary: List[dict] = None,
         tool_choice: str = "auto",
         parallel_tool_calls: bool = False,
