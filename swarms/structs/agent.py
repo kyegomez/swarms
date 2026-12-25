@@ -3050,6 +3050,7 @@ Subtask Breakdown:
 
         if not isinstance(task, str):
             task = format_data_structure(task)
+        self._run_task = task
 
         if streaming_callback is None:
             if self.streaming_callback is not None:
