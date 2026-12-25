@@ -11,9 +11,6 @@
   <a href="https://docs.swarms.world"><img src="https://img.shields.io/badge/%E6%96%87%E6%A1%A3-%E9%98%85%E8%AF%BB-2563EB?style=for-the-badge&labelColor=2B2B2B&color=2563EB&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIuNCI%2BPHBhdGggZD0iTTEyIDZDOSA0IDUgNCAyIDV2MTRjMy0xIDctMSAxMCAxIDMtMiA3LTIgMTAtMVY1Yy0zLTEtNy0xLTEwIDF2MTQiLz48L3N2Zz4%3D&logoColor=white" alt="文档"></a>
   <a href="https://swarms.world"><img src="https://img.shields.io/badge/%E5%B8%82%E5%9C%BA-%E6%B5%8F%E8%A7%88-7C3AED?style=for-the-badge&labelColor=2B2B2B&color=7C3AED&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIuNCI%2BPHBhdGggZD0iTTQgOGgxNmwxIDEzSDN6TTggMTFWN2E0IDQgMCAwIDEgOCAwdjQiLz48L3N2Zz4%3D&logoColor=white" alt="市场"></a>
   <a href="./README.md"><img src="https://img.shields.io/badge/%E8%AF%AD%E8%A8%80-English-0D9488?style=for-the-badge&labelColor=2B2B2B&color=0D9488&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIuNCI%2BPGNpcmNsZSBjeD0iMTIiIGN5PSIxMiIgcj0iMTAiLz48cGF0aCBkPSJNMiAxMmgyME0xMiAyYy02IDYtNiAxNCAwIDIwIDYtNiA2LTE0IDAtMjAiLz48L3N2Zz4%3D&logoColor=white" alt="English"></a>
-</p>
-
-<p align="left">
   <a href="https://pypi.org/project/swarms/"><img src="https://img.shields.io/pypi/v/swarms?label=Version&style=for-the-badge&labelColor=2B2B2B&color=EA580C&logo=python&logoColor=white" alt="Version"></a>
   <a href="https://pypi.org/project/swarms/"><img src="https://img.shields.io/pypi/dm/swarms?label=Downloads&style=for-the-badge&labelColor=2B2B2B&color=16A34A&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIuNCI%2BPHBhdGggZD0iTTEyIDN2MTJNNiAxMGw2IDYgNi02TTQgMjFoMTYiLz48L3N2Zz4%3D&logoColor=white" alt="Downloads"></a>
   <a href="https://twitter.com/swarms_corp/"><img src="https://img.shields.io/badge/Twitter-Follow-1D9BF0?style=for-the-badge&labelColor=2B2B2B&color=1D9BF0&logo=x&logoColor=white" alt="Twitter"></a>
@@ -33,7 +30,7 @@
 # pip
 $ pip3 install -U swarms
 
-# uv (recommended): https://github.com/astral-sh/uv
+# uv
 $ uv pip install swarms
 
 # poetry
@@ -735,7 +732,6 @@ Swarms 是一个开源、社区驱动的框架，旨在通过为部署和编排�
 - **查看在招职位：** [swarms.ai/hiring](https://swarms.ai/hiring)
 
 - **联系我们：** 发送邮件至 [kye@swarms.world](mailto:kye@swarms.world) 了解更多
-
 
 
 ## 加入 Discord
