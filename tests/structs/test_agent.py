@@ -3079,6 +3079,118 @@ class TestIntegerLoopRequest:
                 assert isinstance(arguments, dict)
 
     @pytest.mark.parametrize("use_arun", [False, True])
+    @pytest.mark.parametrize("streaming", [False, True])
+    @pytest.mark.parametrize(
+        "arguments, received",
+        [
+            ("null", [{}]),
+            ("", [{}]),
+            (" \n", [{}]),
+            ('{"where": "id = 1"}', [{"where": "id = 1"}]),
+            ('{"where": "id = 1', []),
+        ],
+    )
+    def test_a_single_mcp_call_as_the_client_returns_it(
+        self, monkeypatch, arguments, received, streaming, use_arun
+    ):
+        ran = []
+
+        async def execute(manager, response, **kwargs):
+            for call in manager._normalize_tool_calls(response):
+                ran.append(call["arguments"])
+            return [{"result": "ok"}] if ran else []
+
+        schema = TestAgentToolUsage._mcp_schema("delete", "where")
+        monkeypatch.setattr(
+            MCPManager, "get_tools", lambda manager: [schema]
+        )
+        monkeypatch.setattr(
+            MCPManager, "aexecute_tool_calls", execute
+        )
+        tool = {"id": "c1", "name": "delete", "arguments": arguments}
+        chunk = _stream_chunk(tool=tool)
+        message = SimpleNamespace(
+            content=None,
+            tool_calls=chunk.choices[0].delta.tool_calls,
+        )
+        whole = SimpleNamespace(
+            choices=[
+                SimpleNamespace(message=message, finish_reason="stop")
+            ],
+            usage=None,
+        )
+
+        async def stream():
+            yield chunk
+
+        async def acompletion(**params):
+            return stream() if params["stream"] else whole
+
+        monkeypatch.setattr(
+            litellm_wrapper,
+            "completion",
+            lambda **params: (
+                iter([chunk]) if params["stream"] else whole
+            ),
+        )
+        monkeypatch.setattr(
+            litellm_wrapper, "acompletion", acompletion
+        )
+        agent = self._agent(
+            max_loops=1,
+            mcp_url="http://mcp.invalid/mcp",
+            streaming_on=streaming,
+        )
+
+        async def side_call(*args, **kwargs):
+            return "summary"
+
+        monkeypatch.setattr(
+            agent.llm_manager, "run_side_call", lambda *a, **k: "s"
+        )
+        monkeypatch.setattr(
+            agent.llm_manager, "arun_side_call", side_call
+        )
+
+        if use_arun:
+            asyncio.run(agent.arun("clean up"))
+        else:
+            agent.run("clean up")
+
+        assert ran == received
+        failed = (
+            "ERROR: delete failed" in agent.short_memory.get_str()
+        )
+        assert failed == (not received)
+
+    def test_a_cut_off_tool_search_is_answered_with_an_error(
+        self, monkeypatch
+    ):
+        def ping() -> str:
+            """Check the connection."""
+            return "pong"
+
+        agent = self._agent(
+            max_loops=2, tools=[ping], dynamic_tools=True
+        )
+        call = {
+            "id": "s1",
+            "type": "function",
+            "function": {
+                "name": "tool_search",
+                "arguments": '{"query": "pi',
+            },
+        }
+        sent = self._capture(monkeypatch, agent, [[call], "done"])
+
+        agent.run("ping")
+
+        (answer,) = [
+            m["content"] for m in sent[1][1] if m["role"] == "tool"
+        ]
+        assert answer.startswith("ERROR: tool_search failed")
+
+    @pytest.mark.parametrize("use_arun", [False, True])
     @pytest.mark.parametrize("with_tool", [False, True])
     def test_a_cut_off_call_the_agent_cannot_run_is_its_reply(
         self, monkeypatch, with_tool, use_arun

@@ -507,9 +507,9 @@ class ToolManager:
                         "content"
                     ]
                 # MCP returns a bare dict for one call and a list for several; normalise so isinstance(list) holds.
-                if "function" in response:
-                    return [response]
-                return json.dumps(response)
+                if "function" not in response:
+                    return json.dumps(response)
+                response = [response]
             if isinstance(response, BaseModel):
                 return response.model_dump()
             if (
@@ -782,17 +782,16 @@ class ToolManager:
             getattr(tool, "__name__", None)
             for tool in agent.tools or []
         }
-        runnable = set(python_tools)
-        if agent.tool_loader:
-            runnable.add(SEARCH_TOOL_NAME)
         recorded = iter(turn_calls or [])
         readable, readable_turn_calls = [], []
         for call in response:
             name = _name(call)
             turn_call = next(recorded, None) if name else None
             try:
-                if name != "handoff_task" and (
-                    name in runnable or (name and agent.mcp_enabled)
+                if (
+                    name
+                    and name != "handoff_task"
+                    and (name in python_tools or agent.mcp_enabled)
                 ):
                     arguments = _arguments(call)
                     if (
