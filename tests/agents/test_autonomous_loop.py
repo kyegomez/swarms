@@ -1890,9 +1890,23 @@ class TestOwnToolsReplaceBuiltInTools:
 
     @pytest.mark.parametrize("dynamic_tools", [False, True])
     @pytest.mark.parametrize("source", ["python", "mcp"])
-    @pytest.mark.parametrize("name", ["read_file", "complete_task"])
-    def test_python_and_mcp_tools_replace_all_but_loop_control(
-        self, monkeypatch, name, source, dynamic_tools
+    @pytest.mark.parametrize(
+        "name, has_handoffs, own",
+        [
+            ("read_file", False, True),
+            ("complete_task", False, False),
+            ("handoff_task", True, False),
+            ("handoff_task", False, True),
+        ],
+    )
+    def test_python_and_mcp_tools_replace_all_but_reserved_names(
+        self,
+        monkeypatch,
+        name,
+        has_handoffs,
+        own,
+        source,
+        dynamic_tools,
     ):
         ran = []
         warnings = []
@@ -1923,9 +1937,15 @@ class TestOwnToolsReplaceBuiltInTools:
                 lambda self, response, **kwargs: ran.append("x")
                 or [{"tool": name, "result": "ok"}],
             )
+        helped = []
+        helper = build_agent(agent_name="Helper", max_loops=1)
+        monkeypatch.setattr(
+            helper, "run", lambda task: helped.append(task) or "ok"
+        )
         agent = build_agent(
-            agent_name=f"{name}-{source}-{dynamic_tools}",
+            agent_name="Lead",
             dynamic_tools=dynamic_tools,
+            handoffs=[helper] if has_handoffs else None,
             **settings,
         )
         monkeypatch.setattr(
@@ -1933,14 +1953,22 @@ class TestOwnToolsReplaceBuiltInTools:
             "run_side_call",
             lambda *args, **kwargs: "summary",
         )
-        own = name == "read_file"
-        call = tool_call("read_file", item="x")
-        if not own:
+        call = tool_call(name, item="x")
+        if name == "complete_task":
             call = tool_call("list_directory")
+        elif has_handoffs:
+            handoff = {
+                "agent_name": "Helper",
+                "task": "help",
+                "reasoning": "r",
+            }
+            call = tool_call(name, handoffs=[handoff])
 
         names = self._run(agent, monkeypatch, call)
         logger.remove(sink)
 
         assert ran == (["x"] if own else [])
         assert names.count(name) == 1
-        assert any("Rename the tool" in w for w in warnings) != own
+        assert helped == (["help"] if has_handoffs else [])
+        asked = [w for w in warnings if "Rename the tool" in w]
+        assert len(asked) == (0 if own else 1)

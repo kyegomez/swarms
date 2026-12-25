@@ -676,7 +676,7 @@ class AutonomousAgentLoop:
                 # Schemas are named after the function, so tools already listed are not converted again.
                 unlisted_tools = [
                     tool
-                    for tool in self.agent.tool_manager.without_loop_control(
+                    for tool in self.agent.tool_manager.without_reserved_names(
                         self.agent.tools
                     )
                     if getattr(tool, "__name__", None)
@@ -1547,12 +1547,12 @@ class AutonomousAgentLoop:
 
         Returns:
             set: Names of the agent's Python and MCP tools, without the
-            names the loop itself depends on.
+            names reserved for the loop.
         """
         agent = self.agent
         names = self._mcp_tool_names() | {
             getattr(tool, "__name__", None)
-            for tool in agent.tool_manager.without_loop_control(
+            for tool in agent.tool_manager.without_reserved_names(
                 agent.tools
             )
         }

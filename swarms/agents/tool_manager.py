@@ -111,11 +111,14 @@ class ToolManager:
             self.handle_tool_schema_ops()
         return agent.tool_struct
 
-    def without_loop_control(
+    def without_reserved_names(
         self, tools: Optional[List[Any]]
     ) -> List[Any]:
         """
         Leave out tools whose name the autonomous loop keeps for itself.
+
+        These are the loop-control names, and handoff_task when the agent
+        has handoffs.
 
         Args:
             tools: Tool callables or OpenAI tool schemas.
@@ -126,17 +129,21 @@ class ToolManager:
         if self.agent.max_loops != "auto":
             return list(tools or [])
 
+        reserved = set(LOOP_CONTROL_TOOLS)
+        if exists(self.agent.handoffs):
+            reserved.add("handoff_task")
+
         offered = []
         for tool in tools or []:
             name = _name(tool) or getattr(tool, "__name__", None)
-            if name not in LOOP_CONTROL_TOOLS:
+            if name not in reserved:
                 offered.append(tool)
             elif name not in self._reserved_names_warned:
                 self._reserved_names_warned.add(name)
                 logger.warning(
                     f"Agent '{self.agent.agent_name}': ignoring its "
-                    f"tool '{name}'. max_loops='auto' uses that name "
-                    "to run the loop. Rename the tool to use it."
+                    f"tool '{name}'. max_loops='auto' has its own tool "
+                    "with that name. Rename the tool to use it."
                 )
         return offered
 
@@ -212,7 +219,7 @@ class ToolManager:
         for (
             schema
         ) in convert_multiple_functions_to_openai_function_schema(
-            self.without_loop_control(agent.tools)
+            self.without_reserved_names(agent.tools)
         ):
             name = schema.get("function", {}).get("name", "")
             if name not in seen:
@@ -275,7 +282,7 @@ class ToolManager:
         """
         agent = self.agent
         try:
-            tools = self.without_loop_control(
+            tools = self.without_reserved_names(
                 agent.mcp_manager.get_tools()
             )
         except Exception as e:
@@ -305,7 +312,7 @@ class ToolManager:
         """
         agent = self.agent
         loader = DynamicToolLoader(
-            tools=self.without_loop_control(agent.tools)
+            tools=self.without_reserved_names(agent.tools)
         )
 
         # Keep registered handoff and MCP schemas; drop deferred user tools and tool_search, which schemas() re-adds.
@@ -432,7 +439,7 @@ class ToolManager:
             if agent._mcp_schemas_cache is None:
                 try:
                     agent._mcp_schemas_cache = (
-                        self.without_loop_control(
+                        self.without_reserved_names(
                             agent.mcp_manager.get_tools()
                         )
                     )
