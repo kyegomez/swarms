@@ -764,8 +764,9 @@ class ToolManager:
         """
         Answer the calls whose arguments cannot be read, without running them.
 
-        A call the agent has no way to run is its output, so it is kept. A
-        handoff_task call is left to _run_handoff_calls.
+        An agent with no Python tools and no MCP server runs nothing, so its
+        calls are its output and are kept. A handoff_task call is left to
+        _run_handoff_calls.
 
         Args:
             response: The parsed model response.
@@ -774,10 +775,12 @@ class ToolManager:
         Returns:
             tuple: The response and turn_calls without the answered calls.
         """
-        if not isinstance(response, list):
+        agent = self.agent
+        if not isinstance(response, list) or not (
+            agent.tools or agent.mcp_enabled
+        ):
             return response, turn_calls
 
-        agent = self.agent
         python_tools = {
             getattr(tool, "__name__", None)
             for tool in agent.tools or []
@@ -788,11 +791,7 @@ class ToolManager:
             name = _name(call)
             turn_call = next(recorded, None) if name else None
             try:
-                if (
-                    name
-                    and name != "handoff_task"
-                    and (name in python_tools or agent.mcp_enabled)
-                ):
+                if name and name != "handoff_task":
                     arguments = _arguments(call)
                     if (
                         not isinstance(arguments, dict)

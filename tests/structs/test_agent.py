@@ -3192,39 +3192,46 @@ class TestIntegerLoopRequest:
 
     @pytest.mark.parametrize("use_arun", [False, True])
     @pytest.mark.parametrize("with_tool", [False, True])
-    def test_a_cut_off_call_the_agent_cannot_run_is_its_reply(
+    def test_a_cut_off_call_to_a_schema_only_tool(
         self, monkeypatch, with_tool, use_arun
     ):
+        """It is the reply, unless the agent has tools to run."""
+
         def ping() -> str:
             """Check the connection."""
             return "pong"
 
-        def order(call_id, arguments):
+        def call(name, arguments):
             return {
-                "id": call_id,
+                "id": name,
                 "type": "function",
-                "function": {"name": "order", "arguments": arguments},
+                "function": {"name": name, "arguments": arguments},
             }
 
         agent = self._agent(
-            max_loops=1,
+            max_loops=2 if with_tool else 1,
             output_type="final",
             tools_list_dictionary=[
                 {"type": "function", "function": {"name": "order"}}
             ],
             tools=[ping] if with_tool else None,
         )
-        reply = [order("cut", '{"item": "te')]
-        if not with_tool:
-            reply.insert(0, order("good", '{"item": "tea"}'))
-        self._capture(monkeypatch, agent, [reply])
+        reply = [call("order", '{"item": "te'), call("ping", "{}")]
+        sent = self._capture(monkeypatch, agent, [reply, "done"])
 
         if use_arun:
             output = asyncio.run(agent.arun("order tea"))
         else:
             output = agent.run("order tea")
 
-        assert output == reply
+        if not with_tool:
+            assert output == reply
+            return
+        order, pong = [
+            m["content"] for m in sent[1][1] if m["role"] == "tool"
+        ]
+        assert order.startswith("ERROR: order failed")
+        assert "pong" in pong
 
     @pytest.mark.parametrize("use_arun", [False, True])
     @pytest.mark.parametrize(
