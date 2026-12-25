@@ -59,7 +59,7 @@ Build, deploy, and scale high-performance multi-agent systems with Swarms Python
 # pip
 $ pip3 install -U swarms
 
-# uv (recommended): https://github.com/astral-sh/uv
+# uv
 $ uv pip install swarms
 
 # poetry
