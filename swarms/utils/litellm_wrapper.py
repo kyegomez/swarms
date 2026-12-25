@@ -50,6 +50,10 @@ class NetworkConnectionError(Exception):
     """Raised when the wrapper cannot reach the LLM API."""
 
 
+class ModelRefusalError(Exception):
+    """Raised when the model declines to answer a request."""
+
+
 def gemini_output_img_handler(response: any):
     """Save a Gemini base64 image to disk, or return the text content.
 
@@ -1200,6 +1204,7 @@ class LiteLLM:
         for chunk in stream:
             if self._note_stream_chunk(chunk):
                 yield chunk
+        self._raise_on_refusal(self.last_finish_reason)
 
     async def _atrack_streaming_usage(self, stream: any):
         """Yield async stream chunks while recording the trailing usage chunk.
@@ -1215,6 +1220,7 @@ class LiteLLM:
         async for chunk in stream:
             if self._note_stream_chunk(chunk):
                 yield chunk
+        self._raise_on_refusal(self.last_finish_reason)
 
     def _note_stream_chunk(self, chunk: any) -> bool:
         """Record one chunk's finish reason, model, and usage.
@@ -1240,6 +1246,22 @@ class LiteLLM:
                 return False
         return True
 
+    def _raise_on_refusal(self, finish_reason: Optional[str]) -> None:
+        """Raise when the finish reason says the model refused.
+
+        Args:
+            finish_reason: Why the model stopped.
+
+        Raises:
+            ModelRefusalError: If the model refused the request.
+        """
+        # RouteHub and newer litellm report a refusal as content_filter.
+        if finish_reason in ("refusal", "content_filter"):
+            raise ModelRefusalError(
+                f"{self.model_name} refused the request "
+                f"(finish_reason={finish_reason!r})"
+            )
+
     def _process_response(self, response: any):
         """Route a completion response to the matching output handler.
 
@@ -1248,6 +1270,9 @@ class LiteLLM:
 
         Returns:
             Processed output, or None if the response is empty.
+
+        Raises:
+            ModelRefusalError: If the model refused the request.
         """
         if not response:
             logger.error(
@@ -1258,6 +1283,10 @@ class LiteLLM:
         # Streaming: hand back the generator, with usage recorded as it drains
         if self.stream:
             return self._track_streaming_usage(response)
+
+        self._raise_on_refusal(
+            _field(response.choices[0], "finish_reason")
+        )
 
         # Before the reasoning branch: reasoning models still emit tool_calls, which would be dropped.
         if self.tools_list_dictionary is not None and getattr(
@@ -1348,6 +1377,7 @@ class LiteLLM:
 
         Raises:
             NetworkConnectionError: On connectivity failures.
+            ModelRefusalError: If the model refused the request.
         """
         self.last_request = None
         self.last_response = None
@@ -1415,6 +1445,7 @@ class LiteLLM:
 
         Raises:
             NetworkConnectionError: On connectivity failures.
+            ModelRefusalError: If the model refused the request.
         """
         self.last_request = None
         self.last_response = None
