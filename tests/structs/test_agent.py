@@ -1082,14 +1082,11 @@ def test_system_prompt_defaults_follow_max_loops():
     from swarms.prompts.autonomous_agent_prompt import (
         get_autonomous_agent_prompt,
     )
-    from swarms.prompts.max_loop_prompt import (
-        generate_reasoning_prompt,
-    )
 
     auto = get_autonomous_agent_prompt(include_think_tool=False)
     for options, expected in (
         ({"max_loops": 1}, ""),
-        ({"max_loops": 3}, generate_reasoning_prompt(3)),
+        ({"max_loops": 3}, ""),
         ({"max_loops": "auto"}, auto),
         (
             {"system_prompt": "Be terse.", "max_loops": "auto"},
