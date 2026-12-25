@@ -1,21 +1,23 @@
 # Swarms Multi-Agent Framework
 
-<div align="left">
+<p align="left">
   <a href="https://swarms.ai">
     <img src="https://raw.githubusercontent.com/kyegomez/swarms/master/images/swarms_banner.svg" width="100%" alt="Swarms">
   </a>
-</div>
-
+</p>
 
 <p align="left">
-  <a href="https://swarms.ai"><img src="https://img.shields.io/badge/Website-DC0202?style=flat-square&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMzIgMjA2IiBmaWxsPSIjZmZmIj48cGF0aCBkPSJNNzcgMTAzbDIwLTM0aDM4bDIwIDM0LTIwIDM0aC0zOHpNMzggMzVsMjAtMzRoMzhsMjAgMzQtMjAgMzRoLTM4ek0xMTYgMzVsMjAtMzRoMzhsMjAgMzQtMjAgMzRoLTM4ek0wIDEwM2wyMC0zNGgzOGwyMCAzNC0yMCAzNGgtMzh6TTE1NCAxMDNsMjAtMzRoMzhsMjAgMzQtMjAgMzRoLTM4ek0zOCAxNzFsMjAtMzRoMzhsMjAgMzQtMjAgMzRoLTM4ek0xMTYgMTcxbDIwLTM0aDM4bDIwIDM0LTIwIDM0aC0zOHoiLz48L3N2Zz4%3D" alt="Website"></a>
-  <a href="https://docs.swarms.world"><img src="https://img.shields.io/badge/Docs-DC0202?style=flat-square&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIuNCI%2BPHBhdGggZD0iTTEyIDZDOSA0IDUgNCAyIDV2MTRjMy0xIDctMSAxMCAxIDMtMiA3LTIgMTAtMVY1Yy0zLTEtNy0xLTEwIDF2MTQiLz48L3N2Zz4%3D" alt="Docs"></a>
-  <a href="https://swarms.world"><img src="https://img.shields.io/badge/Marketplace-DC0202?style=flat-square&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIuNCI%2BPHBhdGggZD0iTTQgOGgxNmwxIDEzSDN6TTggMTFWN2E0IDQgMCAwIDEgOCAwdjQiLz48L3N2Zz4%3D" alt="Marketplace"></a>
-  <a href="./README_zh.md"><img src="https://img.shields.io/badge/%E4%B8%AD%E6%96%87-DC0202?style=flat-square&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIuNCI%2BPGNpcmNsZSBjeD0iMTIiIGN5PSIxMiIgcj0iMTAiLz48cGF0aCBkPSJNMiAxMmgyME0xMiAyYy02IDYtNiAxNCAwIDIwIDYtNiA2LTE0IDAtMjAiLz48L3N2Zz4%3D" alt="中文"></a>
-  <a href="https://pypi.org/project/swarms/"><img src="https://img.shields.io/pypi/v/swarms?style=flat-square&labelColor=2B2B2B&color=DC0202&logoColor=white&logo=python&label=Version" alt="Version"></a>
-  <a href="https://pypi.org/project/swarms/"><img src="https://img.shields.io/pypi/dm/swarms?style=flat-square&labelColor=2B2B2B&color=DC0202&logoColor=white&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIuNCI%2BPHBhdGggZD0iTTEyIDN2MTJNNiAxMGw2IDYgNi02TTQgMjFoMTYiLz48L3N2Zz4%3D&label=Downloads" alt="Downloads"></a>
-  <a href="https://twitter.com/swarms_corp/"><img src="https://img.shields.io/badge/Twitter-Follow-DC0202?style=flat-square&labelColor=2B2B2B&color=DC0202&logoColor=white&logo=x" alt="Twitter"></a>
-  <a href="https://discord.gg/EamjgSaEQf"><img src="https://img.shields.io/badge/Discord-Join-DC0202?style=flat-square&labelColor=2B2B2B&color=DC0202&logoColor=white&logo=discord" alt="Discord"></a>
+  <a href="https://swarms.ai"><img src="https://img.shields.io/badge/Website-Visit-DC0202?style=for-the-badge&labelColor=2B2B2B&color=DC0202&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMzIgMjA2IiBmaWxsPSIjZmZmIj48cGF0aCBkPSJNNzcgMTAzbDIwLTM0aDM4bDIwIDM0LTIwIDM0aC0zOHpNMzggMzVsMjAtMzRoMzhsMjAgMzQtMjAgMzRoLTM4ek0xMTYgMzVsMjAtMzRoMzhsMjAgMzQtMjAgMzRoLTM4ek0wIDEwM2wyMC0zNGgzOGwyMCAzNC0yMCAzNGgtMzh6TTE1NCAxMDNsMjAtMzRoMzhsMjAgMzQtMjAgMzRoLTM4ek0zOCAxNzFsMjAtMzRoMzhsMjAgMzQtMjAgMzRoLTM4ek0xMTYgMTcxbDIwLTM0aDM4bDIwIDM0LTIwIDM0aC0zOHoiLz48L3N2Zz4%3D&logoColor=white" alt="Website"></a>
+  <a href="https://docs.swarms.world"><img src="https://img.shields.io/badge/Docs-Read-2563EB?style=for-the-badge&labelColor=2B2B2B&color=2563EB&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIuNCI%2BPHBhdGggZD0iTTEyIDZDOSA0IDUgNCAyIDV2MTRjMy0xIDctMSAxMCAxIDMtMiA3LTIgMTAtMVY1Yy0zLTEtNy0xLTEwIDF2MTQiLz48L3N2Zz4%3D&logoColor=white" alt="Docs"></a>
+  <a href="https://swarms.world"><img src="https://img.shields.io/badge/Marketplace-Explore-7C3AED?style=for-the-badge&labelColor=2B2B2B&color=7C3AED&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIuNCI%2BPHBhdGggZD0iTTQgOGgxNmwxIDEzSDN6TTggMTFWN2E0IDQgMCAwIDEgOCAwdjQiLz48L3N2Zz4%3D&logoColor=white" alt="Marketplace"></a>
+  <a href="./README_zh.md"><img src="https://img.shields.io/badge/Language-%E4%B8%AD%E6%96%87-0D9488?style=for-the-badge&labelColor=2B2B2B&color=0D9488&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIuNCI%2BPGNpcmNsZSBjeD0iMTIiIGN5PSIxMiIgcj0iMTAiLz48cGF0aCBkPSJNMiAxMmgyME0xMiAyYy02IDYtNiAxNCAwIDIwIDYtNiA2LTE0IDAtMjAiLz48L3N2Zz4%3D&logoColor=white" alt="中文"></a>
+</p>
+
+<p align="left">
+  <a href="https://pypi.org/project/swarms/"><img src="https://img.shields.io/pypi/v/swarms?label=Version&style=for-the-badge&labelColor=2B2B2B&color=EA580C&logo=python&logoColor=white" alt="Version"></a>
+  <a href="https://pypi.org/project/swarms/"><img src="https://img.shields.io/pypi/dm/swarms?label=Downloads&style=for-the-badge&labelColor=2B2B2B&color=16A34A&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIuNCI%2BPHBhdGggZD0iTTEyIDN2MTJNNiAxMGw2IDYgNi02TTQgMjFoMTYiLz48L3N2Zz4%3D&logoColor=white" alt="Downloads"></a>
+  <a href="https://twitter.com/swarms_corp/"><img src="https://img.shields.io/badge/Twitter-Follow-1D9BF0?style=for-the-badge&labelColor=2B2B2B&color=1D9BF0&logo=x&logoColor=white" alt="Twitter"></a>
+  <a href="https://discord.gg/EamjgSaEQf"><img src="https://img.shields.io/badge/Discord-Join-5865F2?style=for-the-badge&labelColor=2B2B2B&color=5865F2&logo=discord&logoColor=white" alt="Discord"></a>
 </p>
 
 ## Overview
