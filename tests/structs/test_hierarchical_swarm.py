@@ -1657,11 +1657,11 @@ def test_pge_sends_each_agent_one_copy_of_this_tasks_conversation(
     harness.batched_run(["ALPHA salaries", "BETA blog post"])
 
     assert len(sent) == 18
-    for messages in sent[9:]:
+    for index, messages in enumerate(sent[9:]):
         body = "\n".join(str(m["content"]) for m in messages)
         assert "ALPHA" not in body
         assert body.count("BETA blog post") == 1
-        assert body.count("PLAN-TEXT") <= 1
+        assert body.count("PLAN-TEXT") == min(index, 1)
 
     roles = {m["content"].split("]")[0]: m["role"] for m in sent[-1]}
     assert roles["[Step 1 Evaluation"] == "assistant"
