@@ -1584,7 +1584,7 @@ def test_a_stopped_run_does_not_leave_its_question_behind(stop):
     assert _user_turns(calls[-1]) == ["second"]
 
 
-def test_a_late_stop_removes_only_its_own_question():
+def test_a_late_stop_leaves_a_later_run_alone():
     """A closed stream may end after the next run has already finished."""
     release = threading.Event()
 
@@ -1620,7 +1620,7 @@ def test_a_late_stop_removes_only_its_own_question():
             agent.agent_name
         )
         if message["role"] != "system"
-    ] == ["second", "done"]
+    ] == ["first", "second", "done"]
 
 
 def test_a_run_stopped_after_a_tool_ran_keeps_that_turn():

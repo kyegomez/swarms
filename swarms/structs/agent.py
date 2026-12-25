@@ -1331,7 +1331,7 @@ class Agent:
             self._handle_run_error(error)
 
         except _StreamClosed:
-            self._forget_rows(unanswered)
+            self._drop_unanswered(unanswered)
             raise
 
         except KeyboardInterrupt as error:
@@ -1343,17 +1343,21 @@ class Agent:
                     pass  # Don't let autosave errors mask the interrupt
             self._handle_run_error(error)
 
-    def _forget_rows(self, rows: List[Dict[str, Any]]) -> None:
+    def _drop_unanswered(self, rows: List[Dict[str, Any]]) -> None:
         """
-        Remove rows from the history, leaving those other runs added.
+        Remove a stopped run's rows while they still end the history.
+
+        Once another run has added rows after them they stay, since that run
+        finds its own rows by index.
 
         Args:
-            rows (List[Dict[str, Any]]): The history rows to remove.
+            rows (List[Dict[str, Any]]): The rows the run added, in order.
         """
         history = self.short_memory.conversation_history
-        for index in reversed(range(len(history))):
-            if any(history[index] is row for row in rows):
-                self.short_memory.delete(index)
+        tail = history[len(history) - len(rows) :]
+        if all(a is b for a, b in zip(tail, rows)):
+            for _ in rows:
+                self.short_memory.delete(-1)
 
     def _autosave_config_step(
         self, loop_count: Optional[int] = None
@@ -1937,7 +1941,7 @@ Subtask Breakdown:
             self._handle_run_error(error)
 
         except asyncio.CancelledError:
-            self._forget_rows(unanswered)
+            self._drop_unanswered(unanswered)
             raise
 
     def __call__(
