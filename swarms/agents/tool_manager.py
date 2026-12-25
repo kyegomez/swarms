@@ -553,7 +553,7 @@ class ToolManager:
         turn_results: Optional[dict] = None,
     ) -> None:
         """
-        Run every tool call in one model response and answer each in short_memory.
+        Run a response's readable tool calls and answer every call.
 
         Args:
             response: The parsed model response.
@@ -629,7 +629,7 @@ class ToolManager:
         turn_results: Optional[dict] = None,
     ) -> None:
         """
-        Await every tool call in one model response and answer each in short_memory.
+        Await a response's readable tool calls and answer every call.
 
         Args:
             response: The parsed model response.
