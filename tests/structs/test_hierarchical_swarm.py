@@ -1607,7 +1607,7 @@ def test_pge_counts_only_the_retries_that_ran(
     assert harness.last_result.total_retries == expected_retries
 
 
-@pytest.mark.parametrize("custom_agents", [False, True])
+@pytest.mark.parametrize("custom_agents", [None, "named", "unnamed"])
 def test_pge_sends_each_agent_one_copy_of_this_tasks_conversation(
     tmp_path, monkeypatch, custom_agents
 ):
@@ -1639,7 +1639,11 @@ def test_pge_sends_each_agent_one_copy_of_this_tasks_conversation(
     if custom_agents:
         agents = {
             f"{role.lower()}_agent": Agent(
-                agent_name=f"PGE-{role}",
+                agent_name=(
+                    f"PGE-{role}"
+                    if custom_agents == "named"
+                    else "swarm-worker-01"
+                ),
                 model_name="gpt-5.4",
                 max_loops=1,
                 print_on=False,

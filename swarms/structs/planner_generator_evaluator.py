@@ -333,11 +333,35 @@ class PlannerGeneratorEvaluator:
             verbose=self.verbose,
         )
 
+    def _role(self, agent: Agent) -> str:
+        """The name an agent's turns are recorded under.
+
+        Args:
+            agent: The Planner, Generator or Evaluator.
+
+        Returns:
+            The agent's own name, or a fixed one when two agents share a
+            name and would read each other's turns as their own.
+        """
+        members = {
+            "PGE-Planner": self.planner_agent,
+            "PGE-Generator": self.generator_agent,
+            "PGE-Evaluator": self.evaluator_agent,
+        }
+        names = {member.agent_name for member in members.values()}
+        if len(names) == len(members):
+            return agent.agent_name
+        return next(
+            role
+            for role, member in members.items()
+            if member is agent
+        )
+
     def _ask(self, agent: Agent, task: str) -> str:
         """Run an agent on this task's conversation so far.
 
         Only the answer is returned: by default an agent's run returns its
-        whole memory, which holds earlier tasks.
+        whole memory, which repeats the conversation.
 
         Args:
             agent: The Planner, Generator or Evaluator.
@@ -349,7 +373,7 @@ class PlannerGeneratorEvaluator:
         output = agent.run(
             task=task,
             messages=messages_for(
-                agent.agent_name, self.conversation
+                self._role(agent), self.conversation
             ),
         )
         return agent_answer(agent, fallback=output)
@@ -404,7 +428,7 @@ class PlannerGeneratorEvaluator:
 
         # Track in conversation
         self.conversation.add(
-            role=self.planner_agent.agent_name,
+            role=self._role(self.planner_agent),
             content=plan,
         )
 
@@ -491,7 +515,7 @@ class PlannerGeneratorEvaluator:
             f"STEP {step_number} CONTRACT PROPOSAL", contract_proposal
         )
         self.conversation.add(
-            role=self.generator_agent.agent_name,
+            role=self._role(self.generator_agent),
             content=f"[Step {step_number} Contract] {contract_proposal}",
         )
 
@@ -506,7 +530,7 @@ class PlannerGeneratorEvaluator:
             f"STEP {step_number} CONTRACT REVIEW", contract_review
         )
         self.conversation.add(
-            role=self.evaluator_agent.agent_name,
+            role=self._role(self.evaluator_agent),
             content=f"[Step {step_number} Contract Review] {contract_review}",
         )
 
@@ -574,7 +598,7 @@ class PlannerGeneratorEvaluator:
         self._append_to_shared_state(label, output)
 
         self.conversation.add(
-            role=self.generator_agent.agent_name,
+            role=self._role(self.generator_agent),
             content=f"[Step {step_number} Output (attempt {retry_count + 1})] {output}",
         )
 
@@ -608,7 +632,7 @@ class PlannerGeneratorEvaluator:
             f"STEP {step_number} EVALUATION", raw_evaluation
         )
         self.conversation.add(
-            role=self.evaluator_agent.agent_name,
+            role=self._role(self.evaluator_agent),
             content=f"[Step {step_number} Evaluation] {raw_evaluation}",
         )
 
