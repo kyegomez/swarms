@@ -629,10 +629,7 @@ class HeavySwarm(SerializableMixin):
             (
                 key,
                 agents[key],
-                WORKER_TASK_PROMPT.format(
-                    task=task,
-                    question=questions.get(f"{key}_question", ""),
-                ),
+                questions.get(f"{key}_question", ""),
             )
             for key in keys
         ]
@@ -654,6 +651,10 @@ class HeavySwarm(SerializableMixin):
                 AgentProgressTracker(None, {})
             )
 
+        briefing = {
+            "role": "user",
+            "content": WORKER_TASK_PROMPT.format(task=task),
+        }
         results = {}
 
         with tracker_context as tracker:
@@ -666,7 +667,7 @@ class HeavySwarm(SerializableMixin):
                 Args:
                     key (str): The worker's role key.
                     agent (Agent): The worker agent.
-                    question (str): The team's task and the worker's question.
+                    question (str): The worker's question.
 
                 Returns:
                     str: The worker's answer, or the error it raised.
@@ -677,7 +678,9 @@ class HeavySwarm(SerializableMixin):
                     tracker.processing(key, label)
                     tracker.executing(key, label)
 
-                    result = agent.run(question, img=img)
+                    result = agent.run(
+                        question, img=img, messages=[briefing]
+                    )
 
                     tracker.responding(key, label)
                     self.conversation.add(

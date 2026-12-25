@@ -12,7 +12,6 @@ Covers:
 """
 
 import os
-import re
 from types import SimpleNamespace
 
 import pytest
@@ -966,32 +965,31 @@ def test_every_worker_is_sent_the_task_and_its_own_question(
         max_loops=2,
     )
     roles = swarm._worker_keys()
-    loops = []
-
-    def generate(task, img=None):
-        loops.append(task)
-        return {f"{role}_question": f"<{role}>" for role in roles}
-
     monkeypatch.setattr(
-        swarm, "execute_question_generation", generate
+        swarm,
+        "execute_question_generation",
+        lambda task, img=None: {
+            f"{role}_question": f"<{role}>" for role in roles
+        },
     )
     monkeypatch.setattr(
         swarm, "_synthesize_results", lambda **kwargs: "FIRST-ANSWER"
     )
     sent = {role: [] for role in roles}
     for role in roles:
-        swarm.agents[role].run = lambda task, img=None, _r=role: (
-            sent[_r].append(task) or "found"
+        swarm.agents[role].run = lambda task, _r=role, **kwargs: (
+            sent[_r].append((task, str(kwargs.get("messages"))))
+            or "found"
         )
 
     swarm.run("Summarise {this}. CLAUSE 7 costs 4,217 euro.")
 
-    for role, tasks in sent.items():
-        assert len(tasks) == 2
-        for task, loop_task in zip(tasks, loops):
-            assert loop_task in task
-            assert re.findall(r"<(\w+)>", task) == [role]
-        assert "FIRST-ANSWER" in tasks[1]
+    for role, requests in sent.items():
+        assert [question for question, _ in requests] == [
+            f"<{role}>"
+        ] * 2
+        assert all("4,217" in briefing for _, briefing in requests)
+        assert "FIRST-ANSWER" in requests[1][1]
 
 
 @pytest.mark.parametrize(

@@ -1,10 +1,6 @@
-WORKER_TASK_PROMPT = """The task your team is working on:
+WORKER_TASK_PROMPT = """The task your team is working on. You will be asked one question about it:
 
-{task}
-
-Your part of it is to answer this question:
-
-{question}"""
+{task}"""
 
 RESEARCH_AGENT_PROMPT = """
 You are a senior research agent. Your mission is to deliver fast, trustworthy, and reproducible research that supports decision-making.
