@@ -1929,7 +1929,9 @@ class TestToolExecutionRetry:
                 calls, 1, turn_results=results
             )
         assert results["e1"] == "Function 'send_email' result:\nsent"
-        assert results["c1"].startswith("Tool execution failed")
+        assert results["c1"].startswith(
+            "Error: Tool execution failed"
+        )
         assert "gateway timeout" in results["c1"]
 
     def test_none_response_does_not_execute_or_raise(self):

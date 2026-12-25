@@ -1023,7 +1023,7 @@ class ToolManager:
             else:
                 failed = True
                 turn_results[call_id] = (
-                    f"Tool execution failed after {attempts} "
+                    f"Error: Tool execution failed after {attempts} "
                     f"attempt(s): {last_error}"
                 )
 
