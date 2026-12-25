@@ -611,6 +611,9 @@ class HeavySwarm(SerializableMixin):
     ) -> Dict[str, str]:
         """Run every worker on the task and its own question in parallel.
 
+        Workers start on a fresh conversation, so the task is not in their
+        memory once per loop.
+
         With show_dashboard on, each worker gets a dashboard progress row.
         With it off, the progress calls do nothing.
 
@@ -625,12 +628,9 @@ class HeavySwarm(SerializableMixin):
             Dict[str, str]: Each worker's answer or error, keyed by role.
         """
         keys = self._worker_keys()
+        reset_agents(agents[key] for key in keys)
         workers = [
-            (
-                key,
-                agents[key],
-                questions.get(f"{key}_question", ""),
-            )
+            (key, agents[key], questions.get(f"{key}_question", ""))
             for key in keys
         ]
         labels = {

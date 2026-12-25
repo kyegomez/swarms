@@ -977,10 +977,14 @@ def test_every_worker_is_sent_the_task_and_its_own_question(
     )
     sent = {role: [] for role in roles}
     for role in roles:
-        swarm.agents[role].run = lambda task, _r=role, **kwargs: (
-            sent[_r].append((task, str(kwargs.get("messages"))))
-            or "found"
-        )
+        agent = swarm.agents[role]
+
+        def run(task, _role=role, _agent=agent, **kwargs):
+            _agent.short_memory.add_messages(kwargs["messages"])
+            sent[_role].append((task, _agent.short_memory.get_str()))
+            return "found"
+
+        agent.run = run
 
     swarm.run("Summarise {this}. CLAUSE 7 costs 4,217 euro.")
 
@@ -988,7 +992,9 @@ def test_every_worker_is_sent_the_task_and_its_own_question(
         assert [question for question, _ in requests] == [
             f"<{role}>"
         ] * 2
-        assert all("4,217" in briefing for _, briefing in requests)
+        assert all(
+            memory.count("4,217") == 1 for _, memory in requests
+        )
         assert "FIRST-ANSWER" in requests[1][1]
 
 
