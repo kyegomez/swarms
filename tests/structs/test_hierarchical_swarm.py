@@ -1664,6 +1664,8 @@ def test_pge_sends_each_agent_one_copy_of_this_tasks_conversation(
     assert (
         roles["PGE-Generator: [Step 2 Output (attempt 1)"] == "user"
     )
+    memory = harness.generator_agent.short_memory.get_str()
+    assert "BETA" in memory and "ALPHA" not in memory
     with open(harness.shared_state_path) as state:
         assert "PLANNER OUTPUT" in state.read()
 

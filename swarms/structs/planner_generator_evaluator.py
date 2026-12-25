@@ -40,7 +40,7 @@ from swarms.prompts.planner_generator_evaluator_prompts import (
     PLANNER_SYSTEM_PROMPT,
     STEP_CONTRACT_NEGOTIATION_PROMPT,
 )
-from swarms.structs.agent import Agent
+from swarms.structs.agent import Agent, reset_agents
 from swarms.structs.context_utils import agent_answer, messages_for
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import batched_run
@@ -801,6 +801,13 @@ class PlannerGeneratorEvaluator:
 
         try:
             self.conversation.clear()
+            reset_agents(
+                (
+                    self.planner_agent,
+                    self.generator_agent,
+                    self.evaluator_agent,
+                )
+            )
 
             # Add task to conversation
             self.conversation.add(role="User", content=task)
