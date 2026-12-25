@@ -1584,6 +1584,40 @@ def test_a_stopped_run_does_not_leave_its_question_behind(stop):
     assert _user_turns(calls[-1]) == ["second"]
 
 
+def test_a_stopped_run_also_drops_the_turns_passed_with_it():
+    """The generated system prompt lands between them and is kept."""
+
+    async def acompletion(**params):
+        await asyncio.sleep(3)
+
+    async def run(agent):
+        prior = [{"role": "user", "content": "earlier"}]
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(
+                agent.arun("first", messages=prior), 0.3
+            )
+
+    with patch.object(litellm_wrapper, "acompletion", acompletion):
+        agent = Agent(
+            agent_name="stopped",
+            model_name="gpt-5.4",
+            max_loops=1,
+            print_on=False,
+        )
+        agent.auto_generate_prompt = True
+        agent.check_if_no_prompt_then_autogenerate = (
+            lambda task: agent.short_memory.add(
+                role="System", content="GENERATED"
+            )
+        )
+        asyncio.run(run(agent))
+
+    assert [
+        row["content"]
+        for row in agent.short_memory.conversation_history
+    ] == ["GENERATED"]
+
+
 def test_a_late_stop_leaves_a_later_run_alone():
     """A closed stream may end after the next run has already finished."""
     release = threading.Event()

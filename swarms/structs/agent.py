@@ -1354,10 +1354,11 @@ class Agent:
             rows (List[Dict[str, Any]]): The rows the run added, in order.
         """
         history = self.short_memory.conversation_history
-        tail = history[len(history) - len(rows) :]
-        if all(a is b for a, b in zip(tail, rows)):
-            for _ in rows:
-                self.short_memory.delete(-1)
+        if not rows or not history or history[-1] is not rows[-1]:
+            return
+        for index in reversed(range(len(history))):
+            if any(history[index] is row for row in rows):
+                self.short_memory.delete(index)
 
     def _autosave_config_step(
         self, loop_count: Optional[int] = None
