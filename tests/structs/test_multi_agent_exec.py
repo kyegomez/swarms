@@ -8,8 +8,10 @@ import pytest
 from swarms.structs.multi_agent_exec import (
     batched_grid_agent_execution,
     get_agents_info,
+    get_swarms_info,
     run_agents_concurrently,
     run_agents_concurrently_async,
+    run_agents_concurrently_multiprocess,
     run_agents_with_different_tasks,
     run_single_agent,
 )
@@ -45,6 +47,20 @@ def test_run_agents_concurrently_async_awaits_arun_within_the_bound(
             agents, "t", max_concurrency=max_concurrency
         )
     )
+
+    assert results == [f"a{i}:t" for i in range(5)]
+    assert gauge["peak"] == peak
+
+
+@pytest.mark.parametrize("cpus, peak", [(None, 1), (2, 2)])
+def test_multiprocess_default_batch_size_reads_cpu_count_per_call(
+    monkeypatch, cpus, peak
+):
+    monkeypatch.setattr(os, "cpu_count", lambda: cpus)
+    gauge = {"active": 0, "peak": 0}
+    agents = [AsyncAgent(f"a{i}", gauge) for i in range(5)]
+
+    results = run_agents_concurrently_multiprocess(agents, "t")
 
     assert results == [f"a{i}:t" for i in range(5)]
     assert gauge["peak"] == peak
@@ -94,3 +110,27 @@ def test_get_agents_info_layout():
     assert get_agents_info(agents, team_name="T") == "\n".join(
         ["Available Agents for Team: T", *body]
     )
+
+
+def test_get_swarms_info_renders_swarms_without_swarm_type():
+    routed = SimpleNamespace(
+        name="Routed",
+        description="router",
+        agents=["a"],
+        swarm_type="AgentRearrange",
+    )
+    plain = SimpleNamespace(
+        name="Research",
+        description="reads papers",
+        agents=["a", "b"],
+    )
+
+    info = get_swarms_info([routed, plain])
+
+    assert "[Swarm 1]" in info
+    assert "[Swarm 2]" in info
+    assert "Name: Routed" in info
+    assert "Swarm Type: AgentRearrange" in info
+    assert "Name: Research" in info
+    assert "Length of Agents: 2" in info
+    assert "Swarm Type: Unknown" in info

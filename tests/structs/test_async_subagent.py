@@ -2,7 +2,6 @@
 
 import time
 import threading
-from concurrent.futures import Future
 from unittest.mock import MagicMock
 
 import pytest
@@ -35,6 +34,8 @@ AGENTS_CREATED = []
 def make_agent(
     name,
     prompt="You are a helpful assistant. Be very brief, one sentence max.",
+    reply="done",
+    delay=0,
 ):
     a = Agent(
         agent_name=name,
@@ -45,6 +46,12 @@ def make_agent(
         streaming_on=False,
         verbose=False,
     )
+
+    def run(task, *args, **kwargs):
+        time.sleep(delay)
+        return reply
+
+    a.run = run
     AGENTS_CREATED.append(a)
     logger.info(
         f"[test_async_subagent] Created Agent(name={name}, model={MODEL})"
@@ -87,7 +94,9 @@ class TestSubagentRegistry:
 
     def test_gather_wait_all(self):
         reg = SubagentRegistry()
-        agents = [make_agent(f"agent-{i}") for i in range(3)]
+        agents = [
+            make_agent(f"agent-{i}", reply=f"r{i}") for i in range(3)
+        ]
         for a in agents:
             reg.spawn(a, "task")
         results = reg.gather(strategy="wait_all")
@@ -97,8 +106,8 @@ class TestSubagentRegistry:
 
     def test_gather_wait_first(self):
         reg = SubagentRegistry()
-        fast = make_agent("fast-agent-mock")
-        slow = make_agent("slow-agent-mock")
+        fast = make_agent("fast-agent-mock", reply="fast")
+        slow = make_agent("slow-agent-mock", reply="slow", delay=0.5)
         reg.spawn(fast, "task")
         reg.spawn(slow, "task")
         results = reg.gather(strategy="wait_first")
@@ -117,8 +126,8 @@ class TestSubagentRegistry:
 
     def test_get_results(self):
         reg = SubagentRegistry()
-        a1 = make_agent("hello-agent")
-        a2 = make_agent("world-agent")
+        a1 = make_agent("hello-agent", reply="hello")
+        a2 = make_agent("world-agent", reply="world")
         reg.spawn(a1, "t1")
         reg.spawn(a2, "t2")
         reg.gather()
@@ -234,6 +243,31 @@ class TestSubagentRegistry:
         assert len(results) == 10
         reg.shutdown()
 
+    def test_tasks_on_one_agent_run_one_at_a_time(self):
+        reg = SubagentRegistry()
+        agent = make_agent("shared-agent")
+        in_run = threading.Lock()
+        overlapped = threading.Event()
+
+        def run(task, *args, **kwargs):
+            if not in_run.acquire(blocking=False):
+                overlapped.set()
+                return task
+            try:
+                if task == "first":
+                    overlapped.wait(0.5)
+                return task
+            finally:
+                in_run.release()
+
+        agent.run = run
+        reg.spawn(agent, "first")
+        reg.spawn(agent, "second")
+
+        assert sorted(reg.gather()) == ["first", "second"]
+        assert not overlapped.is_set()
+        reg.shutdown()
+
     def test_lifecycle_logging(self, caplog):
         """Verify lifecycle events are logged."""
         import logging
@@ -246,163 +280,6 @@ class TestSubagentRegistry:
             reg.shutdown()
         # loguru doesn't integrate with caplog by default, so just verify no errors
         assert True
-
-
-# ── Agent Integration Tests ─────────────────────────────────
-
-
-class TestAgentAsyncMethods:
-    """Test the async subagent methods added to Agent.
-
-    Uses a mock Agent-like object to avoid LLM initialization.
-    """
-
-    def _make_agent_stub(self, run_result="agent-result", delay=0):
-        """Create a minimal Agent-like stub with the async subagent methods."""
-        from swarms.structs.async_subagent import SubagentRegistry
-
-        class AgentStub:
-            def __init__(self):
-                self.id = "agent-001"
-                self.agent_name = "stub-agent"
-                self.max_subagent_depth = 3
-                self._subagent_registry = None
-                self._run_result = run_result
-                self._delay = delay
-
-            def run(self, task):
-                if self._delay:
-                    time.sleep(self._delay)
-                return self._run_result
-
-            def _get_registry(self):
-                if self._subagent_registry is None:
-                    self._subagent_registry = SubagentRegistry(
-                        max_depth=self.max_subagent_depth
-                    )
-                return self._subagent_registry
-
-            def run_async(self, task):
-                registry = self._get_registry()
-                return registry._executor.submit(self.run, task)
-
-            def spawn_async(
-                self,
-                agent,
-                task,
-                max_retries=0,
-                retry_on=None,
-                fail_fast=True,
-            ):
-                registry = self._get_registry()
-                return registry.spawn(
-                    agent=agent,
-                    task=task,
-                    parent_id=self.id,
-                    depth=0,
-                    max_retries=max_retries,
-                    retry_on=retry_on,
-                    fail_fast=fail_fast,
-                )
-
-            def run_in_background(self, task):
-                registry = self._get_registry()
-                return registry.spawn(
-                    agent=self, task=task, parent_id=None, depth=0
-                )
-
-            def gather_results(
-                self, strategy="wait_all", timeout=None
-            ):
-                return self._get_registry().gather(
-                    strategy=strategy, timeout=timeout
-                )
-
-            def get_subagent_results(self):
-                return self._get_registry().get_results()
-
-            def cancel_subagent(self, task_id):
-                return self._get_registry().cancel(task_id)
-
-        return AgentStub()
-
-    def test_run_async_returns_future(self):
-        agent = self._make_agent_stub()
-        future = agent.run_async("test task")
-        assert isinstance(future, Future)
-        result = future.result(timeout=5)
-        assert result == "agent-result"
-
-    def test_spawn_async_runs_subagent(self):
-        parent = self._make_agent_stub()
-        child = make_agent("child-result-agent")
-        task_id = parent.spawn_async(child, "do work")
-        assert task_id.startswith("task-")
-        results = parent.gather_results()
-        assert "child-result" in results
-
-    def test_run_in_background(self):
-        agent = self._make_agent_stub(
-            run_result="bg-result", delay=0.05
-        )
-        task_id = agent.run_in_background("background task")
-        assert task_id.startswith("task-")
-        results = agent.gather_results()
-        assert "bg-result" in results
-
-    def test_gather_results_wait_all(self):
-        parent = self._make_agent_stub()
-        for i in range(3):
-            child = make_agent(f"result-{i}-agent")
-            parent.spawn_async(child, f"task-{i}")
-        results = parent.gather_results(strategy="wait_all")
-        assert len(results) == 3
-
-    def test_gather_results_wait_first(self):
-        parent = self._make_agent_stub()
-        fast = make_agent("fast-agent-stub")
-        slow = make_agent("slow-agent-stub")
-        parent.spawn_async(fast, "fast task")
-        parent.spawn_async(slow, "slow task")
-        results = parent.gather_results(strategy="wait_first")
-        assert len(results) >= 1
-        assert "fast" in results
-
-    def test_get_subagent_results(self):
-        parent = self._make_agent_stub()
-        child = make_agent("output-agent")
-        parent.spawn_async(child, "task")
-        parent.gather_results()
-        results = parent.get_subagent_results()
-        assert len(results) == 1
-        assert list(results.values()) == ["output"]
-
-    def test_cancel_subagent(self):
-        parent = self._make_agent_stub()
-        child = make_agent("cancel-child-agent")
-        task_id = parent.spawn_async(child, "long task")
-        result = parent.cancel_subagent(task_id)
-        assert isinstance(result, bool)
-
-    def test_parent_not_blocked(self):
-        """Verify parent can continue while subagents run."""
-        parent = self._make_agent_stub()
-        child = make_agent("child-done-agent")
-
-        start = time.time()
-        parent.spawn_async(child, "slow task")
-        spawn_time = time.time() - start
-
-        # spawn_async should return almost immediately
-        assert spawn_time < 0.1
-
-        # Parent can do other work here
-        parent_result = parent.run("parent task")
-        assert parent_result == "agent-result"
-
-        # Then collect subagent results
-        results = parent.gather_results()
-        assert "child-done" in results
 
 
 # ── Autonomous Loop Sub-Agent Tools Tests ─────────────────────
@@ -433,7 +310,9 @@ class TestAutonomousLoopSubAgentTools:
             self._subagent_registry = SubagentRegistry(max_depth=3)
 
             # Create a real sub-agent used in registry tasks
-            child = make_agent(sub_agent_name)
+            child = make_agent(
+                sub_agent_name, reply=run_result, delay=delay
+            )
 
             # Simulate cached sub_agents structure used by autonomous loop tools
             self.sub_agents = {
@@ -488,7 +367,7 @@ class TestAutonomousLoopSubAgentTools:
 
     def test_cancel_tasks_by_name(self):
         parent = self._AgentWithRegistryStub(
-            sub_agent_name="worker", delay=5.0
+            sub_agent_name="worker", delay=0.2
         )
         registry = parent._subagent_registry
 
@@ -504,6 +383,7 @@ class TestAutonomousLoopSubAgentTools:
         # but we do ensure the message references the sub-agent name.
         assert "sub-agent 'worker'" in msg
 
+        registry.gather()
         # After cancellation attempt, the task should be either cancelled or completed/failed.
         st = registry.get_task(task_id)
         assert st.status in {
@@ -769,9 +649,9 @@ class TestRecursiveSubagents:
     def test_subagent_spawns_child(self):
         """Subagent can spawn its own child (depth tracking)."""
         reg = SubagentRegistry(max_depth=3)
-        grandparent = make_agent("gp-agent")
-        parent = make_agent("parent-agent")
-        child = make_agent("child-agent")
+        grandparent = make_agent("gp-agent", reply="gp")
+        parent = make_agent("parent-agent", reply="parent")
+        child = make_agent("child-agent", reply="child")
 
         gp_id = reg.spawn(grandparent, "task", depth=0)
         p_id = reg.spawn(parent, "task", parent_id=gp_id, depth=1)
@@ -862,7 +742,7 @@ class TestErrorPropagation:
 
     def test_mixed_success_and_failure(self):
         reg = SubagentRegistry()
-        good = make_agent("good-mixed-agent")
+        good = make_agent("good-mixed-agent", reply="ok")
         bad = MagicMock()
         bad.agent_name = "bad-mixed-agent"
         bad.run = MagicMock(side_effect=RuntimeError("fail"))
@@ -1059,7 +939,6 @@ def test_3_recursive_subagent_trees():
 def test_4_result_aggregation():
     """
     FEATURE 4: Result Aggregation
-    wait_all: block until all done.
     wait_first: return as soon as first completes.
     """
     print("\n" + "=" * 60)
@@ -1069,35 +948,10 @@ def test_4_result_aggregation():
         "[test_async_subagent] Starting TEST 4: Result Aggregation"
     )
 
-    # --- wait_all ---
-    parent = make_agent("agg-parent")
-    a1 = make_agent("agg-1")
-    a2 = make_agent("agg-2")
-    logger.info(
-        "[test_async_subagent] wait_all using parent=%s, children=%s",
-        parent.agent_name,
-        [a1.agent_name, a2.agent_name],
-    )
-
-    # Use the parent's registry helper methods to exercise real Agent + LLM flow
-    task_id_1 = parent.spawn_async(a1, "Name one color. One word.")
-    task_id_2 = parent.spawn_async(a2, "Name one animal. One word.")
-    print(f"  spawned tasks: {task_id_1}, {task_id_2}")
-
-    results = parent.gather_results(strategy="wait_all")
-    print(f"  wait_all results: {results}")
-    assert len(results) == 2
-    for r in results:
-        assert isinstance(r, str) and len(r) > 0
-
     # --- wait_first ---
     reg = SubagentRegistry()
     fast = make_agent("fast-agent")
-    slow_prompt = (
-        "You are a helpful assistant. List every prime number under 200. "
-        "Take your time and be thorough."
-    )
-    slow = make_agent("slow-agent", prompt=slow_prompt)
+    slow = make_agent("slow-agent", reply="slow", delay=0.5)
 
     logger.info(
         "[test_async_subagent] wait_first using fast-agent=%s, slow-agent=%s",

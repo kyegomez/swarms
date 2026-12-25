@@ -225,7 +225,7 @@ def test_create_ire_agent():
         swarm_type="ire",
         agent_name="ire",
         description="IRE desc",
-        model_name="gpt-5.4",
+        model_name="gpt-5.4-mini",
         system_prompt="SP",
         num_samples=4,
     )
@@ -233,7 +233,7 @@ def test_create_ire_agent():
     assert isinstance(agent, IREAgent)
     assert agent.agent_name == "ire"
     assert agent.description == "IRE desc"
-    assert agent.model_name == "gpt-5.4"
+    assert agent.agent.model_name == "gpt-5.4-mini"
     assert agent.system_prompt == "SP"
     assert agent.max_loops == 4  # uses num_samples for IRE
 
@@ -275,7 +275,7 @@ def test_create_reflexion_agent():
     assert agent.model_name == "gpt-5.4"
     assert agent.system_prompt == "SP"
     assert agent.max_loops == 2
-    assert agent.memory_capacity == 10
+    assert agent.memory.memory_capacity == 10
 
 
 def test_create_gkp_agent():

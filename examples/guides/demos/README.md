@@ -36,7 +36,6 @@ This directory contains comprehensive demonstration examples showcasing various 
 - [health_privacy_swarm_two.py](medical/health_privacy_swarm_two.py) - Alternative health privacy implementation
 - [medical_coder_agent.py](medical/medical_coder_agent.py) - Medical coding agent
 - [new_medical_rearrange.py](medical/new_medical_rearrange.py) - Medical rearrangement system
-- [ollama_demo.py](medical/ollama_demo.py) - Ollama integration demo
 
 ### Medical Analysis Reports
 - [medical_analysis_agent_rearrange.md](medical/medical_analysis_agent_rearrange.md) - Analysis report
@@ -66,10 +65,8 @@ This directory contains comprehensive demonstration examples showcasing various 
 - [paper_idea_profile.py](science/paper_idea_profile.py) - Paper idea profiling
 
 ## Spike Examples
-- [agent_rearrange_test.py](spike/agent_rearrange_test.py) - Agent rearrangement testing
 - [function_caller_example.py](spike/function_caller_example.py) - Function calling example
 - [memory.py](spike/memory.py) - Memory management
-- [test.py](spike/test.py) - Testing utilities
 - [spike.zip](spike/spike.zip) - Spike examples archive
 
 ## Synthetic Data

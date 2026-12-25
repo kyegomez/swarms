@@ -1,10 +1,7 @@
-import sys
-from loguru import logger
-from dotenv import load_dotenv
-
 import os
+import sys
 
-load_dotenv()
+from loguru import logger
 
 # Ensure handlers are only configured once to prevent conflicts between modules.
 _CONFIGURED = False

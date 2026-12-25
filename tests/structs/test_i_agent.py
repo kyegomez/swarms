@@ -14,6 +14,8 @@ def test_ire_agent_initialization():
 
 def test_ire_agent_custom_initialization():
     """Test IRE agent initialization with custom parameters"""
+    from swarms.structs.agent import Agent
+
     agent = IterativeReflectiveExpansion(
         agent_name="Custom-IRE-Agent",
         description="A custom reasoning agent",
@@ -26,6 +28,9 @@ def test_ire_agent_custom_initialization():
     assert agent.description == "A custom reasoning agent"
     assert agent.max_loops == 3
     assert agent.output_type == "string"
+
+    caller = Agent(agent_name="Caller", output_type="final")
+    assert IterativeReflectiveExpansion(agent=caller).agent is caller
 
 
 def test_ire_agent_execution():
@@ -120,7 +125,7 @@ def test_ire_agent_usage_sums_every_call_across_runs(monkeypatch):
     calls = []
 
     def fake_call_llm(self, task=None, *args, **kwargs):
-        calls.append(1)
+        calls.append(str(kwargs["messages"]))
         self._add_usage({"input_tokens": 10, "total_tokens": 12})
         return "Approach A\nScore: 0.9"
 
@@ -132,6 +137,8 @@ def test_ire_agent_usage_sums_every_call_across_runs(monkeypatch):
     first = len(calls)
     assert agent.usage["input_tokens"] == 10 * first
 
-    agent.run("Plan a party")
+    second = agent.run("Plan a party")
     assert len(calls) == 2 * first
     assert agent.usage["total_tokens"] == 12 * len(calls)
+    assert second[0]["content"] == "Plan a party"
+    assert "Plan a picnic" not in str(second) + calls[first]

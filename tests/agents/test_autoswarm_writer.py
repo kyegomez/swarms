@@ -9,6 +9,7 @@ import ast
 import os
 import tempfile
 
+import pytest
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -19,7 +20,6 @@ from swarms.agents.auto_generate_swarm_config import (
     _slugify,
     write_autoswarm_file,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -132,6 +132,17 @@ class TestFormatValue:
     def test_multiline_string(self):
         result = _format_value("line1\nline2")
         assert '"""' in result
+
+    def test_triple_quoted_string_round_trips(self):
+        for value in (
+            'Answer briefly.\nAlways end with "done"',
+            'Line one.\nEnd with ""',
+            'Quote """ inside\nand a path C:\\tmp\\',
+            'Write a tagline that\'s as short as "Just do it"',
+        ):
+            literal = _format_value(value)
+            assert literal.startswith('"""')
+            assert ast.literal_eval(literal) == value
 
     def test_bool(self):
         assert _format_value(True) == "True"
@@ -254,14 +265,12 @@ class TestGeneratedFileCreatesRealAgents:
                     "max_tokens": 4096,
                     "autosave": True,
                     "verbose": True,
-                    "dynamic_temperature_enabled": True,
                     "context_length": 100000,
                     "output_type": "json",
                     "saved_state_path": "state.json",
                     "user_name": "tester",
                     "retry_attempts": 5,
                     "return_step_meta": True,
-                    "dashboard": False,
                     "auto_generate_prompt": False,
                 },
             ],
@@ -278,7 +287,6 @@ class TestGeneratedFileCreatesRealAgents:
         assert agent.max_tokens == 4096
         assert agent.autosave is True
         assert agent.verbose is True
-        assert agent.dynamic_temperature_enabled is True
         # context_length and saved_state_path are passed correctly in generated
         # code but Agent.__init__ overwrites them unconditionally — verify the
         # code emits them, not the runtime values
@@ -290,7 +298,6 @@ class TestGeneratedFileCreatesRealAgents:
         # return_step_meta is not a current Agent attribute but the generated
         # code should still emit it (Agent accepts **kwargs)
         assert "return_step_meta=True" in source
-        assert agent.dashboard is False
         assert agent.auto_generate_prompt is False
 
 
@@ -330,6 +337,19 @@ class TestGeneratedFileCreatesRealSwarmRouter:
         ns = _exec_generated_code(source)
 
         assert ns["swarm"].max_loops == 1
+
+    def test_swarm_max_loops_rejects_bool_and_zero(self):
+        for value in (True, False, 0, -1):
+            swarm_arch = {
+                **SAMPLE_CONFIG["swarm_architecture"],
+                "max_loops": value,
+            }
+            config = {
+                **SAMPLE_CONFIG,
+                "swarm_architecture": swarm_arch,
+            }
+            with pytest.raises(ValueError):
+                _generate_file(config=config)
 
     def test_swarm_has_all_agents(self):
         from swarms.structs.agent import Agent

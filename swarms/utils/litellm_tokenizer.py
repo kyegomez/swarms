@@ -1,6 +1,5 @@
 from loguru import logger
 from typing import Optional
-from functools import lru_cache
 
 from swarms.utils import llm_backend
 
@@ -71,13 +70,3 @@ def count_tokens(
             raise ValueError(
                 f"Model '{model}' failed to tokenize text: {e}"
             )
-
-
-@lru_cache(maxsize=100)
-def get_supported_models() -> list:
-    """Get list of supported models from the LLM backend."""
-    try:
-        return llm_backend.model_list
-    except Exception as e:
-        logger.warning(f"Could not retrieve model list: {e}")
-        return []

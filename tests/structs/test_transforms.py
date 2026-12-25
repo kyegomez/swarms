@@ -87,3 +87,49 @@ def test_compression_keeps_conversation_system_rows(
     result = MessageTransforms(config).transform_messages(messages)
 
     assert result.messages == expected
+
+
+@pytest.mark.parametrize(
+    "config, messages, expected",
+    [
+        (
+            TransformConfig(
+                enabled=True,
+                max_messages=5,
+                preserve_recent_messages=2,
+                preserve_system_messages=False,
+            ),
+            [system, memory, *turns],
+            [system, turns[1], turns[3], *turns[-2:]],
+        ),
+        (
+            TransformConfig(
+                enabled=True,
+                max_tokens=10,
+                preserve_system_messages=False,
+            ),
+            [system, memory, summary, *turns[:2]],
+            [system, memory, *turns[:2]],
+        ),
+    ],
+)
+def test_compression_drops_system_rows_when_not_preserved(
+    monkeypatch, config, messages, expected
+):
+    monkeypatch.setattr(
+        transforms,
+        "count_tokens",
+        lambda text, model=None, default_encoder=None: len(
+            text.split()
+        ),
+    )
+    monkeypatch.setattr(
+        llm_backend,
+        "get_model_info",
+        lambda model: {"max_input_tokens": 1_000_000},
+        raising=False,
+    )
+
+    result = MessageTransforms(config).transform_messages(messages)
+
+    assert result.messages == expected

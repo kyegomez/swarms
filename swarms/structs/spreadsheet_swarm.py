@@ -7,6 +7,7 @@ from typing import List
 from swarms.structs.agent import reset_agents
 from swarms.structs.agent_loader import AgentLoader
 from swarms.structs.conversation import Conversation
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.multi_agent_exec import (
     run_agents_with_different_tasks,
 )
@@ -134,18 +135,16 @@ class SpreadSheetSwarm:
         """
         Load the agents and their tasks from the CSV file at load_path.
         """
-        try:
-            self.agents.extend(
-                AgentLoader().load_agents_from_csv(self.load_path)
-            )
-            with open(self.load_path, newline="") as file:
-                for row in csv.DictReader(file):
-                    self.agent_tasks[row["agent_name"]] = row["task"]
-            logger.info(
-                f"Loaded {len(self.agents)} agent configurations"
-            )
-        except Exception as e:
-            logger.error(f"Error loading agent configurations: {e}")
+        with open(self.load_path, newline="") as file:
+            for row in csv.DictReader(file):
+                self.agent_tasks[row["agent_name"]] = row["task"]
+
+        agents = AgentLoader().load_agents_from_csv(self.load_path)
+        if not agents:
+            raise ValueError(f"No valid agents in {self.load_path}")
+
+        self.agents.extend(agents)
+        logger.info(f"Loaded {len(self.agents)} agent configurations")
 
     def load_from_csv(self):
         self._load_from_csv()
@@ -172,8 +171,11 @@ class SpreadSheetSwarm:
             for agent in self.agents
             if self.agent_tasks.get(agent.agent_name)
         ]
+        check_duplicate_agent_names(
+            [agent for agent, _ in agent_task_pairs]
+        )
 
-        self.conversation = Conversation()
+        self.conversation.clear()
         for agent, task in agent_task_pairs:
             self.conversation.add(
                 role="User",
@@ -289,7 +291,7 @@ class SpreadSheetSwarm:
         if not self.agents and self.load_path:
             self.load_from_csv()
 
-        self.conversation = Conversation()
+        self.conversation.clear()
         self.conversation.add(role="User", content=task)
 
         for _ in range(self.max_loops):

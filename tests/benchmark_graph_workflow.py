@@ -20,7 +20,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from typing import Annotated
 
-os.environ.setdefault("SWARMS_TELEMETRY_ON", "False")
+os.environ["SWARMS_TELEMETRY_ON"] = "False"
 
 from loguru import logger
 

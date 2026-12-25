@@ -27,7 +27,10 @@ from typing import Any, Callable, Dict, List, Optional, Union
 from loguru import logger
 
 from swarms.prompts.handoffs_prompt import get_handoffs_prompt
-from swarms.schemas.agent_errors import AgentLLMError
+from swarms.schemas.agent_errors import (
+    AgentLLMError,
+    AgentToolExecutionError,
+)
 from swarms.structs.autonomous_loop_utils import (
     assign_task_tool,
     cancel_sub_agent_tasks_tool,
@@ -192,7 +195,7 @@ class AutonomousAgentLoop:
             return False
 
         # compact() already re-seeded short_memory, do not mirror the summary twice
-        self._transcript = Conversation()
+        self._transcript.clear()
         self._say_user(
             "[Compressed Memory Summary]\n"
             "Earlier turns were compressed to stay within the "
@@ -281,7 +284,7 @@ class AutonomousAgentLoop:
         try:
 
             # Cleared before seeding, or the opening turn is lost.
-            self._transcript = Conversation()
+            self._transcript.clear()
             self._transcript.conversation_history.extend(
                 messages or []
             )
@@ -463,6 +466,11 @@ class AutonomousAgentLoop:
                     k: v
                     for k, v in all_planning_tool_handlers.items()
                     if k in self.agent.selected_tools
+                    # The loader always shows the model tool_search.
+                    or (
+                        k == SEARCH_TOOL_NAME
+                        and self.agent.dynamic_tools
+                    )
                 }
             else:
                 planning_tool_handlers = all_planning_tool_handlers
@@ -812,13 +820,19 @@ class AutonomousAgentLoop:
                                         TypeError,
                                     ) as parse_error:
                                         # Report back, do not abort.
-                                        self.agent.short_memory.add(
-                                            role="Tool Executor",
-                                            content=_format_tool_error(
+                                        parse_note = (
+                                            _format_tool_error(
                                                 function_name,
                                                 parse_error,
-                                            ),
+                                            )
                                         )
+                                        self.agent.short_memory.add(
+                                            role="Tool Executor",
+                                            content=parse_note,
+                                        )
+                                        turn_results[
+                                            tool_call.get("id", "")
+                                        ] = parse_note
                                         if self.agent.verbose:
                                             logger.warning(
                                                 f"Could not parse arguments for {function_name}: {parse_error}"
@@ -1074,13 +1088,18 @@ class AutonomousAgentLoop:
                                         logger.warning(
                                             f"Direct tool execution failed, using retry mechanism: {e}"
                                         )
-                                    self.agent.tool_manager.tool_execution_retry(
-                                        regular_tool_calls,
-                                        subtask_iterations,
-                                    )
+                                    try:
+                                        tool_output = self.agent.tool_manager.tool_execution_retry(
+                                            regular_tool_calls,
+                                            subtask_iterations,
+                                        )
+                                    except (
+                                        AgentToolExecutionError
+                                    ) as retry_error:
+                                        tool_output = f"tool execution failed: {retry_error}"
                                     self._map_batch_results(
                                         regular_tool_calls,
-                                        f"tool execution failed: {e}",
+                                        tool_output,
                                         turn_results,
                                     )
 
@@ -1092,6 +1111,7 @@ class AutonomousAgentLoop:
                                 return self.agent._generate_final_summary(
                                     streaming_callback=streaming_callback,
                                     messages=self._transcript.to_messages(),
+                                    task=task,
                                 )
                         else:
                             # Handle regular tool execution
@@ -1241,14 +1261,15 @@ class AutonomousAgentLoop:
                                 f"Error in subtask execution loop: {e}"
                             )
                         # Without this the next prompt is identical.
-                        self.agent.short_memory.add(
-                            role="Tool Executor",
-                            content=(
-                                f"ERROR: the previous step failed with "
-                                f"{type(e).__name__}: {e}. Adjust your "
-                                "approach before retrying."
-                            ),
+                        step_error = (
+                            f"ERROR: the previous step failed with "
+                            f"{type(e).__name__}: {e}. Adjust your "
+                            "approach before retrying."
                         )
+                        self.agent.short_memory.add(
+                            role="Tool Executor", content=step_error
+                        )
+                        self._transcript.add("user", step_error)
 
                 if not subtask_done:
                     # Failed, not pending; pending would re-run it.
@@ -1283,7 +1304,8 @@ class AutonomousAgentLoop:
                 )
 
             return self.agent._generate_final_summary(
-                streaming_callback=streaming_callback
+                streaming_callback=streaming_callback,
+                task=task,
             )
 
         except Exception as error:

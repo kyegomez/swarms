@@ -280,11 +280,11 @@ def build(**kwargs):
 class TestAgentIntegration:
     """`Agent(dynamic_tools=True)` defers instead of registering eagerly."""
 
-    def test_on_by_default(self):
-        """Deferring is the default; every tool goes into the catalog."""
+    def test_off_by_default(self):
         agent = build(max_loops=1, tools=[get_weather])
-        assert agent.dynamic_tools is True
-        assert exposed(agent) == [SEARCH_TOOL_NAME]
+        assert agent.dynamic_tools is False
+        assert agent.tool_loader is None
+        assert "get_weather" in exposed(agent)
 
     def test_can_be_turned_off(self):
         """dynamic_tools=False keeps the classic eager registration."""
@@ -432,7 +432,7 @@ class TestAutonomousLoopIntegration:
         assert SEARCH_TOOL_NAME in first_turn
 
     def test_worker_tools_are_deferred(self, monkeypatch):
-        agent = self._auto()
+        agent = self._auto(selected_tools="all")
         script(
             agent,
             monkeypatch,
@@ -955,10 +955,25 @@ class TestSelectedToolsInteraction:
                 "read_file",
             ],
         )
-        script(
+        seen = script(
             agent,
             monkeypatch,
             [
+                [
+                    tool_call(
+                        "create_plan",
+                        task_description="t",
+                        steps=[
+                            {
+                                "step_id": "s1",
+                                "description": "proceed as needed",
+                                "priority": "high",
+                                "dependencies": [],
+                            }
+                        ],
+                    )
+                ],
+                [tool_call(SEARCH_TOOL_NAME, query="read file")],
                 [
                     tool_call(
                         "complete_task",
@@ -966,12 +981,13 @@ class TestSelectedToolsInteraction:
                         summary="d",
                         success=True,
                     )
-                ]
+                ],
             ],
         )
         agent.run("demo")
 
-        assert "read_file" in agent.tool_loader.deferred_names
+        assert "read_file" not in seen[1]
+        assert "read_file" in seen[2], "tool_search had no handler"
         assert "run_bash" not in agent.tool_loader.deferred_names
         assert "run_bash" not in exposed(agent)
 

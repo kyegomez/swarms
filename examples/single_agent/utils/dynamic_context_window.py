@@ -14,7 +14,6 @@ def main():
             "risk management, and financial analysis. Be concise and precise."
         ),
         model_name="claude-sonnet-4-20250514",
-        dynamic_temperature_enabled=True,
         max_loops=1,
         dynamic_context_window=True,
     )

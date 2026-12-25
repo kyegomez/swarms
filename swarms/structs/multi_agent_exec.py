@@ -11,29 +11,31 @@ from swarms.telemetry.otel import ContextThreadPoolExecutor
 
 
 def run_single_agent(
-    agent: AgentType, task: str, *args, **kwargs
+    agent: AgentType,
+    task: str,
+    img: Optional[str] = None,
+    messages: Optional[Any] = None,
+    *args,
+    **kwargs,
 ) -> Any:
-    """
-    Run a single agent synchronously with the given task.
-
-    This function provides a synchronous wrapper for executing a single agent
-    with a specific task. It passes through any additional arguments and
-    keyword arguments to the agent's run method.
+    """Run a single agent synchronously with the given task.
 
     Args:
-        agent (AgentType): The agent instance to execute
-        task (str): The task string to be executed by the agent
-        *args: Variable length argument list passed to agent.run()
-        **kwargs: Arbitrary keyword arguments passed to agent.run()
+        agent: The agent instance to execute.
+        task: The task string to be executed by the agent.
+        img: Optional image passed to agent.run when set.
+        messages: Optional message history passed to agent.run when set.
+        *args: Extra positional arguments passed to agent.run.
+        **kwargs: Extra keyword arguments passed to agent.run.
 
     Returns:
-        Any: The result returned by the agent's run method
-
-    Example:
-        >>> agent = SomeAgent()
-        >>> result = run_single_agent(agent, "Analyze this data")
-        >>> print(result)
+        The result returned by the agent's run method.
     """
+    if img is not None:
+        kwargs["img"] = img
+    if messages is not None:
+        kwargs["messages"] = messages
+
     return agent.run(task, *args, **kwargs)
 
 
@@ -203,7 +205,7 @@ def run_agents_concurrently(
 
 
 def run_agents_concurrently_multiprocess(
-    agents: List[Agent], task: str, batch_size: int = os.cpu_count()
+    agents: List[Agent], task: str, batch_size: Optional[int] = None
 ) -> List[Any]:
     """
     Run multiple agents concurrently in batches using asyncio for optimized performance.
@@ -216,7 +218,7 @@ def run_agents_concurrently_multiprocess(
         agents (List[Agent]): List of Agent instances to run concurrently
         task (str): The task string to be executed by all agents
         batch_size (int, optional): Number of agents to run in parallel in each batch.
-                                   Defaults to the number of CPU cores for optimal resource usage
+                                   Defaults to the number of CPU cores, or 1 when that can't be read
 
     Returns:
         List[Any]: List of results from each agent, maintaining the order of input agents
@@ -231,6 +233,9 @@ def run_agents_concurrently_multiprocess(
         >>> results = run_agents_concurrently_multiprocess(agents, "Analyze data", batch_size=2)
         >>> print(f"Processed {len(results)} agents")
     """
+    if batch_size is None:
+        batch_size = os.cpu_count() or 1
+
     results = []
 
     # Use a dedicated event loop to ensure compatibility across contexts.
@@ -392,7 +397,7 @@ def get_swarms_info(swarms: List[Callable]) -> str:
           - name: The name of the swarm
           - description: A description of the swarm's purpose
           - agents: A list of agents in the swarm
-          - swarm_type: The type/category of the swarm
+          - swarm_type: The type/category of the swarm, when it declares one
         - The output is formatted for human readability with clear section headers
 
     Example:
@@ -423,7 +428,7 @@ def get_swarms_info(swarms: List[Callable]) -> str:
                 f"Name: {swarm.name}",
                 f"Description: {swarm.description}",
                 f"Length of Agents: {len(swarm.agents)}",
-                f"Swarm Type: {swarm.swarm_type}",
+                f"Swarm Type: {getattr(swarm, 'swarm_type', 'Unknown')}",
                 "",  # Empty string for line spacing between swarms
             ]
         )

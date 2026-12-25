@@ -27,7 +27,6 @@ from swarms.structs.comms_channel import (
 )
 from swarms.structs.conversation import Conversation
 from swarms.tools.base_tool import BaseTool
-from swarms.tools.tool_choice import forced_tool_choice
 from swarms.utils.workspace_manager import WorkspaceManager
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
@@ -646,14 +645,13 @@ class PlannerWorkerSwarm:
             max_loops=1,
             base_model=PlannerTaskSpec,
             tools_list_dictionary=[schema],
-            llm_args={"tool_choice": forced_tool_choice(schema)},
             output_type="dict-all-except-first",
         )
 
     def _parse_structured_output(self, output: Any, model_class):
         """Parse structured output from an agent, handling various output formats.
 
-        Follows the same pattern as HierarchicalSwarm.parse_orders().
+        Follows the same pattern as hierarchical_order_parser.parse_orders.
         """
         try:
             if isinstance(output, model_class):
@@ -837,7 +835,6 @@ class PlannerWorkerSwarm:
             max_loops=1,
             base_model=CycleVerdict,
             tools_list_dictionary=[schema],
-            llm_args={"tool_choice": forced_tool_choice(schema)},
             output_type="dict-all-except-first",
         )
 
@@ -938,9 +935,7 @@ class PlannerWorkerSwarm:
 
         self._original_task = task
         self.task_queue.clear()
-        self.conversation = Conversation(
-            time_enabled=False, channel=self.channel
-        )
+        self.conversation.reset()
         self.conversation.add(role="User", content=task)
 
         verdict = None

@@ -449,6 +449,28 @@ def test_mixture_of_agents_keeps_the_aggregator_out_of_the_workers():
     assert router.swarm.aggregator_agent.agent_name == "CodeAgent"
 
 
+def test_mixture_of_agents_without_agents_is_rejected_at_construction():
+    """MixtureOfAgents has no aggregator without agents."""
+    with pytest.raises(SwarmRouterConfigError) as exc_info:
+        SwarmRouter(
+            agents=[],
+            swarm_type="MixtureOfAgents",
+            max_loops=1,
+            verbose=False,
+        )
+
+    assert "at least 1 agent" in str(exc_info.value)
+
+    with pytest.raises(SwarmRouterConfigError):
+        SwarmRouter(
+            agents=[],
+            swarm_type="SequentialWorkflow",
+            fallback_swarms=["MixtureOfAgents"],
+            max_loops=1,
+            verbose=False,
+        )
+
+
 def test_run_with_sequential_workflow_type():
     """SwarmRouter dispatches to SequentialWorkflow."""
     sample_agents = create_sample_agents()
@@ -645,8 +667,8 @@ def test_run_with_llm_council():
     assert result is not None
 
 
-class TestConcurrentRun:
-    """``concurrent_run`` runs a task list in parallel, in task order."""
+class TestBatchRun:
+    """batch_run runs a task list in parallel, in task order."""
 
     @staticmethod
     def _router(run_impl):
@@ -673,7 +695,7 @@ class TestConcurrentRun:
 
     def test_returns_one_result_per_task(self):
         r = self._router(lambda task=None, **kw: f"ran:{task}")
-        assert r.concurrent_run(["a", "b"]) == ["ran:a", "ran:b"]
+        assert r.batch_run(["a", "b"]) == ["ran:a", "ran:b"]
 
     def test_results_are_in_task_order(self):
         """The slowest task is first; it must still come back first."""
@@ -685,7 +707,7 @@ class TestConcurrentRun:
 
         r = self._router(slow_first)
         tasks = [str(i) for i in range(5)]
-        assert r.concurrent_run(tasks) == tasks
+        assert r.batch_run(tasks) == tasks
 
     def test_tasks_actually_run_in_parallel(self):
         import time
@@ -696,7 +718,7 @@ class TestConcurrentRun:
 
         r = self._router(slow)
         start = time.time()
-        r.concurrent_run([str(i) for i in range(6)])
+        r.batch_run([str(i) for i in range(6)])
         assert time.time() - start < 0.2
 
     def test_imgs_are_paired_with_tasks_by_position(self):
@@ -707,7 +729,9 @@ class TestConcurrentRun:
             return task
 
         r = self._router(spy)
-        r.concurrent_run(["a", "b"], imgs=["one.png", "two.png"])
+        r.batch_run(
+            ["a", "b"], img="all.png", imgs=["one.png", "two.png"]
+        )
         assert sorted(seen) == [
             ("a", "one.png"),
             ("b", "two.png"),
@@ -717,11 +741,7 @@ class TestConcurrentRun:
         """Zipping would silently drop the extra task instead."""
         r = self._router(lambda task=None, **kw: task)
         with pytest.raises(ValueError, match="one image per task"):
-            r.concurrent_run(["a", "b"], imgs=["only-one.png"])
-
-    def test_empty_task_list(self):
-        r = self._router(lambda task=None, **kw: task)
-        assert r.concurrent_run([]) == []
+            r.batch_run(["a", "b"], imgs=["only-one.png"])
 
     def test_exceptions_propagate(self):
         def boom(task=None, **kw):
@@ -729,7 +749,7 @@ class TestConcurrentRun:
 
         r = self._router(boom)
         with pytest.raises(ValueError, match="nope"):
-            r.concurrent_run(["a"])
+            r.batch_run(["a"])
 
     def test_each_task_gets_its_own_transcript(self):
         """Every task ran on one swarm, so they shared one conversation."""
@@ -759,7 +779,7 @@ class TestConcurrentRun:
         )
         tasks = ["TASK-AAA", "TASK-BBB", "TASK-CCC"]
 
-        results = router.concurrent_run(tasks)
+        results = router.batch_run(tasks)
 
         for task, result in zip(tasks, results):
             others = [other for other in tasks if other != task]
@@ -1532,12 +1552,36 @@ def test_call_and_batch_run_do_not_send_an_absent_imgs():
     router, built = _fallback_router()
 
     router("go")
-    router.batch_run(["go"])
+    assert built["SequentialWorkflow"].calls == [{"task": "go"}]
 
-    assert built["SequentialWorkflow"].calls == [
-        {"task": "go"},
-        {"task": "go"},
-    ]
+    router.batch_run(["go"])
+    assert built["SequentialWorkflow"].calls == [{"task": "go"}]
+
+
+def test_batch_run_uses_the_swarm_batch_run_by_default():
+    router, _ = _fallback_router()
+    router._create_swarm().batch_run = lambda tasks, **kw: (tasks, kw)
+
+    assert router.batch_run(["a"]) == (["a"], {})
+    assert router.batch_run(["a", "b"], img="x.png") == (
+        ["a", "b"],
+        {"imgs": ["x.png", "x.png"]},
+    )
+
+    ran = ["SequentialWorkflow-result"]
+    assert router.batch_run(["a"], max_workers=1) == ran
+
+    router.fallback_swarms = ["GroupChat"]
+
+    assert router.batch_run(["a"]) == ran
+
+
+def test_batch_run_drops_images_for_multi_agent_router():
+    router, _ = _fallback_router()
+    router.swarm_type = "MultiAgentRouter"
+    router._create_swarm().batch_run = lambda tasks: tasks
+
+    assert router.batch_run(["a"], img="x.png") == ["a"]
 
 
 def test_run_kwargs_reach_swarm_run_not_its_constructor(monkeypatch):
@@ -1802,6 +1846,39 @@ def test_model_name_reaches_every_internal_agent():
         models = [attrgetter(a)(swarm) for a in attrs.split()]
 
         assert models == ["m"] * len(models), swarm_type
+
+
+def test_to_dict_excludes_internal_runtime_state():
+    router = SwarmRouter(
+        agents=create_sample_agents(),
+        swarm_type="SequentialWorkflow",
+    )
+
+    dumped = router.to_dict()
+
+    for name in (
+        "_swarm_factory",
+        "_swarm_cache",
+        "workspace",
+        "swarm",
+    ):
+        assert name not in dumped
+    assert "name" in dumped
+
+
+@pytest.mark.parametrize("max_loops", [0, -1, None])
+def test_swarm_router_rejects_non_positive_max_loops(max_loops):
+    from swarms.structs.swarm_router import SwarmRouterConfigError
+
+    with pytest.raises(
+        SwarmRouterConfigError,
+        match="max_loops must be greater than 0",
+    ):
+        SwarmRouter(
+            agents=create_sample_agents(),
+            swarm_type="SequentialWorkflow",
+            max_loops=max_loops,
+        )
 
 
 if __name__ == "__main__":

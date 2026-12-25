@@ -1,3 +1,5 @@
+import sys
+
 from swarms.structs.a2a_client import A2AClient
 from swarms.structs.a2a_server import A2AServer
 from swarms.structs.advisor_swarm import AdvisorSwarm
@@ -46,16 +48,15 @@ from swarms.structs.graph_workflow import (
 )
 from swarms.structs.groupchat import RESPOND_TOOL, GroupChat
 from swarms.structs.heavy_swarm import HeavySwarm
-from swarms.structs.hiearchical_swarm import HierarchicalSwarm
+from swarms.structs.hierarchical_swarm import HierarchicalSwarm
 from swarms.structs.http_channel import HttpChannel
-from swarms.structs.hybrid_hiearchical_peer_swarm import (
+from swarms.structs.hybrid_hierarchical_peer_swarm import (
     HybridHierarchicalClusterSwarm,
 )
 from swarms.structs.llm_council import LLMCouncil
 from swarms.structs.ma_blocks import (
     aggregate,
     find_agent_by_name,
-    run_agent,
 )
 from swarms.structs.majority_voting import (
     MajorityVoting,
@@ -88,6 +89,7 @@ from swarms.structs.planner_generator_evaluator import (
     StepContract,
 )
 from swarms.structs.planner_worker_swarm import PlannerWorkerSwarm
+from swarms.structs.prediction_market import PredictionMarket
 from swarms.structs.queue_channel import QueueChannel
 from swarms.structs.round_robin import RoundRobinSwarm
 from swarms.structs.self_moa_seq import SelfMoASeq
@@ -104,6 +106,14 @@ from swarms.structs.swarm_router import (
 from swarms.structs.swarming_architectures import (
     circular_swarm,
     grid_swarm,
+)
+
+# The misspelled module paths these files had before still import.
+sys.modules[f"{__name__}.hiearchical_swarm"] = sys.modules[
+    f"{__name__}.hierarchical_swarm"
+]
+sys.modules[f"{__name__}.hybrid_hiearchical_peer_swarm"] = (
+    sys.modules[f"{__name__}.hybrid_hierarchical_peer_swarm"]
 )
 
 __all__ = [
@@ -125,6 +135,7 @@ __all__ = [
     "MajorityVoting",
     "AgentRearrange",
     "PlannerWorkerSwarm",
+    "PredictionMarket",
     "RoundRobinSwarm",
     "SequentialWorkflow",
     "MixtureOfAgents",
@@ -162,7 +173,6 @@ __all__ = [
     "batch_agent_execution",
     "aggregate",
     "find_agent_by_name",
-    "run_agent",
     "HierarchicalSwarm",
     "HeavySwarm",
     "CronJob",

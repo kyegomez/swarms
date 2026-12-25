@@ -60,15 +60,11 @@ AGENT_FLAG_TIPS: List[str] = [
     "Pick the response shape with [bold]--output-type json[/bold] (or [bold]str[/bold] / [bold]dict[/bold])",
     "Force non-interactive runs with [bold]--no-interactive[/bold] — handy for CI",
     "Connect an MCP tool server with [bold]--mcp-url http://localhost:8000/sse[/bold]",
-    "Pop the live agent dashboard with [bold]--dashboard[/bold]",
-    "Let the model self-tune temperature with [bold]--dynamic-temperature-enabled[/bold]",
-    "Let the model self-extend context with [bold]--dynamic-context-window[/bold]",
+    "Send the whole history instead of the latest part that fits with [bold]--no-dynamic-context-window[/bold]",
     "Tag runs with [bold]--user-name '...'[/bold] for cleaner logs",
 ]
 
 SWARM_FLAG_TIPS: List[str] = [
-    "[bold]swarms heavy-swarm --loops-per-agent 5[/bold] gives each specialist room to think",
-    "Make heavy-swarms non-deterministic with [bold]--random-loops-per-agent[/bold]",
     "Choose the heavy-swarm worker model with [bold]--worker-model-name claude-opus-4-7[/bold]",
     "Choose the heavy-swarm question agent with [bold]--question-agent-model-name gpt-4o[/bold]",
     "Generate a swarm spec without running it: [bold]swarms autoswarm --task '...' --no-run[/bold]",
@@ -117,7 +113,7 @@ MODEL_FLAG_TIPS: List[str] = [
     "[bold]--model-name groq/llama-3.3-70b-versatile[/bold] is the fastest open-weight option",
     "[bold]--model-name gemini/gemini-3.6-flash[/bold] gives you million-token context natively",
     "Local models work via Ollama or vLLM — point [bold]--model-name[/bold] at the endpoint",
-    "Different commands have different defaults: [bold]swarms agent[/bold] uses gpt-4, [bold]swarms chat[/bold] uses gpt-5.4",
+    "[bold]swarms agent[/bold] and [bold]swarms chat[/bold] use the same default model — change it with [bold]--model-name[/bold]",
 ]
 
 COMMUNITY_TIPS: List[str] = [

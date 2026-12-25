@@ -74,7 +74,6 @@ def example_1_basic_transforms():
     # Create transforms configuration
     config = TransformConfig(
         enabled=True,
-        method="middle-out",
         model_name="gpt-4",
         preserve_system_messages=True,
         preserve_recent_messages=3,
@@ -114,7 +113,6 @@ def example_2_dictionary_config():
     # Create transforms using dictionary (alternative to TransformConfig)
     dict_config = {
         "enabled": True,
-        "method": "middle-out",
         "model_name": "claude-3-sonnet",
         "preserve_system_messages": True,
         "preserve_recent_messages": 2,
@@ -188,7 +186,6 @@ def example_3_agent_integration():
         # Enable transforms
         transforms=TransformConfig(
             enabled=True,
-            method="middle-out",
             model_name="gpt-5.4",
             preserve_system_messages=True,
             preserve_recent_messages=3,
@@ -203,7 +200,6 @@ def example_3_agent_integration():
     # You can also check if transforms are active
     if agent.transforms is not None:
         print("✓ Transforms are active on this agent")
-        print(f"  Method: {agent.transforms.config.method}")
         print(f"  Model: {agent.transforms.config.model_name}")
         print(
             f"  Preserve recent: {agent.transforms.config.preserve_recent_messages}"

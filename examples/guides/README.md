@@ -23,7 +23,7 @@ This directory contains comprehensive guides and tutorials for using Swarms effe
 - [README.md](graphworkflow_guide/README.md) - Main documentation
 
 ## Hierarchical Marketing Team
-- [hiearchical_marketing_team.py](hiearchical_marketing_team.py) - Marketing team hierarchy example
+- [hierarchical_marketing_team.py](hierarchical_marketing_team.py) - Marketing team hierarchy example
 
 ## Nano Banana Jarvis Agent
 - [img_gen_nano_banana.py](nano_banana_jarvis_agent/img_gen_nano_banana.py) - Image generation with Nano Banana
@@ -41,18 +41,9 @@ This directory contains comprehensive guides and tutorials for using Swarms effe
 
 ### 840 Update
 - [agent_rearrange_concurrent_example.py](840_update/agent_rearrange_concurrent_example.py) - Agent rearrange with concurrent execution
-- [auto_swarm_builder_example.py](840_update/auto_swarm_builder_example.py) - Auto swarm builder example
 - [fallback_example.py](840_update/fallback_example.py) - Fallback mechanism example
 - [server.py](840_update/server.py) - Server implementation
 - [README.md](840_update/README.md) - 840 update documentation
-
-### 850 Workshop
-- [moa_seq_example.py](850_workshop/moa_seq_example.py) - MOA sequential example
-- [peer_review_example.py](850_workshop/peer_review_example.py) - Peer review example
-- [test_agent_concurrent.py](850_workshop/test_agent_concurrent.py) - Concurrent agent testing
-- [uvloop_example.py](850_workshop/uvloop_example.py) - UVLoop integration example
-- [server.py](850_workshop/server.py) - Server implementation
-- [README.md](850_workshop/README.md) - 850 workshop documentation
 
 ### 880 Update Changelog
 - [01_marketplace_prompt_fetching.py](880_update_changelog_examples/01_marketplace_prompt_fetching.py) - Marketplace prompt fetching

@@ -1,6 +1,5 @@
 import asyncio
 import contextlib
-import copy
 from concurrent.futures import as_completed
 from typing import Any, Dict, List, Optional, get_args
 
@@ -14,8 +13,12 @@ from swarms.structs.context_utils import (
     split_last_turn,
 )
 from swarms.structs.conversation import Conversation
-from swarms.structs.execution_utils import run_concurrently
+from swarms.structs.execution_utils import (
+    copy_member,
+    run_concurrently,
+)
 from swarms.structs.ma_blocks import find_agent_by_name
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.serialization import SerializableMixin
 from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
@@ -203,7 +206,13 @@ class AgentRearrange(SerializableMixin):
 
         # Claim agents ensures that the agents are registered and ready to use
         claim_agents(self.agents, channel, self.name)
-        self._reset_conversation()
+        self.conversation = Conversation(
+            time_enabled=True,
+            token_count=False,
+            message_id_on=True,
+            channel=channel,
+        )
+        self._add_team_awareness()
 
         self.workspace = WorkspaceManager(
             self,
@@ -252,25 +261,17 @@ class AgentRearrange(SerializableMixin):
         Raises:
             ValueError: Two different members have the same name.
         """
-        owners: Dict[str, Any] = {}
-
-        for member in self.agents:
-            # Each nested swarm gets a new wrapper, so compare what was passed
-            source = (
+        # Each nested swarm gets a new wrapper, so compare what was passed
+        sources = [
+            (
                 member.swarm
                 if isinstance(member, _SwarmMember)
                 else member
             )
+            for member in self.agents
+        ]
 
-            if (
-                owners.setdefault(member.agent_name, source)
-                is not source
-            ):
-                raise ValueError(
-                    f"Two different agents are named '{member.agent_name}'. "
-                    "AgentRearrange runs each step by name, so only the "
-                    "first of them would run. Give each one its own name."
-                )
+        check_duplicate_agent_names(sources, allow_repeats=True)
 
     def set_custom_flow(self, flow: str):
         """Set a new flow, keeping the old one if it fails validation.
@@ -522,14 +523,12 @@ class AgentRearrange(SerializableMixin):
         return self._get_sequential_flow_info()
 
     def _reset_conversation(self) -> None:
-        """Start a fresh shared conversation, re-seeding team awareness."""
-        self.conversation = Conversation(
-            time_enabled=True,
-            token_count=False,
-            message_id_on=True,
-            channel=self.channel,
-        )
+        """Empty the shared conversation and add team awareness again."""
+        self.conversation.reset()
+        self._add_team_awareness()
 
+    def _add_team_awareness(self) -> None:
+        """Add the flow structure to the shared conversation when enabled."""
         if self.team_awareness is True:
             sequential_info = self._get_sequential_flow_info()
             if sequential_info:
@@ -669,8 +668,12 @@ class AgentRearrange(SerializableMixin):
             )
 
         # The system_prompt is baked into the LLM at build time, so assigning to it here never reaches the request.
-        awareness_info = self._get_sequential_awareness(
-            agent_name, steps, task_idx=task_idx
+        awareness_info = (
+            self._get_sequential_awareness(
+                agent_name, steps, task_idx=task_idx
+            )
+            if self.team_awareness
+            else None
         )
         if awareness_info:
             self._log(
@@ -868,7 +871,7 @@ class AgentRearrange(SerializableMixin):
     def _clone_for_task(self) -> "AgentRearrange":
         """Copy this swarm for one task, with a fresh conversation.
 
-        Each agent is deep-copied when it can be, and reused otherwise.
+        Each agent is copied with copy_member.
 
         Returns:
             AgentRearrange: The copy.
@@ -884,13 +887,7 @@ class AgentRearrange(SerializableMixin):
             channel=self.channel,
         )
 
-        cloned_agents: List[Any] = []
-        for agent in self.agents:
-            try:
-                cloned_agents.append(copy.deepcopy(agent))
-            except Exception:
-                cloned_agents.append(agent)
-        clone.agents = cloned_agents
+        clone.agents = [copy_member(agent) for agent in self.agents]
 
         return clone
 

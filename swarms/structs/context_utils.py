@@ -1,24 +1,10 @@
 """
 Shared context handling for multi-agent structures.
 
-Every structure that runs several agents against one shared conversation hits
-the same two problems, and each used to solve them separately - or not at all.
-
-**Re-sending what an agent already has.** Handing an agent the whole shared
-conversation on each invocation puts that history into the agent's own memory,
-so the next invocation sends it again on top of what the agent already holds.
-Context then grows exponentially across loops, and the agent sees its own
-output twice - the second time mislabelled as something the user said.
-:func:`new_context_for` sends only what is new.
-
-**Recording a transcript instead of an answer.** ``Agent.run`` honours the
-agent's ``output_type``, which defaults to ``"str-all-except-first"`` - the
-agent's *entire* conversation, not its answer. Writing that into the shared
-conversation re-injects everything the agent was given, which every later agent
-then reads. :func:`agent_answer` takes the final message instead.
-
-Both functions are deliberately stateless: the caller owns the cursor dict, so
-a structure can reset it per task without this module tracking anything.
+new_context_for sends only messages an agent has not already received, so
+shared history is not copied into the agent's memory and resent. agent_answer
+keeps the final message, since Agent.run's default output is the whole
+conversation. The caller owns the cursor dict and resets it per task.
 """
 
 from typing import Any, Dict, List, Optional
@@ -30,7 +16,6 @@ NO_NEW_MESSAGES = (
     "previous response."
 )
 
-# Structure bookkeeping rows, not turns any agent took, so never rendered
 _STRUCTURE_ROLES = frozenset({"system"})
 
 _USER_ROLES = frozenset({"user", "human"})
@@ -43,14 +28,14 @@ def messages_for(
     """
     A shared conversation as typed chat turns, from one agent's point of view.
 
-    The string form built by :func:`new_context_for` collapses every speaker
-    into one ``user`` message, so the model cannot tell its own prior output
+    The string form built by new_context_for collapses every speaker
+    into one user message, so the model cannot tell its own prior output
     from a peer's, and the request has no stable prefix to cache. This returns
     the same history as real turns instead: the recipient's own messages
-    become ``assistant`` turns and everyone else's become ``user`` turns
+    become assistant turns and everyone else's become user turns
     labelled with the speaker's name.
 
-    Unlike :func:`new_context_for` there is no delivery cursor. A chat request
+    Unlike new_context_for there is no delivery cursor. A chat request
     carries the whole conversation every time; sending only the delta is what
     the flattened form had to do because it was writing into the agent's own
     memory.
@@ -58,19 +43,13 @@ def messages_for(
     Args:
         agent_name: The agent about to run. Its own messages in the shared
             conversation carry this as their role.
-        conversation: A :class:`~swarms.structs.conversation.Conversation`.
+        conversation: A Conversation.
 
     Returns:
         Chat-completions messages, oldest first. The first user turn is
         marked as the task turn, where an agent puts images. Structure
         bookkeeping (system rows such as team rosters) is omitted - it
         belongs in a system prompt, not in the conversation body.
-
-    Example:
-        >>> messages_for("Writer", conversation)
-        [{'role': 'user', 'content': 'draft it', 'swarms_task_turn': True},
-         {'role': 'assistant', 'content': 'here is a draft'},
-         {'role': 'user', 'content': 'Editor: needs a stronger opening'}]
     """
     history = (
         getattr(conversation, "conversation_history", None) or []
@@ -119,23 +98,36 @@ def split_last_turn(
     """
     Split typed turns into a prefix and the instruction for this run.
 
-    ``Agent.run`` still takes a ``task``, so the newest turn is handed over
-    separately rather than being duplicated at the end of ``messages``.
+    Agent.run still takes a task, so the newest turn is handed over
+    separately rather than being duplicated at the end of messages.
+
+    The newest turn becomes the task only when someone else spoke it. When
+    the agent about to run produced it (an assistant turn), the turn stays
+    in the prefix and fallback becomes the task, so an agent is never
+    handed its own answer as an instruction.
 
     Args:
-        messages: Turns from :func:`messages_for`, oldest first.
-        fallback: Task text used when there are no turns to split.
+        messages: Turns from messages_for, oldest first.
+        fallback: Task text used when there are no turns, the newest turn
+            is blank, or the newest turn is the agent's own answer.
 
     Returns:
-        ``(prior_messages, task)``.
+        The prior messages and the task.
     """
     if not messages:
         return [], fallback
+
     # A blank newest turn would reach Agent.run as an empty task, which it rejects
-    task = messages[-1]["content"]
-    if not str(task).strip():
+    last = messages[-1]
+
+    # If the newest turn is blank, return the previous turns and the fallback
+    if not str(last["content"]).strip():
         return messages[:-1], fallback
-    return messages[:-1], task
+
+    if last["role"] == "assistant":
+        return messages, fallback
+
+    return messages[:-1], last["content"]
 
 
 def new_context_for(
@@ -157,7 +149,7 @@ def new_context_for(
     Args:
         agent_name: The agent about to run. Also the role its own messages
             carry in the shared conversation.
-        conversation: A :class:`~swarms.structs.conversation.Conversation`.
+        conversation: A Conversation.
         delivered: Maps agent name to how many messages it has received.
             Mutated in place. Reset it per task, or a reused structure will
             tell the next task's agents there is nothing new.
@@ -165,12 +157,7 @@ def new_context_for(
             itself. An empty string would read as "no instruction".
 
     Returns:
-        The new messages, rendered as ``"role: content"`` lines.
-
-    Example:
-        >>> delivered = {}
-        >>> new_context_for("Writer", conversation, delivered)
-        'User: draft it\\n\\nEditor: needs a stronger opening'
+        The new messages, rendered as "role: content" lines.
     """
     history = (
         getattr(conversation, "conversation_history", None) or []
@@ -196,9 +183,9 @@ def new_context_for(
 
 def agent_answer(agent: Any, fallback: Any = None) -> Optional[str]:
     """
-    An agent's final answer, rather than whatever ``run`` chose to return.
+    An agent's final answer, rather than whatever run chose to return.
 
-    ``Agent.run`` returns according to ``output_type``, which by default is the
+    Agent.run returns according to output_type, which by default is the
     agent's whole conversation. That is the right thing for a caller reading
     the result and the wrong thing to record as the agent's contribution to a
     shared conversation.
@@ -209,12 +196,12 @@ def agent_answer(agent: Any, fallback: Any = None) -> Optional[str]:
             rather than raising.
         fallback: Returned when no final message is available. An
             exception means the run failed, and it is returned as
-            ``"Error: <message>"`` even when earlier loops left partial
+            "Error: <message>" even when earlier loops left partial
             output in memory, because an error is more honest than a
             truncated answer.
 
     Returns:
-        The agent's last message, or ``fallback``.
+        The agent's last message, or fallback.
     """
     if isinstance(fallback, BaseException):
         return f"Error: {fallback}"
@@ -224,7 +211,7 @@ def agent_answer(agent: Any, fallback: Any = None) -> Optional[str]:
     except Exception:
         return fallback
 
-    if isinstance(answer, str) and answer.strip():
+    if isinstance(answer, str):
         return answer
     return fallback
 
@@ -233,41 +220,43 @@ def get_final_agent_answer(
     agents: List[Any], agent_outputs: Dict[str, Any]
 ) -> Dict[str, Any]:
     """
-    Replace each agent's raw ``run`` output with its final answer.
+    Replace each agent's raw run output with its final answer.
 
-    The batch form of :func:`agent_answer`, for structures that collect a
+    The batch form of agent_answer, for structures that collect a
     whole layer of workers at once. Anything without a usable final message
-    keeps whatever ``run`` returned.
+    keeps whatever run returned.
 
     Args:
-        agents: The agents that produced ``agent_outputs``.
-        agent_outputs: Maps agent name to the value ``run`` returned.
+        agents: The agents that produced agent_outputs.
+        agent_outputs: Maps agent name to the value run returned.
             Not mutated; a new mapping is returned.
 
     Returns:
         The same mapping with transcripts replaced by answers.
     """
     answers = dict(agent_outputs)
+
     for agent in agents:
         name = getattr(agent, "agent_name", None)
         if name in answers:
             answers[name] = agent_answer(
                 agent, fallback=answers[name]
             )
+
     return answers
 
 
 def run_on_conversation(agent: Any, conversation: Any) -> str:
-    """Run ``agent`` on the shared conversation and record its answer.
+    """Run the agent on the shared conversation and record its answer.
 
     The conversation is delivered as typed chat turns - the agent's own
-    messages as ``assistant``, everyone else's as labelled ``user`` turns -
+    messages as assistant, everyone else's as labelled user turns -
     so the model can tell its own prior output from a peer's and the request
     keeps a stable prefix for caching.
 
     Args:
         agent: The agent to run.
-        conversation: The shared ``Conversation``, appended to in place with
+        conversation: The shared Conversation, appended to in place with
             the agent's answer.
 
     Returns:

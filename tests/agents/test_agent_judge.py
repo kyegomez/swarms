@@ -82,6 +82,17 @@ def test_a_single_loop_sends_only_the_instruction(monkeypatch):
     assert "rate this answer" in calls[0]["messages"][0]["content"]
 
 
+def test_each_run_starts_on_a_new_conversation(monkeypatch):
+    judge, calls = _judge(monkeypatch, max_loops=1)
+    judge.run(task="first answer")
+    second = judge.run(task="second answer")
+
+    assert "verdict-1" not in second
+    assert "first answer" not in second
+    assert len(calls[1]["messages"]) == 1
+    assert "verdict-1" not in judge.agent.short_memory.get_str()
+
+
 def test_usage_sums_every_call_across_runs(monkeypatch):
     judge, calls = _judge(monkeypatch, max_loops=2)
     assert judge.usage == empty_usage()

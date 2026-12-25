@@ -35,10 +35,6 @@ class SelfMoASeq(SerializableMixin):
         verbose: bool = True,
         proposer_model_name: Optional[str] = None,
         aggregator_model_name: Optional[str] = None,
-        max_retries: int = 3,
-        retry_delay: float = 1.0,
-        retry_backoff_multiplier: float = 2.0,
-        retry_max_delay: float = 60.0,
         top_p: Optional[float] = None,
     ):
         # Store parameters
@@ -52,12 +48,6 @@ class SelfMoASeq(SerializableMixin):
         self.max_tokens = max_tokens
         self.num_samples = num_samples
         self.verbose = verbose
-
-        # Retry configuration
-        self.max_retries = max_retries
-        self.retry_delay = retry_delay
-        self.retry_backoff_multiplier = retry_backoff_multiplier
-        self.retry_max_delay = retry_max_delay
 
         self.setup()
 
@@ -127,6 +117,8 @@ class SelfMoASeq(SerializableMixin):
         """
         if self.window_size < 2:
             raise ValueError("window_size must be at least 2")
+        if self.reserved_slots < 0:
+            raise ValueError("reserved_slots must be at least 0")
         if self.reserved_slots >= self.window_size:
             raise ValueError(
                 "reserved_slots must be less than window_size"
@@ -137,14 +129,6 @@ class SelfMoASeq(SerializableMixin):
             raise ValueError("max_loops must be at least 1")
         if self.num_samples < 2:
             raise ValueError("num_samples must be at least 2")
-        if self.max_retries < 0:
-            raise ValueError("max_retries must be non-negative")
-        if self.retry_delay < 0:
-            raise ValueError("retry_delay must be non-negative")
-        if self.retry_backoff_multiplier < 1:
-            raise ValueError("retry_backoff_multiplier must be >= 1")
-        if self.retry_max_delay < self.retry_delay:
-            raise ValueError("retry_max_delay must be >= retry_delay")
 
     def _generate_samples(
         self, task: str, num_samples: int
@@ -332,10 +316,9 @@ class SelfMoASeq(SerializableMixin):
                 remaining_samples = remaining_samples[window_size:]
 
                 # Aggregate with bias toward best output
-                window_with_best = [best_output] + current_window
                 best_output = self._aggregate_window(
                     task,
-                    window_with_best,
+                    current_window,
                     best_output,
                 )
 

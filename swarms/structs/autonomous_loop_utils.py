@@ -1414,6 +1414,7 @@ def create_sub_agent_tool(
                 tools=parent_tools,
                 # Finite even for an auto parent, so sub-agents cannot recurse
                 max_loops=5 if parent_tools else 1,
+                output_type="final",
                 print_on=getattr(agent, "print_on", False),
                 verbose=agent.verbose,
             )

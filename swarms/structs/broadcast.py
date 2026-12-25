@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Union
 from swarms.structs.agent import Agent
 from swarms.structs.context_utils import run_on_conversation
 from swarms.structs.conversation import Conversation
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.omni_agent_types import AgentListType
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
@@ -31,6 +32,8 @@ def _broadcast(
         raise ValueError(
             "Sender, receivers, and task cannot be empty."
         )
+
+    check_duplicate_agent_names([sender, *_flatten(receivers)])
 
     conversation = Conversation()
     conversation.add(role="User", content=task)
@@ -72,7 +75,7 @@ async def broadcast(
             the requested format.
 
     Raises:
-        ValueError: If sender, agents, or task is empty.
+        ValueError: If any input is empty or agent names repeat.
     """
     return await asyncio.to_thread(
         _broadcast, sender, agents, task, output_type

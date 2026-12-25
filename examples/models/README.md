@@ -15,7 +15,6 @@ Set the matching API key as an environment variable before running any example (
 
 ### Azure OpenAI
 - [azure_agent.py](azure/azure_agent.py) — Azure OpenAI integration
-- [azure_agent_api_verison.py](azure/azure_agent_api_verison.py) — Azure API version handling
 - [azure_model_support.py](azure/azure_model_support.py) — Azure model support
 
 ### Cerebras
@@ -56,7 +55,6 @@ Set the matching API key as an environment variable before running any example (
 - [example_o3.py](openai/example_o3.py) — o3 reasoning example
 - [o3_agent.py](openai/o3_agent.py) — o3 reasoning agent
 - [reasoning_duo_batched.py](openai/reasoning_duo_batched.py) — Batched reasoning duo
-- [test_async_litellm.py](openai/test_async_litellm.py) — Async LiteLLM test
 
 ### OpenRouter
 - [glm_or.py](openrouter/glm_or.py) — GLM via OpenRouter

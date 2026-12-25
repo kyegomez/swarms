@@ -1,29 +1,5 @@
-"""
-LLM manager for Swarms agents.
-
-This module owns every piece of language-model behaviour that used to be
-inlined in ``swarms/structs/agent.py``:
-
-* construction — building the :class:`LiteLLM` instance from the agent's
-  configuration, tools, and MCP tool schemas
-* capability checks — vision, function calling, parallel function calling
-* invocation — ``call()`` handles detailed streaming, panel streaming, silent
-  streaming, and non-streaming calls, plus multimodal input
-* stream plumbing — assembling tool-call fragments and surfacing reasoning
-  ("thinking") chunks
-
-Configuration stays on the ``Agent``. The manager holds a reference to its
-owner and reads config live rather than snapshotting it, because agents mutate
-their own config at run time — ``tools_list_dictionary`` changes when tools
-are registered, ``streaming_on`` is toggled per call by ``run_stream``.
-The ``llm`` it builds is written back to the agent, so serialization,
-``save``/``load``, and every existing ``agent.llm`` reference keep working
-unchanged.
-"""
-
 import asyncio
 import inspect
-import random
 import time
 import traceback
 from contextlib import contextmanager
@@ -39,7 +15,7 @@ from swarms.utils.formatter import formatter
 from swarms.utils.index import exists
 from swarms.utils.litellm_wrapper import LiteLLM
 
-DEFAULT_MODEL_NAME = "gpt-5.4"
+DEFAULT_MODEL_NAME = "gpt-6.2-sol"
 
 # Messages already logged, so a capability gap is reported once per process.
 _logged_capability_messages = set()
@@ -459,27 +435,6 @@ class LLMManager:
                     )
 
         return None
-
-    def randomize_temperature(self) -> None:
-        """
-        Randomly reset the LLM's temperature on a 0.0–1.0 scale.
-
-        Used between loops when ``dynamic_temperature_enabled`` is set. Falls
-        back to 0.5 when the LLM exposes no temperature.
-        """
-        try:
-            if hasattr(self.agent.llm, "temperature"):
-                # Randomly change the temperature attribute of the llm object
-                self.agent.llm.temperature = random.uniform(0.0, 1.0)
-            else:
-                # Use a default temperature
-                self.agent.llm.temperature = 0.5
-        except Exception as error:
-            logger.error(
-                f"Error dynamically changing temperature: {error}"
-            )
-
-    # Stream plumbing.
 
     def stream_with_tool_collection(
         self, stream, tool_calls_out: list

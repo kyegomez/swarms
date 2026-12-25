@@ -12,6 +12,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 from dotenv import load_dotenv
+from litellm import ModelResponse
 from pydantic import BaseModel
 
 import swarms.utils.litellm_wrapper as litellm_wrapper
@@ -20,6 +21,10 @@ from swarms import Agent, Conversation
 from swarms.agents.tool_manager import ToolManager
 from swarms.agents.autonomous_loop import AutonomousAgentLoop
 from swarms.structs.agent import DEFAULT_AGENT_DESCRIPTION
+from swarms.structs.transforms import (
+    MessageTransforms,
+    TransformConfig,
+)
 from swarms.schemas.agent_errors import (
     AgentInitializationError,
     AgentLLMError,
@@ -404,16 +409,6 @@ class TestAgentFeatures:
         )
 
         assert agent.run("Generate a positive message") is not None
-
-    def test_agent_with_dynamic_temperature(self):
-        agent = Agent(
-            agent_name="Dynamic-Temp-Agent",
-            model_name="gpt-5.4",
-            max_loops=2,
-            dynamic_temperature_enabled=True,
-        )
-
-        assert agent.run("Generate a creative story.") is not None
 
 
 def _file_tool(filename: str, content: str) -> str:
@@ -960,14 +955,20 @@ class TestFunctionCallingWarning:
 
     @staticmethod
     def _warnings_for(**kwargs):
+        agent = _patched_agent(
+            "warn_agent", model_name="gpt-5.4", **kwargs
+        )
         with patch(
-            "swarms.utils.llm_backend.supports_function_calling",
+            "swarms.agents.llm_manager._model_supports_function_calling",
             return_value=False,
-        ), patch("swarms.structs.agent.logger") as log:
-            _patched_agent(
-                "warn_agent", model_name="gpt-5.4", **kwargs
-            )
-        return " ".join(str(c) for c in log.warning.call_args_list)
+        ), patch(
+            "swarms.agents.llm_manager._logged_capability_messages",
+            set(),
+        ), patch(
+            "swarms.agents.llm_manager.logger"
+        ) as log:
+            agent.check_model_supports_utilities()
+        return " ".join(str(c) for c in log.log.call_args_list)
 
     def test_no_tools_no_function_calling_warning(self):
         assert (
@@ -1082,14 +1083,11 @@ def test_system_prompt_defaults_follow_max_loops():
     from swarms.prompts.autonomous_agent_prompt import (
         get_autonomous_agent_prompt,
     )
-    from swarms.prompts.max_loop_prompt import (
-        generate_reasoning_prompt,
-    )
 
     auto = get_autonomous_agent_prompt(include_think_tool=False)
     for options, expected in (
         ({"max_loops": 1}, ""),
-        ({"max_loops": 3}, generate_reasoning_prompt(3)),
+        ({"max_loops": 3}, ""),
         ({"max_loops": "auto"}, auto),
         (
             {"system_prompt": "Be terse.", "max_loops": "auto"},
@@ -1752,6 +1750,107 @@ class TestToolExecutionRetry:
         assert notes == ["hi"]
         assert mcp_batches == [["lookup"]]
 
+    @pytest.mark.parametrize("use_arun", [False, True])
+    @pytest.mark.parametrize("local_fails", [False, True])
+    def test_python_and_mcp_calls_of_one_turn_are_both_answered(
+        self, use_arun, local_fails
+    ):
+        """Each call runs once where it belongs, even when the other fails."""
+        runs, sent, mcp_batches = [], [], []
+
+        def write_note(text: str) -> str:
+            """Write a note.
+
+            Args:
+                text: The note.
+            """
+            runs.append(text)
+            if local_fails:
+                raise RuntimeError("disk full")
+            return "written"
+
+        def function_call(call_id, name, arguments):
+            return {
+                "id": call_id,
+                "type": "function",
+                "function": {"name": name, "arguments": arguments},
+            }
+
+        def completion(**params):
+            sent.append(params["messages"])
+            message = {"role": "assistant", "content": "done"}
+            if len(sent) == 1:
+                message = {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        function_call(
+                            "w1", "write_note", '{"text": "hi"}'
+                        ),
+                        function_call("m1", "lookup", "{}"),
+                    ],
+                }
+            return ModelResponse(choices=[{"message": message}])
+
+        async def acompletion(**params):
+            return completion(**params)
+
+        def run_mcp(response, output_type="dict"):
+            if not isinstance(response, list):
+                return []
+            mcp_batches.append(
+                [call["function"]["name"] for call in response]
+            )
+            return [{"tool": "lookup", "result": "MCP-ANSWER"}]
+
+        async def arun_mcp(response, output_type="dict"):
+            return run_mcp(response)
+
+        with (
+            patch.object(litellm_wrapper, "completion", completion),
+            patch.object(litellm_wrapper, "acompletion", acompletion),
+            patch.object(
+                ToolManager,
+                "add_mcp_tools_to_memory",
+                return_value=[],
+            ),
+        ):
+            agent = Agent(
+                agent_name="mixed",
+                model_name="gpt-5.4",
+                max_loops=2,
+                tools=[write_note],
+                mcp_url="http://localhost:9/mcp",
+                tool_retry_attempts=1,
+                print_on=False,
+            )
+            agent.mcp_manager.execute_tool_calls = run_mcp
+            agent.mcp_manager.aexecute_tool_calls = arun_mcp
+            agent.llm_manager.run_side_call = (
+                lambda *a, **kw: "summary"
+            )
+
+            async def side_call(*args, **kwargs):
+                return "summary"
+
+            agent.llm_manager.arun_side_call = side_call
+            if use_arun:
+                asyncio.run(agent.arun("go"))
+            else:
+                agent.run("go")
+
+        answers = {
+            message["tool_call_id"]: message["content"]
+            for message in sent[-1]
+            if message["role"] == "tool"
+        }
+        assert runs == ["hi"]
+        assert mcp_batches == [["lookup"]]
+        assert "MCP-ANSWER" in answers["m1"]
+        assert ("disk full" if local_fails else "written") in answers[
+            "w1"
+        ]
+
     @staticmethod
     def _tool_agent(tools, attempts=1):
         agent = TestToolExecutionRetry._agent(attempts=attempts)
@@ -1974,6 +2073,23 @@ def test_failed_worker_keeps_its_error_instead_of_its_prompt():
         agent_answer(failed, outputs["Failed"])
         == f"Error: {outputs['Failed']}"
     )
+
+
+def test_blank_reply_on_a_reused_agent_is_not_its_previous_answer():
+    from swarms import Conversation
+    from swarms.structs.context_utils import run_on_conversation
+
+    replies = iter(["Paris.", ""])
+    agent = _patched_agent("Researcher")
+    agent.call_llm = lambda task=None, *a, **k: next(replies)
+
+    answers = []
+    for task in ["Capital of France?", "Capital of Japan?"]:
+        conversation = Conversation()
+        conversation.add("User", task)
+        answers.append(run_on_conversation(agent, conversation))
+
+    assert answers == ["Paris.", ""]
 
 
 class TestTextReplyFromAToolAgent:
@@ -2220,7 +2336,7 @@ class TestListTools:
         loop_tools = [
             name
             for name in get_autonomous_loop_tool_names()
-            if name != "think"
+            if name not in ("think", "run_bash")
         ]
         assert agent.list_tools() == ["_weather", *loop_tools]
 
@@ -2380,6 +2496,7 @@ class TestRunBatchedImagePairing:
     def _agent():
         agent = Agent.__new__(Agent)
         agent.agent_name = "batched"
+        agent.reset = lambda: None
         return agent
 
     def test_tasks_without_images_run(self):
@@ -2411,6 +2528,22 @@ class TestRunBatchedImagePairing:
                 Agent.run_batched(
                     agent, ["t1", "t2", "t3"], imgs=["a.png"]
                 )
+
+    def test_each_task_is_sent_without_earlier_tasks(self, tmp_path):
+        sent = []
+
+        class RecordingLLM:
+            def run(self, task=None, *args, **kwargs):
+                sent.append(
+                    [m.get("content") for m in kwargs["messages"]]
+                )
+                return f"answer to {task}"
+
+        agent = _flow("batched", RecordingLLM(), tmp_path)
+        results = agent.run_batched(["TASK-A", "TASK-B"])
+
+        assert not any("TASK-A" in str(m) for m in sent[1])
+        assert "TASK-A" not in str(results[1])
 
 
 class TestEmptyToolsList:
@@ -2451,7 +2584,7 @@ class TestEmptyToolsList:
             """
             return x
 
-        agent = self._agent(tools=[sample])
+        agent = self._agent(tools=[sample], dynamic_tools=True)
         assert agent.tools_list_dictionary
         assert "tool_search" in agent.system_prompt
 
@@ -3077,10 +3210,10 @@ class TestCommsChannel:
 class TestIntegerLoopRequest:
     """The integer max_loops path sends typed messages, not a flattened string."""
 
-    def _agent(self, **kwargs):
+    def _agent(self, model_name="gpt-5.4-mini", **kwargs):
         return Agent(
             agent_name="IntPathTest",
-            model_name="gpt-5.4-mini",
+            model_name=model_name,
             persistent_memory=False,
             print_on=False,
             verbose=False,
@@ -3096,7 +3229,11 @@ class TestIntegerLoopRequest:
             sent.append((task, kwargs.get("messages")))
             return replies[len(sent) - 1]
 
+        async def acall_llm(*args, **kwargs):
+            return call_llm(*args, **kwargs)
+
         monkeypatch.setattr(agent, "call_llm", call_llm)
+        monkeypatch.setattr(agent, "acall_llm", acall_llm)
         return sent
 
     def test_the_task_is_sent_as_a_user_message(self, monkeypatch):
@@ -3112,13 +3249,21 @@ class TestIntegerLoopRequest:
             for m in messages
         )
 
-    def test_tool_results_are_paired_across_loops(self, monkeypatch):
+    @pytest.mark.parametrize("use_arun", [False, True])
+    @pytest.mark.parametrize(
+        "fails, expected", [(False, "sunny"), (True, "Error: ")]
+    )
+    def test_tool_results_are_paired_across_loops(
+        self, monkeypatch, fails, expected, use_arun
+    ):
         def get_weather(city: str) -> str:
             """Return the weather for a city.
 
             Args:
                 city: The city name.
             """
+            if fails:
+                raise RuntimeError("weather API down")
             return f"{city}: sunny"
 
         agent = self._agent(max_loops=2, tools=[get_weather])
@@ -3134,7 +3279,10 @@ class TestIntegerLoopRequest:
             monkeypatch, agent, [[call], "It is sunny in Paris."]
         )
 
-        agent.run("weather in Paris?")
+        if use_arun:
+            asyncio.run(agent.arun("weather in Paris?"))
+        else:
+            agent.run("weather in Paris?")
 
         messages = sent[1][1]
         turn = next(
@@ -3142,11 +3290,16 @@ class TestIntegerLoopRequest:
         )
         assert messages[turn + 1]["role"] == "tool"
         assert messages[turn + 1]["tool_call_id"] == "w1"
-        assert "sunny" in messages[turn + 1]["content"]
+        assert expected in messages[turn + 1]["content"]
 
     def test_transforms_keep_the_flattened_prompt(self, monkeypatch):
-        agent = self._agent(max_loops=1)
-        agent.transforms = object()
+        transforms = MessageTransforms(TransformConfig())
+        agent = self._agent(max_loops=1, transforms=transforms)
+        assert agent.transforms is transforms
+        with pytest.raises(
+            TypeError, match="MessageTransforms, not int"
+        ):
+            self._agent(transforms=5)
         sent = self._capture(monkeypatch, agent, ["done"])
         monkeypatch.setattr(
             "swarms.structs.agent.handle_transforms",
@@ -3194,6 +3347,35 @@ class TestIntegerLoopRequest:
             for m in messages
         )
 
+    @pytest.mark.parametrize(
+        "model_name, roles",
+        [
+            (
+                "gemini/gemini-3.5-flash-lite",
+                ["user", "user", "user"],
+            ),
+            ("claude-sonnet-5", ["user", "user", "user"]),
+            ("gpt-5.4-mini", ["user", "assistant", "assistant"]),
+        ],
+    )
+    def test_later_loops_end_on_a_user_turn_when_the_model_needs_one(
+        self, model_name, roles
+    ):
+        # Gemini 3.5+ and Claude 4.6+ reject a request ending on a model turn.
+        reply = TestAgentUsage._response(1, 1)
+        with patch.object(
+            litellm_wrapper, "completion", return_value=reply
+        ) as completion:
+            output = self._agent(
+                model_name=model_name, max_loops=3
+            ).run("Plan a trip")
+
+        calls = completion.call_args_list
+        assert [
+            c.kwargs["messages"][-1]["role"] for c in calls
+        ] == roles
+        assert "Continue" not in output
+
     def test_a_compressed_history_is_sent_as_its_summary(
         self, monkeypatch
     ):
@@ -3235,6 +3417,25 @@ class TestIntegerLoopRequest:
             assert (
                 agent._context_compressor is not None
             ) is expected, kwargs
+
+    def test_dynamic_loops_matches_an_explicit_auto_agent(self):
+        class Answer(BaseModel):
+            answer: str
+
+        dynamic = self._agent(max_loops=1, dynamic_loops=True)
+        explicit = self._agent(max_loops="auto")
+
+        assert dynamic.max_loops == "auto"
+        assert dynamic.system_prompt == explicit.system_prompt
+
+        with pytest.raises(
+            ValueError, match="output_schema is not supported"
+        ):
+            self._agent(
+                max_loops=1,
+                dynamic_loops=True,
+                output_schema=Answer,
+            )
 
 
 class TestAgentOutputCleanerRemoval:

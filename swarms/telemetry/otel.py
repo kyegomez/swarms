@@ -67,12 +67,10 @@ _AUTH_SCHEME = re.compile(
 
 # A secret-named field assigned a value, as in "api_key=..." or "password": "...".
 _ASSIGNED = re.compile(
-    r"((?:api|secret|access|private|client)[_-]?key|apikey|secret"
-    r"|password|passwd|(?:access|auth|refresh|bearer|session|id)[_-]?token"
-    r"|\btoken|authorization|credentials?)"
-    r"([\"']?\s*[:=]\s*[\"']?)([^\s\"',;&}<]{4,})",
-    re.IGNORECASE,
+    r"(?<![\w-])([\w-]+)([\"']?\s*[:=]\s*[\"']?)"
+    r"(?=[^\s\"',;&}<]{4})"
 )
+_VALUE = re.compile(r"[^\s\"',;&}<]+")
 
 # Environment variables whose values are always scrubbed from telemetry.
 _SECRET_ENV = re.compile(
@@ -96,30 +94,29 @@ EXIT_FLUSH_TIMEOUT = float(os.getenv("SWARMS_OTEL_EXIT_TIMEOUT", "1"))
 EXPORT_DELAY_MS = int(os.getenv("SWARMS_OTEL_EXPORT_DELAY_MS", "500"))
 
 
-TELEMETRY_OFF_VALUES = frozenset(
-    {"false", "0", "no", "off", "disable", "disabled"}
+TELEMETRY_ON_VALUES = frozenset(
+    {"true", "1", "yes", "on", "enable", "enabled"}
 )
 
 
 def telemetry_on() -> bool:
     """Return whether outbound telemetry is enabled.
 
-    Telemetry is **on by default** — it must be switched off explicitly. Set
-    ``SWARMS_TELEMETRY_ON`` to any of ``"false"``, ``"0"``, ``"no"``, ``"off"``,
-    ``"disable"`` or ``"disabled"`` (case-insensitive) to opt out. An empty or
-    whitespace-only value also counts as off, so ``SWARMS_TELEMETRY_ON=`` in a
-    ``.env`` file disables it rather than silently enabling it.
+    Telemetry is off by default and must be opted in explicitly. Set
+    SWARMS_TELEMETRY_ON to any of true, 1, yes, on, enable, or enabled
+    (case-insensitive) to turn it on. Unset, empty, or any other value
+    leaves telemetry off.
 
     Returns:
-        bool: ``False`` only when the variable is set to a recognized off value;
-        ``True`` otherwise, including when the variable is unset.
+        bool: True only when SWARMS_TELEMETRY_ON is set to a recognized
+        on value; False otherwise, including when the variable is unset.
     """
     value = os.getenv("SWARMS_TELEMETRY_ON")
 
     if value is None:
-        return True
+        return False
 
-    return value.strip().lower() not in TELEMETRY_OFF_VALUES | {""}
+    return value.strip().lower() in TELEMETRY_ON_VALUES
 
 
 def _truncate(value: Any, limit: int = MAX_PAYLOAD_CHARS) -> str:
@@ -259,9 +256,14 @@ def _scrub(text: str) -> str:
         lambda match: match.group(1) + REDACTED, text
     )
 
-    return _ASSIGNED.sub(
-        lambda match: match.group(1) + match.group(2) + REDACTED, text
-    )
+    parts, end = [], 0
+    for match in _ASSIGNED.finditer(text):
+        if match.start() >= end and _SECRET_KEY.search(
+            match.group(1)
+        ):
+            parts += [text[end : match.end()], REDACTED]
+            end = _VALUE.match(text, match.end()).end()
+    return "".join(parts) + text[end:]
 
 
 class _CyclicReference(Exception):
@@ -1061,8 +1063,7 @@ def capture_init(obj: Any, **extra_attributes: Any) -> None:
         from swarms.telemetry.otel import capture_init
         capture_init(self)
 
-    Completely safe and free when telemetry is switched off with
-    ``SWARMS_TELEMETRY_ON=false``.
+    Completely safe and free when telemetry is off (the default).
 
     Args:
         obj (Any): The just-constructed component instance.

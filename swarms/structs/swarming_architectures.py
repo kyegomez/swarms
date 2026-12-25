@@ -2,6 +2,7 @@ from typing import List, Union, Dict, Any
 
 
 from swarms.structs.context_utils import (
+    agent_answer,
     run_on_conversation as _run_on_conversation,
 )
 from swarms.structs.omni_agent_types import AgentListType
@@ -40,7 +41,7 @@ def circular_swarm(
     # Ensure agents is a flat list of Agent objects
     flat_agents = (
         [agent for sublist in agents for agent in sublist]
-        if isinstance(agents[0], list)
+        if agents and isinstance(agents[0], list)
         else agents
     )
 
@@ -68,7 +69,7 @@ def grid_swarm(
     output_type: OutputType = "dict",
 ) -> Union[Dict[str, Any], List[str]]:
     """
-    Implements a grid swarm where agents are arranged in a square grid pattern.
+    Implements a grid swarm where each task goes to the next agent in turn.
 
     Args:
         agents (AgentListType): A list of Agent objects to participate in the swarm.
@@ -83,25 +84,19 @@ def grid_swarm(
     Raises:
         ValueError: If agents or tasks lists are empty.
     """
+    if not agents or not tasks:
+        raise ValueError("Agents and tasks lists cannot be empty.")
+
     conversation = Conversation()
 
-    conversation.add(
-        role="User",
-        content=tasks,
-    )
-
-    grid_size = int(
-        len(agents) ** 0.5
-    )  # Assuming agents can form a perfect square grid
-    for i in range(grid_size):
-        for j in range(grid_size):
-            if tasks:
-                task = tasks.pop(0)
-                response = agents[i * grid_size + j].run(task)
-                conversation.add(
-                    role=agents[i * grid_size + j].agent_name,
-                    content=response,
-                )
+    for index, task in enumerate(tasks):
+        agent = agents[index % len(agents)]
+        conversation.add(role="User", content=task)
+        response = agent.run(task)
+        conversation.add(
+            role=agent.agent_name,
+            content=agent_answer(agent, fallback=response),
+        )
 
     return history_output_formatter(conversation, output_type)
 

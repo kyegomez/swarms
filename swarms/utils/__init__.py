@@ -1,9 +1,6 @@
 from swarms.utils.file_processing import (
     create_file_in_folder,
-    load_json,
     sanitize_file_path,
-    zip_folders,
-    zip_workspace,
 )
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
@@ -16,7 +13,6 @@ from swarms.utils.index import (
 from swarms.utils.litellm_tokenizer import count_tokens
 from swarms.utils.litellm_wrapper import (
     LiteLLM,
-    LiteLLMException,
     NetworkConnectionError,
 )
 from swarms.utils.loguru_logger import initialize_logger
@@ -24,17 +20,13 @@ from swarms.utils.output_types import HistoryOutputType
 from swarms.utils.workspace_manager import WorkspaceManager
 
 __all__ = [
-    "load_json",
     "sanitize_file_path",
-    "zip_workspace",
     "create_file_in_folder",
-    "zip_folders",
     "count_tokens",
     "HistoryOutputType",
     "history_output_formatter",
     "LiteLLM",
     "NetworkConnectionError",
-    "LiteLLMException",
     "exists",
     "format_data_structure",
     "format_dict_to_string",

@@ -14,10 +14,7 @@ import time
 import pytest
 
 from swarms.structs.agent import Agent
-from swarms.structs.batch_agent_execution import (
-    BatchAgentExecutionError,
-    batch_agent_execution,
-)
+from swarms.structs.batch_agent_execution import batch_agent_execution
 
 
 class StubAgent(Agent):
@@ -91,20 +88,24 @@ def test_results_follow_input_order_not_completion_order():
     ]
 
 
-def test_a_failing_agent_leaves_none_in_its_own_slot():
+def test_a_failing_agent_puts_the_error_in_its_own_slot():
     agents = [StubAgent("a"), BoomAgent("b"), StubAgent("c")]
 
     results = batch_agent_execution(
         agents, ["task a", "task b", "task c"]
     )
 
-    assert results == ["a:task a", None, "c:task c"]
+    assert results[0] == "a:task a"
+    assert results[2] == "c:task c"
+    failed = results[1]
+    assert isinstance(failed, RuntimeError)
+    assert "kaboom: task b" in str(failed)
 
 
 def test_mismatched_task_count_is_rejected():
     agents = [StubAgent("a"), StubAgent("b")]
 
-    with pytest.raises(BatchAgentExecutionError) as excinfo:
+    with pytest.raises(ValueError) as excinfo:
         batch_agent_execution(agents, ["only one task"])
 
     assert "Number of agents must match number of tasks" in str(
@@ -115,7 +116,7 @@ def test_mismatched_task_count_is_rejected():
 def test_mismatched_img_count_is_rejected():
     agents = [StubAgent("a"), StubAgent("b")]
 
-    with pytest.raises(BatchAgentExecutionError) as excinfo:
+    with pytest.raises(ValueError) as excinfo:
         batch_agent_execution(
             agents, ["task a", "task b"], ["only.png"]
         )

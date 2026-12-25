@@ -47,7 +47,7 @@ def main() -> None:
     parser.add_argument("--delay", type=float, default=0.2)
     parser.add_argument("--repeat", type=int, default=5)
     args = parser.parse_args()
-    os.environ.setdefault("SWARMS_TELEMETRY_ON", "False")
+    os.environ["SWARMS_TELEMETRY_ON"] = "False"
     os.environ.setdefault("CREWAI_DISABLE_TELEMETRY", "true")
     os.environ.setdefault("OTEL_SDK_DISABLED", "true")
     os.environ.setdefault("AGNO_TELEMETRY", "false")

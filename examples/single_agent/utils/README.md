@@ -8,7 +8,6 @@ This directory contains utility functions and helpers for single agent operation
 - [async_agent.py](async_agent.py) - Async agent implementation
 - [custom_agent_base_url.py](custom_agent_base_url.py) - Custom base URL configuration
 - [dynamic_context_window.py](dynamic_context_window.py) - Dynamic context window management
-- [fallback_test.py](fallback_test.py) - Fallback mechanism testing
 - [grok_4_agent.py](grok_4_agent.py) - Grok 4 agent implementation
 - [list_agent_output_types.py](list_agent_output_types.py) - Output type listing
 - [markdown_agent.py](markdown_agent.py) - Markdown processing agent

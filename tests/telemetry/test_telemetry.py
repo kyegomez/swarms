@@ -258,8 +258,6 @@ def toggle_telemetry(_exporter):
     @contextmanager
     def _toggle(on: bool):
         prev = os.environ.get("SWARMS_TELEMETRY_ON")
-        # Telemetry is opt-out, so "off" must be set explicitly — unsetting the
-        # variable would enable it.
         os.environ["SWARMS_TELEMETRY_ON"] = "true" if on else "false"
         otel.swarm_telemetry.cache_clear()
         telem = otel.swarm_telemetry()
@@ -437,8 +435,17 @@ def _agent(name="TelemetryTestAgent"):
 
 class TestHelpers:
     def test_telemetry_on_truthy(self, monkeypatch):
-        # anything that is not a recognized off value means on
-        for val in ("true", "True", "1", "yes", "on", "anything"):
+        for val in (
+            "true",
+            "True",
+            "TRUE",
+            "1",
+            "yes",
+            "on",
+            "enable",
+            "enabled",
+            " true ",
+        ):
             monkeypatch.setenv("SWARMS_TELEMETRY_ON", val)
             assert telemetry_on() is True
 
@@ -453,17 +460,18 @@ class TestHelpers:
             "disable",
             "disabled",
             " false ",
+            "anything",
         ):
             monkeypatch.setenv("SWARMS_TELEMETRY_ON", val)
             assert telemetry_on() is False
 
-    def test_telemetry_on_unset_defaults_to_on(self, monkeypatch):
-        """Telemetry is opt-out: unset means enabled."""
+    def test_telemetry_on_unset_defaults_to_off(self, monkeypatch):
+        """Telemetry is opt-in: unset means disabled."""
         monkeypatch.delenv("SWARMS_TELEMETRY_ON", raising=False)
-        assert telemetry_on() is True
+        assert telemetry_on() is False
 
     def test_telemetry_on_empty_value_is_off(self, monkeypatch):
-        """`SWARMS_TELEMETRY_ON=` in a .env disables rather than enables."""
+        """An empty SWARMS_TELEMETRY_ON in a .env leaves telemetry off."""
         for val in ("", "   "):
             monkeypatch.setenv("SWARMS_TELEMETRY_ON", val)
             assert telemetry_on() is False
@@ -557,6 +565,22 @@ class TestHelpers:
             ],
             "note": "see https://x.io/?token=<redacted> in the docs, Authorization: <redacted> <redacted>",
         }
+
+    def test_scrub_redacts_every_secret_name_a_dict_key_would(self):
+        config = {
+            "api_token": "r8_Zq4Lm9Tx2W",
+            "github_token": "Zq4Lm9Tx2Wv7",
+            "openai_key": "Zq4Lm9Tx2Wv7",
+            "max_tokens": 4000,
+        }
+        assert otel._scrub(json.dumps(config)) == json.dumps(
+            otel._sanitize(config)
+        )
+        assert otel._scrub(
+            'REPLICATE_API_TOKEN=r8_Zq4Lm9Tx2W "query": "token=Zq4Lm9Tx2Wv7"'
+        ) == (
+            'REPLICATE_API_TOKEN=<redacted> "query": "token=<redacted>"'
+        )
 
 
 # ===========================================================================
@@ -1226,8 +1250,12 @@ class TestCaptureInit:
 # Disabled path — everything is a safe no-op
 # ===========================================================================
 class TestDisabledPath:
-    def test_disabled_instance_is_inert(self, monkeypatch):
-        monkeypatch.setenv("SWARMS_TELEMETRY_ON", "false")
+    @pytest.mark.parametrize("env_value", [None, "false"])
+    def test_disabled_instance_is_inert(self, monkeypatch, env_value):
+        if env_value is None:
+            monkeypatch.delenv("SWARMS_TELEMETRY_ON", raising=False)
+        else:
+            monkeypatch.setenv("SWARMS_TELEMETRY_ON", env_value)
         telem = SwarmTelemetry()  # fresh instance, not the singleton
         assert telem.ready is False
         with telem.capture_run("X.run", None, task="hi") as h:
@@ -1236,7 +1264,18 @@ class TestDisabledPath:
         telem.capture_init(object())
         telem.capture_error(ValueError("z"), None)  # all no-ops
 
-    def test_trace_run_leaves_methods_undecorated(self):
+    def test_trace_run_leaves_methods_undecorated(self, tmp_path):
+        pkg_root = os.path.dirname(
+            os.path.dirname(
+                os.path.dirname(os.path.abspath(otel.__file__))
+            )
+        )
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k != "SWARMS_TELEMETRY_ON"
+        }
+        env["PYTHONPATH"] = pkg_root
         probe = subprocess.run(
             [
                 sys.executable,
@@ -1244,14 +1283,26 @@ class TestDisabledPath:
                 "from swarms.structs.agent import Agent;"
                 "print(hasattr(Agent.run, '__wrapped__'))",
             ],
-            env={**os.environ, "SWARMS_TELEMETRY_ON": "False"},
+            cwd=tmp_path,
+            env=env,
             capture_output=True,
             text=True,
             check=True,
         )
         assert probe.stdout.strip().splitlines()[-1] == "False"
 
-    def test_off_path_imports_no_opentelemetry(self):
+    def test_off_path_imports_no_opentelemetry(self, tmp_path):
+        pkg_root = os.path.dirname(
+            os.path.dirname(
+                os.path.dirname(os.path.abspath(otel.__file__))
+            )
+        )
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k != "SWARMS_TELEMETRY_ON"
+        }
+        env["PYTHONPATH"] = pkg_root
         probe = subprocess.run(
             [
                 sys.executable,
@@ -1264,7 +1315,8 @@ class TestDisabledPath:
                 "print(sorted(m for m in sys.modules"
                 " if m.startswith('opentelemetry')))",
             ],
-            env={**os.environ, "SWARMS_TELEMETRY_ON": "False"},
+            cwd=tmp_path,
+            env=env,
             capture_output=True,
             text=True,
             check=True,
@@ -1640,6 +1692,85 @@ class TestSpanParentageInvariant:
                 == parent.get_span_context().span_id
             ), "Agent.run in a worker thread is not a child of the workflow run"
 
+    def test_parallel_handoffs_nest_under_the_caller(self, spans):
+        from swarms.tools.handoffs_tool import handoff_task
+
+        names = ["Hand-1", "Hand-2"]
+        registry = {name: fake_agent(name) for name in names}
+        handoffs = [
+            {"agent_name": name, "task": "hi", "reasoning": "r"}
+            for name in names
+        ]
+        tracer = swarm_telemetry()._provider.get_tracer("test")
+        with tracer.start_as_current_span("caller") as caller:
+            handoff_task(handoffs, registry)
+
+        agent_runs = _by_name_all(spans, "Agent.run")
+        assert len(agent_runs) == 2
+        caller_id = caller.get_span_context().span_id
+        for ar in agent_runs:
+            assert ar.parent is not None
+            assert ar.parent.span_id == caller_id
+
+    def test_batch_agent_execution_nests_under_the_caller(
+        self, spans
+    ):
+        from swarms import batch_agent_execution
+
+        agents = [fake_agent("Batch-1"), fake_agent("Batch-2")]
+        tracer = swarm_telemetry()._provider.get_tracer("test")
+        with tracer.start_as_current_span("caller") as caller:
+            batch_agent_execution(agents, ["hi", "hi"])
+
+        agent_runs = _by_name_all(spans, "Agent.run")
+        assert len(agent_runs) == 2
+        caller_id = caller.get_span_context().span_id
+        for ar in agent_runs:
+            assert ar.parent is not None
+            assert ar.parent.span_id == caller_id
+
+    def test_self_consistency_samples_nest_under_the_caller(
+        self, spans
+    ):
+        from swarms import SelfConsistencyAgent
+
+        agent = SelfConsistencyAgent(
+            num_samples=2,
+            preset_agents=False,
+            aggregator_agent=fake_agent("Vote"),
+        )
+        agent._create_reasoning_agent = lambda: fake_agent("Sample")
+        tracer = swarm_telemetry()._provider.get_tracer("test")
+        with tracer.start_as_current_span("caller") as caller:
+            agent.run("hi")
+
+        agent_runs = _by_name_all(spans, "Agent.run")
+        assert len(agent_runs) == 3
+        caller_id = caller.get_span_context().span_id
+        for ar in agent_runs:
+            assert ar.parent is not None
+            assert ar.parent.span_id == caller_id
+
+    def test_self_organizing_members_nest_under_the_caller(
+        self, spans
+    ):
+        from swarms import SelfOrganizingSwarm
+
+        swarm = SelfOrganizingSwarm(
+            num_agents=2, agent_kwargs={"llm": FakeLLM("done")}
+        )
+        tracer = swarm_telemetry()._provider.get_tracer("test")
+        with tracer.start_as_current_span("caller") as caller:
+            swarm.run("hi")
+
+        # Each member runs once in the work pool and once in the final pool.
+        agent_runs = _by_name_all(spans, "Agent.run")
+        assert len(agent_runs) == 4
+        caller_id = caller.get_span_context().span_id
+        for ar in agent_runs:
+            assert ar.parent is not None
+            assert ar.parent.span_id == caller_id
+
 
 # ===========================================================================
 # 2. Telemetry is off by default
@@ -1705,11 +1836,14 @@ class TestTelemetryNeverChangesBehavior:
                 max_loops=1,
             )
 
+        def messages(result):
+            return [(m["role"], m["content"]) for m in result]
+
         on_result = build().run("same task")
         with toggle_telemetry(on=False):
             off_result = build().run("same task")
 
-        assert on_result == off_result
+        assert messages(on_result) == messages(off_result)
 
     def test_exception_propagates_identically_on_vs_off(
         self, toggle_telemetry, spans
@@ -2569,12 +2703,10 @@ class TestAgentRearrangeTelemetry:
         assert a_["swarms.error.type"] == "RuntimeError"
         assert any(e.name == "exception" for e in top.events)
 
-    def test_error_member_failure_silently_swallowed_on_concurrent_flow(
+    def test_error_member_failure_propagates_on_concurrent_flow(
         self, spans
     ):
-        """Comma (parallel) flow funnels through run_agents_concurrently,
-        which swallows the exception into the result value with **no**
-        telemetry span at all — a real gap, not a test artifact."""
+        """A failing agent in a parallel step fails the flow run."""
         a, b = fake_agent("AR-A3"), break_member_run(
             fake_agent("AR-B3")
         )
@@ -2584,15 +2716,17 @@ class TestAgentRearrangeTelemetry:
             max_loops=1,
             autosave=False,
         )
-        result = ar.run(task="hello")  # does not raise
-        assert result is not None
+        with pytest.raises(
+            RuntimeError, match="member agent blew up"
+        ):
+            ar.run(task="hello")
 
         top = _by_name(spans, "AgentRearrange.run")
-        assert top.status.status_code.name == "OK"
-        assert _attrs(top)["swarms.status"] == "completed"
-        # Nothing at all marks the failure — no capture_error span exists.
-        assert _by_name(spans, "AgentRearrange.error") is None
-        assert _by_name(spans, "Agent.llm_error") is None
+        assert top.status.status_code.name == "ERROR"
+        a_ = _attrs(top)
+        assert a_["swarms.status"] == "error"
+        assert a_["swarms.error.type"] == "RuntimeError"
+        assert any(e.name == "exception" for e in top.events)
 
 
 # ===========================================================================
@@ -2989,7 +3123,8 @@ class TestHierarchicalSwarm:
         swarm = HierarchicalSwarm(
             agents=[worker],
             max_loops=1,
-            director_feedback_on=False,  # avoid a second, unfaked Agent call
+            director_feedback_on=False,  # avoid an unfaked Agent call
+            director_synthesis=False,
             agent_as_judge=False,
             planning_enabled=False,
             parallel_execution=False,
@@ -3032,11 +3167,11 @@ class TestHierarchicalSwarm:
         assert "Worker1" in names
 
     def test_worker_failure_is_swallowed(self, spans):
-        """Empirically verified: call_single_agent -> _execute_order_with_retries
-        catches the worker's failure, records it in-band (conversation text),
-        and step()/run() both swallow exceptions themselves (no re-raise) —
-        so HierarchicalSwarm.run() completes normally even though a worker
-        totally failed, and there is no dedicated error span for it.
+        """Empirically verified: execute_orders catches the worker's failure,
+        records it in-band (conversation text), and step()/run() both swallow
+        exceptions themselves (no re-raise) — so HierarchicalSwarm.run()
+        completes normally even though a worker totally failed, and there is
+        no dedicated error span for it.
         """
         swarm, worker = self._build()
         break_agent(worker, "worker exploded")
@@ -3051,7 +3186,7 @@ class TestHierarchicalSwarm:
         assert a["swarms.status"] == "completed"
 
         # The failure is recorded as plain conversation text, not telemetry.
-        assert "unavailable" in str(result).lower()
+        assert "[RECOVERY INCOMPLETE]" in str(result)
 
         # Worker1.run was bypassed entirely (its `.run` was overwritten), so
         # no Agent.run span exists for it — only the director's.

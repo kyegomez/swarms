@@ -1,6 +1,6 @@
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 MCPAuthType = Literal[
     "none",
@@ -8,13 +8,6 @@ MCPAuthType = Literal[
     "bearer",
     "oauth",
     "custom",
-]
-
-MCPTransportType = Literal[
-    "streamable_http",
-    "sse",
-    "stdio",
-    "auto",
 ]
 
 
@@ -103,9 +96,9 @@ class MCPOAuthConfig(BaseModel):
         description="Seconds to wait for the user to complete the browser flow.",
     )
 
-    class Config:
-        arbitrary_types_allowed = True
-        extra = "allow"
+    model_config = ConfigDict(
+        arbitrary_types_allowed=True, extra="allow"
+    )
 
 
 class MCPConnection(BaseModel):
@@ -180,6 +173,6 @@ class MCPConnection(BaseModel):
         description="Environment variables for the 'stdio' command",
     )
 
-    class Config:
-        arbitrary_types_allowed = True
-        extra = "allow"
+    model_config = ConfigDict(
+        arbitrary_types_allowed=True, extra="allow"
+    )

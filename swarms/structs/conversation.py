@@ -6,7 +6,6 @@ import threading
 import traceback
 import uuid
 from typing import (
-    TYPE_CHECKING,
     Any,
     Dict,
     List,
@@ -19,9 +18,6 @@ from typing import (
 from swarms.structs.comms_channel import CommsChannel
 from swarms.utils.litellm_tokenizer import count_tokens
 from swarms.utils.litellm_wrapper import TASK_TURN_KEY
-
-if TYPE_CHECKING:
-    from swarms.structs.agent import Agent
 
 from loguru import logger
 from swarms.utils.generate_id import generate_id
@@ -39,6 +35,9 @@ def get_conversation_dir():
 def generate_conversation_name() -> str:
     """Name an unnamed conversation, uniquely per instance."""
     return f"conversation-{secrets.token_hex(4)}"
+
+
+_MEMORY_HEADER = "[Persistent Memory — MEMORY.md]"
 
 
 class Conversation:
@@ -59,8 +58,6 @@ class Conversation:
         custom_rules_prompt (str): Custom prompt for rules.
         user (str): The user identifier for messages.
         auto_save (bool): Flag to enable auto-saving of conversation history.
-        save_as_yaml_on (bool): Flag to save conversation history as YAML.
-        save_as_json_bool (bool): Flag to save conversation history as JSON.
         token_count (bool): Flag to enable token counting for messages.
         channel (CommsChannel): Seeds the history from the channel at construction, then
             posts every later message to it, except System rows.
@@ -80,8 +77,6 @@ class Conversation:
         rules: str = None,
         custom_rules_prompt: str = None,
         user: str = "User",
-        save_as_yaml_on: bool = False,
-        save_as_json_bool: bool = False,
         token_count: bool = False,
         message_id_on: bool = False,
         tokenizer_model_name: str = "gpt-5.4",
@@ -116,8 +111,6 @@ class Conversation:
         self.rules = rules
         self.custom_rules_prompt = custom_rules_prompt
         self.user = user
-        self.save_as_yaml_on = save_as_yaml_on
-        self.save_as_json_bool = save_as_json_bool
         self.token_count = token_count
         self.export_method = export_method
         self.dynamic_context_window = dynamic_context_window
@@ -139,7 +132,7 @@ class Conversation:
         if not self.conversation_history:
             self._initialize_new_conversation()
 
-        # Prior MEMORY.md content becomes one System preamble message
+        # Prior MEMORY.md content becomes one user preamble message
         self._suppress_memory_md = False
         if self.memory_md_path:
             self._init_memory_md()
@@ -262,7 +255,7 @@ class Conversation:
                 )
 
     def _preload_memory_md(self) -> None:
-        """Preload prior MEMORY.md content as a System preamble message.
+        """Preload prior MEMORY.md content as a user turn, since requests leave System rows out.
 
         Appends directly to ``conversation_history`` to avoid re-writing the
         preload back into MEMORY.md via ``add_in_memory``.
@@ -283,9 +276,9 @@ class Conversation:
 
         self.conversation_history.append(
             {
-                "role": "System",
+                "role": "user",
                 "content": (
-                    "[Persistent Memory — MEMORY.md]\n"
+                    f"{_MEMORY_HEADER}\n"
                     "The following is this conversation's persistent "
                     "memory from prior sessions. Use it to continue "
                     "context coherently.\n\n"
@@ -1326,21 +1319,6 @@ class Conversation:
             )
             raise
 
-    def search_keyword_in_conversation(self, keyword: str):
-        """Search for a keyword in the conversation history.
-
-        Args:
-            keyword (str): Keyword to search for.
-
-        Returns:
-            list: List of messages containing the keyword.
-        """
-        return [
-            msg
-            for msg in self.conversation_history
-            if keyword in msg["content"]
-        ]
-
     def truncate_memory_with_tokenizer(self):
         """
         Truncate conversation history to fit context_length tokens.
@@ -1373,6 +1351,34 @@ class Conversation:
         self.conversation_history = []
         self._str_cache = None
 
+    def reset(self) -> None:
+        """Empty the history and seed it again as at construction.
+
+        Puts back the system prompt, the rules, the MEMORY.md preamble and
+        the channel's messages, without posting any of them to the channel.
+        Rows given as messages or loaded from a file are not restored.
+        """
+        channel = self.channel
+        self.channel = None
+        self._suppress_memory_md = True
+
+        try:
+            self.clear()
+            self._initialize_new_conversation()
+            self._suppress_memory_md = False
+
+            if self.memory_md_path:
+                self._preload_memory_md()
+
+            if channel is not None:
+                for row in channel.messages():
+                    self.add_in_memory(
+                        row["agent_name"], row["content"]
+                    )
+        finally:
+            self._suppress_memory_md = False
+            self.channel = channel
+
     def to_json(self):
         """Convert the conversation history to a JSON string.
 
@@ -1398,33 +1404,6 @@ class Conversation:
             list: The conversation history as a list of dictionaries.
         """
         return self.conversation_history
-
-    def get_visible_messages(self, agent: "Agent", turn: int):
-        """
-        Get the visible messages for a given agent and turn.
-
-        Args:
-            agent (Agent): The agent.
-            turn (int): The turn number.
-
-        Returns:
-            List[Dict]: The list of visible messages.
-        """
-        # Get the messages before the current turn
-        prev_messages = [
-            message
-            for message in self.conversation_history
-            if message["turn"] < turn
-        ]
-
-        visible_messages = []
-        for message in prev_messages:
-            if (
-                message["visible_to"] == "all"
-                or agent.agent_name in message["visible_to"]
-            ):
-                visible_messages.append(message)
-        return visible_messages
 
     def get_last_message_as_string(self):
         """Fetch the last message from the conversation history.
@@ -1475,16 +1454,6 @@ class Conversation:
         """
         return self.return_messages_as_list()
 
-    def add_tool_output_to_agent(self, role: str, tool_output: dict):
-        """
-        Add a tool output to the conversation history.
-
-        Args:
-            role (str): The role of the tool.
-            tool_output (dict): The output from the tool to be added.
-        """
-        self.add(role, tool_output)
-
     def return_json(self):
         """Return the conversation messages as a JSON string.
 
@@ -1527,6 +1496,10 @@ class Conversation:
         the history instead of guessing.
         """
         history = self.conversation_history
+        # Only the system prompt and two rules rows can come before the memory.
+        for index, row in enumerate(history[:4]):
+            if str(row.get("content")).startswith(_MEMORY_HEADER):
+                return index + 2
         start = (
             1 if history and history[0].get("role") == "System" else 0
         )
@@ -1612,12 +1585,18 @@ class Conversation:
         )
         return cls(name=name, conversations_dir=conv_dir)
 
-    def return_dict_final(self):
-        """Return the final message as a dictionary."""
+    def return_dict_final(self) -> Dict[str, Any]:
+        """Return the final message as a dictionary, or {} when empty."""
+        if not self.conversation_history:
+            return {}
+
         return self.conversation_history[-1]
 
-    def return_list_final(self):
-        """Return the final message as a list."""
+    def return_list_final(self) -> List[Any]:
+        """Return the final message's content in a list, or [] when empty."""
+        if not self.conversation_history:
+            return []
+
         return [
             self.conversation_history[-1]["content"],
         ]

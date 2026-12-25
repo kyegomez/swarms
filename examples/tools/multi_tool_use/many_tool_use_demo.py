@@ -424,7 +424,6 @@ agent = Agent(
     max_loops=1,
     max_tokens=4096,
     model_name="gpt-5.4-mini",
-    dynamic_temperature_enabled=True,
     output_type="all",
     tools=[
         get_coin_price,
