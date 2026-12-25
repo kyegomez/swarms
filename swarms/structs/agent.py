@@ -1105,25 +1105,35 @@ class Agent:
             ... )
         """
         history_start = len(self.short_memory.conversation_history)
-        response = None
+        unanswered = []
         try:
             if messages:
-                self.short_memory.add_messages(messages)
+                unanswered += self.short_memory.add_messages(messages)
 
             self.check_if_no_prompt_then_autogenerate(task)
 
             self.check_model_supports_utilities(img=img)
 
-            self.short_memory.add(role=self.user_name, content=task)
+            unanswered.append(
+                self.short_memory.add(
+                    role=self.user_name, content=task
+                )
+            )
 
             if self.plan_enabled is True:
                 self.plan(task)
+                unanswered.append(
+                    self.short_memory.conversation_history[-1]
+                )
 
             # Set the loop count
             loop_count = 0
 
             # A caller's messages stand in for the earlier history.
             request_start = 0 if messages is None else history_start
+
+            # Clear the short memory
+            response = None
 
             # Autosave
             if self.autosave:
@@ -1203,6 +1213,7 @@ class Agent:
                     turn_calls = self.short_memory.record_assistant(
                         response, self.agent_name
                     )
+                    unanswered = []
 
                     # Tool calls print in execute_tools and streams print as they arrive.
                     if self.print_on and not (
@@ -1312,12 +1323,15 @@ class Agent:
 
         except Exception as error:
             # Drop this run's turns so a fallback model starts from clean history.
-            self._drop_turns_since(history_start)
+            while (
+                len(self.short_memory.conversation_history)
+                > history_start
+            ):
+                self.short_memory.delete(-1)
             self._handle_run_error(error)
 
         except _StreamClosed:
-            if response is None:
-                self._drop_turns_since(history_start)
+            self._forget_rows(unanswered)
             raise
 
         except KeyboardInterrupt as error:
@@ -1329,18 +1343,17 @@ class Agent:
                     pass  # Don't let autosave errors mask the interrupt
             self._handle_run_error(error)
 
-    def _drop_turns_since(self, history_start: int) -> None:
+    def _forget_rows(self, rows: List[Dict[str, Any]]) -> None:
         """
-        Remove every turn added to the history after a given length.
+        Remove rows from the history, leaving those other runs added.
 
         Args:
-            history_start (int): The history length to go back to.
+            rows (List[Dict[str, Any]]): The history rows to remove.
         """
-        while (
-            len(self.short_memory.conversation_history)
-            > history_start
-        ):
-            self.short_memory.delete(-1)
+        history = self.short_memory.conversation_history
+        for index in reversed(range(len(history))):
+            if any(history[index] is row for row in rows):
+                self.short_memory.delete(index)
 
     def _autosave_config_step(
         self, loop_count: Optional[int] = None
@@ -1703,10 +1716,10 @@ Subtask Breakdown:
             AgentLLMError: If the model call fails. arun then tries the next fallback model.
         """
         history_start = len(self.short_memory.conversation_history)
-        response = None
+        unanswered = []
         try:
             if messages:
-                self.short_memory.add_messages(messages)
+                unanswered += self.short_memory.add_messages(messages)
 
             if self.auto_generate_prompt is True:
                 await asyncio.to_thread(
@@ -1715,14 +1728,22 @@ Subtask Breakdown:
 
             self.check_model_supports_utilities(img=img)
 
-            self.short_memory.add(role=self.user_name, content=task)
+            unanswered.append(
+                self.short_memory.add(
+                    role=self.user_name, content=task
+                )
+            )
 
             if self.plan_enabled is True:
                 await self.aplan(task)
+                unanswered.append(
+                    self.short_memory.conversation_history[-1]
+                )
 
             loop_count = 0
             # A caller's messages stand in for the earlier history.
             request_start = 0 if messages is None else history_start
+            response = None
 
             if self.autosave:
                 self.save()
@@ -1803,6 +1824,7 @@ Subtask Breakdown:
                     turn_calls = self.short_memory.record_assistant(
                         response, self.agent_name
                     )
+                    unanswered = []
 
                     # Tool calls print in execute_tools and streams print as they arrive.
                     if self.print_on and not (
@@ -1907,12 +1929,15 @@ Subtask Breakdown:
 
         except Exception as error:
             # Drop this run's turns so a fallback model starts from clean history.
-            self._drop_turns_since(history_start)
+            while (
+                len(self.short_memory.conversation_history)
+                > history_start
+            ):
+                self.short_memory.delete(-1)
             self._handle_run_error(error)
 
         except asyncio.CancelledError:
-            if response is None:
-                self._drop_turns_since(history_start)
+            self._forget_rows(unanswered)
             raise
 
     def __call__(

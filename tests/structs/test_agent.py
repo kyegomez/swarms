@@ -1584,6 +1584,45 @@ def test_a_stopped_run_does_not_leave_its_question_behind(stop):
     assert _user_turns(calls[-1]) == ["second"]
 
 
+def test_a_late_stop_removes_only_its_own_question():
+    """A closed stream may end after the next run has already finished."""
+    release = threading.Event()
+
+    def completion(**params):
+        def chunks():
+            yield _stream_chunk("a")
+            release.wait(10)
+            yield _stream_chunk("b")
+
+        return chunks() if params.get("stream") else _reply("done")
+
+    with patch.object(litellm_wrapper, "completion", completion):
+        agent = Agent(
+            agent_name="late",
+            model_name="gpt-5.4",
+            max_loops=1,
+            print_on=False,
+        )
+        before = set(threading.enumerate())
+        stream = agent.run_stream("first")
+        next(stream)
+        worker = (set(threading.enumerate()) - before).pop()
+        stream.close()
+        agent.llm.stream = agent.streaming_on = False
+        agent.run("second")
+        release.set()
+        worker.join(5)
+
+    assert not worker.is_alive()
+    assert [
+        message["content"]
+        for message in agent.short_memory.to_messages(
+            agent.agent_name
+        )
+        if message["role"] != "system"
+    ] == ["second", "done"]
+
+
 def test_a_run_stopped_after_a_tool_ran_keeps_that_turn():
     """A retry must be able to see that the tool already did its work."""
     paid = []
