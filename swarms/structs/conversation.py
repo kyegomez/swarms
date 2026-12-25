@@ -749,6 +749,7 @@ class Conversation:
                     item.get("id")
                     or f"call_{len(self.conversation_history)}_{index}"
                 )
+                item["id"] = call_id
                 calls.append(
                     {
                         "id": call_id,

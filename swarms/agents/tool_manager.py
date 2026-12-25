@@ -981,76 +981,106 @@ class ToolManager:
             )
             return None
 
-        attempts = max(1, int(agent.tool_retry_attempts or 1))
-        last_error: Optional[Exception] = None
-        batches = (
-            [[call] for call in response]
-            if isinstance(response, list)
-            else [response]
-        )
         turn_results = {} if turn_results is None else turn_results
-        output = []
-        failed = False
-
-        for batch in batches:
-            call_id = (
-                batch[0].get("id", "")
-                if isinstance(response, list)
-                else ""
+        output, failure = [], None
+        for batch in self._tool_batches(response):
+            result, error = self._run_tool_batch(
+                batch, loop_count, turn_results
             )
-            for attempt in range(1, attempts + 1):
-                try:
-                    self.execute_tools(
-                        response=batch, loop_count=loop_count
-                    )
-                    result = (
-                        getattr(agent, "_last_tool_output", None)
-                        or []
-                    )
-                    output.extend(result)
-                    if result:
-                        turn_results[call_id] = format_data_structure(
-                            result
-                        )
-                    break
-                except Exception as e:
-                    last_error = e
-                    logger.error(
-                        f"Agent '{agent.agent_name}' tool execution failed on attempt "
-                        f"{attempt}/{attempts} in loop {loop_count}: {str(e)}. "
-                        f"Full traceback: {traceback.format_exc()}"
-                    )
-            else:
-                failed = True
-                turn_results[call_id] = (
-                    f"Error: Tool execution failed after {attempts} "
-                    f"attempt(s): {last_error}"
-                )
-
-        if failed:
-            raise AgentToolExecutionError(
-                f"Agent '{agent.agent_name}' failed to execute tools in loop "
-                f"{loop_count} after {attempts} attempt(s): {last_error}"
-            ) from last_error
+            output.extend(result)
+            failure = failure or error
+        self._raise_tool_failure(failure, loop_count)
 
         if output and agent.tool_call_summary is True:
             try:
-                summary = agent.llm_manager.run_side_call(
-                    self.temp_llm_instance_for_tool_summary(),
-                    TOOL_SUMMARY_PROMPT.format(output=output),
-                    current_loop=loop_count,
+                self._record_tool_summary(
+                    agent.llm_manager.run_side_call(
+                        self.temp_llm_instance_for_tool_summary(),
+                        TOOL_SUMMARY_PROMPT.format(output=output),
+                        current_loop=loop_count,
+                    ),
+                    loop_count,
                 )
-                agent.short_memory.add(
-                    role=agent.agent_name, content=summary
-                )
-                if agent.print_on is True:
-                    agent.pretty_print(summary, loop_count)
             except Exception as e:
                 logger.error(
                     f"Agent '{agent.agent_name}' tool summary failed in loop {loop_count}: {e}"
                 )
 
         return output
+
+    @staticmethod
+    def _tool_batches(response: Any) -> list:
+        """Split a response so that each tool call runs, and retries, alone."""
+        if isinstance(response, list):
+            return [[call] for call in response]
+        return [response]
+
+    def _run_tool_batch(
+        self, batch: Any, loop_count: int, turn_results: dict
+    ) -> tuple:
+        """
+        Run one tool call with its retries and record its result.
+
+        Args:
+            batch: A list holding one tool call, or a response in another form.
+            loop_count: The current loop number.
+            turn_results: Results keyed by tool call id, updated in place.
+
+        Returns:
+            tuple: The tool output, and the last error when every attempt failed.
+        """
+        agent = self.agent
+        call_id = (
+            batch[0].get("id", "") if isinstance(batch, list) else ""
+        )
+        attempts = max(1, int(agent.tool_retry_attempts or 1))
+        for attempt in range(1, attempts + 1):
+            try:
+                self.execute_tools(
+                    response=batch, loop_count=loop_count
+                )
+                output = (
+                    getattr(agent, "_last_tool_output", None) or []
+                )
+                if output:
+                    turn_results[call_id] = format_data_structure(
+                        output
+                    )
+                return output, None
+            except Exception as e:
+                last_error = e
+                logger.error(
+                    f"Agent '{agent.agent_name}' tool execution failed on attempt "
+                    f"{attempt}/{attempts} in loop {loop_count}: {str(e)}. "
+                    f"Full traceback: {traceback.format_exc()}"
+                )
+
+        turn_results[call_id] = (
+            f"Error: Tool execution failed after {attempts} "
+            f"attempt(s): {last_error}"
+        )
+        return [], last_error
+
+    def _raise_tool_failure(
+        self, error: Optional[Exception], loop_count: int
+    ) -> None:
+        """Raise AgentToolExecutionError from a call's last error, if there is one."""
+        if error is None:
+            return
+        attempts = max(1, int(self.agent.tool_retry_attempts or 1))
+        raise AgentToolExecutionError(
+            f"Agent '{self.agent.agent_name}' failed to execute tools in loop "
+            f"{loop_count} after {attempts} attempt(s): {error}"
+        ) from error
+
+    def _record_tool_summary(
+        self, summary: Any, loop_count: int
+    ) -> None:
+        """Add a tool summary to memory and print it."""
+        agent = self.agent
+        agent.short_memory.add(role=agent.agent_name, content=summary)
+        if agent.print_on is True:
+            agent.pretty_print(summary, loop_count)
 
     def mcp_tool_handling(
         self, response: Any, current_loop: Optional[int] = 0
@@ -1108,7 +1138,7 @@ class ToolManager:
         turn_results: Optional[dict] = None,
     ) -> Any:
         """
-        Await tool_execution_retry in a thread, since tools are blocking callables.
+        Await what tool_execution_retry does, one call at a time off the event loop.
 
         Args:
             response: The model response holding the tool calls.
@@ -1121,12 +1151,36 @@ class ToolManager:
         Raises:
             AgentToolExecutionError: If any call fails every attempt.
         """
-        return await asyncio.to_thread(
-            self.tool_execution_retry,
-            response,
-            loop_count,
-            turn_results,
-        )
+        agent = self.agent
+        if response is None:
+            return self.tool_execution_retry(None, loop_count)
+
+        turn_results = {} if turn_results is None else turn_results
+        output, failure = [], None
+        for batch in self._tool_batches(response):
+            result, error = await asyncio.to_thread(
+                self._run_tool_batch, batch, loop_count, turn_results
+            )
+            output.extend(result)
+            failure = failure or error
+        self._raise_tool_failure(failure, loop_count)
+
+        if output and agent.tool_call_summary is True:
+            try:
+                self._record_tool_summary(
+                    await agent.llm_manager.arun_side_call(
+                        self.temp_llm_instance_for_tool_summary(),
+                        TOOL_SUMMARY_PROMPT.format(output=output),
+                        current_loop=loop_count,
+                    ),
+                    loop_count,
+                )
+            except Exception as e:
+                logger.error(
+                    f"Agent '{agent.agent_name}' tool summary failed in loop {loop_count}: {e}"
+                )
+
+        return output
 
     async def amcp_tool_handling(
         self, response: Any, current_loop: Optional[int] = 0
