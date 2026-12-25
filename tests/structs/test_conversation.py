@@ -1447,3 +1447,39 @@ def test_truncate_memory_with_tokenizer_keeps_newest(monkeypatch):
         "message number 4",
         "message number 5",
     ]
+
+
+def test_yaml_saves_use_the_c_emitter_and_load_back(
+    monkeypatch, tmp_path
+):
+    yaml = pytest.importorskip("yaml")
+    if not hasattr(yaml, "CDumper"):
+        pytest.skip("PyYAML was built without libyaml")
+
+    def pure_python_emitter(*args, **kwargs):
+        raise AssertionError("used the pure-Python emitter")
+
+    monkeypatch.setattr(yaml.Dumper, "__init__", pure_python_emitter)
+    path = str(tmp_path / "history.yaml")
+    conv = Conversation(
+        autosave=True, export_method="yaml", save_filepath=path
+    )
+    conv.add("user", "h\u00e9llo: 'quoted'\n\n  - list \U0001f600")
+    conv.add("assistant", {"answer": [1, 2.5, None, True]})
+
+    loaded = Conversation(autosave=False)
+    loaded.load_from_yaml(path)
+
+    assert loaded.conversation_history == conv.conversation_history
+    assert yaml.safe_load(conv.to_yaml()) == conv.conversation_history
+
+
+def test_yaml_save_keeps_a_lone_surrogate(tmp_path):
+    path = tmp_path / "history.yaml"
+    conv = Conversation(
+        autosave=True, export_method="yaml", save_filepath=str(path)
+    )
+
+    conv.add("user", "broken \ud83d emoji")
+
+    assert "broken \\uD83D emoji" in path.read_text()
