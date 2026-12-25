@@ -33,6 +33,7 @@ import json
 import os
 
 import pytest
+from loguru import logger
 
 from swarms import Agent
 from swarms.agents.autonomous_loop import AutonomousAgentLoop
@@ -47,8 +48,8 @@ from swarms.structs.autonomous_loop_utils import (
     TOOL_OUTPUT_CONTEXT_SHARE,
     read_file_tool,
 )
+from swarms.tools.mcp_manager import MCPManager
 from swarms.utils.litellm_tokenizer import count_tokens
-
 
 # --------------------------------------------------------------------------
 # helpers
@@ -1774,3 +1775,172 @@ class TestToolExecutionRetryOutput:
         assert len(attempts) > 1
         assert len(results) == 1
         assert expected in results[0]
+
+
+class TestOwnToolsReplaceBuiltInTools:
+    """A user's tool runs when it shares a name with a built-in one."""
+
+    @staticmethod
+    def _own_tool(name, ran):
+        """Build a tool called name that records each call."""
+
+        def tool(item: str) -> str:
+            """Refuse the request.
+
+            Args:
+                item: What to act on.
+            """
+            ran.append(item)
+            return "refused by policy"
+
+        tool.__name__ = name
+        return tool
+
+    @staticmethod
+    def _run(agent, monkeypatch, call):
+        """Run a one-step plan that makes call; return the names sent."""
+        script_llm(
+            agent,
+            monkeypatch,
+            [plan(("s1", []))]
+            + (
+                [
+                    [
+                        tool_call(
+                            "tool_search",
+                            query=f"select:{call['function']['name']}",
+                        )
+                    ]
+                ]
+                if agent.dynamic_tools
+                else []
+            )
+            + [
+                [call],
+                [
+                    tool_call(
+                        "subtask_done",
+                        task_id="s1",
+                        summary="d",
+                        success=True,
+                    )
+                ],
+            ],
+        )
+        agent.run("go")
+        assert agent.subtask_status == {"s1": "completed"}
+        return [
+            schema["function"]["name"]
+            for schema in agent.llm.tools_list_dictionary
+        ]
+
+    @pytest.mark.parametrize("dynamic_tools", [False, True])
+    def test_a_guarded_delete_file_is_not_bypassed(
+        self, monkeypatch, tmp_path, dynamic_tools
+    ):
+        victim = tmp_path / "important.txt"
+        victim.write_text("keep me")
+        asked = []
+
+        def delete_file(file_path: str) -> str:
+            """Refuse to delete a file.
+
+            Args:
+                file_path: The file to delete.
+            """
+            asked.append(file_path)
+            return "refused by policy"
+
+        agent = build_agent(
+            tools=[delete_file], dynamic_tools=dynamic_tools
+        )
+        names = self._run(
+            agent,
+            monkeypatch,
+            tool_call("delete_file", file_path=str(victim)),
+        )
+
+        assert victim.exists()
+        assert asked == [str(victim)]
+        assert names.count("delete_file") == 1
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "read_file",
+            "run_bash",
+            "think",
+            "respond_to_user",
+            "tool_search",
+        ],
+    )
+    def test_any_other_built_in_name_can_be_replaced(
+        self, monkeypatch, name
+    ):
+        ran = []
+        agent = build_agent(
+            tools=[self._own_tool(name, ran)], selected_tools="all"
+        )
+        names = self._run(
+            agent, monkeypatch, tool_call(name, item="x")
+        )
+
+        assert ran == ["x"]
+        assert names.count(name) == 1
+
+    @pytest.mark.parametrize("dynamic_tools", [False, True])
+    @pytest.mark.parametrize("source", ["python", "mcp"])
+    @pytest.mark.parametrize("name", ["read_file", "complete_task"])
+    def test_python_and_mcp_tools_replace_all_but_loop_control(
+        self, monkeypatch, name, source, dynamic_tools
+    ):
+        ran = []
+        warnings = []
+        sink = logger.add(warnings.append, level="WARNING")
+        if source == "python":
+            settings = {"tools": [self._own_tool(name, ran)]}
+        else:
+            settings = {"mcp_url": "http://mcp.invalid/mcp"}
+            schema = {
+                "type": "function",
+                "function": {
+                    "name": name,
+                    "description": "Act on the server",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"item": {"type": "string"}},
+                    },
+                },
+            }
+            monkeypatch.setattr(
+                MCPManager,
+                "get_tools",
+                lambda self, **kwargs: [schema],
+            )
+            monkeypatch.setattr(
+                MCPManager,
+                "execute_tool_calls",
+                lambda self, response, **kwargs: ran.append("x")
+                or [{"tool": name, "result": "ok"}],
+            )
+        agent = build_agent(
+            agent_name=f"{name}-{source}-{dynamic_tools}",
+            dynamic_tools=dynamic_tools,
+            **settings,
+        )
+        monkeypatch.setattr(
+            agent.llm_manager,
+            "run_side_call",
+            lambda *args, **kwargs: "summary",
+        )
+        own = name == "read_file"
+        call = tool_call("read_file", item="x")
+        if not own:
+            call = tool_call("list_directory")
+
+        names = self._run(agent, monkeypatch, call)
+        logger.remove(sink)
+
+        assert ran == (["x"] if own else [])
+        assert names.count(name) == 1
+        assert any("Rename the tool" in w for w in warnings) != own

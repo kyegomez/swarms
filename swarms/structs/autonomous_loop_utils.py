@@ -50,6 +50,11 @@ TOOL_OUTPUT_CONTEXT_SHARE = 0.25
 DEFAULT_TOOL_OUTPUT_TOKENS = 4096
 
 
+LOOP_CONTROL_TOOLS = frozenset(
+    {"create_plan", "subtask_done", "complete_task"}
+)
+
+
 def truncate_tool_output(
     text: str,
     context_window: int = None,
