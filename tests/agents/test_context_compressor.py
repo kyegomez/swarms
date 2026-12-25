@@ -220,12 +220,20 @@ class TestSummarize:
         assert "base_url" not in kwargs
         assert "api_key" not in kwargs
 
+    @pytest.mark.parametrize(
+        "llm_args",
+        [
+            None,
+            {"api_base": "http://localhost:9/v1"},
+            {"custom_llm_provider": "openai"},
+        ],
+    )
     def test_a_fallback_on_another_provider_goes_without_the_key(
-        self,
+        self, llm_args
     ):
         agent = _make_agent(model_name="anthropic/claude-sonnet-4-6")
         agent.fallback_models = ["gpt-4o", agent.model_name]
-        agent.llm_args = agent.llm_base_url = None
+        agent.llm_args, agent.llm_base_url = llm_args, None
         agent.llm_api_key = "primary-key"
         with patch(
             "swarms.agents.context_compressor.completion",

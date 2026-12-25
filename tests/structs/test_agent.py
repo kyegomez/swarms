@@ -2845,6 +2845,12 @@ class TestLLMFailureRaises:
                 {"llm_args": {"api_base": "http://localhost:9/v1"}},
                 True,
             ),
+            (
+                "gpt-4o",
+                "anthropic/claude-sonnet-4-6",
+                {"llm_args": {"custom_llm_provider": "openai"}},
+                True,
+            ),
         ],
     )
     @pytest.mark.parametrize("key_in", ["llm_api_key", "llm_args"])
@@ -2878,7 +2884,8 @@ class TestLLMFailureRaises:
         expected = "primary-key" if key_sent else None
         assert sent == ["primary-key", expected] * 2
         if key_in == "llm_api_key":
-            assert side_model.api_key == expected
+            side_expected = None if "llm_args" in config else expected
+            assert side_model.api_key == side_expected
 
 
 class TestCommsChannel:

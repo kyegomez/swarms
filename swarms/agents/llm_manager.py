@@ -65,7 +65,9 @@ def _provider_of(model_name: str) -> Optional[str]:
         return None
 
 
-def may_send_api_key(agent: Any) -> bool:
+def may_send_api_key(
+    agent: Any, reads_llm_args: bool = False
+) -> bool:
     """Whether the agent's API key may go out with the model now running.
 
     The key belongs to the primary model's provider. A fallback model on
@@ -75,6 +77,8 @@ def may_send_api_key(agent: Any) -> bool:
 
     Args:
         agent: The agent making the model call.
+        reads_llm_args: Whether the client is built with llm_args, so an
+            endpoint set there is where it sends the key.
 
     Returns:
         bool: False when the key could reach a provider it is not for.
@@ -83,7 +87,7 @@ def may_send_api_key(agent: Any) -> bool:
     if agent.model_name not in models[1:]:
         return True
 
-    llm_args = agent.llm_args or {}
+    llm_args = (agent.llm_args or {}) if reads_llm_args else {}
     if agent.llm_base_url or any(
         llm_args.get(name)
         for name in ("base_url", "api_base", "custom_llm_provider")
@@ -326,7 +330,7 @@ class LLMManager:
         else:
             parallel_tool_calls = False
 
-        send_api_key = may_send_api_key(agent)
+        send_api_key = may_send_api_key(agent, reads_llm_args=True)
 
         try:
             # Base configuration that's always included
