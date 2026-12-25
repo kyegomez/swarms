@@ -6,7 +6,6 @@ import importlib.util
 import json
 import os
 import time
-import traceback
 import uuid
 from enum import Enum
 from pathlib import Path
@@ -205,6 +204,43 @@ class GraphBackend:
         """
         raise NotImplementedError
 
+    def _kahn_generations(self) -> List[List[str]]:
+        """
+        Layer the graph with Kahn's algorithm, tolerating cycles.
+
+        Returns:
+            List[List[str]]: Layers of node IDs; any cyclic remainder is
+            appended as a final layer.
+        """
+        succ, pred = self.adjacency()
+        if not succ:
+            return []
+
+        indegree = {
+            nid: len(parents) for nid, parents in pred.items()
+        }
+        frontier = [nid for nid, deg in indegree.items() if deg == 0]
+        layers: List[List[str]] = []
+        placed = 0
+
+        while frontier:
+            layers.append(frontier)
+            placed += len(frontier)
+            nxt = []
+            for nid in frontier:
+                for succ_id in succ[nid]:
+                    indegree[succ_id] -= 1
+                    if indegree[succ_id] == 0:
+                        nxt.append(succ_id)
+            frontier = nxt
+
+        if placed < len(succ):
+            layers.append(
+                [nid for nid, deg in indegree.items() if deg > 0]
+            )
+
+        return layers or [list(succ.keys())]
+
 
 class NetworkXBackend(GraphBackend):
     """
@@ -271,27 +307,7 @@ class NetworkXBackend(GraphBackend):
         try:
             return list(nx.topological_generations(self.graph))
         except nx.NetworkXUnfeasible:
-            # Cyclic graph, layer what Kahn's algorithm can and append the rest
-            graph = self.graph
-            indegree = dict(graph.in_degree())
-            frontier = [n for n, d in indegree.items() if d == 0]
-            layers: List[List[str]] = []
-            placed = 0
-            while frontier:
-                layers.append(frontier)
-                placed += len(frontier)
-                nxt = []
-                for node_id in frontier:
-                    for succ_id in graph.successors(node_id):
-                        indegree[succ_id] -= 1
-                        if indegree[succ_id] == 0:
-                            nxt.append(succ_id)
-                frontier = nxt
-            if placed < graph.number_of_nodes():
-                layers.append(
-                    [n for n, d in indegree.items() if d > 0]
-                )
-            return layers
+            return self._kahn_generations()
 
     def simple_cycles(self) -> List[List[str]]:
         # Enumerating cycles is exponential, short-circuit the acyclic case
@@ -472,60 +488,16 @@ class RustworkxBackend(GraphBackend):
                 f"rustworkx topological_generations failed ({e}); "
                 "falling back to Kahn's algorithm"
             )
-            return self._kahn_generations(all_indices)
+            return self._kahn_generations()
 
         placed = sum(len(layer) for layer in layers)
         if placed < len(all_indices):
-            # Cyclic remainder: append the unplaced nodes as a final layer.
             seen = {nid for layer in layers for nid in layer}
             layers.append(
                 [
                     index_to_id[idx]
                     for idx in all_indices
                     if index_to_id[idx] not in seen
-                ]
-            )
-
-        return layers or [[index_to_id[idx] for idx in all_indices]]
-
-    def _kahn_generations(
-        self, all_indices: List[int]
-    ) -> List[List[str]]:
-        """
-        Layer the graph with Kahn's algorithm, tolerating cycles.
-
-        Args:
-            all_indices (List[int]): Every node index in the graph.
-
-        Returns:
-            List[List[str]]: Layers of node IDs; any cyclic remainder is
-            appended as a final layer.
-        """
-        index_to_id = self._index_to_node_id
-        graph = self.graph
-
-        indegree = {idx: graph.in_degree(idx) for idx in all_indices}
-        frontier = [idx for idx in all_indices if indegree[idx] == 0]
-        layers: List[List[str]] = []
-        placed = 0
-
-        while frontier:
-            layers.append([index_to_id[idx] for idx in frontier])
-            placed += len(frontier)
-            nxt = []
-            for idx in frontier:
-                for succ_idx in graph.successor_indices(idx):
-                    indegree[succ_idx] -= 1
-                    if indegree[succ_idx] == 0:
-                        nxt.append(succ_idx)
-            frontier = nxt
-
-        if placed < len(all_indices):
-            layers.append(
-                [
-                    index_to_id[idx]
-                    for idx in all_indices
-                    if indegree[idx] > 0
                 ]
             )
 
@@ -713,6 +685,22 @@ class Edge:
         self.target = target
         self.metadata = metadata or {}
 
+    @staticmethod
+    def _extract_node_id(
+        node: Union["Node", Agent, str], role: str
+    ) -> str:
+        """Extract a node ID from a Node, Agent, or string."""
+        if isinstance(node, Node):
+            return node.id
+        if hasattr(node, "agent_name"):
+            node_id = getattr(node, "agent_name", None)
+            if node_id is None:
+                raise ValueError(
+                    f"{role} agent does not have an agent_name attribute"
+                )
+            return node_id
+        return node
+
     @classmethod
     def from_nodes(
         cls,
@@ -731,37 +719,11 @@ class Edge:
         Returns:
             Edge: A new Edge instance.
         """
-        # Handle source node: extract ID from Node, Agent, or use string directly
-        if isinstance(source_node, Node):
-            src = source_node.id
-        elif hasattr(source_node, "agent_name"):
-            # Agent object - extract agent_name
-            src = getattr(source_node, "agent_name", None)
-            if src is None:
-                raise ValueError(
-                    "Source agent does not have an agent_name attribute"
-                )
-        else:
-            # Assume it's already a string ID
-            src = source_node
-
-        # Handle target node: extract ID from Node, Agent, or use string directly
-        if isinstance(target_node, Node):
-            tgt = target_node.id
-        elif hasattr(target_node, "agent_name"):
-            # Agent object - extract agent_name
-            tgt = getattr(target_node, "agent_name", None)
-            if tgt is None:
-                raise ValueError(
-                    "Target agent does not have an agent_name attribute"
-                )
-        else:
-            # Assume it's already a string ID
-            tgt = target_node
-
-        # Put all kwargs into metadata dict
-        metadata = kwargs if kwargs else None
-        return cls(source=src, target=tgt, metadata=metadata)
+        return cls(
+            source=cls._extract_node_id(source_node, "Source"),
+            target=cls._extract_node_id(target_node, "Target"),
+            metadata=kwargs or None,
+        )
 
 
 class GraphWorkflow:
@@ -1210,6 +1172,34 @@ class GraphWorkflow:
             },
         )
 
+    def _register_node(
+        self,
+        agent: Union[Agent, "GraphWorkflow"],
+        **kwargs: Any,
+    ) -> Node:
+        """Create and register a single node without invalidating compilation."""
+        if isinstance(agent, GraphWorkflow):
+            node = Node.from_subgraph(agent, **kwargs)
+            if not agent._compiled:
+                agent.compile()
+        else:
+            node = Node.from_agent(agent, **kwargs)
+
+        if node.id in self.nodes:
+            error_msg = f"Node with id {node.id} already exists in GraphWorkflow"
+            logger.error(error_msg)
+            raise ValueError(error_msg)
+
+        self.nodes[node.id] = node
+        claim_agents([node.agent], self.channel, self.name)
+        self.graph_backend.add_node(
+            node.id,
+            type=node.type,
+            agent=node.agent,
+            **(node.metadata or {}),
+        )
+        return node
+
     def add_node(
         self,
         agent: Union[Agent, "GraphWorkflow"],
@@ -1222,79 +1212,26 @@ class GraphWorkflow:
             agent (Union[Agent, GraphWorkflow]): The agent or inner workflow to add.
             **kwargs: Additional keyword arguments for the node.
         """
+        node = self._register_node(agent, **kwargs)
+        self._invalidate_compilation()
         if self.verbose:
-            label = getattr(agent, "agent_name", None) or getattr(
-                agent, "name", "unnamed"
-            )
-            logger.debug(f"Adding node: {label}")
-
-        try:
-            if isinstance(agent, GraphWorkflow):
-                node = Node.from_subgraph(agent, **kwargs)
-                if not agent._compiled:
-                    agent.compile()
-            else:
-                node = Node.from_agent(agent, **kwargs)
-
-            if node.id in self.nodes:
-                error_msg = f"Node with id {node.id} already exists in GraphWorkflow"
-                logger.error(error_msg)
-                raise ValueError(error_msg)
-
-            self.nodes[node.id] = node
-            claim_agents([node.agent], self.channel, self.name)
-            self.graph_backend.add_node(
-                node.id,
-                type=node.type,
-                agent=node.agent,
-                **(node.metadata or {}),
-            )
-            self._invalidate_compilation()
-
-            if self.verbose:
-                logger.success(f"Successfully added node: {node.id}")
-
-        except Exception as e:
-            logger.exception(
-                f"Error in GraphWorkflow.add_node for {getattr(agent, 'agent_name', getattr(agent, 'name', 'unnamed'))}: {e}"
-            )
-            raise e
+            logger.success(f"Successfully added node: {node.id}")
 
     def add_nodes(
         self, agents: List[Agent], batch_size: int = 10, **kwargs: Any
     ) -> None:
         """
-        Add multiple agents to the workflow graph concurrently in batches.
+        Add multiple agents to the workflow graph.
 
         Args:
             agents (List[Agent]): List of agents to add.
-            batch_size (int): Number of agents to add concurrently in a batch. Defaults to 10.
+            batch_size (int): Kept for backwards compatibility.
             **kwargs: Additional keyword arguments for each node addition.
         """
-
-        try:
-            with ContextThreadPoolExecutor(
-                max_workers=max(1, self._max_workers or batch_size)
-            ) as executor:
-                # Process agents in batches
-                for i in range(0, len(agents), batch_size):
-                    batch = agents[i : i + batch_size]
-                    futures = [
-                        executor.submit(
-                            self.add_node, agent, **kwargs
-                        )
-                        for agent in batch
-                    ]
-                    # Ensure all nodes in batch are added before next batch
-                    for future in concurrent.futures.as_completed(
-                        futures
-                    ):
-                        future.result()
-        except Exception as e:
-            logger.exception(
-                f"Error in GraphWorkflow.add_nodes for agents {agents}: {e} Traceback: {traceback.format_exc()}"
-            )
-            raise e
+        for agent in agents:
+            self._register_node(agent, **kwargs)
+        if agents:
+            self._invalidate_compilation()
 
     def _attach_edge(self, edge: Edge) -> Edge:
         """
@@ -1535,110 +1472,49 @@ class GraphWorkflow:
         Returns:
             GraphWorkflow: A new GraphWorkflow instance.
         """
-        verbose = kwargs.get("verbose", False)
+        wf = cls(task=task, **kwargs)
 
-        if verbose:
-            logger.info(
-                f"Creating GraphWorkflow from spec with {len(agents)} agents and {len(edges)} edges"
-            )
-
-        try:
-            wf = cls(task=task, **kwargs)
-            node_objs = []
-
-            for i, agent in enumerate(agents):
-                if isinstance(agent, Node):
-                    node_objs.append(agent)
-                    if verbose:
-                        logger.debug(
-                            f"Added Node object {i+1}/{len(agents)}: {agent.id}"
-                        )
-                elif hasattr(agent, "agent_name"):
-                    node_obj = Node.from_agent(agent)
-                    node_objs.append(node_obj)
-                    if verbose:
-                        logger.debug(
-                            f"Created Node {i+1}/{len(agents)} from agent: {node_obj.id}"
-                        )
-                else:
-                    error_msg = f"Unknown node type at index {i}: {type(agent)}"
-                    logger.error(error_msg)
-                    raise ValueError(error_msg)
-
-            for node in node_objs:
-                wf.add_node(node.agent)
-
-            for i, e in enumerate(edges):
-                if isinstance(e, Edge):
-                    wf.add_edge(e)
-                    if verbose:
-                        logger.debug(
-                            f"Added Edge object {i+1}/{len(edges)}: {e.source} -> {e.target}"
-                        )
-                elif isinstance(e, (tuple, list)) and len(e) >= 2:
-                    # Accepts (src, tgt), (src, [tgts]), ([srcs], tgt) and ([srcs], [tgts]).
-                    source, target = e[0], e[1]
-
-                    if isinstance(
-                        source, (list, tuple)
-                    ) and isinstance(target, (list, tuple)):
-                        # Parallel chain: multiple sources to multiple targets
-                        wf.add_parallel_chain(source, target)
-                        if verbose:
-                            logger.debug(
-                                f"Added parallel chain {i+1}/{len(edges)}: {len(source)} sources -> {len(target)} targets"
-                            )
-                    elif isinstance(target, (list, tuple)):
-                        # Fan-out: single source to multiple targets
-                        wf.add_edges_from_source(source, target)
-                        if verbose:
-                            logger.debug(
-                                f"Added fan-out {i+1}/{len(edges)}: {source} -> {len(target)} targets"
-                            )
-                    elif isinstance(source, (list, tuple)):
-                        # Fan-in: multiple sources to single target
-                        wf.add_edges_to_target(source, target)
-                        if verbose:
-                            logger.debug(
-                                f"Added fan-in {i+1}/{len(edges)}: {len(source)} sources -> {target}"
-                            )
-                    else:
-                        # Simple edge: single source to single target
-                        wf.add_edge(source, target)
-                        if verbose:
-                            logger.debug(
-                                f"Added edge {i+1}/{len(edges)}: {source} -> {target}"
-                            )
-                else:
-                    error_msg = (
-                        f"Unknown edge type at index {i}: {type(e)}"
-                    )
-                    logger.error(error_msg)
-                    raise ValueError(error_msg)
-
-            if entry_points:
-                wf.set_entry_points(entry_points)
+        for i, item in enumerate(agents):
+            if isinstance(item, Node):
+                wf._register_node(item.agent)
+            elif hasattr(item, "agent_name"):
+                wf._register_node(item)
             else:
-                wf.auto_set_entry_points()
-
-            if end_points:
-                wf.set_end_points(end_points)
-            else:
-                wf.auto_set_end_points()
-
-            # Auto-compile after construction
-            wf.compile()
-
-            if verbose:
-                logger.success(
-                    "Successfully created GraphWorkflow from spec"
+                raise ValueError(
+                    f"Unknown node type at index {i}: {type(item)}"
                 )
 
-            return wf
+        for i, e in enumerate(edges):
+            if isinstance(e, Edge):
+                wf._attach_edge(e)
+            elif isinstance(e, (tuple, list)) and len(e) >= 2:
+                # Accepts (src, tgt), (src, [tgts]), ([srcs], tgt) and ([srcs], [tgts]).
+                source, target = e[0], e[1]
+                sources = (
+                    source
+                    if isinstance(source, (list, tuple))
+                    else [source]
+                )
+                targets = (
+                    target
+                    if isinstance(target, (list, tuple))
+                    else [target]
+                )
+                for src in sources:
+                    for tgt in targets:
+                        wf._attach_edge(Edge.from_nodes(src, tgt))
+            else:
+                raise ValueError(
+                    f"Unknown edge type at index {i}: {type(e)}"
+                )
 
-        except Exception as e:
-            logger.exception(f"Error in GraphWorkflow.from_spec: {e}")
-            raise e
+        if entry_points:
+            wf.set_entry_points(entry_points)
+        if end_points:
+            wf.set_end_points(end_points)
+
+        wf.compile()
+        return wf
 
     def auto_set_entry_points(self) -> None:
         """
@@ -1927,6 +1803,78 @@ class GraphWorkflow:
             )
             return e, f"[ERROR] Agent {agent_name} failed: {e}"
 
+    def _load_layer_checkpoint(
+        self,
+        task_key: str,
+        layer_idx: int,
+        layer: List[Tuple[str, Any, Any, str]],
+        prev_outputs: Dict[str, Any],
+        execution_results: Dict[str, Any],
+    ) -> bool:
+        """Restore one layer from disk if a valid checkpoint exists."""
+        checkpoint_path = self._checkpoint_path(task_key, layer_idx)
+        if not checkpoint_path.exists():
+            return False
+
+        try:
+            saved = json.loads(
+                checkpoint_path.read_text(encoding="utf-8")
+            )
+        except Exception as cp_err:
+            logger.warning(
+                f"Failed to load checkpoint {checkpoint_path}, "
+                f"re-executing layer: {cp_err}"
+            )
+            return False
+
+        prev_outputs.update(saved)
+        execution_results.update(saved)
+        layer_names = {entry[0]: entry[3] for entry in layer}
+        # Replayed so state matches a non-checkpoint run
+        for node_id, output in saved.items():
+            try:
+                self.conversation.add(
+                    role=layer_names.get(node_id, node_id),
+                    content=output,
+                )
+            except Exception:
+                pass
+        logger.info(
+            f"Checkpoint found - skipping layer {layer_idx + 1} "
+            f"({len(saved)} agents restored from {checkpoint_path})"
+        )
+        return True
+
+    def _save_layer_checkpoint(
+        self,
+        task_key: str,
+        layer_idx: int,
+        layer: List[Tuple[str, Any, Any, str]],
+        prev_outputs: Dict[str, Any],
+    ) -> None:
+        """Persist one completed layer's outputs to disk."""
+        try:
+            checkpoint_path = self._checkpoint_path(
+                task_key, layer_idx
+            )
+            layer_outputs = {
+                entry[0]: prev_outputs[entry[0]]
+                for entry in layer
+                if entry[0] in prev_outputs
+            }
+            checkpoint_path.write_text(
+                json.dumps(layer_outputs, indent=2, default=str),
+                encoding="utf-8",
+            )
+            if self.verbose:
+                logger.info(
+                    f"Checkpoint saved for layer {layer_idx + 1} → {checkpoint_path}"
+                )
+        except Exception as cp_err:
+            logger.warning(
+                f"Failed to save checkpoint for layer {layer_idx + 1}: {cp_err}"
+            )
+
     @trace_run(
         "GraphWorkflow.run",
         input_params=("task", "img"),
@@ -1972,7 +1920,6 @@ class GraphWorkflow:
                 Nodes skipped under on_error="skip_descendants" map to
                 None.
         """
-        # Resolve callbacks: run-level overrides instance-level
         _on_node_complete = on_node_complete or self.on_node_complete
         _streaming_callback = streaming_callback
         run_start_time = time.time()
@@ -1982,27 +1929,8 @@ class GraphWorkflow:
         else:
             task = self.task
 
-        if self.verbose:
-            logger.info(
-                f"Starting GraphWorkflow execution with task: {task[:100]}{'...' if len(str(task)) > 100 else ''}"
-            )
-            logger.debug(
-                f"Execution parameters: max_loops={self.max_loops}, max_workers={self._max_workers}"
-            )
-
-        # Ensure compilation is done once and cached for multi-loop execution
-        compilation_needed = not self._compiled
-        if compilation_needed:
-            if self.verbose:
-                compile_msg = "Graph not compiled, compiling now"
-                if self.max_loops > 1:
-                    compile_msg += f" (will be cached for {self.max_loops} loops)"
-                logger.info(compile_msg)
+        if not self._compiled:
             self.compile()
-        elif self.max_loops > 1 and self.verbose:
-            logger.debug(
-                f"Using cached compilation for {self.max_loops} loops (compiled at {getattr(self, '_compilation_timestamp', 'unknown time')})"
-            )
 
         # One executor for the whole run; per-layer pools dominated runtime on deep graphs.
         widest_layer = max(
@@ -2025,108 +1953,148 @@ class GraphWorkflow:
                     max_workers=pool_size,
                     thread_name_prefix=f"graph-{self.name}",
                 )
-                if self.verbose:
-                    logger.debug(
-                        f"Created shared thread pool with "
-                        f"{pool_size} workers"
-                    )
             return executor
 
-        try:
-            loop = 0
-            # Accumulated results across all loops
-            all_loop_results: Dict[str, Any] = {}
-            # End-point outputs carried forward as context for the next loop
-            prior_loop_end_outputs: Dict[str, Any] = {}
-
-            while loop < self.max_loops:
-                loop_start_time = time.time()
-
-                if self.verbose:
-                    cache_status = (
-                        " (using cached structure)"
-                        if loop > 0 or not compilation_needed
-                        else ""
-                    )
-                    logger.info(
-                        f"Starting execution loop {loop + 1}/{self.max_loops}{cache_status}"
-                    )
-
-                execution_results = {}
-                prev_outputs = {}
-                # Failed under skip_descendants, or downstream of one; their layers stay unsaved so a rerun retries them.
-                no_answer: Set[str] = set()
-
-                # Deterministic key, not hash(): Python salts hashes, so they differ across runs.
-                task_key = (
-                    self._task_key(task)
-                    if self.checkpoint_dir
-                    else None
+        def _make_call(node_id, agent, node_type, prompt, messages):
+            """Bind one node's invocation into a zero-arg callable."""
+            if node_type == NodeType.SUBGRAPH:
+                flattened = "\n\n".join(
+                    [m["content"] for m in messages] + [prompt]
                 )
 
-                # Later loops seed entry points with the previous loop's end outputs
-                if prior_loop_end_outputs:
-                    prev_outputs.update(prior_loop_end_outputs)
+                def _run_inner(_inner=agent, _prompt=flattened):
+                    _prev = _inner.checkpoint_dir
+                    if self.checkpoint_dir and not _prev:
+                        _inner.checkpoint_dir = str(
+                            Path(self.checkpoint_dir) / node_id
+                        )
+                    try:
+                        return _inner.run(
+                            _prompt, img=img, *args, **kwargs
+                        )
+                    finally:
+                        _inner.checkpoint_dir = _prev
+
+                return _run_inner
+
+            if _streaming_callback is None:
+
+                def _run_agent(
+                    _agent=agent,
+                    _prompt=prompt,
+                    _messages=messages,
+                ):
+                    output = _agent.run(
+                        task=_prompt,
+                        img=img,
+                        messages=_messages,
+                        *args,
+                        **kwargs,
+                    )
+                    return agent_answer(_agent, fallback=output)
+
+                return _run_agent
+
+            def _run_agent_streaming(
+                _agent=agent,
+                _prompt=prompt,
+                _nid=node_id,
+                _messages=messages,
+            ):
+                call_kwargs = dict(kwargs)
+                call_kwargs["streaming_callback"] = (
+                    lambda token: _streaming_callback(_nid, token)
+                )
+                output = _agent.run(
+                    task=_prompt,
+                    img=img,
+                    messages=_messages,
+                    *args,
+                    **call_kwargs,
+                )
+                return agent_answer(_agent, fallback=output)
+
+            return _run_agent_streaming
+
+        def _record(
+            node_id,
+            agent_name,
+            node_type,
+            output,
+            prev_outputs,
+            execution_results,
+        ):
+            """Persist one node's output into the run's state."""
+            # SUBGRAPH nodes only, so an agent returning a dict is not silently flattened.
+            if node_type == NodeType.SUBGRAPH and isinstance(
+                output, dict
+            ):
+                output = "\n\n".join(
+                    f"[{k}]: {v}"
+                    for k, v in output.items()
+                    if v is not None
+                )
+
+            prev_outputs[node_id] = output
+            execution_results[node_id] = output
+
+            try:
+                self.conversation.add(role=agent_name, content=output)
+            except Exception as e:
+                logger.exception(
+                    f"Error adding output to conversation for agent {agent_name}: {e}"
+                )
+
+            if _on_node_complete is not None:
+                try:
+                    _on_node_complete(node_id, output)
+                except Exception as e:
+                    logger.exception(
+                        f"Error in on_node_complete callback for {agent_name}: {e}"
+                    )
+
+        task_key = (
+            self._task_key(task) if self.checkpoint_dir else None
+        )
+        if self.checkpoint_dir:
+            Path(self.checkpoint_dir).mkdir(
+                parents=True, exist_ok=True
+            )
+
+        stop_on_error = self.on_error == "raise"
+
+        try:
+            all_loop_results: Dict[str, Any] = {}
+            prior_loop_end_outputs: Dict[str, Any] = {}
+            execution_results: Dict[str, Any] = {}
+
+            for loop in range(self.max_loops):
+                execution_results = {}
+                prev_outputs = dict(prior_loop_end_outputs)
+                # Failed under skip_descendants, or downstream of one; their layers stay unsaved so a rerun retries them.
+                no_answer: Set[str] = set()
 
                 for layer_idx, layer in enumerate(
                     self._execution_plan
                 ):
-                    layer_start_time = time.time()
-
-                    # Resume: skip any layer already checkpointed for this task.
-                    if self.checkpoint_dir and no_answer.isdisjoint(
+                    can_checkpoint = bool(
+                        self.checkpoint_dir
+                    ) and no_answer.isdisjoint(
                         entry[0] for entry in layer
+                    )
+                    if (
+                        can_checkpoint
+                        and self._load_layer_checkpoint(
+                            task_key,
+                            layer_idx,
+                            layer,
+                            prev_outputs,
+                            execution_results,
+                        )
                     ):
-                        checkpoint_path = self._checkpoint_path(
-                            task_key, layer_idx
-                        )
-                        if checkpoint_path.exists():
-                            try:
-                                saved = json.loads(
-                                    checkpoint_path.read_text(
-                                        encoding="utf-8"
-                                    )
-                                )
-                                prev_outputs.update(saved)
-                                execution_results.update(saved)
-                                # Replayed so state matches a non-checkpoint run
-                                for node_id, output in saved.items():
-                                    agent_name = (
-                                        getattr(
-                                            self.nodes[node_id].agent,
-                                            "agent_name",
-                                            node_id,
-                                        )
-                                        if node_id in self.nodes
-                                        else node_id
-                                    )
-                                    try:
-                                        self.conversation.add(
-                                            role=agent_name,
-                                            content=output,
-                                        )
-                                    except Exception:
-                                        pass
-                                logger.info(
-                                    f"Checkpoint found - skipping layer {layer_idx + 1} "
-                                    f"({len(saved)} agents restored from {checkpoint_path})"
-                                )
-                                continue
-                            except Exception as cp_err:
-                                logger.warning(
-                                    f"Failed to load checkpoint {checkpoint_path}, "
-                                    f"re-executing layer: {cp_err}"
-                                )
-
-                    if self.verbose:
-                        logger.info(
-                            f"Executing layer {layer_idx + 1}/{len(self._execution_plan)} "
-                            f"with {len(layer)} nodes: {[n[0] for n in layer]}"
-                        )
+                        continue
 
                     layer_errors: Dict[str, Exception] = {}
-
-                    # Pre-build all prompts for this layer
                     layer_data = []
                     for (
                         node_id,
@@ -2151,7 +2119,6 @@ class GraphWorkflow:
                             logger.exception(
                                 f"Error building prompt for node {node_id}: {e}"
                             )
-                            # Continue with an error prompt as fallback
                             prompt = f"Error building prompt: {e}"
                             prior_messages = []
                         layer_data.append(
@@ -2164,126 +2131,6 @@ class GraphWorkflow:
                                 prior_messages,
                             )
                         )
-
-                    def _make_call(
-                        node_id,
-                        agent,
-                        node_type,
-                        prompt,
-                        messages=None,
-                    ):
-                        """Bind one node's invocation into a zero-arg callable."""
-                        messages = messages or []
-                        if node_type == NodeType.SUBGRAPH:
-                            # Subgraphs take the prompt as their task and checkpoint under a per-parent directory.
-                            inner: GraphWorkflow = agent
-
-                            flattened = "\n\n".join(
-                                [m["content"] for m in messages]
-                                + [prompt]
-                            )
-
-                            def _run_inner(
-                                _inner=inner,
-                                _prompt=flattened,
-                            ):
-                                _prev = _inner.checkpoint_dir
-                                if self.checkpoint_dir and not _prev:
-                                    _inner.checkpoint_dir = str(
-                                        Path(self.checkpoint_dir)
-                                        / node_id
-                                    )
-                                try:
-                                    return _inner.run(
-                                        _prompt,
-                                        img=img,
-                                        *args,
-                                        **kwargs,
-                                    )
-                                finally:
-                                    _inner.checkpoint_dir = _prev
-
-                            return _run_inner
-
-                        if _streaming_callback is None:
-                            # Common path: no per-node kwargs copy needed.
-                            def _run_agent(
-                                _agent=agent,
-                                _prompt=prompt,
-                                _messages=messages,
-                            ):
-                                output = _agent.run(
-                                    task=_prompt,
-                                    img=img,
-                                    messages=_messages,
-                                    *args,
-                                    **kwargs,
-                                )
-                                return agent_answer(
-                                    _agent, fallback=output
-                                )
-
-                            return _run_agent
-
-                        def _run_agent_streaming(
-                            _agent=agent,
-                            _prompt=prompt,
-                            _nid=node_id,
-                            _messages=messages,
-                        ):
-                            call_kwargs = dict(kwargs)
-                            call_kwargs["streaming_callback"] = (
-                                lambda token: _streaming_callback(
-                                    _nid, token
-                                )
-                            )
-                            output = _agent.run(
-                                task=_prompt,
-                                img=img,
-                                messages=_messages,
-                                *args,
-                                **call_kwargs,
-                            )
-                            return agent_answer(
-                                _agent, fallback=output
-                            )
-
-                        return _run_agent_streaming
-
-                    def _record(
-                        node_id, agent_name, node_type, output
-                    ):
-                        """Persist one node's output into the run's state."""
-                        # SUBGRAPH nodes only, so an agent returning a dict is not silently flattened.
-                        if (
-                            node_type == NodeType.SUBGRAPH
-                            and isinstance(output, dict)
-                        ):
-                            output = "\n\n".join(
-                                f"[{k}]: {v}"
-                                for k, v in output.items()
-                                if v is not None
-                            )
-
-                        prev_outputs[node_id] = output
-                        execution_results[node_id] = output
-
-                        try:
-                            self.conversation.add(
-                                role=agent_name, content=output
-                            )
-                        except Exception as e:
-                            logger.exception(
-                                f"Error adding output to conversation for agent {agent_name}: {e}"
-                            )
-
-                        if _on_node_complete is not None:
-                            try:
-                                _on_node_complete(node_id, output)
-                            except Exception as e:
-                                logger.exception(
-                                    f"Error in on_node_complete callback for {agent_name}: {e}"
-                                )
 
                     if len(layer_data) == 1:
                         # Single-node layer, a worker thread would only add latency
@@ -2308,22 +2155,27 @@ class GraphWorkflow:
                         if error is not None:
                             layer_errors[node_id] = error
                         _record(
-                            node_id, agent_name, node_type, output
+                            node_id,
+                            agent_name,
+                            node_type,
+                            output,
+                            prev_outputs,
+                            execution_results,
                         )
-                    else:
-                        # Parallel layer: dispatch onto the run-wide pool.
+                    elif layer_data:
                         pool = _get_executor()
                         future_to_data = {}
-                        stop_on_error = self.on_error == "raise"
 
-                        def _unless_stopped(node_id, call):
+                        def _unless_stopped(
+                            node_id, call, _errors=layer_errors
+                        ):
                             """Under "raise", hold queued nodes back once one has failed."""
-                            if stop_on_error and layer_errors:
+                            if stop_on_error and _errors:
                                 return _NOT_STARTED
                             try:
                                 return call()
                             except Exception as e:
-                                layer_errors[node_id] = e
+                                _errors[node_id] = e
                                 raise
 
                         for (
@@ -2362,7 +2214,6 @@ class GraphWorkflow:
                                 )
                                 layer_errors[node_id] = e
 
-                        completed_count = 0
                         for future in concurrent.futures.as_completed(
                             future_to_data
                         ):
@@ -2371,29 +2222,22 @@ class GraphWorkflow:
                                 agent_name,
                                 node_type,
                             ) = future_to_data[future]
-                            error, output = self._safe_output(
+                            _, output = self._safe_output(
                                 agent_name, future.result
                             )
                             if output is _NOT_STARTED:
                                 continue
-                            if error is None:
-                                completed_count += 1
-                                if self.verbose:
-                                    logger.success(
-                                        f"Agent {agent_name} completed successfully "
-                                        f"({completed_count}/{len(layer_data)})"
-                                    )
-
                             _record(
-                                node_id, agent_name, node_type, output
+                                node_id,
+                                agent_name,
+                                node_type,
+                                output,
+                                prev_outputs,
+                                execution_results,
                             )
 
-                    layer_execution_time = (
-                        time.time() - layer_start_time
-                    )
-
                     # Raised before the save below, so a rerun retries this layer.
-                    if layer_errors and self.on_error == "raise":
+                    if layer_errors and stop_on_error:
                         raise next(iter(layer_errors.values()))
                     if self.on_error == "skip_descendants":
                         for failed in layer_errors:
@@ -2406,49 +2250,10 @@ class GraphWorkflow:
                     if self.checkpoint_dir and no_answer.isdisjoint(
                         entry[0] for entry in layer
                     ):
-                        try:
-                            Path(self.checkpoint_dir).mkdir(
-                                parents=True, exist_ok=True
-                            )
-                            checkpoint_path = self._checkpoint_path(
-                                task_key, layer_idx
-                            )
-                            layer_outputs = {
-                                entry[0]: prev_outputs[entry[0]]
-                                for entry in layer
-                                if entry[0] in prev_outputs
-                            }
-                            checkpoint_path.write_text(
-                                json.dumps(
-                                    layer_outputs,
-                                    indent=2,
-                                    default=str,
-                                ),
-                                encoding="utf-8",
-                            )
-                            if self.verbose:
-                                logger.info(
-                                    f"Checkpoint saved for layer {layer_idx + 1} → {checkpoint_path}"
-                                )
-                        except Exception as cp_err:
-                            logger.warning(
-                                f"Failed to save checkpoint for layer {layer_idx + 1}: {cp_err}"
-                            )
-
-                    if self.verbose:
-                        logger.success(
-                            f"Layer {layer_idx + 1} completed in {layer_execution_time:.3f}s"
+                        self._save_layer_checkpoint(
+                            task_key, layer_idx, layer, prev_outputs
                         )
 
-                loop_execution_time = time.time() - loop_start_time
-                loop += 1
-
-                if self.verbose:
-                    logger.success(
-                        f"Loop {loop}/{self.max_loops} completed in {loop_execution_time:.3f}s"
-                    )
-
-                # Capture end-point outputs to pass as context into the next loop
                 prior_loop_end_outputs = {
                     node_id: execution_results[node_id]
                     for node_id in self.end_points
@@ -2456,26 +2261,18 @@ class GraphWorkflow:
                     and node_id not in no_answer
                 }
 
-                # Accumulate per-loop results (keyed to avoid overwriting)
                 if self.max_loops > 1:
+                    loop_num = loop + 1
                     for node_id, output in execution_results.items():
-                        all_loop_results[f"{node_id}_loop_{loop}"] = (
-                            output
-                        )
+                        all_loop_results[
+                            f"{node_id}_loop_{loop_num}"
+                        ] = output
 
-            # Build final return value
             total_execution_time = time.time() - run_start_time
-
             logger.info(
                 f"GraphWorkflow execution completed: {len(execution_results)} agents executed across {self.max_loops} loop(s) in {total_execution_time:.3f}s"
             )
 
-            if self.verbose:
-                logger.debug(
-                    f"Final execution results: {list(execution_results.keys())}"
-                )
-
-            # Multi-loop merges per-loop history with the final results; single-loop returns them directly.
             if self.max_loops > 1:
                 all_loop_results.update(execution_results)
                 return all_loop_results
@@ -2531,255 +2328,171 @@ class GraphWorkflow:
         Returns:
             str: Path to the generated visualization file.
         """
-        # graphviz reads this as a path, so a "/" in the name renders into a directory that does not exist.
-        safe_name = "".join(
-            c if c.isalnum() or c in "-_" else "_"
-            for c in (self.name or "GraphWorkflow")
-        )
-        output_path = f"{safe_name}_visualization_{str(uuid.uuid4())}"
-
         if not GRAPHVIZ_AVAILABLE:
             error_msg = "Graphviz is not installed. Install it with: pip install graphviz"
             logger.error(error_msg)
             raise ImportError(error_msg)
 
-        if self.verbose:
-            logger.debug(
-                f"Visualizing GraphWorkflow with Graphviz (format={format}, engine={engine})"
-            )
+        # graphviz reads this as a path, so a "/" in the name renders into a directory that does not exist.
+        safe_name = "".join(
+            c if c.isalnum() or c in "-_" else "_"
+            for c in (self.name or "GraphWorkflow")
+        )
+        output_path = f"{safe_name}_visualization_{uuid.uuid4()}"
 
-        try:
-            # Create Graphviz digraph
-            dot = graphviz.Digraph(
-                name=f"GraphWorkflow_{self.name or 'Unnamed'}",
-                comment=f"GraphWorkflow: {self.description or 'No description'}",
-                engine=engine,
-                format=format,
-            )
+        dot = graphviz.Digraph(
+            name=f"GraphWorkflow_{self.name or 'Unnamed'}",
+            comment=f"GraphWorkflow: {self.description or 'No description'}",
+            engine=engine,
+            format=format,
+        )
+        dot.attr(
+            rankdir="TB",
+            bgcolor="white",
+            fontname="Arial",
+            fontsize="12",
+            labelloc="t",
+            label=(
+                f'GraphWorkflow: {self.name or "Unnamed"}\\n'
+                f"{len(self.nodes)} Agents, {len(self.edges)} Connections"
+            ),
+        )
+        dot.attr(
+            "node",
+            shape="box",
+            style="rounded,filled",
+            fontname="Arial",
+            fontsize="10",
+            margin="0.1,0.05",
+        )
+        dot.attr(
+            "edge",
+            fontname="Arial",
+            fontsize="8",
+            arrowsize="0.8",
+        )
 
-            # Set graph attributes for better visualization
-            dot.attr(rankdir="TB")  # Top to bottom layout
-            dot.attr(bgcolor="white")
-            dot.attr(fontname="Arial")
-            dot.attr(fontsize="12")
-            dot.attr(labelloc="t")  # Title at top
-            dot.attr(
-                label=f'GraphWorkflow: {self.name or "Unnamed"}\\n{len(self.nodes)} Agents, {len(self.edges)} Connections'
-            )
+        fan_out_nodes, fan_in_nodes = self._fan_patterns()
+        entry_set = set(self.entry_points)
+        exit_set = set(self.end_points)
 
-            # Set default node attributes
-            dot.attr(
-                "node",
-                shape="box",
-                style="rounded,filled",
-                fontname="Arial",
-                fontsize="10",
-                margin="0.1,0.05",
-            )
+        for node_id, node in self.nodes.items():
+            agent_name = getattr(node.agent, "agent_name", node_id)
+            is_entry = node_id in entry_set
+            is_exit = node_id in exit_set
+            fan_out_n = len(fan_out_nodes.get(node_id, ()))
+            fan_in_n = len(fan_in_nodes.get(node_id, ()))
 
-            # Set default edge attributes
-            dot.attr(
-                "edge",
-                fontname="Arial",
-                fontsize="8",
-                arrowsize="0.8",
-            )
-
-            fan_out_nodes, fan_in_nodes = self._fan_patterns()
-
-            # Add nodes with styling based on their role
-            for node_id, node in self.nodes.items():
-                agent_name = getattr(
-                    node.agent, "agent_name", node_id
-                )
-
-                # Determine node color and style based on role
-                is_entry = node_id in self.entry_points
-                is_exit = node_id in self.end_points
-                is_fan_out = len(fan_out_nodes.get(node_id, [])) > 1
-                is_fan_in = len(fan_in_nodes.get(node_id, [])) > 1
-
-                # Choose colors based on node characteristics
-                if is_entry:
-                    fillcolor = (
-                        "#E8F5E8"  # Light green for entry points
-                    )
-                    color = "#4CAF50"  # Green border
-                elif is_exit:
-                    fillcolor = (
-                        "#F3E5F5"  # Light purple for end points
-                    )
-                    color = "#9C27B0"  # Purple border
-                elif is_fan_out:
-                    fillcolor = (
-                        "#E3F2FD"  # Light blue for fan-out nodes
-                    )
-                    color = "#2196F3"  # Blue border
-                elif is_fan_in:
-                    fillcolor = (
-                        "#FFF3E0"  # Light orange for fan-in nodes
-                    )
-                    color = "#FF9800"  # Orange border
-                else:
-                    fillcolor = (
-                        "#F5F5F5"  # Light gray for regular nodes
-                    )
-                    color = "#757575"  # Gray border
-
-                # Create node label with agent info
-                label = f"{agent_name}"
-                if is_entry:
-                    label += "\\n(Entry)"
-                if is_exit:
-                    label += "\\n(Exit)"
-                if is_fan_out:
-                    label += (
-                        f"\\n(Fan-out: {len(fan_out_nodes[node_id])})"
-                    )
-                if is_fan_in:
-                    label += (
-                        f"\\n(Fan-in: {len(fan_in_nodes[node_id])})"
-                    )
-
-                dot.node(
-                    node_id,
-                    label=label,
-                    fillcolor=fillcolor,
-                    color=color,
-                    fontcolor="black",
-                )
-
-            # Add edges with styling based on pattern type
-
-            for edge in self.edges:
-
-                # Determine edge style based on pattern
-                source_fan_out = (
-                    len(fan_out_nodes.get(edge.source, [])) > 1
-                )
-                target_fan_in = (
-                    len(fan_in_nodes.get(edge.target, [])) > 1
-                )
-
-                if source_fan_out and target_fan_in:
-                    # Part of both fan-out and fan-in pattern
-                    color = "#9C27B0"  # Purple
-                    style = "bold"
-                    penwidth = "2.0"
-                elif source_fan_out:
-                    # Part of fan-out pattern
-                    color = "#2196F3"  # Blue
-                    style = "solid"
-                    penwidth = "1.5"
-                elif target_fan_in:
-                    # Part of fan-in pattern
-                    color = "#FF9800"  # Orange
-                    style = "solid"
-                    penwidth = "1.5"
-                else:
-                    # Regular edge
-                    color = "#757575"  # Gray
-                    style = "solid"
-                    penwidth = "1.0"
-
-                # Add edge with metadata if available
-                edge_label = ""
-                if edge.metadata:
-                    edge_label = str(edge.metadata)
-
-                dot.edge(
-                    edge.source,
-                    edge.target,
-                    label=edge_label,
-                    color=color,
-                    style=style,
-                    penwidth=penwidth,
-                )
-
-            # Add subgraphs for better organization if compiled
-            if self._compiled and len(self._sorted_layers) > 1:
-                for layer_idx, layer in enumerate(
-                    self._sorted_layers
-                ):
-                    with dot.subgraph(
-                        name=f"cluster_layer_{layer_idx}"
-                    ) as layer_graph:
-                        layer_graph.attr(style="dashed")
-                        layer_graph.attr(color="lightgray")
-                        layer_graph.attr(
-                            label=f"Layer {layer_idx + 1}"
+            fillcolor, color = (
+                ("#E8F5E8", "#4CAF50")
+                if is_entry
+                else (
+                    ("#F3E5F5", "#9C27B0")
+                    if is_exit
+                    else (
+                        ("#E3F2FD", "#2196F3")
+                        if fan_out_n > 1
+                        else (
+                            ("#FFF3E0", "#FF9800")
+                            if fan_in_n > 1
+                            else ("#F5F5F5", "#757575")
                         )
-                        layer_graph.attr(fontsize="10")
-
-                        # Add invisible nodes to maintain layer structure
-                        for node_id in layer:
-                            layer_graph.node(node_id)
-
-            # Render the graph
-            output_file = dot.render(
-                output_path, view=view, cleanup=True
+                    )
+                )
             )
 
-            # Show parallel processing summary
-            if show_summary:
-                fan_out_count = self._branching(fan_out_nodes)
-                fan_in_count = self._branching(fan_in_nodes)
-                total_parallel = len(
-                    [
-                        t
-                        for targets in fan_out_nodes.values()
-                        if len(targets) > 1
-                        for t in targets
-                    ]
-                )
+            parts = [str(agent_name)]
+            if is_entry:
+                parts.append("(Entry)")
+            if is_exit:
+                parts.append("(Exit)")
+            if fan_out_n > 1:
+                parts.append(f"(Fan-out: {fan_out_n})")
+            if fan_in_n > 1:
+                parts.append(f"(Fan-in: {fan_in_n})")
 
-                print("\n" + "=" * 60)
-                print("📊 GRAPHVIZ WORKFLOW VISUALIZATION")
-                print("=" * 60)
-                print(f"📁 Saved to: {output_file}")
-                print(f"🤖 Total Agents: {len(self.nodes)}")
-                print(f"🔗 Total Connections: {len(self.edges)}")
-                if self._compiled:
+            dot.node(
+                node_id,
+                label="\\n".join(parts),
+                fillcolor=fillcolor,
+                color=color,
+                fontcolor="black",
+            )
+
+        edge_styles = {
+            (True, True): ("#9C27B0", "bold", "2.0"),
+            (True, False): ("#2196F3", "solid", "1.5"),
+            (False, True): ("#FF9800", "solid", "1.5"),
+            (False, False): ("#757575", "solid", "1.0"),
+        }
+        for edge in self.edges:
+            color, style, penwidth = edge_styles[
+                (
+                    len(fan_out_nodes.get(edge.source, ())) > 1,
+                    len(fan_in_nodes.get(edge.target, ())) > 1,
+                )
+            ]
+            dot.edge(
+                edge.source,
+                edge.target,
+                label=str(edge.metadata) if edge.metadata else "",
+                color=color,
+                style=style,
+                penwidth=penwidth,
+            )
+
+        if self._compiled and len(self._sorted_layers) > 1:
+            for layer_idx, layer in enumerate(self._sorted_layers):
+                with dot.subgraph(
+                    name=f"cluster_layer_{layer_idx}"
+                ) as layer_graph:
+                    layer_graph.attr(
+                        style="dashed",
+                        color="lightgray",
+                        label=f"Layer {layer_idx + 1}",
+                        fontsize="10",
+                    )
+                    for node_id in layer:
+                        layer_graph.node(node_id)
+
+        output_file = dot.render(output_path, view=view, cleanup=True)
+
+        if show_summary:
+            fan_out_count = self._branching(fan_out_nodes)
+            fan_in_count = self._branching(fan_in_nodes)
+            total_parallel = sum(
+                len(targets)
+                for targets in fan_out_nodes.values()
+                if len(targets) > 1
+            )
+            print(
+                f"\n{'=' * 60}\n"
+                f"📊 GRAPHVIZ WORKFLOW VISUALIZATION\n"
+                f"{'=' * 60}\n"
+                f"📁 Saved to: {output_file}\n"
+                f"🤖 Total Agents: {len(self.nodes)}\n"
+                f"🔗 Total Connections: {len(self.edges)}"
+            )
+            if self._compiled:
+                print(
+                    f"📚 Execution Layers: {len(self._sorted_layers)}"
+                )
+            if fan_out_count or fan_in_count:
+                print("\n⚡ Parallel Processing Patterns:")
+                if fan_out_count:
+                    print(f"  🔀 Fan-out patterns: {fan_out_count}")
+                if fan_in_count:
+                    print(f"  🔀 Fan-in patterns: {fan_in_count}")
+                if total_parallel:
+                    efficiency = (
+                        total_parallel / len(self.nodes)
+                    ) * 100
                     print(
-                        f"📚 Execution Layers: {len(self._sorted_layers)}"
+                        f"  ⚡ Parallel execution nodes: {total_parallel}\n"
+                        f"  🎯 Parallel efficiency: {efficiency:.1f}%"
                     )
 
-                if fan_out_count > 0 or fan_in_count > 0:
-                    print("\n⚡ Parallel Processing Patterns:")
-                    if fan_out_count > 0:
-                        print(
-                            f"  🔀 Fan-out patterns: {fan_out_count}"
-                        )
-                    if fan_in_count > 0:
-                        print(f"  🔀 Fan-in patterns: {fan_in_count}")
-                    if total_parallel > 0:
-                        print(
-                            f"  ⚡ Parallel execution nodes: {total_parallel}"
-                        )
-                        efficiency = (
-                            total_parallel / len(self.nodes)
-                        ) * 100
-                        print(
-                            f"  🎯 Parallel efficiency: {efficiency:.1f}%"
-                        )
-
-                print("\n🎨 Legend:")
-                print("  🟢 Green: Entry points")
-                print("  🟣 Purple: Exit points")
-                print("  🔵 Blue: Fan-out nodes")
-                print("  🟠 Orange: Fan-in nodes")
-                print("  ⚫ Gray: Regular nodes")
-
-            if self.verbose:
-                logger.success(
-                    f"Graphviz visualization generated: {output_file}"
-                )
-
-            return output_file
-
-        except Exception as e:
-            logger.exception(f"Error in GraphWorkflow.visualize: {e}")
-            raise e
+        return output_file
 
     def visualize_simple(self) -> str:
         """
@@ -3203,21 +2916,6 @@ class GraphWorkflow:
         if "nodes" not in spec:
             raise ValueError("spec is missing required key 'nodes'")
 
-        # Subgraph nodes carry a nested "spec" instead of an "agent_name".
-        for i, n in enumerate(spec.get("nodes", [])):
-            if "id" not in n:
-                raise ValueError(
-                    f"Node at index {i} is missing required key 'id'"
-                )
-            if n.get("type") != "subgraph" and "agent_name" not in n:
-                raise ValueError(
-                    f"Node at index {i} is missing required key 'agent_name'"
-                )
-            if n.get("type") == "subgraph" and "spec" not in n:
-                raise ValueError(
-                    f"Subgraph node at index {i} is missing required key 'spec'"
-                )
-
         for i, e in enumerate(spec.get("edges", [])):
             for key in ("source", "target"):
                 if key not in e:
@@ -3225,21 +2923,18 @@ class GraphWorkflow:
                         f"Edge at index {i} is missing required key '{key}'"
                     )
 
-        missing = [
-            n["agent_name"]
-            for n in spec["nodes"]
-            if n.get("type") != "subgraph"
-            and n["agent_name"] not in agent_registry
-        ]
-        if missing:
-            raise ValueError(
-                f"The following agent names are referenced in the spec but not "
-                f"found in agent_registry: {missing}"
-            )
-
-        nodes = {}
-        for n in spec["nodes"]:
+        nodes: Dict[str, Node] = {}
+        missing: List[str] = []
+        for i, n in enumerate(spec["nodes"]):
+            if "id" not in n:
+                raise ValueError(
+                    f"Node at index {i} is missing required key 'id'"
+                )
             if n.get("type") == "subgraph":
+                if "spec" not in n:
+                    raise ValueError(
+                        f"Subgraph node at index {i} is missing required key 'spec'"
+                    )
                 inner_wf = cls.from_topology_spec(
                     n["spec"], agent_registry, **kwargs
                 )
@@ -3249,11 +2944,25 @@ class GraphWorkflow:
                     metadata=n.get("metadata") or {},
                 )
             else:
-                nodes[n["id"]] = Node(
-                    id=n["id"],
-                    agent=agent_registry[n["agent_name"]],
-                    metadata=n.get("metadata") or {},
-                )
+                if "agent_name" not in n:
+                    raise ValueError(
+                        f"Node at index {i} is missing required key 'agent_name'"
+                    )
+                agent_name = n["agent_name"]
+                if agent_name not in agent_registry:
+                    missing.append(agent_name)
+                else:
+                    nodes[n["id"]] = Node(
+                        id=n["id"],
+                        agent=agent_registry[agent_name],
+                        metadata=n.get("metadata") or {},
+                    )
+
+        if missing:
+            raise ValueError(
+                f"The following agent names are referenced in the spec but not "
+                f"found in agent_registry: {missing}"
+            )
 
         return cls(
             name=spec.get("name", "Loaded-Workflow"),
@@ -3293,108 +3002,84 @@ class GraphWorkflow:
             )
             raise ValueError(f"Invalid JSON format: {e}")
 
-        try:
-            schema_version = data.get("schema_version", "legacy")
-
-            nodes = {}
-            for n in data.get("nodes", []):
-                try:
-                    agent = n.get("agent")
-                    if isinstance(agent, dict):
-                        name = agent.get("agent_name")
-                        if agent_registry and name in agent_registry:
-                            agent = agent_registry[name]
-                        elif "serialization_error" in agent:
-                            logger.warning(
-                                f"Node {n['id']} was exported with an agent "
-                                f"serialization error: {agent['serialization_error']}"
-                            )
-                    nodes[n["id"]] = Node(
-                        id=n["id"],
-                        type=cls._parse_node_type(n.get("type")),
-                        agent=agent,
-                        metadata=n.get("metadata") or {},
-                    )
-                except Exception as e:
-                    logger.warning(
-                        f"Failed to deserialize node {n.get('id', 'unknown')}: {e}"
-                    )
-
-            params = {
-                k: v
-                for k, v in {
-                    "id": data.get("id"),
-                    "name": data.get("name", "Loaded-Workflow"),
-                    "description": data.get(
-                        "description", "Workflow loaded from JSON"
-                    ),
-                    "max_loops": data.get("max_loops", 1),
-                    "task": data.get("task"),
-                    "auto_compile": data.get("auto_compile", True),
-                    "verbose": data.get("verbose", False),
-                }.items()
-                if v is not None
-            }
-
-            result = cls(
-                nodes=nodes,
-                edges=cls._edges_from_payload(data),
-                entry_points=data.get("entry_points") or [],
-                end_points=data.get("end_points") or [],
-                **params,
-            )
-
-            if "max_workers" in data:
-                result._max_workers = data["max_workers"]
-
-            if data.get("conversation"):
-                try:
-                    from swarms.structs.conversation import (
-                        Conversation,
-                    )
-
-                    conv_data = data["conversation"]
-                    if (
-                        isinstance(conv_data, dict)
-                        and "history" in conv_data
-                    ):
-                        conv = Conversation()
-                        conv.history = conv_data["history"]
-                        result.conversation = conv
-                    else:
+        nodes = {}
+        for n in data.get("nodes", []):
+            try:
+                agent = n.get("agent")
+                if isinstance(agent, dict):
+                    name = agent.get("agent_name")
+                    if agent_registry and name in agent_registry:
+                        agent = agent_registry[name]
+                    elif "serialization_error" in agent:
                         logger.warning(
-                            "Conversation data present but in unrecognized format"
+                            f"Node {n['id']} was exported with an agent "
+                            f"serialization error: {agent['serialization_error']}"
                         )
-                except Exception as e:
-                    logger.warning(
-                        f"Failed to restore conversation: {e}"
-                    )
+                nodes[n["id"]] = Node(
+                    id=n["id"],
+                    type=cls._parse_node_type(n.get("type")),
+                    agent=agent,
+                    metadata=n.get("metadata") or {},
+                )
+            except Exception as e:
+                logger.warning(
+                    f"Failed to deserialize node {n.get('id', 'unknown')}: {e}"
+                )
 
-            if restore_runtime_state and "runtime_state" in data:
-                try:
-                    runtime_state = data["runtime_state"]
-                    if runtime_state.get("is_compiled", False):
-                        result._compiled = True
-                        result._compilation_timestamp = (
-                            runtime_state.get("compilation_timestamp")
-                        )
-                        result._sorted_layers = (
-                            runtime_state.get("sorted_layers") or []
-                        )
-                except Exception as e:
-                    logger.warning(
-                        f"Failed to restore runtime state: {e}"
-                    )
+        params = {
+            k: v
+            for k, v in {
+                "id": data.get("id"),
+                "name": data.get("name", "Loaded-Workflow"),
+                "description": data.get(
+                    "description", "Workflow loaded from JSON"
+                ),
+                "max_loops": data.get("max_loops", 1),
+                "task": data.get("task"),
+                "auto_compile": data.get("auto_compile", True),
+                "verbose": data.get("verbose", False),
+            }.items()
+            if v is not None
+        }
 
-            logger.success(
-                f"Loaded GraphWorkflow: {len(nodes)} nodes, "
-                f"{len(result.edges)} edges, schema_version: {schema_version}"
+        result = cls(
+            nodes=nodes,
+            edges=cls._edges_from_payload(data),
+            entry_points=data.get("entry_points") or [],
+            end_points=data.get("end_points") or [],
+            **params,
+        )
+
+        if "max_workers" in data:
+            result._max_workers = data["max_workers"]
+
+        conv_data = data.get("conversation")
+        if isinstance(conv_data, dict) and "history" in conv_data:
+            conv = Conversation()
+            conv.history = conv_data["history"]
+            result.conversation = conv
+        elif conv_data:
+            logger.warning(
+                "Conversation data present but in unrecognized format"
             )
-            return result
 
-        except Exception as e:
-            logger.exception(f"Error in GraphWorkflow.from_json: {e}")
-            raise e
+        if restore_runtime_state and "runtime_state" in data:
+            runtime_state = data["runtime_state"]
+            if runtime_state.get("is_compiled", False):
+                result._compiled = True
+                result._compilation_timestamp = runtime_state.get(
+                    "compilation_timestamp"
+                )
+                result._sorted_layers = (
+                    runtime_state.get("sorted_layers") or []
+                )
+
+        logger.success(
+            f"Loaded GraphWorkflow: {len(nodes)} nodes, "
+            f"{len(result.edges)} edges, schema_version: "
+            f"{data.get('schema_version', 'legacy')}"
+        )
+        return result
 
     @classmethod
     def load(
