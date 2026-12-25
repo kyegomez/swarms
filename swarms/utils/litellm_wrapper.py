@@ -2,6 +2,7 @@
 
 import copy
 import re
+import threading
 import traceback
 from typing import Any, Callable, List, Optional, Union
 
@@ -16,6 +17,8 @@ from swarms.utils.image_file_b64 import (
     save_base64_as_image,
 )
 from swarms.utils.llm_backend import acompletion, completion
+
+_USAGE_LOCK = threading.RLock()
 
 # Only a yes is remembered: RouteHub answers no while OpenRouter's model list is unreachable.
 _VISION_MODELS = set()
@@ -1161,15 +1164,19 @@ class LiteLLM:
     def _accumulate_usage(self, call_usage: Optional[dict]) -> None:
         """Add one call's token counts into self.usage and notify the hook.
 
+        Every client shares one lock, because several can report into the
+        same agent. It is reentrant, so a hook may make a call itself.
+
         Args:
             call_usage: Token counts for one call, or None to skip.
         """
         if call_usage is None:
             return
-        for key in self.usage:
-            self.usage[key] += call_usage[key]
-        if self.usage_hook is not None:
-            self.usage_hook(call_usage)
+        with _USAGE_LOCK:
+            for key in self.usage:
+                self.usage[key] += call_usage[key]
+            if self.usage_hook is not None:
+                self.usage_hook(call_usage)
 
     def _record_usage(self, response: any) -> None:
         """Record token counts and finish metadata from one response.
@@ -1471,6 +1478,10 @@ class LiteLLM:
 
     def batched_run(self, tasks: List[str], batch_size: int = 10):
         """Run tasks in sequential batches of concurrent calls.
+
+        usage covers every call. The last_request, last_response,
+        last_finish_reason and last_response_model attributes hold values
+        from whichever calls wrote them last, not from a given task.
 
         Args:
             tasks: Prompts to process.
