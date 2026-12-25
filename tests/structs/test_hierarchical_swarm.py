@@ -1821,9 +1821,10 @@ def test_the_director_is_sent_its_feedback_and_loop_report(
     ]
 
 
-def test_a_failed_director_call_does_not_lose_the_feedback():
+@pytest.mark.parametrize("name", ["Director", "Boss"])
+def test_a_failed_director_call_does_not_lose_the_last_loop(name):
     tasks = []
-    director = StubAgent("Director", [])
+    director = StubAgent(name, [])
 
     def direct(task, img=None):
         tasks.append(task)
@@ -1833,15 +1834,22 @@ def test_a_failed_director_call_does_not_lose_the_feedback():
 
     director.run = direct
     swarm = make_recovery_swarm(
-        director, [StubAgent("Worker", ["one", "two"])], max_loops=3
+        director,
+        [StubAgent("Worker", ["DRAFT-1", "two"])],
+        max_loops=3,
+        director_synthesis=True,
+    )
+    swarm._helpers["synthesis"] = StubAgent(
+        "Director", ["REPORT-1", "REPORT-3"]
     )
     swarm.director_feedback_on = True
     swarm._helpers["feedback"] = StubAgent("Director", ["FEEDBACK-1"])
 
     swarm.run("task")
 
-    assert "FEEDBACK-1" in tasks[1]
-    assert "FEEDBACK-1" in tasks[2]
+    for request in tasks[1:]:
+        for text in ("DRAFT-1", "FEEDBACK-1", "REPORT-1"):
+            assert request.count(text) == 1
 
 
 def test_the_misspelled_names_still_import():

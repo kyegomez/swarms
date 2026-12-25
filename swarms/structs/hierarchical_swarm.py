@@ -467,10 +467,11 @@ class HierarchicalSwarm:
                 role=self.director.agent_name, content=out
             )
 
+        delivered = dict(self._delivered)
         history = new_context_for(
             self.director.agent_name,
             self.conversation,
-            self._delivered,
+            delivered,
             empty_message="(no new messages)",
         )
         function_call = self.director.run(
@@ -483,6 +484,7 @@ class HierarchicalSwarm:
             role=self.director.agent_name,
             content=self._orders_text(function_call),
         )
+        self._delivered = delivered
         self._director_notes = []
 
         return function_call
