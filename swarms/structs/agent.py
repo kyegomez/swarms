@@ -1431,7 +1431,7 @@ class Agent:
         Raises:
             AgentLLMError: If the summary call fails, so run() can try the next fallback model.
         """
-        summary_prompt = get_summary_prompt()
+        summary_prompt = get_summary_prompt(self.autonomous_subtasks)
         self.short_memory.add(
             role=self.user_name, content=summary_prompt
         )

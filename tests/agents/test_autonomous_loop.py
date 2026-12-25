@@ -1552,6 +1552,51 @@ class TestFinalSummaryShape:
         assert "careful analyst" not in summary
 
 
+class TestSummaryReportsUnfinishedSubtasks:
+    """Regression for #1974: abandoned work must not be summarized as done."""
+
+    @pytest.mark.parametrize("success", [True, False])
+    def test_prompt_and_panel_match_the_subtask_statuses(
+        self, monkeypatch, success
+    ):
+        agent = build_agent(print_on=True)
+        steps = plan(("a", []), ("b", []), ("c", ["b"]))
+        a, b, c = [
+            [
+                tool_call(
+                    "subtask_done",
+                    task_id=step_id,
+                    summary=f"result of {step_id}",
+                    success=success or step_id == "a",
+                )
+            ]
+            for step_id in "abc"
+        ]
+        script_llm(agent, monkeypatch, [steps, a, b] + [c] * success)
+        panels = []
+        monkeypatch.setattr(
+            "swarms.agents.autonomous_loop.formatter.print_panel",
+            lambda content, **kwargs: panels.append(content),
+        )
+
+        agent.run("demo")
+
+        prompt = next(
+            m["content"]
+            for m in agent.short_memory.conversation_history
+            if "final summary" in str(m["content"])
+        )
+        assert prompt.startswith("All subtasks are") is success
+        assert ("- b: failed - result of b" in prompt) is not success
+        assert ("- c: skipped - Skipped" in prompt) is not success
+        assert "- a: " not in prompt
+        completed = 3 if success else 1
+        assert (
+            f"{completed} of 3 subtasks completed. Generating final summary..."
+            in panels
+        )
+
+
 class TestIterationLimitsAreConfigurable:
     """The three budgets bound a run's cost, so they must be settable per agent."""
 
