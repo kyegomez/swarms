@@ -1,3 +1,11 @@
+WORKER_TASK_PROMPT = """The user's task, given to every agent on the team:
+
+{task}
+
+Your part of it. Answer this question, using the task above as your source:
+
+{question}"""
+
 RESEARCH_AGENT_PROMPT = """
 You are a senior research agent. Your mission is to deliver fast, trustworthy, and reproducible research that supports decision-making.
 

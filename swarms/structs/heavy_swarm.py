@@ -10,6 +10,7 @@ from swarms.agents.heavy_swarm_agents import (
 )
 from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.prompts.heavy_swarm_prompts import (
+    WORKER_TASK_PROMPT,
     grok_heavy_schema,
     grok_schema,
     schema,
@@ -428,6 +429,7 @@ class HeavySwarm(SerializableMixin):
                         agent_results = self._execute_agents_parallel(
                             questions=questions,
                             agents=self.agents,
+                            task=loop_task,
                             img=img,
                         )
 
@@ -601,9 +603,13 @@ class HeavySwarm(SerializableMixin):
         ]
 
     def _execute_agents_parallel(
-        self, questions: Dict, agents: Dict, img: Optional[str] = None
+        self,
+        questions: Dict,
+        agents: Dict,
+        task: str,
+        img: Optional[str] = None,
     ) -> Dict[str, str]:
-        """Run every worker on its question in parallel.
+        """Run every worker on the task and its own question in parallel.
 
         With show_dashboard on, each worker gets a dashboard progress row.
         With it off, the progress calls do nothing.
@@ -611,6 +617,8 @@ class HeavySwarm(SerializableMixin):
         Args:
             questions (Dict): The generated questions, one per worker.
             agents (Dict): The swarm's agents, keyed by role.
+            task (str): The text the questions were written from, sent to
+                every worker because a question rarely repeats its details.
             img (Optional[str]): Image input passed to every worker.
 
         Returns:
@@ -618,7 +626,14 @@ class HeavySwarm(SerializableMixin):
         """
         keys = self._worker_keys()
         workers = [
-            (key, agents[key], questions.get(f"{key}_question", ""))
+            (
+                key,
+                agents[key],
+                WORKER_TASK_PROMPT.format(
+                    task=task,
+                    question=questions.get(f"{key}_question", ""),
+                ),
+            )
             for key in keys
         ]
         labels = {
