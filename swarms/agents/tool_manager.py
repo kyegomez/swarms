@@ -8,7 +8,6 @@ from loguru import logger
 from pydantic import BaseModel
 
 from swarms.agents.autonomous_loop import _format_tool_error
-from swarms.agents.llm_manager import _log_once
 from swarms.prompts.handoffs_prompt import get_handoffs_prompt
 from swarms.schemas.agent_errors import AgentToolExecutionError
 from swarms.structs.ma_utils import check_duplicate_agent_names
@@ -88,6 +87,7 @@ class ToolManager:
 
     def __init__(self, agent: Any):
         self.agent = agent
+        self._reserved_names_warned: set = set()
 
     def setup_tools(self) -> BaseTool:
         """
@@ -129,15 +129,15 @@ class ToolManager:
         offered = []
         for tool in tools or []:
             name = _name(tool) or getattr(tool, "__name__", None)
-            if name in LOOP_CONTROL_TOOLS:
-                _log_once(
-                    "WARNING",
+            if name not in LOOP_CONTROL_TOOLS:
+                offered.append(tool)
+            elif name not in self._reserved_names_warned:
+                self._reserved_names_warned.add(name)
+                logger.warning(
                     f"Agent '{self.agent.agent_name}': ignoring its "
                     f"tool '{name}'. max_loops='auto' uses that name "
-                    "to run the loop. Rename the tool to use it.",
+                    "to run the loop. Rename the tool to use it."
                 )
-            else:
-                offered.append(tool)
         return offered
 
     def handle_tool_schema_ops(self) -> None:
