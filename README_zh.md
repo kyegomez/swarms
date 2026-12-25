@@ -1,11 +1,10 @@
 # Swarms 多智能体框架
 
-<div align="left">
+<p align="left">
   <a href="https://swarms.ai">
     <img src="https://raw.githubusercontent.com/kyegomez/swarms/master/images/swarms_banner.svg" width="100%" alt="Swarms">
   </a>
-</div>
-
+</p>
 
 <p align="left">
   <a href="https://swarms.ai"><img src="https://img.shields.io/badge/%E5%AE%98%E7%BD%91-DC0202?style=flat-square&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMzIgMjA2IiBmaWxsPSIjZmZmIj48cGF0aCBkPSJNNzcgMTAzbDIwLTM0aDM4bDIwIDM0LTIwIDM0aC0zOHpNMzggMzVsMjAtMzRoMzhsMjAgMzQtMjAgMzRoLTM4ek0xMTYgMzVsMjAtMzRoMzhsMjAgMzQtMjAgMzRoLTM4ek0wIDEwM2wyMC0zNGgzOGwyMCAzNC0yMCAzNGgtMzh6TTE1NCAxMDNsMjAtMzRoMzhsMjAgMzQtMjAgMzRoLTM4ek0zOCAxNzFsMjAtMzRoMzhsMjAgMzQtMjAgMzRoLTM4ek0xMTYgMTcxbDIwLTM0aDM4bDIwIDM0LTIwIDM0aC0zOHoiLz48L3N2Zz4%3D" alt="官网"></a>
