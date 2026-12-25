@@ -181,8 +181,9 @@ class ContextCompressor:
     def compress(self, agent: Any) -> Optional[str]:
         """
         Summarize the full conversation history and replace it in the
-        agent's ``short_memory``. Returns the summary string, or ``None`` if
-        there is nothing to compress.
+        agent's short_memory. Returns the summary, headed by the user's
+        latest request while a run is active, or None if there is nothing
+        to compress.
         """
         history = agent.short_memory.return_history_as_string()
         if not history.strip():
