@@ -1,8 +1,8 @@
 # Swarms 多智能体框架
 
 <div align="left">
-  <a href="https://swarms.world">
-    <img src="https://github.com/kyegomez/swarms/blob/master/images/new_logo.png" style="margin: 15px; max-width: 350px" width="70%" alt="Logo">
+  <a href="https://swarms.ai">
+    <img src="https://raw.githubusercontent.com/kyegomez/swarms/master/images/swarms_banner.svg" width="100%" alt="Swarms">
   </a>
 </div>
 
