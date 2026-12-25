@@ -129,11 +129,12 @@ class TestOptionsPerCall:
     ):
         _use_backend(monkeypatch, "routehub")
         sent = self._sent()
-        assert {name: sent[name] for name in BACKEND_OPTIONS} == {
-            "set_verbose": False,
-            "ssl_verify": True,
-            "drop_params": True,
+        options = {
+            name: sent[name]
+            for name in BACKEND_OPTIONS
+            if name in sent
         }
+        assert options == {"set_verbose": False, "drop_params": True}
 
     def test_litellm_keeps_them_as_module_settings(self, monkeypatch):
         _use_backend(monkeypatch, "litellm")
@@ -141,7 +142,35 @@ class TestOptionsPerCall:
         sent = self._sent()
 
         assert not set(BACKEND_OPTIONS) & set(sent)
-        assert importlib.import_module("litellm").ssl_verify is True
+
+    def test_litellm_verifies_tls_unless_told_otherwise(
+        self, monkeypatch
+    ):
+        """A default client leaves another agent's CA bundle in place."""
+        _use_backend(monkeypatch, "litellm")
+        litellm = importlib.import_module("litellm")
+        monkeypatch.setattr(litellm, "ssl_verify", True)
+
+        LiteLLM()
+        assert litellm.ssl_verify is True
+
+        LiteLLM(ssl_verify="/corp-ca.pem")
+        LiteLLM()
+        assert litellm.ssl_verify == "/corp-ca.pem"
+
+    def test_tool_summary_uses_the_agent_tls_setting(
+        self, monkeypatch
+    ):
+        _use_backend(monkeypatch, "routehub")
+        agent = Agent(
+            model_name="gpt-5.4-mini",
+            llm_args={"ssl_verify": "/corp-ca.pem"},
+            print_on=False,
+        )
+        summary_llm = (
+            agent.tool_manager.temp_llm_instance_for_tool_summary()
+        )
+        assert summary_llm.ssl_verify == "/corp-ca.pem"
 
     @pytest.mark.parametrize("backend", ["litellm", "routehub"])
     def test_retries_travel_with_every_request(

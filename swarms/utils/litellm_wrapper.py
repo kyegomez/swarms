@@ -205,8 +205,10 @@ class LiteLLM:
         temperature: Sampling temperature. None uses the provider
             default.
         max_tokens: Output token cap. Defaults to 4000.
-        ssl_verify: Verify TLS certificates. Also takes the path of a
-            CA bundle. Defaults to True.
+        ssl_verify: Verify TLS certificates, or the path of a CA
+            bundle. None keeps the backend's own setting, which
+            verifies. On litellm any other value applies to the whole
+            process.
         tools_list_dictionary: OpenAI-format tool definitions.
         tool_choice: auto, none, or a tool name. Defaults to auto.
         parallel_tool_calls: Allow parallel tool calls. Defaults to
@@ -248,7 +250,7 @@ class LiteLLM:
         stream: bool = False,
         temperature: Optional[float] = None,
         max_tokens: int = 4000,
-        ssl_verify: Union[bool, str] = True,
+        ssl_verify: Optional[Union[bool, str]] = None,
         tools_list_dictionary: List[dict] = None,
         tool_choice: str = "auto",
         parallel_tool_calls: bool = False,
@@ -312,9 +314,10 @@ class LiteLLM:
         self.retries = retries
         backend_options = {
             "set_verbose": verbose,
-            "ssl_verify": ssl_verify,
             "drop_params": drop_params,
         }
+        if ssl_verify is not None:
+            backend_options["ssl_verify"] = ssl_verify
         if llm_backend.BACKEND == "litellm":
             litellm = llm_backend.backend_module()
             for name, value in backend_options.items():

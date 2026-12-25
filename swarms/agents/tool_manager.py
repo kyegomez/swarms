@@ -1245,6 +1245,7 @@ class ToolManager:
             parallel_tool_calls=False,
             base_url=agent.llm_base_url,
             api_key=agent.llm_api_key,
+            ssl_verify=(agent.llm_args or {}).get("ssl_verify"),
             usage_hook=agent._add_usage,
         )
 
