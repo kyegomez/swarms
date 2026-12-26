@@ -30,7 +30,7 @@ jobs:
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        python -m pip install flake8 pytest
+        python -m pip install flake8 pytest "pytest-asyncio>=0.26.0"
         if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
         # The tests import swarms, so the package under test has to be installed.
         python -m pip install -e . --no-deps
