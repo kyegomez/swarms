@@ -291,7 +291,7 @@ class Conversation:
     def compact(
         self,
         summary: str,
-        summary_role: str = "System",
+        summary_role: str = "user",
     ) -> None:
         """Collapse the interaction history into a single summary.
 
@@ -304,7 +304,9 @@ class Conversation:
 
         Args:
             summary: The compressed summary content.
-            summary_role: Role attached to the summary message.
+            summary_role: Role attached to the summary message. Defaults
+                to user, because to_messages leaves System rows out of
+                requests, so a System summary never reaches the model.
         """
         self._suppress_memory_md = True
         try:

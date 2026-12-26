@@ -53,7 +53,7 @@ summary_text = (
     "The user asked about France: capital is Paris, "
     "metropolitan population ~12 million."
 )
-conv.compact(summary=summary_text, summary_role="System")
+conv.compact(summary=summary_text)
 
 print("\n=== History after compact ===")
 print(conv.return_history_as_string())
