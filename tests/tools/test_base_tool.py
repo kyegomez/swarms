@@ -308,6 +308,22 @@ WEATHER_CALL = ChatCompletionMessageToolCall(
             },
             id="openai-response",
         ),
+        pytest.param(
+            {"tool_calls": [WEATHER_CALL.model_dump()]},
+            id="openai-root-tool-calls",
+        ),
+        pytest.param(
+            {
+                "tool_calls": [
+                    {
+                        "type": "function",
+                        "name": "get_weather",
+                        "input": BOSTON,
+                    }
+                ]
+            },
+            id="root-name-and-input",
+        ),
         pytest.param(WEATHER_CALL, id="tool-call-model"),
         pytest.param([WEATHER_CALL], id="list-of-tool-call-models"),
         pytest.param(WEATHER_CALL.model_dump(), id="tool-call-dict"),
@@ -340,6 +356,38 @@ def test_execute_function_calls_from_each_response_format(response):
     )
 
     assert results == [BOSTON]
+
+
+@pytest.mark.parametrize("sequential", [True, False])
+def test_root_tool_calls_run_once_per_entry(sequential: bool) -> None:
+    """Run both formats, including distinct calls with equal inputs."""
+    ran = []
+
+    def record(value: int) -> int:
+        """Record one invocation."""
+        ran.append(value)
+        return value
+
+    call = {
+        "type": "function",
+        "function": {"name": "record", "arguments": '{"value": 3}'},
+    }
+    response = {
+        "tool_calls": [
+            {**call, "id": "a"},
+            {**call, "id": "b"},
+            AnthropicToolCall(
+                id="c", name="record", input={"value": 5}
+            ).model_dump(),
+        ]
+    }
+
+    BaseTool(tools=[record]).execute_function_calls_from_api_response(
+        response, sequential=sequential
+    )
+
+    assert len(ran) == 3
+    assert sorted(ran) == [3, 3, 5]
 
 
 def test_a_list_of_anthropic_tool_calls_runs_each_tool_once():
