@@ -1139,6 +1139,23 @@ class LiteLLM:
         # Merge init/runtime positional-dict args (highest priority)
         self._process_additional_args(completion_params, runtime_args)
 
+        # Keep an explicit max_completion_tokens; replace only the cap.
+        key = self._output_token_key()
+        if key != "max_tokens" and "max_tokens" in completion_params:
+            requested = completion_params.pop("max_tokens")
+            sources = (
+                self.init_kwargs,
+                runtime_kwargs,
+                *self.init_args,
+                *runtime_args,
+            )
+            explicit = any(
+                isinstance(s, dict) and s.get(key) is not None
+                for s in sources
+            )
+            if completion_params[key] is None or not explicit:
+                completion_params[key] = requested
+
         return completion_params
 
     def _apply_anthropic_thinking_constraints(
