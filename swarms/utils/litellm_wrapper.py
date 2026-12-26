@@ -28,6 +28,31 @@ _RESPONSES_ONLY_TOOL_MODELS = re.compile(
     r"^(?:openai/)?(gpt-[\d.]+-(?:sol|astra).*)$"
 )
 
+_CLAUDE_VERSION = re.compile(
+    r"claude-(?:[a-z]+-)?(\d+)(?:[-.](\d{1,2})(?!\d))?"
+)
+
+_ANTHROPIC_ROUTES = ("anthropic", "bedrock", "vertex_ai")
+
+
+def _rejects_thinking_budget(model: str) -> bool:
+    """Return whether the model takes adaptive thinking only.
+
+    Anthropic documents a 400 for a thinking budget on Claude 4.7 and
+    later.
+
+    Args:
+        model: The model name, on any route.
+
+    Returns:
+        True for Claude 4.7 and later.
+    """
+    match = _CLAUDE_VERSION.search(model.lower())
+    if match is None:
+        return False
+
+    return (int(match[1]), int(match[2] or 0)) >= (4, 7)
+
 
 def _model_supports_vision(model: str) -> bool:
     """Return whether the model accepts images.
@@ -227,9 +252,12 @@ class LiteLLM:
         base_url: Custom API base URL. Defaults to None.
         api_key: API key. Defaults to env or LiteLLM config.
         api_version: Provider API version. Defaults to None.
-        reasoning_effort: low, medium, or high. Defaults to None.
+        reasoning_effort: low, medium, or high. Claude 4.7 and later
+            also take xhigh and max. Defaults to None.
         drop_params: Drop unsupported parameters. Defaults to True.
-        thinking_tokens: Thinking token budget. Defaults to None.
+        thinking_tokens: Thinking token budget. Claude 4.7 and later
+            take no budget, so set reasoning_effort there. Defaults to
+            None.
         reasoning_enabled: Enable reasoning mode. Defaults to False.
         response_format: Provider response format, such as JSON
             mode.
@@ -1138,8 +1166,51 @@ class LiteLLM:
 
         # Merge init/runtime positional-dict args (highest priority)
         self._process_additional_args(completion_params, runtime_args)
+        self._use_adaptive_thinking(completion_params)
 
         return completion_params
+
+    @staticmethod
+    def _use_adaptive_thinking(params: dict) -> None:
+        """Replace a thinking budget on Claude models that reject one.
+
+        Sends adaptive thinking instead, and no sampling settings. The
+        effort moves to output_config on the Anthropic, Bedrock and
+        Vertex routes. RouteHub maps it itself. Other routes keep
+        reasoning_effort, which litellm still turns into a budget for
+        Databricks. An effort of none changes nothing.
+
+        Args:
+            params: Completion parameters, changed in place.
+        """
+        model = params.get("model") or ""
+        effort = params.get("reasoning_effort")
+        thinking = params.get("thinking") or {}
+        has_budget = thinking.get("type") == "enabled"
+        if effort in ("none", "None") or not (effort or has_budget):
+            return
+        if not _rejects_thinking_budget(model):
+            return
+
+        for setting in ("temperature", "top_p", "top_k"):
+            params.pop(setting, None)
+
+        if has_budget:
+            params["thinking"] = {**thinking, "type": "adaptive"}
+            params["thinking"].pop("budget_tokens", None)
+
+        route, separator, _ = model.partition("/")
+        if separator and route not in _ANTHROPIC_ROUTES:
+            return
+        if not effort or llm_backend.BACKEND != "litellm":
+            return
+
+        del params["reasoning_effort"]
+        params.setdefault("thinking", {"type": "adaptive"})
+        params["output_config"] = {
+            "effort": effort,
+            **(params.get("output_config") or {}),
+        }
 
     def _apply_anthropic_thinking_constraints(
         self, completion_params: dict, threshold: int, target: int

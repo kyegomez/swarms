@@ -154,17 +154,8 @@ Registries that list hundreds of servers with their transports and auth:
 
 ## Model note
 
-Some current Anthropic models (e.g. `claude-sonnet-5`, `claude-opus-4-8`) can
-fail through the LiteLLM wrapper with:
-
-```
-AnthropicException: "thinking.type.enabled" is not supported for this model.
-Use "thinking.type.adaptive" and "output_config.effort".
-```
-
-Until that's fixed in the wrapper, the examples use `gpt-4o-mini`, which works
-cleanly for MCP tool use. Swap `MODEL` for any LiteLLM-supported model you have a
-key for.
+The examples use `gpt-4o-mini`, which works cleanly for MCP tool use. Swap `MODEL`
+for any LiteLLM-supported model you have a key for.
 
 ---
 
