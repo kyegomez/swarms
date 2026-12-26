@@ -940,6 +940,52 @@ class TestMain:
             assert exit_info.value.code == 1
 
     @pytest.mark.parametrize(
+        "flags, code, shown, hidden",
+        [
+            ("--provider openai", 0, "gpt-4o", "azure"),
+            ("--provider bogus", 1, "provider 'bogus'", "gpt-4o"),
+            ("--search gpt", 0, "azure/gpt-4o", "claude"),
+            ("--search zzz", 1, "No models match", "gpt-4o"),
+            ("--provider OpenAI --search gpt", 0, "gpt-4o", "azure"),
+            ("--provider bogus --search gpt", 1, "'bogus'", "gpt-4o"),
+            ("--provider openai --search claude", 1, "'openai'", "/"),
+            ("--info gpt-4o", 0, "Max input tokens", "Could not"),
+            ("--info nope", 1, "Could not load info", "Max input"),
+        ],
+    )
+    @patch("swarms.cli.main.show_ascii_art")
+    def test_models_flags_and_exit_status(
+        self,
+        mock_art,
+        monkeypatch,
+        capsys,
+        flags,
+        code,
+        shown,
+        hidden,
+    ):
+        from swarms.cli.main import main
+        from swarms.utils import llm_backend
+
+        catalog = {"gpt-4o": {}, "azure/gpt-4o": {}, "claude-x": {}}
+        monkeypatch.setattr(llm_backend, "model_list", list(catalog))
+        monkeypatch.setattr(
+            llm_backend, "get_model_info", catalog.__getitem__
+        )
+        monkeypatch.setattr(
+            "sys.argv", ["swarms", "models", *flags.split()]
+        )
+
+        status = 0
+        try:
+            main()
+        except SystemExit as exit_info:
+            status = exit_info.code
+        out = capsys.readouterr().out
+        assert status == code, out
+        assert shown in out and hidden not in out
+
+    @pytest.mark.parametrize(
         "argv, expected, banner",
         [
             (["--version"], "swarms ", False),

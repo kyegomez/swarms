@@ -1484,7 +1484,7 @@ def handle_models(args: argparse.Namespace) -> None:
     Flags:
         --search PATTERN   Fuzzy-match against the model list.
         --info NAME        Show full metadata for one model.
-        --provider NAME    Filter the list to one provider.
+        --provider NAME    Filter the list or search to one provider.
 
     With no flag, prints every model grouped by provider.
     """
@@ -1502,6 +1502,6 @@ def handle_models(args: argparse.Namespace) -> None:
         show_model_info(console, info_name)
         return
     if search_pattern:
-        search_models(console, search_pattern)
+        search_models(console, search_pattern, provider=provider)
         return
     list_models(console, provider=provider)
