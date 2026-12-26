@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Optional
 
 from swarms.utils.litellm_wrapper import empty_usage
 
@@ -7,6 +7,28 @@ _USAGE_KEYS = empty_usage().keys()
 
 def _is_usage(value: Any) -> bool:
     return isinstance(value, dict) and value.keys() == _USAGE_KEYS
+
+
+def add_usage(
+    total: dict, source: Any, since: Optional[dict] = None
+) -> None:
+    """Add what a source spent to a running usage total.
+
+    Args:
+        total: The running total, updated in place.
+        source: A usage dict, or an object with a usage property. An
+            object without one adds nothing.
+        since: The source's usage at an earlier point, when only what it
+            spent after that point should count.
+    """
+    if isinstance(source, dict):
+        spent = source
+    else:
+        spent = getattr(source, "usage", None) or {}
+    earlier = since or {}
+
+    for key in total:
+        total[key] += spent.get(key, 0) - earlier.get(key, 0)
 
 
 def total_usage(*roots: Any) -> dict:

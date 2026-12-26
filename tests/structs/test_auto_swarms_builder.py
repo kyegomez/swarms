@@ -1,4 +1,6 @@
+import gc
 import json
+import weakref
 
 import pytest
 from dotenv import load_dotenv
@@ -904,7 +906,22 @@ def test_usage_sums_builder_calls_and_executed_agents(monkeypatch):
         litellm_wrapper, "completion", fake_completion
     )
 
-    builder = AutoSwarmBuilder()
+    routers = []
+    real_run = SwarmRouter.run
+
+    def tracked_run(self, task):
+        routers.append(weakref.ref(self))
+        output = real_run(self, task)
+        if task == "fail":
+            raise RuntimeError(task)
+        return output
+
+    monkeypatch.setattr(SwarmRouter, "run", tracked_run)
+
+    hook_calls = []
+    builder = AutoSwarmBuilder(
+        additional_llm_args={"usage_hook": hook_calls.append}
+    )
     builder.run("some task", execute=True)
 
     builder_calls = [c for c in calls if "response_format" in c]
@@ -918,6 +935,18 @@ def test_usage_sums_builder_calls_and_executed_agents(monkeypatch):
         "total_tokens": 220,
     }
 
+    agents = builder.create_agents_from_specs(minimal_router_config())
+    builder.initialize_swarm_router(agents, "task")
+    with pytest.raises(RuntimeError):
+        builder.initialize_swarm_router(agents, "fail")
+    with pytest.raises(RuntimeError):
+        builder.run("fail", execute=True)
+    gc.collect()
+
+    assert builder.usage["total_tokens"] == 880
+    assert len(hook_calls) == 4
+    assert [ref() for ref in routers] == [None] * 4
+
 
 @pytest.mark.parametrize(
     "swarm_type, own_usage",
@@ -927,17 +956,23 @@ def test_usage_sums_builder_calls_and_executed_agents(monkeypatch):
         ("PlannerWorkerSwarm", lambda s: s._single_use_usage),
     ],
 )
-def test_usage_counts_a_swarms_own_calls(swarm_type, own_usage):
-    router = SwarmRouter(
-        agents=[Agent(agent_name="A", model_name="gpt-5.4")],
-        swarm_type=swarm_type,
-        autosave=False,
-    )
-    own_usage(router._create_swarm())["input_tokens"] += 30
-    builder = AutoSwarmBuilder()
-    builder._usage_sources.append(router)
+def test_usage_counts_a_swarms_own_calls(
+    monkeypatch, swarm_type, own_usage
+):
+    def fake_run(self, task):
+        own_usage(self._create_swarm())["input_tokens"] += 30
 
+    monkeypatch.setattr(SwarmRouter, "run", fake_run)
+    config = minimal_router_config(swarm_type=swarm_type)
+    patch_scripted_llm(monkeypatch, [json.dumps(config)])
+    agents = [Agent(agent_name="Solo", model_name="gpt-5.4")]
+    builder = AutoSwarmBuilder()
+
+    builder.build_and_run_swarm("task")
     assert builder.usage["input_tokens"] == 30
+
+    builder.initialize_swarm_router(agents, "task")
+    assert builder.usage["input_tokens"] == 60
 
 
 @pytest.mark.parametrize("max_loops", [0, -1, None])
