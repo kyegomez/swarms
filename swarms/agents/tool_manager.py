@@ -71,9 +71,12 @@ def _arguments(tool_call: dict) -> dict:
 
 
 def _clip(value: Any, limit: int) -> str:
-    """Text of a value, cut to limit characters."""
+    """Text of a value for display, noting how many characters were cut."""
     text = str(value)
-    return text[:limit] + "..." if len(text) > limit else text
+    hidden = len(text) - limit
+    if hidden <= 0:
+        return text
+    return f"{text[:limit]}... (+{hidden:,} characters not shown)"
 
 
 class ToolManager:

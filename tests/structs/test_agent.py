@@ -1625,6 +1625,28 @@ class TestToolExecutionRetry:
         # Third attempt succeeded, so the fourth must not run.
         assert len(calls) == 3
 
+    def test_a_clipped_argument_says_how_much_is_hidden(
+        self, monkeypatch
+    ):
+        agent = self._agent(attempts=1)
+        agent.print_on = True
+        panels = []
+        monkeypatch.setattr(
+            "swarms.agents.tool_manager.formatter.print_panel",
+            lambda content, title: panels.append(content),
+        )
+
+        agent.tool_manager.visualize_function_call(
+            "send", {"body": "x" * 1500, "to": "y" * 200}
+        )
+
+        (panel,) = panels
+        assert (
+            f"body: {'x' * 200}... (+1,300 characters not shown)\n"
+            in panel
+        )
+        assert f"to: {'y' * 200}\n" in panel
+
     def test_a_failing_tool_runs_once_per_attempt(self):
         runs = []
 
