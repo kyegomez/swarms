@@ -1705,6 +1705,72 @@ class TestRunStreamUsesTheAutonomousLoop:
         assert status_of(agent, "step1") == "completed"
 
 
+class TestMCPToolsPanel:
+    def test_the_panel_prints_once_per_tool_listing(
+        self, monkeypatch
+    ):
+        from swarms.tools.mcp_manager import MCPManager
+
+        names = ["lookup_docs"]
+        panels = []
+
+        async def list_tools(self, connection, format="openai"):
+            return [
+                {"type": "function", "function": {"name": name}}
+                for name in names
+            ]
+
+        def pretty_print(self, response, *args, **kwargs):
+            if "MCP tools into agent" in str(response):
+                panels.append(response)
+
+        monkeypatch.setattr(MCPManager, "_alist_tools", list_tools)
+        monkeypatch.setattr(Agent, "pretty_print", pretty_print)
+
+        agent = build_agent(
+            mcp_url="http://localhost:9/mcp", print_on=True
+        )
+        monkeypatch.setattr(
+            agent.tool_manager,
+            "mcp_tool_handling",
+            lambda response, current_loop: None,
+        )
+        script_llm(
+            agent,
+            monkeypatch,
+            [
+                plan(("step1", [])),
+                [tool_call("lookup_docs", query="a")],
+                [tool_call("lookup_docs", query="b")],
+                [
+                    tool_call(
+                        "subtask_done",
+                        task_id="step1",
+                        summary="d",
+                        success=True,
+                    )
+                ],
+                [
+                    tool_call(
+                        "complete_task",
+                        task_id="main",
+                        summary="d",
+                        success=True,
+                    )
+                ],
+            ],
+        )
+
+        agent.run("demo")
+        assert len(panels) == 1
+
+        names.append("fetch_page")
+        agent.mcp_manager.clear_cache()
+        agent.llm_handling()
+        assert len(panels) == 2
+        assert "2 MCP tools" in panels[1]
+
+
 class TestToolExecutionRetryOutput:
 
     @pytest.mark.parametrize(
