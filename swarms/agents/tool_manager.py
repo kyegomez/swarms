@@ -527,7 +527,9 @@ class ToolManager:
         turn_results: Optional[dict] = None,
     ) -> None:
         """
-        Run every tool call in one model response and answer each in short_memory.
+        Run the tool calls in one model response and answer each in short_memory.
+
+        Schema-only calls are left to the caller; see _runnable_calls.
 
         Args:
             response: The parsed model response.
@@ -543,6 +545,12 @@ class ToolManager:
         turn_results = {} if turn_results is None else turn_results
 
         if isinstance(response, list):
+            response, turn_calls = self._runnable_calls(
+                response, turn_calls
+            )
+            if not response:
+                return None
+
             if agent.tool_loader:
                 response = self._run_tool_search_calls(
                     response, turn_results
@@ -600,7 +608,9 @@ class ToolManager:
         turn_results: Optional[dict] = None,
     ) -> None:
         """
-        Await every tool call in one model response and answer each in short_memory.
+        Await the tool calls in one model response and answer each in short_memory.
+
+        Schema-only calls are left to the caller; see _runnable_calls.
 
         Args:
             response: The parsed model response.
@@ -616,6 +626,12 @@ class ToolManager:
         turn_results = {} if turn_results is None else turn_results
 
         if isinstance(response, list):
+            response, turn_calls = self._runnable_calls(
+                response, turn_calls
+            )
+            if not response:
+                return None
+
             if agent.tool_loader:
                 response = self._run_tool_search_calls(
                     response, turn_results
@@ -697,6 +713,53 @@ class ToolManager:
             for call in response
             if _name(call) != SEARCH_TOOL_NAME
         ]
+
+    def _runnable_calls(
+        self, response: list, turn_calls: list
+    ) -> tuple:
+        """Leave out the calls that the agent's caller reads instead.
+
+        A tool in tools_list_dictionary with no Python or MCP tool behind it,
+        such as GroupChat's respond, is only a schema. A name that nobody
+        declared stays, so running it still fails with an error.
+
+        Args:
+            response: The tool calls of one model turn.
+            turn_calls: Tool calls recorded this turn.
+
+        Returns:
+            tuple: The response and turn_calls without those calls.
+        """
+        agent = self.agent
+        schema_only = {
+            _name(schema)
+            for schema in agent.tools_list_dictionary or []
+        }
+        schema_only.intersection_update(map(_name, response))
+        schema_only.difference_update(
+            [None, SEARCH_TOOL_NAME, "handoff_task"],
+            (
+                getattr(tool, "__name__", None)
+                for tool in agent.tools or []
+            ),
+        )
+        if schema_only and agent.mcp_enabled:
+            schema_only.difference_update(
+                agent.mcp_manager.list_tool_names()
+            )
+
+        return (
+            [
+                call
+                for call in response
+                if _name(call) not in schema_only
+            ],
+            [
+                call
+                for call in turn_calls
+                if call["name"] not in schema_only
+            ],
+        )
 
     def _run_handoff_calls(
         self, response: list, turn_results: dict, loop_count: int
