@@ -558,6 +558,24 @@ def test_custom_director_and_workers_are_forced_to_final_output():
     assert worker.output_type == "final"
 
 
+def test_a_worker_agent_keeps_its_output_type_and_records_its_answer():
+    worker = _scripted_hs_agent("W1", [])
+    worker.output_type = "dict"
+    swarm = make_recovery_swarm(
+        StubAgent("Director", [_orders(("W1", "do part 1"))]),
+        [worker],
+    )
+
+    swarm.run("task")
+
+    assert worker.output_type == "dict"
+    assert [
+        m["content"]
+        for m in swarm.conversation.conversation_history
+        if m["role"] == "W1"
+    ] == ["[W1-out]"]
+
+
 def test_step_skips_feedback_on_final_loop(monkeypatch):
     swarm = make_recovery_swarm(
         StubAgent("Director", []),
