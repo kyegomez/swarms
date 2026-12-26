@@ -220,6 +220,10 @@ def test_tools_must_have_docs_and_type_hints():
         """No type hints."""
         return x
 
+    def no_arguments():
+        """Takes nothing and has no return annotation."""
+        return "now"
+
     tool = BaseTool()
 
     assert tool.check_func_if_have_docs(add_numbers) is True
@@ -228,6 +232,7 @@ def test_tools_must_have_docs_and_type_hints():
         tool.check_func_if_have_docs(undocumented)
     with pytest.raises(ToolTypeHintError):
         tool.check_func_if_have_type_hints(untyped)
+    assert tool.check_func_if_have_type_hints(no_arguments) is True
 
 
 def test_find_function_name():
