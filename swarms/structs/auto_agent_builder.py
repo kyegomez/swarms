@@ -1,5 +1,6 @@
 from typing import Any, Dict, List, Optional, Union
 
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.prompts.auto_agent_builder_prompt import (
     AUTO_AGENT_BUILDER_SYSTEM_PROMPT,
 )
@@ -11,8 +12,6 @@ from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.tool_call_utils import first_tool_call_args
 
 logger = initialize_logger(log_folder="auto_agent_builder")
-
-DEFAULT_MODEL_NAME = "gpt-5.4"
 
 # Alias kept for existing imports now that the text lives in swarms/prompts/
 BUILDER_SYSTEM_PROMPT = AUTO_AGENT_BUILDER_SYSTEM_PROMPT
