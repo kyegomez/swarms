@@ -55,7 +55,6 @@ def _budget(tokens: int) -> dict:
             {"reasoning_enabled": True, "reasoning_effort": "low"},
             {**ADAPTIVE, "output_config": {"effort": "low"}},
         ),
-        ("claude-opus-4-8", {"reasoning_effort": "none"}, {}),
         (
             "claude-haiku-4-5",
             {"reasoning_effort": "high"},
@@ -127,3 +126,15 @@ def test_effort_is_left_to_a_backend_or_route_that_maps_it(
     assert params["reasoning_effort"] == "high"
     assert "output_config" not in params
     assert "temperature" not in params
+
+
+def test_effort_none_does_not_turn_thinking_on():
+    llm = LiteLLM(
+        model_name="claude-opus-5-6", reasoning_effort="none"
+    )
+
+    params = llm._build_completion_params("hi")
+
+    assert params["reasoning_effort"] == "none"
+    assert "thinking" not in params
+    assert "output_config" not in params

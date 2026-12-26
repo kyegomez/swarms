@@ -34,8 +34,6 @@ _CLAUDE_VERSION = re.compile(
 
 _ANTHROPIC_ROUTES = ("anthropic", "bedrock", "vertex_ai")
 
-_ANTHROPIC_EFFORTS = {"minimal": "low", "ultra": "max"}
-
 
 def _rejects_thinking_budget(model: str) -> bool:
     """Return whether the model takes adaptive thinking only.
@@ -1176,9 +1174,11 @@ class LiteLLM:
     def _use_adaptive_thinking(params: dict) -> None:
         """Replace a thinking budget on Claude models that reject one.
 
-        Sends adaptive thinking with an effort level instead, and no
-        sampling settings. RouteHub maps the effort itself. Routes that
-        do not take Anthropic's request fields keep reasoning_effort.
+        Sends adaptive thinking instead, and no sampling settings. The
+        effort moves to output_config on the Anthropic, Bedrock and
+        Vertex routes. RouteHub maps it itself. Other routes keep
+        reasoning_effort, which litellm still turns into a budget for
+        Databricks. An effort of none changes nothing.
 
         Args:
             params: Completion parameters, changed in place.
@@ -1187,7 +1187,7 @@ class LiteLLM:
         effort = params.get("reasoning_effort")
         thinking = params.get("thinking") or {}
         has_budget = thinking.get("type") == "enabled"
-        if not (effort or has_budget):
+        if effort in ("none", "None") or not (effort or has_budget):
             return
         if not _rejects_thinking_budget(model):
             return
@@ -1206,12 +1206,9 @@ class LiteLLM:
             return
 
         del params["reasoning_effort"]
-        if effort in ("none", "None"):
-            return
-
         params.setdefault("thinking", {"type": "adaptive"})
         params["output_config"] = {
-            "effort": _ANTHROPIC_EFFORTS.get(effort, effort),
+            "effort": effort,
             **(params.get("output_config") or {}),
         }
 
