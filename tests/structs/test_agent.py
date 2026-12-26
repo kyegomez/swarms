@@ -2823,6 +2823,67 @@ class TestLLMFailureRaises:
         )
         assert same.fallback_models == ["gpt-5.4"]
 
+    @pytest.mark.parametrize(
+        "primary, fallback, config, key_sent",
+        [
+            ("gpt-4o", "anthropic/claude-sonnet-4-6", {}, False),
+            ("gpt-4o", "my-private-model", {}, False),
+            ("my-private-model", "gpt-4o", {}, False),
+            ("gpt-4o", "openai/gpt-4o-mini", {}, True),
+            (
+                "gpt-4o",
+                "anthropic/claude-sonnet-4-6",
+                {"llm_base_url": "http://localhost:9/v1"},
+                True,
+            ),
+            (
+                "gpt-4o",
+                "anthropic/claude-sonnet-4-6",
+                {"llm_args": {"api_base": "http://localhost:9/v1"}},
+                True,
+            ),
+            (
+                "gpt-4o",
+                "anthropic/claude-sonnet-4-6",
+                {"llm_args": {"custom_llm_provider": "openai"}},
+                True,
+            ),
+        ],
+    )
+    @pytest.mark.parametrize("key_in", ["llm_api_key", "llm_args"])
+    def test_the_key_stays_with_the_primary_provider(
+        self, key_in, primary, fallback, config, key_sent
+    ):
+        config = dict(config)
+        if key_in == "llm_args":
+            config["llm_args"] = {
+                **config.get("llm_args", {}),
+                "api_key": "primary-key",
+            }
+        else:
+            config["llm_api_key"] = "primary-key"
+        agent = self._agent(
+            model_name=primary, fallback_models=[fallback], **config
+        )
+        sent = []
+
+        def record(**params):
+            sent.append(params.get("api_key"))
+            return self._completion([], {primary})(**params)
+
+        with patch.object(litellm_wrapper, "completion", record):
+            agent.run(self.TASK)
+            side_model = (
+                agent.tool_manager.temp_llm_instance_for_tool_summary()
+            )
+            agent.run(self.TASK)
+
+        expected = "primary-key" if key_sent else None
+        assert sent == ["primary-key", expected] * 2
+        if key_in == "llm_api_key":
+            side_expected = None if "llm_args" in config else expected
+            assert side_model.api_key == side_expected
+
 
 class TestCommsChannel:
     """An agent given a channel reads it before a run and posts to it after."""
