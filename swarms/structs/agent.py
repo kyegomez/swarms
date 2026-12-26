@@ -1458,7 +1458,12 @@ class Agent:
 
             # Add LLM response to memory
             self.short_memory.add(
-                role=self.agent_name, content=str(response)
+                role=self.agent_name,
+                content=(
+                    response
+                    if isinstance(response, list)
+                    else str(response)
+                ),
             )
 
             if (

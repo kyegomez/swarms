@@ -28,6 +28,7 @@ from swarms.tools.py_func_to_openai_func_str import (
 from swarms.utils.formatter import formatter
 from swarms.utils.index import exists, format_data_structure
 from swarms.utils.litellm_wrapper import LiteLLM
+from swarms.utils.tool_call_utils import ToolCalls
 
 TOOL_SUMMARY_PROMPT = """
 Please analyze and summarize the following tool execution output in a clear and concise way.
@@ -466,6 +467,24 @@ class ToolManager:
         return result
 
     def parse_llm_output(self, response: Any) -> Any:
+        """
+        Normalize a model response, keeping text written beside tool calls.
+
+        Args:
+            response: The response from the model in any format.
+
+        Returns:
+            Any: The response text, or a list of tool call dicts.
+
+        Raises:
+            ValueError: If the response cannot be normalized.
+        """
+        parsed = self._normalize_output(response)
+        if isinstance(response, ToolCalls):
+            return ToolCalls(parsed, response.text)
+        return parsed
+
+    def _normalize_output(self, response: Any) -> Any:
         """
         Normalize a model response to text or a list of tool call dicts.
 

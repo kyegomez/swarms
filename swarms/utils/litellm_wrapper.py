@@ -16,6 +16,7 @@ from swarms.utils.image_file_b64 import (
     save_base64_as_image,
 )
 from swarms.utils.llm_backend import acompletion, completion
+from swarms.utils.tool_call_utils import attach_text
 
 # Only a yes is remembered: RouteHub answers no while OpenRouter's model list is unreachable.
 _VISION_MODELS = set()
@@ -1263,7 +1264,10 @@ class LiteLLM:
         if self.tools_list_dictionary is not None and getattr(
             response.choices[0].message, "tool_calls", None
         ):
-            return self.output_for_tools(response)
+            return attach_text(
+                self.output_for_tools(response),
+                getattr(response.choices[0].message, "content", None),
+            )
 
         if (
             self.reasoning_enabled

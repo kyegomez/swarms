@@ -1,3 +1,4 @@
+import ast
 import asyncio
 import json
 import os
@@ -12,6 +13,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 from dotenv import load_dotenv
+from litellm import ModelResponse
 from pydantic import BaseModel
 
 import swarms.utils.litellm_wrapper as litellm_wrapper
@@ -3235,3 +3237,180 @@ def test_output_schema_returns_a_validated_model(use_arun, replies):
 
     assert len(sent) == 1
     assert sent[0]["response_format"] is _Report
+
+
+class TestTextBesideToolCalls:
+    """Text the model writes in the same reply as a tool call is kept."""
+
+    TEXT = "The balance is 42. Adding it up."
+    CALL = {
+        "id": "c1",
+        "name": "_add",
+        "arguments": '{"a": 2, "b": 3}',
+    }
+
+    def _provider(self, sent):
+        """Stub completion and acompletion: text with a call, then an answer."""
+
+        def reply(params):
+            sent.append(params["messages"])
+            first = len(sent) == 1
+            text = self.TEXT if first else "done"
+            if params.get("stream"):
+                chunks = [_stream_chunk(text[:9])]
+                chunks.append(_stream_chunk(text[9:]))
+                if first:
+                    chunks.append(_stream_chunk(tool=self.CALL))
+                return chunks
+            message = {"role": "assistant", "content": text}
+            if first:
+                function = {
+                    key: self.CALL[key]
+                    for key in ("name", "arguments")
+                }
+                message["tool_calls"] = [
+                    {
+                        "id": "c1",
+                        "type": "function",
+                        "function": function,
+                    }
+                ]
+            return ModelResponse(choices=[{"message": message}])
+
+        def completion(**params):
+            response = reply(params)
+            return (
+                iter(response)
+                if isinstance(response, list)
+                else response
+            )
+
+        async def acompletion(**params):
+            response = reply(params)
+            if not isinstance(response, list):
+                return response
+
+            async def stream():
+                for chunk in response:
+                    yield chunk
+
+            return stream()
+
+        return patch.multiple(
+            litellm_wrapper,
+            completion=completion,
+            acompletion=acompletion,
+        )
+
+    @pytest.mark.parametrize("use_arun", [False, True])
+    @pytest.mark.parametrize("mode", ["plain", "callback", "stream"])
+    def test_text_is_sent_back_stored_and_returned(
+        self, mode, use_arun
+    ):
+        sent, tokens = [], []
+        kwargs = (
+            {"streaming_callback": tokens.append}
+            if mode == "callback"
+            else {}
+        )
+        agent = Agent(
+            tools=[_add],
+            max_loops=2,
+            print_on=False,
+            stream=mode == "stream",
+        )
+
+        with self._provider(sent):
+            if use_arun:
+                output = asyncio.run(agent.arun("Balance?", **kwargs))
+            else:
+                output = agent.run("Balance?", **kwargs)
+
+        turn = next(m for m in sent[1] if m.get("tool_calls"))
+        assert turn["content"] == self.TEXT
+        assert turn["tool_calls"][0]["function"]["name"] == "_add"
+        assert output.count(self.TEXT) == 1
+        assert output.endswith("done")
+        if mode == "callback":
+            assert "".join(tokens).count(self.TEXT) == 1
+
+        row = next(
+            row
+            for row in agent.short_memory.conversation_history
+            if "tool_calls" in row
+        )
+        assert row["text"] == self.TEXT
+        assert type(row["content"]) is list
+
+    def test_a_call_left_to_the_caller_still_parses(self):
+        """GroupChat bids and drift scores are read from this string."""
+        schema = {
+            "type": "function",
+            "function": {"name": "_add", "parameters": {}},
+        }
+        agent = Agent(
+            tools_list_dictionary=[schema],
+            max_loops=1,
+            print_on=False,
+        )
+
+        with self._provider([]):
+            output = agent.run("Balance?")
+
+        assert ast.literal_eval(output)[0]["id"] == "c1"
+        assert self.TEXT in str(agent.short_memory.to_dict())
+
+    def test_autonomous_loop_keeps_text_and_the_final_answer(self):
+        def call(name, **arguments):
+            return {"name": name, "arguments": json.dumps(arguments)}
+
+        done = {"summary": "done", "success": True}
+        replies = [
+            (
+                "First I plan.",
+                call(
+                    "create_plan",
+                    task_description="balance",
+                    steps=[
+                        {
+                            "step_id": "s1",
+                            "description": "look it up",
+                            "priority": "high",
+                        }
+                    ],
+                ),
+            ),
+            (
+                "The balance is 42.",
+                call("complete_task", task_id="s1", **done),
+            ),
+            (
+                "Final answer: 42.",
+                call("complete_task", task_id="main", **done),
+            ),
+        ]
+        sent = []
+
+        def completion(**params):
+            text, function = replies[len(sent)]
+            sent.append(params["messages"])
+            message = {
+                "role": "assistant",
+                "content": text,
+                "tool_calls": [
+                    {
+                        "id": "c1",
+                        "type": "function",
+                        "function": function,
+                    }
+                ],
+            }
+            return ModelResponse(choices=[{"message": message}])
+
+        agent = Agent(max_loops="auto", print_on=False)
+        with patch.object(litellm_wrapper, "completion", completion):
+            output = agent.run("Balance?")
+
+        said = [m["content"] for m in sent[2] if m.get("tool_calls")]
+        assert said == ["First I plan.", "The balance is 42."]
+        assert output.count("Final answer: 42.") == 1

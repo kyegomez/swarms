@@ -14,6 +14,7 @@ from swarms.utils import llm_backend
 from swarms.utils.formatter import formatter
 from swarms.utils.index import exists
 from swarms.utils.litellm_wrapper import LiteLLM
+from swarms.utils.tool_call_utils import attach_text
 
 DEFAULT_MODEL_NAME = "gpt-6.2-sol"
 
@@ -91,6 +92,19 @@ def _collect_tool_call_deltas(accumulator: dict, chunk: Any) -> None:
                 accumulator[idx]["function"][
                     "arguments"
                 ] += tc.function.arguments
+
+
+def _stream_reply(tool_calls: list, text: str) -> Any:
+    """Return a drained stream in the shape of a non-streaming reply.
+
+    Args:
+        tool_calls: The assembled tool calls.
+        text: The reply's content text.
+
+    Returns:
+        Any: The calls with the text beside them, or the text alone.
+    """
+    return attach_text(tool_calls, text) if tool_calls else text
 
 
 class _StreamParts:
@@ -845,7 +859,7 @@ class LLMManager:
         complete_response = "".join(content_out)
         print(self._format_final_chunk(last_chunk[0]))
 
-        return tool_calls_out if tool_calls_out else complete_response
+        return _stream_reply(tool_calls_out, complete_response)
 
     def _build_token_info(
         self,
@@ -986,7 +1000,7 @@ class LLMManager:
             )
 
         # Tool calls made mid-stream come back in the non-streaming shape
-        return tool_calls_out if tool_calls_out else complete_response
+        return _stream_reply(tool_calls_out, complete_response)
 
     def _collect_stream(
         self,
@@ -1197,9 +1211,7 @@ class LLMManager:
             await emit_token(streaming_callback, token_info)
 
         print(self._format_final_chunk(last_chunk[0]))
-        return (
-            tool_calls_out if tool_calls_out else "".join(content_out)
-        )
+        return _stream_reply(tool_calls_out, "".join(content_out))
 
     async def _aconsume_panel(
         self,
@@ -1241,9 +1253,7 @@ class LLMManager:
                 async for kind, text, _ in parts:
                     add(text, styles.get(kind))
 
-        return (
-            tool_calls_out if tool_calls_out else "".join(content_out)
-        )
+        return _stream_reply(tool_calls_out, "".join(content_out))
 
     async def arun_side_call(
         self,
