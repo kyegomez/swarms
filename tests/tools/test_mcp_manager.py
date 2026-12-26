@@ -710,6 +710,33 @@ class TestToolDiscovery:
         tools = manager.get_tools()
         assert {t["function"]["name"] for t in tools} >= {"add"}
 
+    def test_a_failed_server_is_tried_again_on_the_next_call(
+        self, monkeypatch
+    ):
+        listed = []
+        down = {"http://crm/mcp"}
+
+        async def list_tools(self, connection, format="openai"):
+            listed.append(connection.url)
+            if connection.url in down:
+                raise ConnectionError("starting up")
+            name = connection.url.split("/")[2]
+            return [{"type": "function", "function": {"name": name}}]
+
+        monkeypatch.setattr(MCPManager, "_alist_tools", list_tools)
+        manager = MCPManager(
+            mcp_urls=["http://search/mcp", "http://crm/mcp"]
+        )
+        manager.get_tools()
+        assert manager.list_tool_names() == ["search"]
+
+        down.clear()
+        listed.clear()
+        tools = manager.get_tools()
+        assert manager.list_tool_names() == ["search", "crm"]
+        assert manager.get_tools() is tools
+        assert listed == ["http://crm/mcp"]
+
 
 ########################################################
 # Tool execution against a real server

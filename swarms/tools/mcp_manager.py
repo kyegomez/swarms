@@ -661,6 +661,7 @@ class MCPManager:
 
         self._tools_cache: Optional[List[Dict[str, Any]]] = None
         self._tool_routes: Dict[str, MCPConnection] = {}
+        self._failed_connections: List[MCPConnection] = []
         self._oauth_providers: Dict[str, Any] = {}
         self._client_credentials: Dict[
             str, _ClientCredentialsToken
@@ -825,6 +826,7 @@ class MCPManager:
         """Drop cached tool schemas and routing information."""
         self._tools_cache = None
         self._tool_routes = {}
+        self._failed_connections = []
 
     def clear_auth_cache(self) -> None:
         """Forget in-process OAuth providers and cached client tokens."""
@@ -842,11 +844,13 @@ class MCPManager:
         Fetch tools from every configured server (synchronous).
 
         Returns OpenAI function-calling schemas by default, ready to be handed
-        to the LLM. Results are cached; pass force_refresh=True to re-fetch.
+        to the LLM. Results are cached, except that a server which failed is
+        tried again on the next call; pass force_refresh=True to re-fetch all.
         """
         if (
             format == "openai"
             and self._tools_cache is not None
+            and not self._failed_connections
             and not force_refresh
         ):
             return self._tools_cache
@@ -866,29 +870,39 @@ class MCPManager:
         if not self.enabled:
             return []
 
-        if (
+        cached = (
             format == "openai"
             and self._tools_cache is not None
             and not force_refresh
-        ):
+        )
+        if cached and not self._failed_connections:
             return self._tools_cache
 
+        connections = (
+            self._failed_connections if cached else self.connections
+        )
         results = await asyncio.gather(
             *[
                 self._alist_tools(connection, format=format)
-                for connection in self.connections
+                for connection in connections
             ],
             return_exceptions=True,
         )
 
-        tools: List[Dict[str, Any]] = []
-        routes: Dict[str, MCPConnection] = {}
+        tools: List[Dict[str, Any]] = (
+            list(self._tools_cache) if cached else []
+        )
+        routes: Dict[str, MCPConnection] = (
+            dict(self._tool_routes) if cached else {}
+        )
         failures: List[str] = []
+        failed_connections: List[MCPConnection] = []
 
-        for connection, result in zip(self.connections, results):
+        for connection, result in zip(connections, results):
             label = self.label(connection)
             if isinstance(result, BaseException):
                 failures.append(f"{label}: {result}")
+                failed_connections.append(connection)
                 logger.error(
                     f"MCP [{self.agent_name}]: failed to load tools from {label}: {result}"
                 )
@@ -916,6 +930,7 @@ class MCPManager:
         if format == "openai":
             self._tools_cache = tools
             self._tool_routes = routes
+            self._failed_connections = failed_connections
 
         if self.verbose:
             logger.info(
