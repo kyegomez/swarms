@@ -494,7 +494,7 @@ def handle_transforms(
     Args:
         messages: List of message dictionaries to process.
         transforms: MessageTransforms instance to apply.
-        short_memory: Object with methods to return messages as dictionary or string.
+        short_memory: Conversation whose rows are transformed, with any text beside tool calls.
         model_name: Name of the model for context.
 
     Returns:
