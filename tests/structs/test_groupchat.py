@@ -25,6 +25,7 @@ from swarms import Agent
 from swarms.structs.groupchat import (
     CALL_AGENT_TOOL,
     GroupChat,
+    GroupChatNoReplyError,
     RESPOND_TOOL,
     _extract_args,
 )
@@ -289,20 +290,38 @@ class TestScheduling:
                 return super().run(task, *args, **kwargs)
 
         agents = [BarrierAgent(f"A{i}") for i in range(roster_size)]
-        make_chat(agents).run("topic")
+        with pytest.raises(GroupChatNoReplyError):
+            make_chat(agents).run("topic")
 
         assert not barrier.broken
         assert all(agent.calls == 1 for agent in agents)
 
-    def test_a_lull_ends_the_chat(self):
+    def test_a_lull_before_any_reply_raises_with_the_scores(self):
         quiet = [
             ScriptedAgent("A", [(0.2, "murmur")]),
             ScriptedAgent("B", [(0.1, "whisper")]),
         ]
         chat = make_chat(quiet, threshold=0.5)
-        chat.run("anything to add?")
+        with pytest.raises(
+            GroupChatNoReplyError,
+            match="A: score 0.20; B: score 0.10. No bid .* above 0.5",
+        ):
+            chat.run("anything to add?")
 
         assert roles(chat) == ["User"]
+
+    def test_failed_bids_raise_with_the_call_errors(self):
+        class BrokenAgent(ScriptedAgent):
+            def run(self, task=None, *args, **kwargs):
+                raise ConnectionError("no key")
+
+        chat = make_chat([BrokenAgent("A"), BrokenAgent("B")])
+
+        with pytest.raises(
+            GroupChatNoReplyError,
+            match=r"A: failed \(ConnectionError: no key\).*API key",
+        ):
+            chat.run("topic")
 
     def test_an_empty_message_never_posts(self):
         chat = make_chat(
@@ -311,7 +330,8 @@ class TestScheduling:
                 ScriptedAgent("B", [(0.98, "")]),
             ]
         )
-        chat.run("topic")
+        with pytest.raises(GroupChatNoReplyError, match="no message"):
+            chat.run("topic")
 
         assert roles(chat) == ["User"]
 
@@ -396,7 +416,8 @@ class TestScheduling:
             )
             for name in ("A", "B")
         ]
-        GroupChat(agents=agents, verbose=True).run("topic")
+        with pytest.raises(GroupChatNoReplyError, match="no respond"):
+            GroupChat(agents=agents, verbose=True).run("topic")
 
         assert "A bid 0.00, returned: 'Just text.'" in str(
             log.mock_calls
@@ -487,7 +508,8 @@ class TestRunSurface:
         assert "hello" in contents(chat)
 
     def test_run_batch_returns_one_result_per_task(self):
-        chat = make_chat([ScriptedAgent("A"), ScriptedAgent("B")])
+        speaker = ScriptedAgent("A", [(0.9, "one"), (0.9, "two")])
+        chat = make_chat([speaker, ScriptedAgent("B")], max_loops=2)
         results = chat.run_batch(["first", "second"])
 
         assert len(results) == 2

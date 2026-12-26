@@ -135,6 +135,10 @@ def _extract_args(tool_output: Any) -> Tuple[float, str]:
     return max(0.0, min(1.0, score)), message
 
 
+class GroupChatNoReplyError(RuntimeError):
+    """Raised when a chat ends before any agent has replied."""
+
+
 class GroupChat(SerializableMixin):
     """
     Coordinate a turn-based groupchat with one speaker per turn.
@@ -160,7 +164,7 @@ class GroupChat(SerializableMixin):
 
     """
 
-    _to_dict_exclude = ("agents", "conversation")
+    _to_dict_exclude = ("agents", "conversation", "_bid_outcomes")
 
     def __init__(
         self,
@@ -190,6 +194,7 @@ class GroupChat(SerializableMixin):
         self.auto_equip = auto_equip
         self.score_only_bids = score_only_bids
         self.agent_calls = agent_calls
+        self._bid_outcomes = {}
 
         if self.recency_window < 0:
             raise ValueError("recency_window must be 0 or more.")
@@ -305,6 +310,9 @@ class GroupChat(SerializableMixin):
                 f"[{self.name}] {agent.agent_name} failed to bid: "
                 f"{type(e).__name__}: {e}"
             )
+            self._bid_outcomes[agent.agent_name] = (
+                f"failed ({type(e).__name__}: {e})"
+            )
             return 0.0, ""
         finally:
             agent.output_type = previous_output_type
@@ -312,6 +320,15 @@ class GroupChat(SerializableMixin):
                 llm.tools_list_dictionary = previous_tools
 
         score, reply = _extract_args(tool_output)
+        if not first_tool_call_args(
+            tool_output, allow_literal_eval=True
+        ):
+            outcome = "failed (no respond() call in the reply)"
+        elif reply or (self.score_only_bids and not floor):
+            outcome = f"score {score:.2f}"
+        else:
+            outcome = f"score {score:.2f}, no message"
+        self._bid_outcomes[agent.agent_name] = outcome
         self._log(
             "info",
             f"{agent.agent_name} bid {score:.2f}, returned: "
@@ -415,6 +432,31 @@ class GroupChat(SerializableMixin):
 
         return best
 
+    def _no_reply_error(self) -> GroupChatNoReplyError:
+        """Build the error for a chat no agent replied in.
+
+        Returns:
+            An error that lists each agent's bid and what to change.
+        """
+        outcomes = self._bid_outcomes
+        bids = "; ".join(f"{n}: {o}" for n, o in outcomes.items())
+        failed = [o.startswith("failed") for o in outcomes.values()]
+        advice = []
+        if any(failed):
+            advice.append(
+                "For failed bids, check the model name, the API key and "
+                "that the model supports function calling."
+            )
+        if not all(failed):
+            advice.append(
+                f"No bid with a message scored above {self.threshold}: "
+                "lower threshold or give the agents more distinct roles."
+            )
+        return GroupChatNoReplyError(
+            f"[{self.name}] The chat ended with no reply. "
+            f"Bids: {bids}. {' '.join(advice)}"
+        )
+
     async def _run_async(
         self,
         task: str,
@@ -439,6 +481,7 @@ class GroupChat(SerializableMixin):
         self._log("info", f"[{self.name}] initial task: {task}")
 
         self.conversation.reset()
+        self._bid_outcomes = {}
 
         self._post(
             sender="User",
@@ -464,24 +507,10 @@ class GroupChat(SerializableMixin):
             if callee is not None:
                 selection = bids[0]
             if selection is None:
-                # No reply at all on the first turn is almost never a lull; it is a bad model name or missing key.
-                if message_count == 1 and not any(
-                    (score if self.score_only_bids else reply)
-                    for _, score, reply in bids
-                ):
-                    logger.warning(
-                        f"[{self.name}] No agent produced a reply on the first "
-                        "turn. The chat will end immediately. Likely causes: an "
-                        "invalid model_name, a missing/invalid API key, a "
-                        "model without function-calling support, or replies "
-                        "that are not a parseable respond() tool call. Run "
-                        "with verbose=True to see each agent's bid."
-                    )
-                else:
-                    self._log(
-                        "info",
-                        "no agent cleared the threshold — lull, stopping",
-                    )
+                self._log(
+                    "info",
+                    "no agent cleared the threshold, stopping",
+                )
                 break
 
             agent, score, reply = selection
@@ -509,6 +538,9 @@ class GroupChat(SerializableMixin):
             message_count += 1
             callee = self._callee(agent, reply)
 
+        if message_count == 1 and self._bid_outcomes:
+            raise self._no_reply_error()
+
         return history_output_formatter(
             conversation=self.conversation, type=self.output_type
         )
@@ -529,6 +561,9 @@ class GroupChat(SerializableMixin):
 
         Returns:
             Formatted conversation output.
+
+        Raises:
+            GroupChatNoReplyError: If the chat ends with no reply.
         """
         return asyncio.run(
             self._run_async(
