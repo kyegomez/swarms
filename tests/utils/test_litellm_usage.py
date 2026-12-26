@@ -1,6 +1,7 @@
 """Provider-reported token usage on ``LiteLLM`` — offline, ``completion`` is stubbed."""
 
 import asyncio
+import threading
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -370,3 +371,46 @@ def test_a_failed_image_download_is_a_network_error(error):
             asyncio.run(llm.arun("hi", img=image))
     assert run_error.value.__cause__ is error
     assert arun_error.value.__cause__ is error
+
+
+def test_batched_run_counts_usage_from_every_concurrent_call():
+    both_reading = threading.Barrier(2)
+
+    class RacingUsage(dict):
+        """Holds each read of input_tokens until a second call reads it."""
+
+        def __getitem__(self, key):
+            value = super().__getitem__(key)
+            if key == "input_tokens":
+                try:
+                    both_reading.wait(timeout=0.3)
+                except threading.BrokenBarrierError:
+                    pass
+            return value
+
+    hooked = []
+    llm = LiteLLM(model_name="gpt-5.4-mini", usage_hook=hooked.append)
+    llm.usage = RacingUsage(llm.usage)
+    response = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                finish_reason="stop",
+                message=SimpleNamespace(
+                    content="ok", tool_calls=None
+                ),
+            )
+        ],
+        usage={
+            "prompt_tokens": 10,
+            "completion_tokens": 2,
+            "total_tokens": 12,
+        },
+    )
+    with patch(
+        "swarms.utils.litellm_wrapper.completion",
+        return_value=response,
+    ):
+        assert llm.batched_run(["a", "b"]) == ["ok", "ok"]
+
+    assert dict(llm.usage)["input_tokens"] == 20
+    assert len(hooked) == 2
