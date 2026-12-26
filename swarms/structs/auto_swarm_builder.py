@@ -1,6 +1,5 @@
 import json
 import re
-import traceback
 from typing import Any, List, Optional, Type, get_args
 
 from pydantic import (
@@ -243,10 +242,7 @@ class AutoSwarmBuilder(SerializableMixin):
                 "must be greater than or equal to 0."
             )
 
-        self._log(
-            "info",
-            f"Initializing AutoSwarmBuilder: {self.name} Description: {self.description}",
-        )
+        self._log("info", f"Initialized {self.name}")
 
     def build_llm_agent(self, config: Type[BaseModel]) -> Agent:
         """Build the boss agent, constrained to a structured-output schema.
@@ -356,12 +352,7 @@ class AutoSwarmBuilder(SerializableMixin):
                 ValueError,
             ) as e:
                 last_error = e
-                self._log(
-                    "warning",
-                    f"Attempt {attempt + 1}/{self.max_json_repair_attempts + 1} "
-                    f"for {config.__name__} produced invalid output "
-                    f"({type(e).__name__}): {e}",
-                )
+                self._log("warning", f"Attempt {attempt + 1}: {e}")
                 current_prompt = (
                     f"Your previous response was invalid: {e}\n\n"
                     "Return ONLY valid JSON that matches the required "
@@ -422,7 +413,7 @@ class AutoSwarmBuilder(SerializableMixin):
                 agent names collide, or if max_agents is exceeded.
         """
         try:
-            self._log("info", "Creating agents from specifications")
+            self._log("info", "Creating agents")
             agents_config: Agents = self._generate_structured_output(
                 config=Agents, prompt=task
             )
@@ -434,10 +425,7 @@ class AutoSwarmBuilder(SerializableMixin):
             return agents_config.model_dump()
 
         except Exception as e:
-            self._log(
-                "error",
-                f"Error creating agents: {str(e)} Traceback: {traceback.format_exc()}",
-            )
+            self._log("error", f"Create agents failed: {e}")
             raise
 
     def _build_validated_router_config(
@@ -486,18 +474,12 @@ class AutoSwarmBuilder(SerializableMixin):
             ValueError: If the generated spec is invalid.
         """
         try:
-            self._log(
-                "info",
-                f"Creating swarm router config for task: {task}",
-            )
+            self._log("info", "Creating router config")
             config = self._build_validated_router_config(task)
             return config.model_dump()
 
         except Exception as e:
-            self._log(
-                "error",
-                f"Error creating swarm router config: {str(e)} Traceback: {traceback.format_exc()}",
-            )
+            self._log("error", f"Create config failed: {e}")
             raise
 
     def build_and_run_swarm(self, task: str) -> dict:
@@ -523,11 +505,7 @@ class AutoSwarmBuilder(SerializableMixin):
             {"agents": config.agents}
         )
 
-        self._log(
-            "info",
-            f"Executing '{config.swarm_type}' swarm with agents: "
-            f"{[a.agent_name for a in agents]}",
-        )
+        self._log("info", f"Running {config.swarm_type}")
 
         # Not forwarded: the config field is free-form guidance text, SwarmRouter's kwarg is a bool.
         swarm_router = SwarmRouter(
@@ -608,10 +586,7 @@ class AutoSwarmBuilder(SerializableMixin):
             )
             self._validate_swarm_type(swarm_spec.swarm_type)
 
-            self._log(
-                "debug",
-                f"Generated swarm spec: {swarm_spec.model_dump()}",
-            )
+            self._log("debug", f"Spec: {swarm_spec.swarm_type}")
 
             swarm_router = SwarmRouter(
                 name=swarm_spec.name,
@@ -624,13 +599,10 @@ class AutoSwarmBuilder(SerializableMixin):
             )
             self._usage_sources.append(swarm_router)
 
-            self._log("info", "Starting swarm router execution")
+            self._log("info", "Running swarm router")
             return swarm_router.run(task)
         except Exception as e:
-            self._log(
-                "error",
-                f"Error in swarm router initialization/execution: {str(e)}",
-            )
+            self._log("error", f"Swarm router failed: {e}")
             raise
 
     def batch_run(self, tasks: List[str]):
@@ -769,8 +741,5 @@ class AutoSwarmBuilder(SerializableMixin):
                 )
 
         except Exception as e:
-            self._log(
-                "error",
-                f"AutoSwarmBuilder: Error in swarm execution: {str(e)} Traceback: {traceback.format_exc()}",
-            )
+            self._log("error", f"Swarm run failed: {e}")
             raise e
