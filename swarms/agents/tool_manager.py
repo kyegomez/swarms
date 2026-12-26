@@ -527,7 +527,9 @@ class ToolManager:
         turn_results: Optional[dict] = None,
     ) -> None:
         """
-        Run every tool call in one model response and answer each in short_memory.
+        Run the tool calls in one model response and answer each in short_memory.
+
+        Schema-only calls are left to the caller; see _runnable_calls.
 
         Args:
             response: The parsed model response.
@@ -606,7 +608,9 @@ class ToolManager:
         turn_results: Optional[dict] = None,
     ) -> None:
         """
-        Await every tool call in one model response and answer each in short_memory.
+        Await the tool calls in one model response and answer each in short_memory.
+
+        Schema-only calls are left to the caller; see _runnable_calls.
 
         Args:
             response: The parsed model response.
