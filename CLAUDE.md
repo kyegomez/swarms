@@ -149,7 +149,7 @@ print(result)
 | `temperature` | float or None | `None` | Sampling temperature; omitted from requests when unset |
 | `max_tokens` | int | `16384` | Max tokens per LLM call. `None` looks up the model's own output limit |
 | `reasoning_effort` | str | `None` | `"low"`, `"medium"`, `"high"` for reasoning models |
-| `thinking_tokens` | int | `1024` | Extended thinking budget (Claude) |
+| `thinking_tokens` | int | `1024` | Extended thinking budget (Claude 4.6 and earlier) |
 | `output_type` | str | `"str-all-except-first"` | How to format returned output |
 | `mcp_url` | str | `None` | MCP server URL to load tools from |
 | `handoffs` | list | `None` | Agents this agent can hand off to |
