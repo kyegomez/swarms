@@ -40,7 +40,7 @@ def test_default_initialization():
         == "Self-MoA-Seq: Sequential Self-Mixture of Agents"
     )
     assert seq.model_name == "gpt-5.4"
-    assert seq.temperature == 0.7
+    assert seq.temperature is None
     assert seq.window_size == 6
     assert seq.reserved_slots == 3
     assert seq.max_loops == 10
@@ -485,13 +485,14 @@ def test_model_name_overrides():
 
 
 def test_temperature_settings():
-    """Test that temperature settings are applied correctly."""
+    """Only a temperature the caller sets is sent, by the proposer."""
+    default = SelfMoASeq(verbose=False)
     seq = SelfMoASeq(temperature=0.5, verbose=False)
 
+    assert default.proposer.temperature is None
+    assert default.aggregator.temperature is None
     assert seq.proposer.temperature == 0.5
-    assert (
-        seq.aggregator.temperature == 0.0
-    )  # Deterministic aggregation
+    assert seq.aggregator.temperature is None
 
 
 # ============================================================================
