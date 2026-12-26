@@ -1298,8 +1298,12 @@ class AutonomousAgentLoop:
 
             # Phase 3: Final Summary
             if self.agent.print_on:
+                subtasks = self.agent.autonomous_subtasks
+                completed = sum(
+                    s["status"] == "completed" for s in subtasks
+                )
                 formatter.print_panel(
-                    "All subtasks completed. Generating final summary...",
+                    f"{completed} of {len(subtasks)} subtasks completed. Generating final summary...",
                     title="Autonomous Loop: Summary Phase",
                 )
 

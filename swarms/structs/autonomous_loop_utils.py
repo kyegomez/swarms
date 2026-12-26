@@ -137,18 +137,36 @@ Instructions:
 """
 
 
-def get_summary_prompt() -> str:
+def get_summary_prompt(subtasks: List[Dict[str, Any]]) -> str:
     """
     Get the final summary phase prompt.
+
+    Args:
+        subtasks: List of all subtasks with their status
 
     Returns:
         str: Summary prompt
     """
+    unfinished = [s for s in subtasks if s["status"] != "completed"]
+    if unfinished:
+        listed = "\n".join(
+            f"- {s['step_id']}: {s['status']} - {s.get('summary') or s['description']}"
+            for s in unfinished
+        )
+        opening = (
+            f"{len(unfinished)} of {len(subtasks)} subtasks did not complete:\n"
+            f"{listed}\n"
+            "Do not report their work as done. Set success to false unless the "
+            "original task was achieved without them.\n"
+        )
+    else:
+        opening = "All subtasks are complete.\n"
+
     return (
-        "All subtasks are complete.\n"
+        f"{opening}"
         "Generate a clear, comprehensive final summary using the `complete_task` tool.\n"
         "Your summary should:\n"
-        "- Restate the original task and confirm completion.\n"
+        "- Restate the original task and say whether it was completed.\n"
         "- Outline major accomplishments and deliverables.\n"
         "- Present key results and findings (including important data or insights).\n"
         "- Briefly summarize each subtask's status (including any failures).\n"
