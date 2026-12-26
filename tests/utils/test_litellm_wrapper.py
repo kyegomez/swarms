@@ -790,3 +790,30 @@ def test_sol_and_astra_tool_calls_go_to_the_responses_api(
         for tool in params["tools"]
     ] == (["search"] if flattened else ["search", "lookup"])
     assert ("stream_options" in params) is not flattened
+
+
+def test_runtime_kwargs_override_instance_settings():
+    llm = LiteLLM(
+        model_name="gpt-4o",
+        api_key="instance-key",
+        base_url="https://instance.example",
+        response_format={"type": "text"},
+        reasoning_effort="low",
+        tools_list_dictionary=[
+            {"type": "function", "function": {"name": "search"}}
+        ],
+        tool_choice="auto",
+    )
+    overrides = {
+        "api_key": "runtime-key",
+        "base_url": "https://runtime.example",
+        "response_format": {"type": "json_object"},
+        "reasoning_effort": "high",
+        "tool_choice": "none",
+    }
+
+    params = llm._build_completion_params(
+        task=SIMPLE_TASK, runtime_kwargs=overrides
+    )
+
+    assert {key: params[key] for key in overrides} == overrides
