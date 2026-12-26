@@ -6,6 +6,8 @@ from typing import Any, Callable, Dict, List, Optional, Union
 import schedule
 from loguru import logger
 
+from swarms.structs.agent import Agent
+
 
 class CronJobError(Exception):
     """Base exception class for CronJob errors."""
@@ -52,6 +54,11 @@ class CronJob:
             output is used.
         max_consecutive_errors: Stop after this many back-to-back failures.
             ``None`` (default) retries forever.
+        keep_history: Whether a Swarms Agent keeps its conversation from one
+            tick to the next. False (default) calls the agent's reset before
+            every tick, so each request holds only that tick's task. True
+            sends every earlier task and answer again, for a job that builds
+            on its previous runs. Any other agent or callable is left alone.
 
     Attributes:
         is_running (bool): Whether the scheduler thread is live.
@@ -70,7 +77,7 @@ class CronJob:
         >>> from swarms import Agent
         >>> from swarms.structs.cron_job import CronJob
         >>> agent = Agent(agent_name="Reporter", model_name="gpt-5.4", max_loops=1)
-        >>> job = CronJob(agent=agent, interval="10minutes")
+        >>> job = CronJob(agent=agent, interval="10minutes", keep_history=True)
         >>> job.run("Summarise anything new since the last check")  # blocks
     """
 
@@ -81,6 +88,7 @@ class CronJob:
         job_id: Optional[str] = None,
         callback: Optional[Callable[[Any, str, dict], Any]] = None,
         max_consecutive_errors: Optional[int] = None,
+        keep_history: bool = False,
     ):
         """Initialize the CronJob wrapper.
 
@@ -91,6 +99,8 @@ class CronJob:
                 executions. ``None`` (the default) never gives up, which is what
                 cron does: a task that fails is logged and retried on the next
                 tick. Set an integer to stop a job that is failing every time.
+            keep_history: Keep a Swarms Agent's conversation between ticks
+                instead of resetting it before each one
             job_id: Optional unique identifier for the job. If not provided, one will be generated.
             callback: Optional callback function to customize output processing.
                      Signature: callback(output: Any, task: str, metadata: dict) -> Any
@@ -118,6 +128,7 @@ class CronJob:
         self.consecutive_errors = 0
         self.last_error = None
         self.max_consecutive_errors = max_consecutive_errors
+        self.keep_history = keep_history
         self._stopped_due_to_error = False
 
         logger.info(f"Initializing CronJob with ID: {self.job_id}")
@@ -383,6 +394,12 @@ class CronJob:
         try:
             logger.debug(f"Executing task for job {self.job_id}")
 
+            if (
+                isinstance(self.agent, Agent)
+                and not self.keep_history
+            ):
+                self.agent.reset()
+
             # Dispatch on having run(), not on Callable: a plain function is Callable too.
             runner = getattr(self.agent, "run", None)
             if callable(runner):
@@ -633,8 +650,8 @@ class CronJob:
         Args:
             schedules: One mapping per agent. ``agent``, ``interval`` and
                 ``task`` are required. Optional keys: ``job_id``, ``callback``,
-                ``max_consecutive_errors``, and ``kwargs`` (a dict forwarded to
-                the agent's ``run``).
+                ``max_consecutive_errors``, ``keep_history``, and ``kwargs``
+                (a dict forwarded to the agent's ``run``).
             block: Hold the calling thread until KeyboardInterrupt, then stop
                 every job. Pass ``False`` to start them and return immediately,
                 leaving the caller responsible for ``stop_many``.
@@ -683,6 +700,7 @@ class CronJob:
                 max_consecutive_errors=spec.get(
                     "max_consecutive_errors"
                 ),
+                keep_history=spec.get("keep_history", False),
             )
             jobs.append(job)
 
