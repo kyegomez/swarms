@@ -380,6 +380,43 @@ def test_second_run_does_not_resend_the_first(monkeypatch):
     assert requests[-1].count("SECONDTASK") == 1
 
 
+def test_chairman_gets_each_council_message_as_its_own_turn(
+    monkeypatch,
+):
+    from swarms.utils.litellm_wrapper import LiteLLM
+
+    requests = []
+
+    def fake_run(self, task=None, *args, messages=None, **kwargs):
+        requests.append(messages)
+        ranking = "You are evaluating responses" in str(messages)
+        return "A ranks first." if ranking else "Use Postgres."
+
+    monkeypatch.setattr(LiteLLM, "run", fake_run)
+    members = [
+        Agent(agent_name=name, model_name="gpt-5.4", print_on=False)
+        for name in ("Member-A", "Member-B")
+    ]
+    council = LLMCouncil(council_members=members, verbose=False)
+
+    council.run("Pick a database.")
+
+    *turns, instructions = [
+        turn["content"]
+        for turn in requests[-1]
+        if turn["role"] != "system"
+    ]
+    assert turns == [
+        "Pick a database.",
+        "Member-A: Use Postgres.",
+        "Member-B: Use Postgres.",
+        "Member-A-Evaluation: A ranks first.",
+        "Member-B-Evaluation: A ranks first.",
+    ]
+    assert "= Member-A" in instructions
+    assert "Use Postgres." not in instructions
+
+
 def test_members_rank_without_their_own_answer(monkeypatch):
     from swarms.utils.litellm_wrapper import LiteLLM
 
