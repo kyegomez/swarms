@@ -1305,6 +1305,7 @@ class AutonomousAgentLoop:
 
             return self.agent._generate_final_summary(
                 streaming_callback=streaming_callback,
+                messages=self._transcript.to_messages(),
                 task=task,
             )
 
