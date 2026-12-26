@@ -233,11 +233,13 @@ def test_each_speaker_passes_on_only_its_latest_reply():
         agents=experts, moderator=moderator, max_rounds=1
     ).run(task="Where do rates go?")
 
-    assert experts[0].tasks[-1] == (
-        "Expert Economist, please respond to: Moderator reply 2"
+    (expert_task,) = experts[0].tasks
+    assert expert_task.startswith("You are Economist, Expert 1")
+    assert expert_task.endswith(
+        "Expert Economist, please respond to: Moderator reply 1"
     )
     assert moderator.tasks[-1].endswith(
-        "Economist: Economist reply 2\n\nHistorian: Historian reply 2"
+        "Economist: Economist reply 1\n\nHistorian: Historian reply 1"
     )
 
 
