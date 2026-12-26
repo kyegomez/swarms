@@ -734,6 +734,8 @@ def test_parse_markdown_file_reads_claude_code_subagents():
             "<example>\\nContext: a catch block\\n</example>\n"
             "model: haiku\n---\nHunt.\n"
         ),
+        "lead.md": "---\nname: lead\nmodel: opus\n---\nPlan.\n",
+        "author.md": "---\nname: author\nmodel: fable\n---\nWrite.\n",
     }
     loader = AgentLoader()
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -746,8 +748,10 @@ def test_parse_markdown_file_reads_claude_code_subagents():
 
     assert [(c.agent_name, c.model_name) for c in configs] == [
         ("reviewer", None),
-        ("tester", "claude-sonnet-5-5"),
+        ("tester", "claude-sonnet-5-6"),
         ("hunter", "claude-haiku-5-5"),
+        ("lead", "claude-opus-5-6"),
+        ("author", "claude-fable-5-2"),
     ]
     assert configs[2].agent_description.startswith(
         "Use it. Examples:"

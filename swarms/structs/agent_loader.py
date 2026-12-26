@@ -28,9 +28,9 @@ from swarms.structs.swarm_router import SwarmRouter
 ReturnTypes = Literal["auto", "swarm", "agents", "both", "run_swarm"]
 
 CLAUDE_CODE_MODELS = {
-    "fable": "claude-fable-5-1",
-    "opus": "claude-opus-5-5",
-    "sonnet": "claude-sonnet-5-5",
+    "fable": "claude-fable-5-2",
+    "opus": "claude-opus-5-6",
+    "sonnet": "claude-sonnet-5-6",
     "haiku": "claude-haiku-5-5",
 }
 
