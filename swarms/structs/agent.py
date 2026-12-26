@@ -1455,15 +1455,12 @@ class Agent:
             )
 
             response = self.tool_manager.parse_llm_output(response)
+            text = getattr(response, "text", "")
+            answer = f"{text}\n{response}" if text else str(response)
 
             # Add LLM response to memory
             self.short_memory.add(
-                role=self.agent_name,
-                content=(
-                    response
-                    if isinstance(response, list)
-                    else str(response)
-                ),
+                role=self.agent_name, content=answer
             )
 
             if (
@@ -1493,8 +1490,6 @@ Subtask Breakdown:
                         f"  Summary: {subtask['summary']}\n"
                     )
 
-            text = getattr(response, "text", "")
-            answer = f"{text}\n{response}" if text else response
             comprehensive_summary += f"\nFinal Response:\n{answer}"
 
             self.short_memory.add(

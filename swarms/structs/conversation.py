@@ -850,6 +850,7 @@ class Conversation:
         if 0 <= int(index) < len(self.conversation_history):
             self.conversation_history[int(index)]["role"] = role
             self.conversation_history[int(index)]["content"] = content
+            self.conversation_history[int(index)].pop("text", None)
             self._str_cache = None
         else:
             logger.warning(f"Invalid index: {index}")
@@ -879,7 +880,7 @@ class Conversation:
         return [
             message
             for message in self.conversation_history
-            if keyword in str(message["content"])
+            if keyword in str(self._content_with_text(message))
         ]
 
     def export_conversation(self, filename: str, *args, **kwargs):
