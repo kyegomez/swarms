@@ -1,7 +1,7 @@
 """
 OpenTelemetry coverage for swarms, end to end.
 
-One file, four concerns that used to live in four:
+One file, five concerns that used to live in four:
 
 * **Primitives** - ``capture_run``, ``capture_error``, ``trace_run``,
   ``capture_init``, the payload schema, and the disabled path.
@@ -15,7 +15,7 @@ One file, four concerns that used to live in four:
 * **Advanced architectures** - HierarchicalSwarm, MultiAgentRouter,
   GraphWorkflow, GroupChat, DebateWithJudge, CouncilAsAJudge, LLMCouncil,
   HeavySwarm, PlannerWorkerSwarm.
-* **Identity helpers** - ``generate_user_id`` and ``get_machine_id``.
+* **Identity and system helpers** - identities and system info.
 
 Everything here is offline. No test needs an API key or a network route: every
 LLM call is served by :class:`FakeLLM`, and the telemetry base URL is pointed
@@ -101,6 +101,7 @@ from swarms.structs.planner_worker_swarm import (  # noqa: E402
 )
 from swarms.telemetry.main import (  # noqa: E402
     generate_user_id,
+    get_comprehensive_system_info,
     get_machine_id,
 )
 from swarms.telemetry.otel import (  # noqa: E402
@@ -3830,7 +3831,7 @@ class TestPlannerWorkerSwarm:
 
 
 # ==========================================================================
-# Identity helpers
+# Identity and system helpers
 # ==========================================================================
 
 
@@ -3853,6 +3854,20 @@ class TestUserIdentity:
 
     def test_machine_id_is_stable_across_calls(self):
         assert len({get_machine_id() for _ in range(100)}) == 1
+
+
+class TestComprehensiveSystemInfo:
+    """System info reported by get_comprehensive_system_info."""
+
+    def test_mac_address_has_all_six_octets(self, monkeypatch):
+        monkeypatch.setattr(uuid, "getnode", lambda: 0x001122334455)
+        get_comprehensive_system_info.cache_clear()
+        try:
+            info = get_comprehensive_system_info()
+        finally:
+            get_comprehensive_system_info.cache_clear()
+
+        assert info["mac_address"] == "00:11:22:33:44:55"
 
 
 # ===========================================================================

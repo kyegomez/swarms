@@ -51,11 +51,8 @@ def get_comprehensive_system_info() -> Dict[str, Any]:
 
     # MAC address
     try:
-        system_data["mac_address"] = ":".join(
-            [
-                f"{(uuid.getnode() >> elements) & 0xFF:02x}"
-                for elements in range(0, 2 * 6, 8)
-            ][::-1]
+        system_data["mac_address"] = (
+            uuid.getnode().to_bytes(6, "big").hex(":")
         )
     except Exception as e:
         system_data["mac_address"] = f"Error: {str(e)}"
