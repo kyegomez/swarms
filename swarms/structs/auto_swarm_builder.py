@@ -21,7 +21,6 @@ from swarms.structs.multi_agent_exec import get_agents_info
 from swarms.structs.swarm_router import SwarmRouter, SwarmType
 from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import capture_init, trace_run
-from swarms.utils.litellm_wrapper import LiteLLM
 
 swarm_types = [
     "return-agents",
@@ -358,25 +357,35 @@ class AutoSwarmBuilder:
             f"Initializing AutoSwarmBuilder: {self.name} Description: {self.description}"
         )
 
-    def build_llm_agent(self, config: Type[BaseModel]) -> LiteLLM:
-        """Build a LiteLLM agent constrained to a structured-output schema.
+    def build_llm_agent(self, config: Type[BaseModel]) -> Agent:
+        """Build the boss agent, constrained to a structured-output schema.
 
         Args:
-            config (Type[BaseModel]): Pydantic model the LLM's response must
-                conform to (used as ``response_format``).
+            config: Pydantic model the boss's reply must conform to.
 
         Returns:
-            LiteLLM: Configured LiteLLM instance.
+            An Agent whose run method returns the reply text. It keeps
+            its earlier replies, so a repair prompt can refer to them.
         """
-        llm = LiteLLM(
-            model_name=self.model_name,
+        boss = Agent(
+            agent_name="AutoSwarmBuilder-Boss",
             system_prompt=self.system_prompt,
-            response_format=config,
+            model_name=self.model_name,
             max_tokens=self.max_tokens,
-            **self.additional_llm_args,
+            max_loops=1,
+            output_type="final",
+            llm_args={
+                **self.additional_llm_args,
+                "response_format": config,
+            },
+            print_on=False,
+            thinking_tokens=None,
         )
-        self._usage_sources.append(llm)
-        return llm
+
+        # A caller's usage_hook would leave the Agent's own total at 0.
+        self._usage_sources.append(boss.llm)
+
+        return boss
 
     @property
     def usage(self) -> dict:
