@@ -1236,6 +1236,7 @@ class ToolManager:
         agent = self.agent
         return LiteLLM(
             model_name=agent.model_name,
+            ssl_verify=(agent.llm_args or {}).get("ssl_verify"),
             temperature=agent.temperature,
             top_p=agent.top_p,  # Anthropic rejects requests with both temperature and top_p
             max_tokens=agent.max_tokens,
