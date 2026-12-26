@@ -652,8 +652,11 @@ class TestLoadPrompt:
         assert agent.agent_name == "Marketplace Name"
         assert agent.name == "Marketplace Name"
 
-    def test_backfills_description_only_when_none(
-        self, api_key, monkeypatch
+    @pytest.mark.parametrize(
+        "overrides", [{"agent_description": None}, {}]
+    )
+    def test_backfills_description_when_none_or_default(
+        self, api_key, monkeypatch, overrides
     ):
         def handler(request):
             return json_response(
@@ -666,7 +669,7 @@ class TestLoadPrompt:
             )
 
         install_get_transport(monkeypatch, handler)
-        agent = make_offline_agent(agent_description=None)
+        agent = make_offline_agent(**overrides)
 
         agent.marketplace.load_prompt("some-id")
 
