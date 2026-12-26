@@ -10,6 +10,7 @@ import os
 import tempfile
 
 import pytest
+import yaml
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -18,6 +19,7 @@ from swarms.agents.auto_generate_swarm_config import (
     _agent_var_name,
     _format_value,
     _slugify,
+    parse_yaml_from_swarm_markdown,
     write_autoswarm_file,
 )
 
@@ -429,6 +431,36 @@ class TestDuplicateAgentNames:
         )
         # Both are in the router
         assert len(ns["swarm"].agents) == 2
+
+
+class TestYamlColonRepair:
+    @pytest.mark.parametrize(
+        "line, key, value",
+        [
+            ("max_loops:1", "max_loops", 1),
+            ("task:Meet at 10:30", "task", "Meet at 10:30"),
+            ("task: 'See https://a.io'", "task", "See https://a.io"),
+            ("path: C:\\tmp\\s.json", "path", "C:\\tmp\\s.json"),
+            ('task: "Read\n      note:x"', "task", "Read note:x"),
+            (
+                "task:|\n      note:x\n      1:2",
+                "task",
+                "note:x\n1:2\n",
+            ),
+        ],
+    )
+    def test_only_the_colon_after_a_key_gets_a_space(
+        self, line, key, value
+    ):
+        reply = (
+            "```yaml\nagents:\n"
+            f"  - agent_name:Worker\n    {line}\n    verbose:true\n```"
+        )
+        config = yaml.safe_load(parse_yaml_from_swarm_markdown(reply))
+
+        assert config["agents"] == [
+            {"agent_name": "Worker", key: value, "verbose": True}
+        ]
 
 
 class TestMultilinePrompts:

@@ -9,6 +9,43 @@ from swarms import Agent
 from swarms.utils.formatter import formatter
 from swarms.utils.litellm_wrapper import LiteLLM
 
+_YAML_KEY_LINE = re.compile(
+    r"""(\s*(?:-\s+)*)((["']?)[A-Za-z_][\w-]*\3):(?!//|\\)\s*(.*)"""
+)
+
+
+def _space_after_keys(yaml_text: str) -> str:
+    """Add the missing space to the key:value lines of a YAML text.
+
+    A line indented deeper than a key that already has a value is part
+    of that value, so it is left as it is.
+
+    Args:
+        yaml_text: The YAML text to repair.
+
+    Returns:
+        The text with a space after the colon of each key.
+    """
+    lines = yaml_text.split("\n")
+    value_column = None
+
+    for index, line in enumerate(lines):
+        indent = len(line) - len(line.lstrip())
+        if value_column is not None and indent > value_column:
+            continue
+
+        match = _YAML_KEY_LINE.match(line)
+        if not match:
+            continue
+
+        lead, key, _, value = match.groups()
+        has_value = bool(value) and not value.startswith("#")
+        value_column = len(lead) if has_value else None
+        if value:
+            lines[index] = f"{lead}{key}: {value}"
+
+    return "\n".join(lines)
+
 
 def prepare_yaml_for_parsing(raw_yaml: str) -> str:
     """
@@ -26,9 +63,7 @@ def prepare_yaml_for_parsing(raw_yaml: str) -> str:
     )  # Fix "key: - value" to "key:\n  - value"
 
     # Ensure proper spacing after colons
-    fixed_yaml = re.sub(
-        r"(\S):(\S)", r"\1: \2", fixed_yaml
-    )  # Ensure space after colons
+    fixed_yaml = _space_after_keys(fixed_yaml)
 
     # Remove trailing spaces before newlines
     fixed_yaml = re.sub(r"\s+\n", "\n", fixed_yaml)
