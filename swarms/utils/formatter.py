@@ -5,11 +5,6 @@ from typing import Any, Callable, Dict, List, Optional
 from rich.console import Console, Group
 from rich.live import Live
 from rich.panel import Panel
-from rich.progress import (
-    Progress,
-    SpinnerColumn,
-    TextColumn,
-)
 from rich.table import Table
 from rich.text import Text
 from rich.spinner import Spinner
@@ -473,54 +468,6 @@ class Formatter:
         else:
             # Fallback to regular panel if markdown is disabled
             self.print_panel(content, title, border_style)
-
-    def print_table(
-        self, title: str, data: Dict[str, List[str]]
-    ) -> None:
-        """
-        Prints a rich table to the console.
-
-        Args:
-            title (str): The title of the table.
-            data (Dict[str, List[str]]): A dictionary where keys are categories and values are lists of capabilities.
-        """
-        table = Table(show_header=True, header_style="bold magenta")
-        table.add_column("Category", style="cyan")
-        table.add_column("Capabilities", style="green")
-
-        for category, items in data.items():
-            table.add_row(category, "\n".join(items))
-
-        self.console.print(f"\n🔥 {title}:", style="bold yellow")
-        self.console.print(table)
-
-    def print_progress(
-        self,
-        description: str,
-        task_fn: Callable,
-        *args: Any,
-        **kwargs: Any,
-    ) -> Any:
-        """
-        Prints a progress bar to the console and executes a task function.
-
-        Args:
-            description (str): The description of the task.
-            task_fn (Callable): The function to execute.
-            *args (Any): Arguments to pass to the task function.
-            **kwargs (Any): Keyword arguments to pass to the task function.
-
-        Returns:
-            Any: The result of the task function.
-        """
-        with Progress(
-            SpinnerColumn(),
-            TextColumn("[progress.description]{task.description}"),
-        ) as progress:
-            task = progress.add_task(description, total=None)
-            result = task_fn(*args, **kwargs)
-            progress.update(task, completed=True)
-        return result
 
     def print_streaming_panel(
         self,
