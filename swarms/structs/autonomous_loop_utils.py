@@ -1361,6 +1361,55 @@ def glob_tool(
         return error_msg
 
 
+_PER_AGENT_LLM_ARGS = frozenset(
+    {
+        "agent_name",
+        "function_call",
+        "functions",
+        "mcp_call",
+        "messages",
+        "parallel_tool_calls",
+        "response_format",
+        "stop",
+        "system_prompt",
+        "tool_choice",
+        "tools",
+        "tools_list_dictionary",
+        "usage_hook",
+    }
+)
+
+
+def _model_access(agent: Any) -> Dict[str, Any]:
+    """Collect the settings an agent uses to reach its models.
+
+    Args:
+        agent: The agent to read. A setting it lacks is None.
+
+    Returns:
+        Dict[str, Any]: Agent constructor arguments for the models, the
+        endpoint, the key and the llm_args. An llm_args entry that
+        belongs to one agent, such as its prompt or tools, is left out.
+    """
+    fallback_models = list(
+        getattr(agent, "fallback_models", None) or []
+    )
+    llm_args = {
+        name: value
+        for name, value in (
+            getattr(agent, "llm_args", None) or {}
+        ).items()
+        if name not in _PER_AGENT_LLM_ARGS
+    }
+    return {
+        "model_name": (fallback_models or [agent.model_name])[0],
+        "fallback_models": fallback_models,
+        "llm_base_url": getattr(agent, "llm_base_url", None),
+        "llm_api_key": getattr(agent, "llm_api_key", None),
+        "llm_args": llm_args or None,
+    }
+
+
 def create_sub_agent_tool(
     agent: Any, agents: List[Dict[str, str]], **kwargs
 ) -> str:
@@ -1410,7 +1459,7 @@ def create_sub_agent_tool(
                     if system_prompt is not None
                     else {}
                 ),
-                model_name=agent.model_name,
+                **_model_access(agent),
                 tools=parent_tools,
                 # Finite even for an auto parent, so sub-agents cannot recurse
                 max_loops=5 if parent_tools else 1,
