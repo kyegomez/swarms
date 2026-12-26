@@ -16,35 +16,28 @@ from swarms.utils.generate_id import generate_id
 
 def get_reward(input: str) -> int:
     """
-    Determines whether the input contains any positive evaluation keywords and returns a reward.
-
-    This function checks if the input string contains any of the following words (case-insensitive):
-    "correct", "good", "excellent", or "perfect". If any of these words are present, the function
-    returns 1 as a reward, otherwise it returns 0.
+    Score a judge's verdict by its final PASS or FAIL line.
 
     Args:
-        input (str): The input string to evaluate.
+        input (str): The judge's verdict.
 
     Returns:
-        int: 1 if a positive evaluation keyword is found, 0 otherwise.
+        int: 1 when the last non-blank line is PASS, ignoring case
+            and markdown emphasis, 0 otherwise, including when there is
+            no such line.
 
     Example:
-        >>> get_reward("That is correct!")
+        >>> get_reward("Right on every point.\\nPASS")
         1
-        >>> get_reward("Needs improvement.")
+        >>> get_reward("That is not correct.\\nFAIL")
         0
     """
-    words = [
-        "correct",
-        "good",
-        "excellent",
-        "perfect",
-    ]
+    lines = input.strip().splitlines()
 
-    if any(word in input.lower() for word in words):
-        return 1
-    else:
+    if not lines:
         return 0
+
+    return int(lines[-1].strip(" *_").upper() == "PASS")
 
 
 def get_agent_judge_prompt() -> str:
@@ -247,6 +240,9 @@ class AgentJudge:
                 criteria_str += f"- {criterion}: weight = {weight}\n"
             enhanced_prompt += criteria_str
 
+        if self.return_score:
+            enhanced_prompt += "\n\nEnd your evaluation with a final line that says only PASS if the output is acceptable, or FAIL if it is not."
+
         return enhanced_prompt
 
     def step(
@@ -356,6 +352,7 @@ class AgentJudge:
 
             # The agent will run in a loop, remembering and updating the conversation context at each step.
             self.conversation.add(role="user", content=task)
+            verdict = ""
             for _ in range(self.max_loops):
                 # Prior verdicts as assistant turns; [1:] drops the task, which step() re-sends.
                 prior = messages_for(
@@ -366,16 +363,18 @@ class AgentJudge:
                     img=img,
                     messages=prior,
                 )
+                verdict = agent_answer(
+                    self.agent, fallback=current_response
+                )
                 self.conversation.add(
-                    role=self.agent.agent_name,
-                    content=agent_answer(
-                        self.agent, fallback=current_response
-                    ),
+                    role=self.agent.agent_name, content=verdict
                 )
 
             # After all loops, return either the reward or the full conversation
             if self.return_score:
-                return get_reward(self.conversation.get_str())
+                return get_reward(
+                    verdict if isinstance(verdict, str) else ""
+                )
             else:
                 return self.conversation.get_str()
         except Exception as e:
