@@ -1,3 +1,4 @@
+import threading
 import time
 from typing import Any, Dict, Iterable, List, Optional
 
@@ -12,6 +13,7 @@ OPENROUTER_TIMEOUT_SECONDS = 10
 
 _openrouter_models_cache = []
 _openrouter_cache_expires_at = 0.0
+_openrouter_fetch_lock = threading.Lock()
 
 
 def _parse_openrouter_models(payload: Dict[str, Any]) -> List[str]:
@@ -56,28 +58,31 @@ def fetch_openrouter_models() -> List[str]:
     Returns:
         List[str]: The OpenRouter model names. Empty if the request fails.
     """
-    if _openrouter_cache_is_fresh():
-        return _openrouter_models_cache
+    with _openrouter_fetch_lock:
+        if _openrouter_cache_is_fresh():
+            return list(_openrouter_models_cache)
 
-    models = []
-    try:
-        with httpx.Client(
-            timeout=OPENROUTER_TIMEOUT_SECONDS
-        ) as client:
-            response = client.get(OPENROUTER_MODELS_URL)
-        response.raise_for_status()
-        models = _parse_openrouter_models(response.json())
-    except Exception as e:
-        logger.warning(f"Could not fetch OpenRouter models: {str(e)}")
+        models = []
+        try:
+            with httpx.Client(
+                timeout=OPENROUTER_TIMEOUT_SECONDS
+            ) as client:
+                response = client.get(OPENROUTER_MODELS_URL)
+            response.raise_for_status()
+            models = _parse_openrouter_models(response.json())
+        except Exception as e:
+            logger.warning(
+                f"Could not fetch OpenRouter models: {str(e)}"
+            )
 
-    _store_openrouter_models(models)
-    return models
+        _store_openrouter_models(models)
+        return list(models)
 
 
 async def afetch_openrouter_models() -> List[str]:
     """Async form of :func:`fetch_openrouter_models`, sharing its cache."""
     if _openrouter_cache_is_fresh():
-        return _openrouter_models_cache
+        return list(_openrouter_models_cache)
 
     models: List[str] = []
     try:
@@ -91,7 +96,7 @@ async def afetch_openrouter_models() -> List[str]:
         logger.warning(f"Could not fetch OpenRouter models: {str(e)}")
 
     _store_openrouter_models(models)
-    return models
+    return list(models)
 
 
 def _base_models() -> List[str]:
