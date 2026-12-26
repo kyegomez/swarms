@@ -151,6 +151,11 @@ class TestExtractArgs:
             {"function": {}},
             {"no_function": True},
             [{"function": {"name": "respond", "arguments": "{bad"}}],
+            "{{}}",
+            pytest.param("[" * 9000, id="nested-brackets"),
+            pytest.param("1" * 4301, id="long-integer"),
+            pytest.param("-" * 9000, id="repeated-dashes"),
+            pytest.param("-" * 3000 + "1", id="nested-minus-signs"),
         ],
     )
     def test_invalid_output_is_a_silent_decision(self, bad):
