@@ -3370,7 +3370,16 @@ class TestTextBesideToolCalls:
         assert ast.literal_eval(output)[0]["id"] == "c1"
         assert self.TEXT in str(agent.short_memory.to_dict())
 
-    def test_autonomous_loop_keeps_text_and_the_final_answer(self):
+    @pytest.mark.parametrize(
+        "last_call, output_type",
+        [
+            ("complete_task", "str-all-except-first"),
+            ("subtask_done", "final"),
+        ],
+    )
+    def test_autonomous_loop_keeps_text_and_the_final_answer(
+        self, last_call, output_type
+    ):
         def call(name, **arguments):
             return {"name": name, "arguments": json.dumps(arguments)}
 
@@ -3396,7 +3405,7 @@ class TestTextBesideToolCalls:
             ),
             (
                 "Final answer: 42.",
-                call("complete_task", task_id="main", **done),
+                call(last_call, task_id="main", **done),
             ),
         ]
         sent = []
@@ -3417,7 +3426,9 @@ class TestTextBesideToolCalls:
             }
             return ModelResponse(choices=[{"message": message}])
 
-        agent = Agent(max_loops="auto", print_on=False)
+        agent = Agent(
+            max_loops="auto", output_type=output_type, print_on=False
+        )
         with patch.object(litellm_wrapper, "completion", completion):
             output = agent.run("Balance?")
 

@@ -473,9 +473,7 @@ class Conversation:
             and content is not None
             and role not in ("System", "system")
         ):
-            self.channel.post(
-                role, str(self._content_with_text(message))
-            )
+            self.channel.post(role, str(content))
 
         # Persist to MEMORY.md if enabled
         if self.memory_md_path:

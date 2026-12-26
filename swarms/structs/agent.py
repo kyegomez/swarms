@@ -1493,7 +1493,9 @@ Subtask Breakdown:
                         f"  Summary: {subtask['summary']}\n"
                     )
 
-            comprehensive_summary += f"\nFinal Response:\n{response}"
+            text = getattr(response, "text", "")
+            answer = f"{text}\n{response}" if text else response
+            comprehensive_summary += f"\nFinal Response:\n{answer}"
 
             self.short_memory.add(
                 role=self.agent_name, content=comprehensive_summary
