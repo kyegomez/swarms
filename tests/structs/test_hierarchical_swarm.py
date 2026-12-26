@@ -4,6 +4,7 @@ import threading
 from typing import Any
 
 import pytest
+from litellm import ModelResponse
 
 from swarms import Agent, PlannerGeneratorEvaluator
 from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
@@ -1604,6 +1605,73 @@ def test_pge_counts_only_the_retries_that_ran(
     assert len(step_log["evaluations"]) == len(verdicts)
     assert step_log["retries"] == expected_retries
     assert harness.last_result.total_retries == expected_retries
+
+
+@pytest.mark.parametrize("custom_agents", [None, "named", "unnamed"])
+def test_pge_sends_each_agent_one_copy_of_this_tasks_conversation(
+    tmp_path, monkeypatch, custom_agents
+):
+    """No earlier task and no repeated history reaches a request."""
+    sent = []
+
+    def completion(**params):
+        messages = params["messages"]
+        sent.append(messages)
+        instruction = messages[-1]["content"]
+        if "comprehensive plan" in instruction:
+            answer = "Step 1: PLAN-TEXT\nStep 2: more"
+        elif "propose a step contract" in instruction:
+            answer = "CONTRACT-TEXT"
+        elif "proposed step contract" in instruction:
+            answer = "APPROVED"
+        elif "Evaluate the Generator's output" in instruction:
+            answer = "Overall Status: PASS"
+        else:
+            answer = "OUTPUT-TEXT"
+        return ModelResponse(
+            choices=[{"message": {"content": answer}}]
+        )
+
+    monkeypatch.setattr(
+        "swarms.utils.litellm_wrapper.completion", completion
+    )
+    agents = {}
+    if custom_agents:
+        agents = {
+            f"{role.lower()}_agent": Agent(
+                agent_name=(
+                    f"PGE-{role}"
+                    if custom_agents == "named"
+                    else "swarm-worker-01"
+                ),
+                model_name="gpt-5.4",
+                max_loops=1,
+                print_on=False,
+            )
+            for role in ("Planner", "Generator", "Evaluator")
+        }
+    harness = PlannerGeneratorEvaluator(
+        working_directory=str(tmp_path), **agents
+    )
+
+    harness.batched_run(["ALPHA salaries", "BETA blog post"])
+
+    assert len(sent) == 18
+    for index, messages in enumerate(sent[9:]):
+        body = "\n".join(str(m["content"]) for m in messages)
+        assert "ALPHA" not in body
+        assert body.count("BETA blog post") == 1
+        assert body.count("PLAN-TEXT") == min(index, 1)
+
+    roles = {m["content"].split("]")[0]: m["role"] for m in sent[-1]}
+    assert roles["[Step 1 Evaluation"] == "assistant"
+    assert (
+        roles["PGE-Generator: [Step 2 Output (attempt 1)"] == "user"
+    )
+    memory = harness.generator_agent.short_memory.get_str()
+    assert "BETA" in memory and "ALPHA" not in memory
+    with open(harness.shared_state_path) as state:
+        assert "PLANNER OUTPUT" in state.read()
 
 
 def test_director_sends_temperature_and_top_p_only_when_set(
