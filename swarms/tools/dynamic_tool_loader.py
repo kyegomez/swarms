@@ -42,6 +42,8 @@ SEARCH_TOOL_NAME = "tool_search"
 # Names listed back when a search finds nothing.
 _MISS_LISTING_LIMIT = 30
 
+_SHORT_QUERY_TERMS = 4
+
 SEARCH_TOOL_SCHEMA: Dict[str, Any] = {
     "type": "function",
     "function": {
@@ -49,9 +51,9 @@ SEARCH_TOOL_SCHEMA: Dict[str, Any] = {
         "description": (
             "Find and load tools you do not currently have. Most tools are "
             "deferred: their names and descriptions are searchable here, but "
-            "you cannot call one until this loads it, and a loaded tool only "
-            "becomes callable on your NEXT turn. So load everything you "
-            "expect to need in a SINGLE call. Pass a plain query to search by "
+            "you cannot call one until this loads it. A loaded tool is callable "
+            "in your next response, so load everything you expect to need in "
+            "a SINGLE call, then carry on. Pass a plain query to search by "
             "keyword, or 'select:name_one,name_two' to load exact names. "
             "Before concluding that you cannot do something, search here."
         ),
@@ -89,8 +91,9 @@ commands, searching, delegating - must be loaded first:
 
 1. Call `tool_search` with keywords describing what you need. Load everything
    you expect to need for the whole subtask in ONE call.
-2. The loaded tools become callable on your NEXT turn.
-3. Then do the work.
+2. The loaded tools are callable in your next response. Loading is not a
+   blocker: do not stop or message the user about it.
+3. Then do the work, in the same subtask.
 
 Never say a task cannot be done, and never mark a subtask complete by merely
 describing what you would have done, without first searching for a tool.
@@ -249,11 +252,15 @@ class DynamicToolLoader:
         so it can be tested. Swap in embeddings only when this measurably
         fails.
 
+        In a query of more than four words, a tool that shares only one word
+        of its description is not a match, so asking for something the
+        catalog lacks is reported as a miss.
+
         Args:
             query: Keywords, or select:name1,name2 for exact names.
             limit: Maximum results.
             min_score_ratio: Drop results scoring below this fraction of the
-                best score. 0.0 keeps every match, which suits an explicit
+                best score. 0.0 applies no such cut, which suits an explicit
                 search where the model said what it wanted. Speculative
                 callers should raise it: a long query contains enough common
                 words to give weak matches a nonzero score.
@@ -276,6 +283,7 @@ class DynamicToolLoader:
         if not terms:
             return []
 
+        min_score = 1 if len(terms) <= _SHORT_QUERY_TERMS else 2
         scored = []
         for tool in self._catalog.values():
             name_tokens = _tokenize(tool.name)
@@ -285,7 +293,7 @@ class DynamicToolLoader:
                 for term in terms
                 if term in haystack
             )
-            if score:
+            if score >= min_score:
                 scored.append((score, tool.name, tool))
 
         # Sort by score, then name, so results are stable run to run.
@@ -349,7 +357,7 @@ class DynamicToolLoader:
             lines.append(
                 f"Loaded {len(fresh)}: "
                 f"{', '.join(t.name for t in fresh)}. "
-                "They are callable from your next turn."
+                "Call them in your next response and carry on with the task."
             )
         else:
             lines.append("")
