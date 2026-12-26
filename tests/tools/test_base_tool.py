@@ -179,6 +179,11 @@ def get_weather(location: str, unit: str = "celsius") -> dict:
     return {"location": location, "unit": unit}
 
 
+async def subtract_numbers(a: int, b: int) -> int:
+    """Subtract b from a."""
+    return a - b
+
+
 def test_multi_base_models_to_dict():
     class ProductModel(BaseModel):
         title: str
@@ -382,8 +387,11 @@ def test_tool_call_objects_return_results_in_call_order(sequential):
     calls = [
         SdkToolCall("c1", "add_numbers", {"a": 2, "b": 3}),
         SdkToolCall("c2", "get_weather", {"location": "Paris"}),
+        SdkToolCall("c3", "subtract_numbers", {"a": 5, "b": 1}),
     ]
-    tool = BaseTool(tools=[add_numbers, get_weather])
+    tool = BaseTool(
+        tools=[add_numbers, get_weather, subtract_numbers]
+    )
 
     raw = tool.execute_function_calls_from_api_response(
         calls, sequential=sequential, return_as_string=False
@@ -392,7 +400,7 @@ def test_tool_call_objects_return_results_in_call_order(sequential):
         calls, sequential=sequential
     )
 
-    assert raw == [5, {"location": "Paris", "unit": "celsius"}]
+    assert raw == [5, {"location": "Paris", "unit": "celsius"}, 4]
     assert text[0] == "Function 'add_numbers' result:\n5"
 
 
