@@ -32,6 +32,9 @@ def get_conversation_dir():
     return os.path.join(os.getcwd(), "conversations")
 
 
+SAVED_FILE_PREFIX = "conversation_"
+
+
 def generate_conversation_name() -> str:
     """Name an unnamed conversation, uniquely per instance."""
     return f"conversation-{secrets.token_hex(4)}"
@@ -213,7 +216,7 @@ class Conversation:
         )
         return os.path.join(
             self.conversations_dir or conversations_dir,
-            f"conversation_{self.name}{extension}",
+            f"{SAVED_FILE_PREFIX}{self.name}{extension}",
         )
 
     def _initialize_new_conversation(self):
@@ -1564,14 +1567,15 @@ class Conversation:
         conv_dir = conversations_dir or get_conversation_dir()
 
         # Try loading by name with different extensions
-        for ext in [".json", ".yaml", ".yml"]:
-            filepath = os.path.join(conv_dir, f"{name}{ext}")
-            if os.path.exists(filepath):
-                conversation = cls(
-                    name=name, conversations_dir=conv_dir
-                )
-                conversation.load(filepath)
-                return conversation
+        for stem in (f"{SAVED_FILE_PREFIX}{name}", name):
+            for ext in [".json", ".yaml", ".yml"]:
+                filepath = os.path.join(conv_dir, f"{stem}{ext}")
+                if os.path.exists(filepath):
+                    conversation = cls(
+                        name=name, conversations_dir=conv_dir
+                    )
+                    conversation.load(filepath)
+                    return conversation
 
         # If not found by name with extensions, try loading by ID
         filepath = os.path.join(conv_dir, name)
@@ -1684,7 +1688,7 @@ class Conversation:
         for filename in os.listdir(conv_dir):
             if filename.endswith((".json", ".yaml", ".yml")):
                 name = os.path.splitext(filename)[0]
-                names.append(name)
+                names.append(name.removeprefix(SAVED_FILE_PREFIX))
         return sorted(names)
 
     def _dynamic_auto_chunking_worker(self):
