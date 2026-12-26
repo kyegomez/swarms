@@ -473,7 +473,9 @@ class Conversation:
             and content is not None
             and role not in ("System", "system")
         ):
-            self.channel.post(role, str(content))
+            self.channel.post(
+                role, str(self._content_with_text(message))
+            )
 
         # Persist to MEMORY.md if enabled
         if self.memory_md_path:
@@ -901,7 +903,7 @@ class Conversation:
             with open(filename, "w", encoding="utf-8") as f:
                 for message in self.conversation_history:
                     f.write(
-                        f"{message['role']}: {message['content']}\n"
+                        f"{message['role']}: {self._content_with_text(message)}\n"
                     )
 
     def import_conversation(self, filename: str):
@@ -1546,7 +1548,8 @@ class Conversation:
         """Return all messages except the system prompt and the first input.
 
         A final row that holds tool calls is left as the bare calls, because
-        GroupChat bids and drift scores are parsed from that string.
+        AuctionSwarm bids and SequentialWorkflow drift scores are parsed from
+        that string.
 
         Returns:
             str: All messages except the first one as a string.

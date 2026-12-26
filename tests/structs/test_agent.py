@@ -3303,7 +3303,9 @@ class TestTextBesideToolCalls:
         )
 
     @pytest.mark.parametrize("use_arun", [False, True])
-    @pytest.mark.parametrize("mode", ["plain", "callback", "stream"])
+    @pytest.mark.parametrize(
+        "mode", ["plain", "callback", "stream", "transforms"]
+    )
     def test_text_is_sent_back_stored_and_returned(
         self, mode, use_arun
     ):
@@ -3318,6 +3320,11 @@ class TestTextBesideToolCalls:
             max_loops=2,
             print_on=False,
             stream=mode == "stream",
+            transforms=(
+                MessageTransforms(TransformConfig())
+                if mode == "transforms"
+                else None
+            ),
         )
 
         with self._provider(sent):
@@ -3326,9 +3333,12 @@ class TestTextBesideToolCalls:
             else:
                 output = agent.run("Balance?", **kwargs)
 
-        turn = next(m for m in sent[1] if m.get("tool_calls"))
-        assert turn["content"] == self.TEXT
-        assert turn["tool_calls"][0]["function"]["name"] == "_add"
+        if mode == "transforms":
+            assert str(sent[1]).count(self.TEXT) == 1
+        else:
+            turn = next(m for m in sent[1] if m.get("tool_calls"))
+            assert turn["content"] == self.TEXT
+            assert turn["tool_calls"][0]["function"]["name"] == "_add"
         assert output.count(self.TEXT) == 1
         assert output.endswith("done")
         if mode == "callback":
@@ -3343,7 +3353,7 @@ class TestTextBesideToolCalls:
         assert type(row["content"]) is list
 
     def test_a_call_left_to_the_caller_still_parses(self):
-        """GroupChat bids and drift scores are read from this string."""
+        """AuctionSwarm bids and drift scores are read from this string."""
         schema = {
             "type": "function",
             "function": {"name": "_add", "parameters": {}},

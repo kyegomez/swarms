@@ -501,7 +501,13 @@ def handle_transforms(
         Formatted string of messages for the task prompt.
     """
     # Get messages as dictionary format for transforms
-    messages_dict = short_memory.return_messages_as_dictionary()
+    messages_dict = [
+        {
+            "role": row["role"],
+            "content": short_memory._content_with_text(row),
+        }
+        for row in short_memory.conversation_history
+    ]
 
     # Apply transforms
     transform_result = transforms.transform_messages(
