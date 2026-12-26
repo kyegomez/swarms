@@ -953,6 +953,51 @@ def test_second_run_carries_nothing_from_the_first(monkeypatch):
     assert "volcanoes" not in second
 
 
+@pytest.mark.parametrize("variant", ["default", "medium", "heavy"])
+def test_every_worker_is_sent_the_task_and_its_own_question(
+    monkeypatch, variant
+):
+    """A question alone leaves out the document the user pasted."""
+    swarm = HeavySwarm(
+        worker_model_name=MODEL,
+        question_agent_model_name=MODEL,
+        variant=variant,
+        max_loops=2,
+    )
+    roles = swarm._worker_keys()
+    monkeypatch.setattr(
+        swarm,
+        "execute_question_generation",
+        lambda task, img=None: {
+            f"{role}_question": f"<{role}>" for role in roles
+        },
+    )
+    monkeypatch.setattr(
+        swarm, "_synthesize_results", lambda **kwargs: "FIRST-ANSWER"
+    )
+    sent = {role: [] for role in roles}
+    for role in roles:
+        agent = swarm.agents[role]
+
+        def run(task, _role=role, _agent=agent, **kwargs):
+            _agent.short_memory.add_messages(kwargs["messages"])
+            sent[_role].append((task, _agent.short_memory.get_str()))
+            return "found"
+
+        agent.run = run
+
+    swarm.run("Summarise {this}. CLAUSE 7 costs 4,217 euro.")
+
+    for role, requests in sent.items():
+        assert [question for question, _ in requests] == [
+            f"<{role}>"
+        ] * 2
+        assert all(
+            memory.count("4,217") == 1 for _, memory in requests
+        )
+        assert "FIRST-ANSWER" in requests[1][1]
+
+
 @pytest.mark.parametrize(
     "questions",
     [
