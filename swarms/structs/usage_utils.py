@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Iterable
 
 from swarms.utils.litellm_wrapper import empty_usage
 
@@ -9,7 +9,7 @@ def _is_usage(value: Any) -> bool:
     return isinstance(value, dict) and value.keys() == _USAGE_KEYS
 
 
-def total_usage(*roots: Any) -> dict:
+def total_usage(*roots: Any, exclude: Iterable[Any] = ()) -> dict:
     """
     Sum provider token usage over everything the roots hold.
 
@@ -27,13 +27,14 @@ def total_usage(*roots: Any) -> dict:
     Args:
         *roots: Structures, agents, model clients, usage dicts, or
             containers of them.
+        exclude: Objects to skip, with everything only they hold.
 
     Returns:
         A new dict with input_tokens, output_tokens, cached_tokens,
         reasoning_tokens and total_tokens.
     """
     total = empty_usage()
-    seen = set()
+    seen = {id(value) for value in exclude}
     stack = [(root, True) for root in roots]
     while stack:
         value, counted = stack.pop()

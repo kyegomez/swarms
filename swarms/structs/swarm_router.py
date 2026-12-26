@@ -1112,6 +1112,18 @@ class SwarmRouter(SerializableMixin):
         result = self.run(task=task, img=img, *args, **kwargs)
         return result
 
+    def _copy_with_new_swarm(self) -> "SwarmRouter":
+        """Copy the router so one concurrent task builds its own swarm.
+
+        Returns:
+            SwarmRouter: The copy, which shares this router's agents.
+        """
+        router = copy.copy(self)
+        router._swarm_cache = {}
+        router.swarm = None
+
+        return router
+
     def batch_run(
         self,
         tasks: List[str],
@@ -1167,10 +1179,9 @@ class SwarmRouter(SerializableMixin):
 
         def run_on_copy(task: str, *run_args, **run_kwargs) -> Any:
             # One swarm, and so one conversation, per concurrent task.
-            router = copy.copy(self)
-            router._swarm_cache = {}
-            router.swarm = None
-            return router.run(task, *run_args, **run_kwargs)
+            return self._copy_with_new_swarm().run(
+                task, *run_args, **run_kwargs
+            )
 
         return run_concurrently(
             run_on_copy,

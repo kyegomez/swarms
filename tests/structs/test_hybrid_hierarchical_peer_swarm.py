@@ -1,6 +1,7 @@
 import json
 import threading
 
+from swarms import Agent, SwarmRouter
 from swarms.structs.hybrid_hierarchical_peer_swarm import (
     HybridHierarchicalClusterSwarm,
 )
@@ -52,3 +53,36 @@ def test_each_task_gets_its_own_conversation():
         ["a", "answer to a"],
         ["b", "answer to b"],
     ]
+
+
+def test_batched_tasks_do_not_mix_and_all_usage_counts(monkeypatch):
+    tasks = ["task-a", "task-b"]
+    calls = []
+    together = threading.Barrier(1)
+
+    def call_llm(agent, *args, messages, **kwargs):
+        calls.append((agent.agent_name, str(messages)))
+        agent._add_usage({"total_tokens": 1})
+        if agent.agent_name == "Router Agent":
+            return Router().run(messages[-1]["content"])
+        together.wait()
+        return "answer"
+
+    monkeypatch.setattr(Agent, "call_llm", call_llm)
+    voter = Agent(agent_name="Voter", max_loops=1, print_on=False)
+    writers = SwarmRouter(
+        name="Writers", agents=[voter], swarm_type="MajorityVoting"
+    )
+    swarm = HybridHierarchicalClusterSwarm(swarms=[writers])
+    swarm.run("warm-up")
+
+    # Both tasks reach every call inside the swarm together.
+    together = threading.Barrier(2, timeout=10)
+    results = swarm.batched_run(tasks)
+
+    routed = [text for name, text in calls if name == "Router Agent"]
+    for texts in (routed[1:], [str(result) for result in results]):
+        held = [[t for t in tasks if t in text] for text in texts]
+        assert sorted(held) == [["task-a"], ["task-b"]]
+    assert swarm.usage["total_tokens"] == len(calls) == 9
+    assert swarm.router_agent.usage["total_tokens"] == len(routed)
