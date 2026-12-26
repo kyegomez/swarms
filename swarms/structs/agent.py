@@ -219,7 +219,7 @@ class Agent:
         user_name (str): The user name
         long_term_memory (BaseVectorDatabase): The long term memory
         fallback_model_name (str): A single fallback model, folded into fallback_models
-        fallback_models (List[str]): Models to try, in order, when a model fails. Once a tool has run, the next model carries on from the finished turns. An explicit model_name runs first; without one, the first entry is the primary. Every run starts at the primary
+        fallback_models (List[str]): Models to try, in order, when a model fails. With an integer max_loops, once a tool has run, the next model carries on from the finished turns. Otherwise it starts the task over. An explicit model_name runs first; without one, the first entry is the primary. Every run starts at the primary
         preset_stopping_token (bool): Use "<DONE>" as the stopping token.
         streaming_on (bool): Enable basic streaming with formatted panels
         stream (bool): Enable detailed token-by-token streaming with metadata (citations, tokens used, etc.)
