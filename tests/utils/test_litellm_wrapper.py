@@ -23,6 +23,8 @@ Still uncovered by any assertion, from the dropped script: streaming via
 image handling, and image message preparation.
 """
 
+from types import SimpleNamespace
+
 import pytest
 from dotenv import load_dotenv
 
@@ -30,7 +32,7 @@ load_dotenv()
 
 from swarms import Agent, SequentialWorkflow
 from swarms.structs.mixture_of_agents import MixtureOfAgents
-from swarms.utils import llm_backend
+from swarms.utils import litellm_wrapper, llm_backend
 from swarms.utils.litellm_wrapper import TASK_TURN_KEY, LiteLLM
 
 # ---------------------------------------------------------------------------
@@ -790,3 +792,33 @@ def test_sol_and_astra_tool_calls_go_to_the_responses_api(
         for tool in params["tools"]
     ] == (["search"] if flattened else ["search", "lookup"])
     assert ("stream_options" in params) is not flattened
+
+
+@pytest.mark.parametrize("make_block", [dict, SimpleNamespace])
+def test_thinking_blocks_are_read_as_dicts_or_objects(
+    monkeypatch, make_block
+):
+    panels = []
+    monkeypatch.setattr(
+        litellm_wrapper.formatter,
+        "print_thinking_panel",
+        lambda content, title: panels.append(content),
+    )
+    message = SimpleNamespace(
+        content="4",
+        thinking_blocks=[
+            make_block(type="thinking", thinking="2 plus 2"),
+            make_block(type="redacted_thinking", data="opaque"),
+            make_block(type="thinking", thinking="is 4"),
+        ],
+    )
+    response = SimpleNamespace(
+        choices=[SimpleNamespace(message=message)]
+    )
+
+    answer = LiteLLM(model_name=ANTHROPIC_MODEL).output_for_reasoning(
+        response
+    )
+
+    assert answer == "4"
+    assert panels == ["2 plus 2\n\nis 4"]
