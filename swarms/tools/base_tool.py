@@ -940,8 +940,11 @@ class BaseTool(BaseModel):
                                             "type": "anthropic",
                                         }
                                     )
-                            # Also check if it has function.name pattern but with input
-                            elif "function" in tool_call:
+                            # The OpenAI extractor already takes type "function" calls.
+                            elif (
+                                tool_call.get("type") != "function"
+                                and "function" in tool_call
+                            ):
                                 function_info = tool_call.get(
                                     "function", {}
                                 )

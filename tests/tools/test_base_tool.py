@@ -308,6 +308,10 @@ WEATHER_CALL = ChatCompletionMessageToolCall(
             },
             id="openai-response",
         ),
+        pytest.param(
+            {"tool_calls": [WEATHER_CALL.model_dump()]},
+            id="openai-root-tool-calls",
+        ),
         pytest.param(WEATHER_CALL, id="tool-call-model"),
         pytest.param([WEATHER_CALL], id="list-of-tool-call-models"),
         pytest.param(WEATHER_CALL.model_dump(), id="tool-call-dict"),
