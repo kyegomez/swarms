@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -31,6 +32,7 @@ from swarms.schemas.agent_errors import (
     AgentToolExecutionError,
 )
 from swarms.tools.base_tool import BaseTool
+from swarms.tools.mcp_manager import MCPManager
 
 load_dotenv()
 
@@ -2964,6 +2966,269 @@ class TestIntegerLoopRequest:
             m["role"] == "user" and "find the bug" in m["content"]
             for m in messages
         )
+
+    @pytest.mark.parametrize("use_arun", [False, True])
+    @pytest.mark.parametrize("source", ["mcp", "python"])
+    @pytest.mark.parametrize("with_good_calls", [False, True])
+    def test_a_call_with_unreadable_arguments_never_runs(
+        self, monkeypatch, with_good_calls, source, use_arun
+    ):
+        received = []
+
+        def delete_rows(where: str = "everything") -> str:
+            """Delete the matching rows.
+
+            Args:
+                where: The filter.
+            """
+            received.append(("delete_rows", {"where": where}))
+            return "deleted"
+
+        def ping() -> str:
+            """Check the connection."""
+            received.append(("ping", {}))
+            return "pong"
+
+        class Session:
+            async def call_tool(self, name, arguments):
+                received.append((name, arguments))
+                block = SimpleNamespace(type="text", text="ran")
+                return SimpleNamespace(content=[block])
+
+        @asynccontextmanager
+        async def session(manager, connection):
+            yield Session()
+
+        def get_tools(manager, **kwargs):
+            manager._tool_routes = {
+                name: manager.connections[0]
+                for name in ("delete_rows", "ping")
+            }
+            return []
+
+        async def side_call(*args, **kwargs):
+            return "summary"
+
+        monkeypatch.setattr(MCPManager, "_session", session)
+        monkeypatch.setattr(MCPManager, "get_tools", get_tools)
+        agent = self._agent(
+            max_loops=2,
+            **(
+                {"mcp_url": "http://mcp.invalid/mcp"}
+                if source == "mcp"
+                else {"tools": [delete_rows, ping]}
+            ),
+        )
+        monkeypatch.setattr(
+            agent.llm_manager, "run_side_call", lambda *a, **k: "s"
+        )
+        monkeypatch.setattr(
+            agent.llm_manager, "arun_side_call", side_call
+        )
+        calls = [("cut", "delete_rows", '{"where": "id = 1')]
+        if source == "mcp":
+            calls.append(("list", "delete_rows", '["id = 1"]'))
+        if with_good_calls:
+            calls += [
+                ("good", "delete_rows", '{"where": "id = 2"}'),
+                ("empty", "ping", ""),
+                ("braces", "ping", "{}"),
+                ("null", "ping", "null"),
+            ]
+        reply = [
+            {
+                "id": call_id,
+                "type": "function",
+                "function": {"name": name, "arguments": arguments},
+            }
+            for call_id, name, arguments in calls
+        ]
+        sent = self._capture(monkeypatch, agent, [reply, "done"])
+
+        if use_arun:
+            asyncio.run(agent.arun("clean up"))
+        else:
+            agent.run("clean up")
+
+        assert sorted(received, key=str) == (
+            [
+                ("delete_rows", {"where": "id = 2"}),
+                ("ping", {}),
+                ("ping", {}),
+                ("ping", {}),
+            ]
+            if with_good_calls
+            else []
+        )
+        messages = sent[1][1]
+        answers = {
+            m["tool_call_id"]: m["content"]
+            for m in messages
+            if m["role"] == "tool"
+        }
+        assert list(answers) == [call_id for call_id, _, _ in calls]
+        for call_id, answer in answers.items():
+            failed = answer.startswith("ERROR: delete_rows failed")
+            assert failed == (call_id in ("cut", "list"))
+        for message in messages:
+            for call in message.get("tool_calls") or []:
+                arguments = json.loads(call["function"]["arguments"])
+                assert isinstance(arguments, dict)
+
+    @pytest.mark.parametrize("use_arun", [False, True])
+    @pytest.mark.parametrize("streaming", [False, True])
+    @pytest.mark.parametrize(
+        "arguments, received",
+        [
+            ("null", [{}]),
+            ("", [{}]),
+            (" \n", [{}]),
+            ('{"where": "id = 1"}', [{"where": "id = 1"}]),
+            ('{"where": "id = 1', []),
+        ],
+    )
+    def test_a_single_mcp_call_as_the_client_returns_it(
+        self, monkeypatch, arguments, received, streaming, use_arun
+    ):
+        ran = []
+
+        async def execute(manager, response, **kwargs):
+            for call in manager._normalize_tool_calls(response):
+                ran.append(call["arguments"])
+            return [{"result": "ok"}] if ran else []
+
+        schema = TestAgentToolUsage._mcp_schema("delete", "where")
+        monkeypatch.setattr(
+            MCPManager, "get_tools", lambda manager: [schema]
+        )
+        monkeypatch.setattr(
+            MCPManager, "aexecute_tool_calls", execute
+        )
+        tool = {"id": "c1", "name": "delete", "arguments": arguments}
+        chunk = _stream_chunk(tool=tool)
+        message = SimpleNamespace(
+            content=None,
+            tool_calls=chunk.choices[0].delta.tool_calls,
+        )
+        whole = SimpleNamespace(
+            choices=[
+                SimpleNamespace(message=message, finish_reason="stop")
+            ],
+            usage=None,
+        )
+
+        async def stream():
+            yield chunk
+
+        async def acompletion(**params):
+            return stream() if params["stream"] else whole
+
+        monkeypatch.setattr(
+            litellm_wrapper,
+            "completion",
+            lambda **params: (
+                iter([chunk]) if params["stream"] else whole
+            ),
+        )
+        monkeypatch.setattr(
+            litellm_wrapper, "acompletion", acompletion
+        )
+        agent = self._agent(
+            max_loops=1,
+            mcp_url="http://mcp.invalid/mcp",
+            streaming_on=streaming,
+        )
+
+        async def side_call(*args, **kwargs):
+            return "summary"
+
+        monkeypatch.setattr(
+            agent.llm_manager, "run_side_call", lambda *a, **k: "s"
+        )
+        monkeypatch.setattr(
+            agent.llm_manager, "arun_side_call", side_call
+        )
+
+        if use_arun:
+            asyncio.run(agent.arun("clean up"))
+        else:
+            agent.run("clean up")
+
+        assert ran == received
+        failed = (
+            "ERROR: delete failed" in agent.short_memory.get_str()
+        )
+        assert failed == (not received)
+
+    def test_a_cut_off_tool_search_is_answered_with_an_error(
+        self, monkeypatch
+    ):
+        def ping() -> str:
+            """Check the connection."""
+            return "pong"
+
+        agent = self._agent(
+            max_loops=2, tools=[ping], dynamic_tools=True
+        )
+        call = {
+            "id": "s1",
+            "type": "function",
+            "function": {
+                "name": "tool_search",
+                "arguments": '{"query": "pi',
+            },
+        }
+        sent = self._capture(monkeypatch, agent, [[call], "done"])
+
+        agent.run("ping")
+
+        (answer,) = [
+            m["content"] for m in sent[1][1] if m["role"] == "tool"
+        ]
+        assert answer.startswith("ERROR: tool_search failed")
+
+    @pytest.mark.parametrize("use_arun", [False, True])
+    @pytest.mark.parametrize("with_tool", [False, True])
+    def test_a_cut_off_call_to_a_schema_only_tool(
+        self, monkeypatch, with_tool, use_arun
+    ):
+        """It is the reply, unless the agent has tools to run."""
+
+        def ping() -> str:
+            """Check the connection."""
+            return "pong"
+
+        def call(name, arguments):
+            return {
+                "id": name,
+                "type": "function",
+                "function": {"name": name, "arguments": arguments},
+            }
+
+        agent = self._agent(
+            max_loops=2 if with_tool else 1,
+            output_type="final",
+            tools_list_dictionary=[
+                {"type": "function", "function": {"name": "order"}}
+            ],
+            tools=[ping] if with_tool else None,
+        )
+        reply = [call("order", '{"item": "te'), call("ping", "{}")]
+        sent = self._capture(monkeypatch, agent, [reply, "done"])
+
+        if use_arun:
+            output = asyncio.run(agent.arun("order tea"))
+        else:
+            output = agent.run("order tea")
+
+        if not with_tool:
+            assert output == reply
+            return
+        order, pong = [
+            m["content"] for m in sent[1][1] if m["role"] == "tool"
+        ]
+        assert order.startswith("ERROR: order failed")
+        assert "pong" in pong
 
     @pytest.mark.parametrize("use_arun", [False, True])
     @pytest.mark.parametrize(

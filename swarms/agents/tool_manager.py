@@ -70,6 +70,28 @@ def _arguments(tool_call: dict) -> dict:
     return arguments
 
 
+def _fill_empty_arguments(tool_call: Any) -> Any:
+    """Give a tool call without arguments, or with null, an empty object.
+
+    Args:
+        tool_call: One item of a model reply.
+
+    Returns:
+        Any: The item, or a copy whose arguments are "{}".
+    """
+    if not _name(tool_call):
+        return tool_call
+    arguments = tool_call["function"].get("arguments")
+    if isinstance(arguments, str):
+        arguments = arguments.strip()
+    if arguments and arguments != "null":
+        return tool_call
+    return {
+        **tool_call,
+        "function": {**tool_call["function"], "arguments": "{}"},
+    }
+
+
 def _clip(value: Any, limit: int) -> str:
     """Text of a value, cut to limit characters."""
     text = str(value)
@@ -485,9 +507,9 @@ class ToolManager:
                         "content"
                     ]
                 # MCP returns a bare dict for one call and a list for several; normalise so isinstance(list) holds.
-                if "function" in response:
-                    return [response]
-                return json.dumps(response)
+                if "function" not in response:
+                    return json.dumps(response)
+                response = [response]
             if isinstance(response, BaseModel):
                 return response.model_dump()
             if (
@@ -495,7 +517,11 @@ class ToolManager:
                 and response
                 and isinstance(response[0], BaseModel)
             ):
-                return [item.model_dump() for item in response]
+                response = [item.model_dump() for item in response]
+            if isinstance(response, list):
+                return [
+                    _fill_empty_arguments(item) for item in response
+                ]
             return response
         except Exception as e:
             logger.error(f"Error parsing LLM output: {e}")
@@ -527,7 +553,7 @@ class ToolManager:
         turn_results: Optional[dict] = None,
     ) -> None:
         """
-        Run every tool call in one model response and answer each in short_memory.
+        Run a response's readable tool calls and answer every call.
 
         Args:
             response: The parsed model response.
@@ -538,6 +564,9 @@ class ToolManager:
         Raises:
             AgentToolExecutionError: If the callable tools fail every retry.
         """
+        response, turn_calls = self._answer_malformed_calls(
+            response, turn_calls
+        )
         agent = self.agent
         turn_calls = turn_calls or []
         turn_results = {} if turn_results is None else turn_results
@@ -600,7 +629,7 @@ class ToolManager:
         turn_results: Optional[dict] = None,
     ) -> None:
         """
-        Await every tool call in one model response and answer each in short_memory.
+        Await a response's readable tool calls and answer every call.
 
         Args:
             response: The parsed model response.
@@ -611,6 +640,9 @@ class ToolManager:
         Raises:
             AgentToolExecutionError: If the callable tools fail every retry.
         """
+        response, turn_calls = self._answer_malformed_calls(
+            response, turn_calls
+        )
         agent = self.agent
         turn_calls = turn_calls or []
         turn_results = {} if turn_results is None else turn_results
@@ -725,6 +757,67 @@ class ToolManager:
                     f"[Handoff] Delegated tasks to {len(handoffs)} agent(s): {delegated}\nSuccessfully executed handoff_task function.",
                     loop_count,
                 )
+
+    def _answer_malformed_calls(
+        self, response: Any, turn_calls: Optional[list]
+    ) -> tuple:
+        """
+        Answer the calls whose arguments cannot be read, without running them.
+
+        An agent with no Python tools and no MCP server runs nothing, so its
+        calls are its output and are kept. A handoff_task call is left to
+        _run_handoff_calls.
+
+        Args:
+            response: The parsed model response.
+            turn_calls: Tool calls recorded this turn.
+
+        Returns:
+            tuple: The response and turn_calls without the answered calls.
+        """
+        agent = self.agent
+        if not isinstance(response, list) or not (
+            agent.tools or agent.mcp_enabled
+        ):
+            return response, turn_calls
+
+        python_tools = {
+            getattr(tool, "__name__", None)
+            for tool in agent.tools or []
+        }
+        recorded = iter(turn_calls or [])
+        readable, readable_turn_calls = [], []
+        for call in response:
+            name = _name(call)
+            turn_call = next(recorded, None) if name else None
+            try:
+                if name and name != "handoff_task":
+                    arguments = _arguments(call)
+                    if (
+                        not isinstance(arguments, dict)
+                        and name not in python_tools
+                    ):
+                        raise TypeError(
+                            "arguments must be a JSON object, got "
+                            f"{type(arguments).__name__}"
+                        )
+            except (ValueError, TypeError) as error:
+                message = _format_tool_error(name, error)
+                logger.warning(
+                    f"Agent '{agent.agent_name}': {message}"
+                )
+                agent.short_memory.add(
+                    role="Tool Executor", content=message
+                )
+                if turn_call:
+                    agent.short_memory.flush_tool_results(
+                        [turn_call], {turn_call["id"]: message}
+                    )
+                continue
+            readable.append(call)
+            if turn_call:
+                readable_turn_calls.append(turn_call)
+        return readable, readable_turn_calls
 
     def handle_complete_task(self, response: Any) -> Optional[str]:
         """
