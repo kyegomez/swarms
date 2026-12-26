@@ -7,6 +7,7 @@ Run with: pytest tests/test_cli.py -v
 """
 
 import argparse
+import io
 import re
 import sys
 from unittest.mock import MagicMock, patch
@@ -665,6 +666,9 @@ class TestHandleInit:
             "OPENAI_API_KEY=sk-existing\nDATABASE_URL=postgres://db\n"
         )
         monkeypatch.setenv("OPENAI_API_KEY", "sk-existing")
+        monkeypatch.setattr(
+            "sys.stdin", MagicMock(isatty=lambda: True)
+        )
         answers = iter(["", "1,2"])
         monkeypatch.setattr(
             cli.console, "input", lambda *a, **k: next(answers)
@@ -682,6 +686,43 @@ class TestHandleInit:
             "WORKSPACE_DIR": str(tmp_path / "workspace"),
             "ANTHROPIC_API_KEY": "sk-ant-new",
         }
+
+    @pytest.mark.parametrize(
+        "existing, workspace",
+        [
+            (None, "workspace"),
+            ("OPENAI_API_KEY=sk-old\n", "workspace"),
+            (
+                "OPENAI_API_KEY=sk-old\nWORKSPACE_DIR=agents\n",
+                "agents",
+            ),
+        ],
+    )
+    def test_without_a_terminal_skips_every_prompt(
+        self, tmp_path, monkeypatch, existing, workspace
+    ):
+        from swarms.cli import commands as cli
+
+        env_path = tmp_path / ".env"
+        if existing:
+            env_path.write_text(existing)
+        prompt = MagicMock(return_value="piped")
+        monkeypatch.setattr(cli.console, "input", prompt)
+        monkeypatch.setattr(cli.getpass, "getpass", prompt)
+        monkeypatch.setattr("sys.stdin", io.StringIO("piped\n"))
+        monkeypatch.chdir(tmp_path)
+
+        with cli.console.capture() as capture:
+            cli.handle_init(make_args(command="init"))
+
+        prompt.assert_not_called()
+        assert (tmp_path / workspace).is_dir()
+        env_text = env_path.read_text()
+        assert env_text.startswith(existing or "")
+        assert env_text.count("WORKSPACE_DIR=") == 1
+        output = capture.get()
+        assert "every prompt is skipped" in output
+        assert re.findall(r"Step (\d)", output) == list("123456")
 
 
 # ===========================================================================
