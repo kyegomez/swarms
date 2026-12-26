@@ -463,12 +463,16 @@ class GroupChat(SerializableMixin):
             selection = self._select_speaker(bids, set(recent))
             if callee is not None:
                 selection = bids[0]
+            elif selection is None and message_count == 1:
+                # Nobody has answered the user yet, so take the best bid, preferring one with a written reply.
+                selection = max(
+                    (bid for bid in bids if bid[1] or bid[2]),
+                    key=lambda bid: (bool(bid[2]), bid[1]),
+                    default=None,
+                )
             if selection is None:
                 # No reply at all on the first turn is almost never a lull; it is a bad model name or missing key.
-                if message_count == 1 and not any(
-                    (score if self.score_only_bids else reply)
-                    for _, score, reply in bids
-                ):
+                if message_count == 1:
                     logger.warning(
                         f"[{self.name}] No agent produced a reply on the first "
                         "turn. The chat will end immediately. Likely causes: an "
@@ -485,7 +489,7 @@ class GroupChat(SerializableMixin):
                 break
 
             agent, score, reply = selection
-            if self.score_only_bids and callee is None:
+            if (self.score_only_bids and callee is None) or not reply:
                 _, reply = await asyncio.to_thread(
                     self._decide_sync,
                     agent,
