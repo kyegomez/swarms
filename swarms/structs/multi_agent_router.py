@@ -6,6 +6,10 @@ from loguru import logger
 from pydantic import BaseModel, Field
 
 from swarms.structs.conversation import Conversation
+from swarms.structs.execution_utils import (
+    batched_run,
+    run_concurrently,
+)
 from swarms.structs.ma_blocks import find_agent_by_name
 from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.utils.formatter import formatter
@@ -436,60 +440,35 @@ class MultiAgentRouter:
         return self.route_task(task)
 
     def batch_run(self, tasks: List[str] = []):
-        """
-        Route a batch of tasks sequentially.
-
-        Each task is independently routed; failures are logged with the task
-        that caused them and the corresponding result is omitted from the
-        returned list (the batch does not abort on a single failure).
+        """Route a batch of tasks one after another.
 
         Args:
             tasks (List[str]): Tasks to route in order.
 
         Returns:
-            List[Any]: Routed results for the tasks that succeeded, in input
-            order.
+            List[Any]: One entry per task, in input order: its routed
+            result, or the exception it raised.
         """
-        results = []
-        for task in tasks:
-            try:
-                results.append(self.route_task(task))
-            except Exception as e:
-                logger.error(f"Error routing task {task!r}: {e}")
-        return results
+        return batched_run(
+            self.route_task, tasks, return_exceptions=True
+        )
 
     def concurrent_batch_run(self, tasks: List[str] = []):
-        """
-        Route a batch of tasks in parallel using a thread pool.
+        """Route a batch of tasks at once, one thread per task.
 
-        Tasks are dispatched to a ``ThreadPoolExecutor``. Failures are logged
-        with the task that caused them and omitted from the result list.
-
-        Note:
-            All tasks share this router's ``Conversation``, so their histories
-            interleave. Prefer :meth:`batch_run` when the per-task history
-            matters.
+        All tasks share this router's conversation, so their histories
+        interleave. Use batch_run when the per-task history matters.
 
         Args:
             tasks (List[str]): Tasks to route concurrently.
 
         Returns:
-            List[Any]: Routed results for the tasks that succeeded, in input
-            order.
+            List[Any]: One entry per task, in input order: its routed
+            result, or the exception it raised.
         """
-        results = []
-        with ContextThreadPoolExecutor() as executor:
-            futures = [
-                executor.submit(self.route_task, task)
-                for task in tasks
-            ]
-            # Read in submission order so element i belongs to tasks[i]
-            for task, future in zip(tasks, futures):
-                try:
-                    results.append(future.result())
-                except Exception as e:
-                    logger.error(f"Error routing task {task!r}: {e}")
-        return results
+        return run_concurrently(
+            self.route_task, tasks, return_exceptions=True
+        )
 
     @property
     def usage(self) -> dict:
