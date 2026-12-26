@@ -18,6 +18,7 @@ from typing import (
 from swarms.structs.comms_channel import CommsChannel
 from swarms.utils.litellm_tokenizer import count_tokens
 from swarms.utils.litellm_wrapper import TASK_TURN_KEY
+from swarms.utils.tool_call_utils import ToolCalls
 
 from loguru import logger
 from swarms.utils.generate_id import generate_id
@@ -433,15 +434,22 @@ class Conversation:
 
         Args:
             role (str): The role of the speaker (e.g., 'User', 'System').
-            content (Union[str, dict, list]): The content of the message to be added.
+            content (Union[str, dict, list]): The content of the message to be added. Text carried by a ToolCalls goes in the row's text key.
             metadata (Optional[dict]): Optional metadata for the message.
             category (Optional[str]): Optional category for the message.
         """
+        text = None
+        if isinstance(content, ToolCalls):
+            text, content = content.text, list(content)
+
         # Base message with role and timestamp
         message = {
             "role": role,
             "content": content,
         }
+
+        if text:
+            message["text"] = text
 
         if self.time_enabled:
             message["timestamp"] = datetime.datetime.now().isoformat()
@@ -469,7 +477,9 @@ class Conversation:
 
         # Persist to MEMORY.md if enabled
         if self.memory_md_path:
-            self._append_to_memory_md(role, content)
+            self._append_to_memory_md(
+                role, self._content_with_text(message)
+            )
 
         # Counts the history line, so history reads reuse it instead of tokenizing again.
         if self.token_count is True:
@@ -671,12 +681,14 @@ class Conversation:
         """
         messages = []
         for row in [*prefix, *self.conversation_history[start:]]:
-            role, content = row.get("role"), row.get("content")
+            role, content = row.get("role"), self._content_with_text(
+                row
+            )
             if "tool_results" in row:
                 messages.append(
                     {
                         "role": "assistant",
-                        "content": None,
+                        "content": row.get("text"),
                         "tool_calls": row["tool_calls"],
                     }
                 )
@@ -838,6 +850,7 @@ class Conversation:
         if 0 <= int(index) < len(self.conversation_history):
             self.conversation_history[int(index)]["role"] = role
             self.conversation_history[int(index)]["content"] = content
+            self.conversation_history[int(index)].pop("text", None)
             self._str_cache = None
         else:
             logger.warning(f"Invalid index: {index}")
@@ -867,7 +880,7 @@ class Conversation:
         return [
             message
             for message in self.conversation_history
-            if keyword in str(message["content"])
+            if keyword in str(self._content_with_text(message))
         ]
 
     def export_conversation(self, filename: str, *args, **kwargs):
@@ -889,7 +902,7 @@ class Conversation:
             with open(filename, "w", encoding="utf-8") as f:
                 for message in self.conversation_history:
                     f.write(
-                        f"{message['role']}: {message['content']}\n"
+                        f"{message['role']}: {self._content_with_text(message)}\n"
                     )
 
     def import_conversation(self, filename: str):
@@ -966,6 +979,20 @@ class Conversation:
         return "\n\n".join(self._format_messages())
 
     @staticmethod
+    def _content_with_text(message: Dict[str, Any]) -> Any:
+        """Return a row's content, after any text written beside its tool calls.
+
+        Args:
+            message (Dict[str, Any]): The row to read.
+
+        Returns:
+            Any: The content, unchanged when the row has no such text.
+        """
+        content = message.get("content")
+        text = message.get("text")
+        return f"{text}\n{content}" if text else content
+
+    @staticmethod
     def _format_message(message: Dict[str, Any]) -> str:
         """Format one message as a history line.
 
@@ -975,10 +1002,11 @@ class Conversation:
         Returns:
             str: The history line.
         """
+        content = Conversation._content_with_text(message)
         timestamp = message.get("timestamp")
         if timestamp:
-            return f"[{timestamp}] {message['role']}: {message['content']}"
-        return f"{message['role']}: {message['content']}"
+            return f"[{timestamp}] {message['role']}: {content}"
+        return f"{message['role']}: {content}"
 
     def _format_messages(self) -> List[str]:
         """Format each message as one history line.
@@ -1518,17 +1546,18 @@ class Conversation:
     def return_all_except_first_string(self):
         """Return all messages except the system prompt and the first input.
 
+        A final row that holds tool calls is left as the bare calls, because
+        AuctionSwarm bids and SequentialWorkflow drift scores are parsed from
+        that string.
+
         Returns:
             str: All messages except the first one as a string.
         """
-        return "\n".join(
-            [
-                f"{msg['content']}"
-                for msg in self.conversation_history[
-                    self._index_after_first_message() :
-                ]
-            ]
-        )
+        rows = self.return_all_except_first()
+        contents = [self._content_with_text(row) for row in rows[:-1]]
+        contents.extend(row["content"] for row in rows[-1:])
+
+        return "\n".join(str(content) for content in contents)
 
     def batch_add(self, messages: List[dict]):
         """Batch add messages to the conversation history.

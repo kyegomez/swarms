@@ -121,6 +121,7 @@ class ContextCompressor:
         return sum(
             len(
                 f"[{message.get('timestamp')}] {message.get('role')}: "
+                f"{message.get('text') or ''}\n"
                 f"{message.get('content')}\n\n".encode()
             )
             for message in history
