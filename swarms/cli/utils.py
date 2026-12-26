@@ -417,7 +417,7 @@ def run_setup_check(verbose: bool = False):
         # Check specific failures and provide recommendations
         for check_name, (passed, *_) in checks:
             if not passed:
-                if "WORKSPACE_DIR" in check_name:
+                if "Workspace Directory" in check_name:
                     recommendations.append(
                         "Set WORKSPACE_DIR environment variable: export WORKSPACE_DIR=/path/to/your/workspace"
                     )
