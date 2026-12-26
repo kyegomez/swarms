@@ -40,11 +40,31 @@ from swarms.utils.litellm_wrapper import empty_usage
 from swarms.utils.output_types import OutputType
 
 
+def _voting_task(
+    responses: List[str], question: Optional[str] = None
+) -> str:
+    """Build the text a voting agent reads.
+
+    Args:
+        responses (List[str]): The answers to vote on.
+        question (Optional[str]): What the answers reply to.
+
+    Returns:
+        str: The question followed by the answers, or only the answers
+            when there is no question.
+    """
+    answers = any_to_str(responses)
+    if not question:
+        return answers
+    return f"Question:\n{question}\n\nResponses:\n{answers}"
+
+
 def aggregation_agent(
     responses: List[str],
     prompt: str = majority_voting_prompt,
     model_name: str = "gpt-5.4",
     on_usage: Optional[Callable[[dict], None]] = None,
+    question: Optional[str] = None,
 ) -> str:
     """
     Aggregates a list of responses into a single final answer using an AI-powered aggregation agent.
@@ -61,6 +81,8 @@ def aggregation_agent(
                                    Defaults to "gpt-5.4".
         on_usage (Optional[Callable[[dict], None]], optional): Called with
                                    the aggregation agent's usage after it runs.
+        question (Optional[str], optional): The question the responses answer,
+                                   sent to the agent ahead of them.
 
     Returns:
         str: The aggregated final answer
@@ -71,7 +93,7 @@ def aggregation_agent(
         >>> print(final_answer)
         "Based on the majority consensus..."
     """
-    task = any_to_str(responses)
+    task = _voting_task(responses, question)
 
     agent = Agent(
         agent_name="Aggregation-Agent",
@@ -291,7 +313,7 @@ class SelfConsistencyAgent:
                     )
                     return None
 
-        final_answer = self._aggregate(responses)
+        final_answer = self._aggregate(responses, task)
 
         self.conversation.add(
             role="Majority Voting Agent", content=final_answer
@@ -301,11 +323,12 @@ class SelfConsistencyAgent:
             self.conversation, self.output_type
         )
 
-    def _aggregate(self, responses: List[str]) -> str:
+    def _aggregate(self, responses: List[str], question: str) -> str:
         """Vote on the sample responses and return the final answer.
 
         Args:
             responses: The answers the sample agents gave.
+            question: The task the sample agents were given.
 
         Returns:
             The final answer from the preset voting agent or from
@@ -318,6 +341,7 @@ class SelfConsistencyAgent:
                 or majority_voting_prompt,
                 model_name=self.model_name,
                 on_usage=self._add_usage,
+                question=question,
             )
 
         agent = self.aggregator_agent
@@ -325,7 +349,7 @@ class SelfConsistencyAgent:
 
         # A fresh conversation, so an earlier vote is not in this one
         agent.reset()
-        final_answer = agent.run(any_to_str(responses))
+        final_answer = agent.run(_voting_task(responses, question))
 
         # The caller's agent keeps a lifetime total, so count only this vote
         after = agent.usage

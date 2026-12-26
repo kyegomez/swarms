@@ -37,7 +37,33 @@ def test_run_aggregates_on_configured_model_and_prompt(
         prompt=expected,
         model_name="claude-sonnet-5",
         on_usage=agent._add_usage,
+        question="task",
     )
+
+
+def test_preset_voting_agent_gets_the_question_and_the_answers():
+    voter_tasks = []
+
+    class _Voter(_UsageAgent):
+        def run(self, task, *args, **kwargs):
+            voter_tasks.append(task)
+            return "Paris"
+
+    agent = SelfConsistencyAgent(num_samples=2)
+
+    with (
+        patch.object(
+            agent,
+            "_create_reasoning_agent",
+            return_value=_UsageAgent(),
+        ),
+        patch("swarms.agents.consistency_agent.Agent", _Voter),
+    ):
+        agent.run("What is the capital of France?")
+
+    assert len(voter_tasks) == 1
+    assert "What is the capital of France?" in voter_tasks[0]
+    assert voter_tasks[0].count("sample") == 2
 
 
 class _UsageAgent:
@@ -138,11 +164,14 @@ def test_caller_aggregator_votes_and_counts_only_its_own_calls():
     )
 
     with patch("swarms.agents.consistency_agent.Agent", _UsageAgent):
-        assert agent.run("task") == "voted"
-        agent.run("task")
+        assert agent.run("first question") == "voted"
+        agent.run("second question")
 
     assert aggregator.resets == 2
     assert all(task.count("sample") == 2 for task in aggregator.tasks)
+    assert "first question" in aggregator.tasks[0]
+    assert "second question" in aggregator.tasks[1]
+    assert "first question" not in aggregator.tasks[1]
     assert agent.usage == _totals(2 * 2 + 2)
 
 
