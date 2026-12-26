@@ -536,11 +536,13 @@ class ToolManager:
             turn_results: Results keyed by tool call id, updated in place.
 
         Raises:
-            AgentToolExecutionError: If the callable tools fail every retry.
+            AgentToolExecutionError: If any callable tool call fails every retry.
         """
         agent = self.agent
         turn_calls = turn_calls or []
         turn_results = {} if turn_results is None else turn_results
+        local_calls = mcp_calls = response
+        failure = None
 
         if isinstance(response, list):
             if agent.tool_loader:
@@ -555,38 +557,31 @@ class ToolManager:
             self._run_handoff_calls(
                 response, turn_results, loop_count
             )
+            local_calls, mcp_calls = self._split_calls(response)
 
         if exists(agent.tools):
             try:
-                output = self.tool_execution_retry(
-                    response, loop_count
+                self.tool_execution_retry(
+                    local_calls, loop_count, turn_results
                 )
             except AgentToolExecutionError as error:
-                # Answer each unanswered call with the error, so the model sees why it failed.
-                for call in turn_calls:
-                    turn_results.setdefault(
-                        call["id"], f"Error: {error}"
-                    )
-                raise
-            agent.short_memory.map_batch_results(
-                turn_calls,
-                output,
-                turn_results,
-                formatter=format_data_structure,
-            )
+                failure = error
 
-        if agent.mcp_enabled:
+        if agent.mcp_enabled and mcp_calls != []:
             if response is None:
                 logger.warning(
                     f"LLM returned None response in loop {loop_count}, skipping MCP tool handling"
                 )
             else:
                 results = self.mcp_tool_handling(
-                    response=response, current_loop=loop_count
+                    response=mcp_calls, current_loop=loop_count
                 )
                 self._map_mcp_results(
-                    turn_calls, results, turn_results
+                    turn_calls, mcp_calls, results, turn_results
                 )
+
+        if failure is not None:
+            raise failure
 
         agent.short_memory.flush_tool_results(
             turn_calls, turn_results
@@ -609,11 +604,13 @@ class ToolManager:
             turn_results: Results keyed by tool call id, updated in place.
 
         Raises:
-            AgentToolExecutionError: If the callable tools fail every retry.
+            AgentToolExecutionError: If any callable tool call fails every retry.
         """
         agent = self.agent
         turn_calls = turn_calls or []
         turn_results = {} if turn_results is None else turn_results
+        local_calls = mcp_calls = response
+        failure = None
 
         if isinstance(response, list):
             if agent.tool_loader:
@@ -634,42 +631,62 @@ class ToolManager:
                     turn_results,
                     loop_count,
                 )
+            local_calls, mcp_calls = self._split_calls(response)
 
         if exists(agent.tools):
             try:
-                output = await self.atool_execution_retry(
-                    response, loop_count
+                await self.atool_execution_retry(
+                    local_calls, loop_count, turn_results
                 )
             except AgentToolExecutionError as error:
-                # Answer each unanswered call with the error, so the model sees why it failed.
-                for call in turn_calls:
-                    turn_results.setdefault(
-                        call["id"], f"Error: {error}"
-                    )
-                raise
-            agent.short_memory.map_batch_results(
-                turn_calls,
-                output,
-                turn_results,
-                formatter=format_data_structure,
-            )
+                failure = error
 
-        if agent.mcp_enabled:
+        if agent.mcp_enabled and mcp_calls != []:
             if response is None:
                 logger.warning(
                     f"LLM returned None response in loop {loop_count}, skipping MCP tool handling"
                 )
             else:
                 results = await self.amcp_tool_handling(
-                    response=response, current_loop=loop_count
+                    response=mcp_calls, current_loop=loop_count
                 )
                 self._map_mcp_results(
-                    turn_calls, results, turn_results
+                    turn_calls, mcp_calls, results, turn_results
                 )
+
+        if failure is not None:
+            raise failure
 
         agent.short_memory.flush_tool_results(
             turn_calls, turn_results
         )
+
+    def _split_calls(self, response: list) -> tuple:
+        """Split a turn's calls between the Python tools and MCP.
+
+        Args:
+            response: The tool calls of one model turn.
+
+        Returns:
+            tuple: The Python tools' calls, then the MCP calls. handoff_task
+                is in neither. Without an MCP server an unknown name stays
+                with the Python tools, whose error says it does not exist.
+        """
+        agent = self.agent
+        owned = {
+            getattr(tool, "__name__", None)
+            for tool in agent.tools or []
+        }
+        local_calls, mcp_calls = [], []
+        for call in response:
+            name = _name(call)
+            if name == "handoff_task":
+                continue
+            if name in owned or not agent.mcp_enabled:
+                local_calls.append(call)
+            else:
+                mcp_calls.append(call)
+        return local_calls, mcp_calls
 
     def _run_tool_search_calls(
         self, response: list, turn_results: dict
@@ -835,59 +852,7 @@ class ToolManager:
         output = agent.tool_struct.execute_function_calls_from_api_response(
             response
         )
-        if not self._record_tool_output(calls, output):
-            return
-
-        # A temporary LLM instead of mutating the cached one.
-        if agent.tool_call_summary is True:
-            summary = agent.llm_manager.run_side_call(
-                self.temp_llm_instance_for_tool_summary(),
-                TOOL_SUMMARY_PROMPT.format(output=output),
-                current_loop=loop_count,
-            )
-            agent.short_memory.add(
-                role=agent.agent_name, content=summary
-            )
-            if agent.print_on is True:
-                agent.pretty_print(summary, loop_count)
-
-    async def aexecute_tools(
-        self, response: Any, loop_count: int
-    ) -> None:
-        """
-        Await the callable tool calls in a response and record their output.
-
-        Args:
-            response: A tool call dict or a list of them.
-            loop_count: The current loop number, used when printing.
-
-        Raises:
-            Exception: Whatever the tool executor raises.
-        """
-        agent = self.agent
-        calls = self._announce_tool_calls(response, loop_count)
-        if calls is None:
-            return
-
-        # Tools are blocking callables, so they run off the event loop.
-        output = await asyncio.to_thread(
-            agent.tool_struct.execute_function_calls_from_api_response,
-            response,
-        )
-        if not self._record_tool_output(calls, output):
-            return
-
-        if agent.tool_call_summary is True:
-            summary = await agent.llm_manager.arun_side_call(
-                self.temp_llm_instance_for_tool_summary(),
-                TOOL_SUMMARY_PROMPT.format(output=output),
-                current_loop=loop_count,
-            )
-            agent.short_memory.add(
-                role=agent.agent_name, content=summary
-            )
-            if agent.print_on is True:
-                agent.pretty_print(summary, loop_count)
+        self._record_tool_output(calls, output)
 
     def _announce_tool_calls(
         self, response: Any, loop_count: int
@@ -989,20 +954,24 @@ class ToolManager:
         return True
 
     def tool_execution_retry(
-        self, response: Any, loop_count: int
+        self,
+        response: Any,
+        loop_count: int,
+        turn_results: Optional[dict] = None,
     ) -> Any:
         """
-        Execute tools, retrying up to agent.tool_retry_attempts times.
+        Execute each call on its own, retrying up to agent.tool_retry_attempts times.
 
         Args:
             response: The model response holding the tool calls.
             loop_count: The current loop number.
+            turn_results: Results keyed by tool call id, updated in place.
 
         Returns:
-            Any: The tool output, or None when the response is None.
+            Any: The combined tool output, or None when the response is None.
 
         Raises:
-            AgentToolExecutionError: If every attempt fails.
+            AgentToolExecutionError: If any call fails every attempt.
         """
         agent = self.agent
         if response is None:
@@ -1012,14 +981,72 @@ class ToolManager:
             )
             return None
 
+        turn_results = {} if turn_results is None else turn_results
+        output, failure = [], None
+        for batch in self._tool_batches(response):
+            result, error = self._run_tool_batch(
+                batch, loop_count, turn_results
+            )
+            output.extend(result)
+            failure = failure or error
+        self._raise_tool_failure(failure, loop_count)
+
+        if output and agent.tool_call_summary is True:
+            try:
+                self._record_tool_summary(
+                    agent.llm_manager.run_side_call(
+                        self.temp_llm_instance_for_tool_summary(),
+                        TOOL_SUMMARY_PROMPT.format(output=output),
+                        current_loop=loop_count,
+                    ),
+                    loop_count,
+                )
+            except Exception as e:
+                logger.error(
+                    f"Agent '{agent.agent_name}' tool summary failed in loop {loop_count}: {e}"
+                )
+
+        return output
+
+    @staticmethod
+    def _tool_batches(response: Any) -> list:
+        """Split a response so that each tool call runs, and retries, alone."""
+        if isinstance(response, list):
+            return [[call] for call in response]
+        return [response]
+
+    def _run_tool_batch(
+        self, batch: Any, loop_count: int, turn_results: dict
+    ) -> tuple:
+        """
+        Run one tool call with its retries and record its result.
+
+        Args:
+            batch: A list holding one tool call, or a response in another form.
+            loop_count: The current loop number.
+            turn_results: Results keyed by tool call id, updated in place.
+
+        Returns:
+            tuple: The tool output, and the last error when every attempt failed.
+        """
+        agent = self.agent
+        call_id = (
+            batch[0].get("id", "") if isinstance(batch, list) else ""
+        )
         attempts = max(1, int(agent.tool_retry_attempts or 1))
-        last_error: Optional[Exception] = None
         for attempt in range(1, attempts + 1):
             try:
                 self.execute_tools(
-                    response=response, loop_count=loop_count
+                    response=batch, loop_count=loop_count
                 )
-                return getattr(agent, "_last_tool_output", None)
+                output = (
+                    getattr(agent, "_last_tool_output", None) or []
+                )
+                if output:
+                    turn_results[call_id] = format_data_structure(
+                        output
+                    )
+                return output, None
             except Exception as e:
                 last_error = e
                 logger.error(
@@ -1028,11 +1055,32 @@ class ToolManager:
                     f"Full traceback: {traceback.format_exc()}"
                 )
 
-        # Attempts exhausted: raise, or the model reads a silent no-op as success.
+        turn_results[call_id] = (
+            f"Error: Tool execution failed after {attempts} "
+            f"attempt(s): {last_error}"
+        )
+        return [], last_error
+
+    def _raise_tool_failure(
+        self, error: Optional[Exception], loop_count: int
+    ) -> None:
+        """Raise AgentToolExecutionError from a call's last error, if there is one."""
+        if error is None:
+            return
+        attempts = max(1, int(self.agent.tool_retry_attempts or 1))
         raise AgentToolExecutionError(
-            f"Agent '{agent.agent_name}' failed to execute tools in loop "
-            f"{loop_count} after {attempts} attempt(s): {last_error}"
-        ) from last_error
+            f"Agent '{self.agent.agent_name}' failed to execute tools in loop "
+            f"{loop_count} after {attempts} attempt(s): {error}"
+        ) from error
+
+    def _record_tool_summary(
+        self, summary: Any, loop_count: int
+    ) -> None:
+        """Add a tool summary to memory and print it."""
+        agent = self.agent
+        agent.short_memory.add(role=agent.agent_name, content=summary)
+        if agent.print_on is True:
+            agent.pretty_print(summary, loop_count)
 
     def mcp_tool_handling(
         self, response: Any, current_loop: Optional[int] = 0
@@ -1084,49 +1132,55 @@ class ToolManager:
             raise
 
     async def atool_execution_retry(
-        self, response: Any, loop_count: int
+        self,
+        response: Any,
+        loop_count: int,
+        turn_results: Optional[dict] = None,
     ) -> Any:
         """
-        Await tool execution, retrying up to agent.tool_retry_attempts times.
+        Await what tool_execution_retry does, one call at a time off the event loop.
 
         Args:
             response: The model response holding the tool calls.
             loop_count: The current loop number.
+            turn_results: Results keyed by tool call id, updated in place.
 
         Returns:
-            Any: The tool output, or None when the response is None.
+            Any: The combined tool output, or None when the response is None.
 
         Raises:
-            AgentToolExecutionError: If every attempt fails.
+            AgentToolExecutionError: If any call fails every attempt.
         """
         agent = self.agent
         if response is None:
-            logger.warning(
-                f"Agent '{agent.agent_name}' received None response from LLM in loop {loop_count}. "
-                f"This may indicate an issue with the model or prompt. Skipping tool execution."
+            return self.tool_execution_retry(None, loop_count)
+
+        turn_results = {} if turn_results is None else turn_results
+        output, failure = [], None
+        for batch in self._tool_batches(response):
+            result, error = await asyncio.to_thread(
+                self._run_tool_batch, batch, loop_count, turn_results
             )
-            return None
+            output.extend(result)
+            failure = failure or error
+        self._raise_tool_failure(failure, loop_count)
 
-        attempts = max(1, int(agent.tool_retry_attempts or 1))
-        last_error: Optional[Exception] = None
-        for attempt in range(1, attempts + 1):
+        if output and agent.tool_call_summary is True:
             try:
-                await self.aexecute_tools(
-                    response=response, loop_count=loop_count
+                self._record_tool_summary(
+                    await agent.llm_manager.arun_side_call(
+                        self.temp_llm_instance_for_tool_summary(),
+                        TOOL_SUMMARY_PROMPT.format(output=output),
+                        current_loop=loop_count,
+                    ),
+                    loop_count,
                 )
-                return getattr(agent, "_last_tool_output", None)
             except Exception as e:
-                last_error = e
                 logger.error(
-                    f"Agent '{agent.agent_name}' tool execution failed on attempt "
-                    f"{attempt}/{attempts} in loop {loop_count}: {str(e)}. "
-                    f"Full traceback: {traceback.format_exc()}"
+                    f"Agent '{agent.agent_name}' tool summary failed in loop {loop_count}: {e}"
                 )
 
-        raise AgentToolExecutionError(
-            f"Agent '{agent.agent_name}' failed to execute tools in loop "
-            f"{loop_count} after {attempts} attempt(s): {last_error}"
-        ) from last_error
+        return output
 
     async def amcp_tool_handling(
         self, response: Any, current_loop: Optional[int] = 0
@@ -1181,19 +1235,25 @@ class ToolManager:
 
     @staticmethod
     def _map_mcp_results(
-        turn_calls: list, results: Optional[list], turn_results: dict
+        turn_calls: list,
+        mcp_calls: Any,
+        results: Optional[list],
+        turn_results: dict,
     ) -> None:
         """Record each MCP result under the id of the call it answers.
 
         Args:
             turn_calls: Tool calls recorded this turn.
+            mcp_calls: The calls sent to MCP.
             results: The MCP results, one per call MCP ran, in call order.
             turn_results: Results keyed by tool call id, updated in place.
         """
-        # MCP ran every call except tool_search ones; a result already recorded wins.
-        calls = [
-            c for c in turn_calls if c["name"] != SEARCH_TOOL_NAME
-        ]
+        names = {
+            _name(call)
+            for call in mcp_calls
+            if isinstance(call, dict)
+        }
+        calls = [c for c in turn_calls if c["name"] in names]
         for call, result in zip(calls, results or []):
             turn_results.setdefault(
                 call["id"], format_data_structure(result)

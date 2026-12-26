@@ -12,11 +12,12 @@ from unittest.mock import patch
 import pytest
 import yaml
 from dotenv import load_dotenv
+from litellm import ModelResponse
 from pydantic import BaseModel
 
 import swarms.utils.litellm_wrapper as litellm_wrapper
 from swarms.structs.file_channel import FileChannel
-from swarms import Agent
+from swarms import Agent, Conversation
 from swarms.agents.tool_manager import ToolManager
 from swarms.agents.autonomous_loop import AutonomousAgentLoop
 from swarms.structs.agent import DEFAULT_AGENT_DESCRIPTION
@@ -1647,6 +1648,305 @@ class TestToolExecutionRetry:
         with pytest.raises(AgentToolExecutionError):
             agent.tool_manager.tool_execution_retry([call], 1)
         assert len(runs) == 3
+
+    def test_only_the_failing_call_is_retried(self):
+        runs = []
+
+        def send_email(to: str) -> str:
+            runs.append("send_email")
+            return "sent"
+
+        def charge_card(amount: int) -> str:
+            runs.append("charge_card")
+            raise RuntimeError("gateway timeout")
+
+        agent = self._agent(attempts=3)
+        agent.print_on = False
+        agent.short_memory = SimpleNamespace(add=lambda **kw: None)
+        agent.tool_struct = BaseTool(tools=[send_email, charge_card])
+        calls = [
+            {
+                "id": "e1",
+                "type": "function",
+                "function": {
+                    "name": "send_email",
+                    "arguments": json.dumps({"to": "a@b.c"}),
+                },
+            },
+            {
+                "id": "c1",
+                "type": "function",
+                "function": {
+                    "name": "charge_card",
+                    "arguments": json.dumps({"amount": 500}),
+                },
+            },
+        ]
+
+        with pytest.raises(AgentToolExecutionError):
+            agent.tool_manager.tool_execution_retry(calls, 1)
+        assert runs.count("send_email") == 1
+        assert runs.count("charge_card") == 3
+
+    @pytest.mark.parametrize("use_arun", [False, True])
+    @pytest.mark.parametrize("local_fails", [False, True])
+    def test_python_and_mcp_calls_of_one_turn_are_both_answered(
+        self, use_arun, local_fails
+    ):
+        """Each call runs once where it belongs, even when the other fails."""
+        runs, sent, mcp_batches = [], [], []
+
+        def write_note(text: str) -> str:
+            """Write a note.
+
+            Args:
+                text: The note.
+            """
+            runs.append(text)
+            if local_fails:
+                raise RuntimeError("disk full")
+            return "written"
+
+        def function_call(call_id, name, arguments):
+            return {
+                "id": call_id,
+                "type": "function",
+                "function": {"name": name, "arguments": arguments},
+            }
+
+        def completion(**params):
+            sent.append(params["messages"])
+            message = {"role": "assistant", "content": "done"}
+            if len(sent) == 1:
+                message = {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        function_call(
+                            "w1", "write_note", '{"text": "hi"}'
+                        ),
+                        function_call("m1", "lookup", "{}"),
+                    ],
+                }
+            return ModelResponse(choices=[{"message": message}])
+
+        async def acompletion(**params):
+            return completion(**params)
+
+        def run_mcp(response, output_type="dict"):
+            if not isinstance(response, list):
+                return []
+            mcp_batches.append(
+                [call["function"]["name"] for call in response]
+            )
+            return [{"tool": "lookup", "result": "MCP-ANSWER"}]
+
+        async def arun_mcp(response, output_type="dict"):
+            return run_mcp(response)
+
+        with (
+            patch.object(litellm_wrapper, "completion", completion),
+            patch.object(litellm_wrapper, "acompletion", acompletion),
+            patch.object(
+                ToolManager,
+                "add_mcp_tools_to_memory",
+                return_value=[],
+            ),
+        ):
+            agent = Agent(
+                agent_name="mixed",
+                model_name="gpt-5.4",
+                max_loops=2,
+                tools=[write_note],
+                mcp_url="http://localhost:9/mcp",
+                tool_retry_attempts=1,
+                print_on=False,
+            )
+            agent.mcp_manager.execute_tool_calls = run_mcp
+            agent.mcp_manager.aexecute_tool_calls = arun_mcp
+            agent.llm_manager.run_side_call = (
+                lambda *a, **kw: "summary"
+            )
+
+            async def side_call(*args, **kwargs):
+                return "summary"
+
+            agent.llm_manager.arun_side_call = side_call
+            if use_arun:
+                asyncio.run(agent.arun("go"))
+            else:
+                agent.run("go")
+
+        answers = {
+            message["tool_call_id"]: message["content"]
+            for message in sent[-1]
+            if message["role"] == "tool"
+        }
+        assert runs == ["hi"]
+        assert mcp_batches == [["lookup"]]
+        assert "MCP-ANSWER" in answers["m1"]
+        assert ("disk full" if local_fails else "written") in answers[
+            "w1"
+        ]
+
+    @staticmethod
+    def _tool_agent(tools, attempts=1):
+        agent = TestToolExecutionRetry._agent(attempts=attempts)
+        agent.tools = tools
+        agent.tool_struct = BaseTool(tools=tools)
+        agent.tool_loader = None
+        agent.print_on = False
+        agent.tool_call_summary = False
+        agent.short_memory = SimpleNamespace(add=lambda **kw: None)
+        return agent
+
+    def test_a_call_with_no_output_gets_no_other_calls_result(self):
+        def note(text: str) -> str:
+            return "noted"
+
+        def search(query: str) -> str:
+            return "found"
+
+        agent = self._tool_agent([note, search])
+        calls = [
+            {
+                "id": "n1",
+                "type": "function",
+                "function": {
+                    "name": "note",
+                    "arguments": json.dumps({"text": "hi"}),
+                },
+            },
+            {
+                "id": "s1",
+                "function": {
+                    "name": "search",
+                    "arguments": json.dumps({"query": "q"}),
+                },
+            },
+        ]
+        agent.short_memory = Conversation()
+        results = {}
+        agent.tool_manager.handle_tool_calls(
+            calls,
+            1,
+            turn_calls=agent.short_memory.record_assistant(calls),
+            turn_results=results,
+        )
+        assert results == {"n1": "Function 'note' result:\nnoted"}
+
+    @pytest.mark.parametrize("use_arun", [False, True])
+    def test_results_reach_calls_the_provider_gave_no_id(
+        self, use_arun
+    ):
+        def note(text: str) -> str:
+            return f"noted {text}"
+
+        agent = self._tool_agent([note])
+        agent.short_memory = Conversation()
+        calls = [
+            {
+                "id": "",
+                "type": "function",
+                "function": {
+                    "name": "note",
+                    "arguments": json.dumps({"text": text}),
+                },
+            }
+            for text in ("one", "two")
+        ]
+        turn_calls = agent.short_memory.record_assistant(calls)
+        if use_arun:
+            asyncio.run(
+                agent.tool_manager.ahandle_tool_calls(
+                    calls, 1, turn_calls
+                )
+            )
+        else:
+            agent.tool_manager.handle_tool_calls(calls, 1, turn_calls)
+
+        answers = [
+            message["content"]
+            for message in agent.short_memory.to_messages()
+            if message["role"] == "tool"
+        ]
+        assert [
+            "noted one" in answers[0],
+            "noted two" in answers[1],
+        ] == [
+            True,
+            True,
+        ]
+
+    def test_the_raised_error_is_the_call_that_failed(self):
+        tries = []
+
+        def charge_card(amount: int) -> str:
+            raise RuntimeError("gateway timeout")
+
+        def search(query: str) -> str:
+            tries.append(query)
+            if len(tries) == 1:
+                raise RuntimeError("rate limited")
+            return "found"
+
+        agent = self._tool_agent([charge_card, search], attempts=2)
+        calls = [
+            {
+                "id": name,
+                "type": "function",
+                "function": {
+                    "name": name,
+                    "arguments": json.dumps(arguments),
+                },
+            }
+            for name, arguments in (
+                ("charge_card", {"amount": 5}),
+                ("search", {"query": "q"}),
+            )
+        ]
+        with pytest.raises(
+            AgentToolExecutionError, match="gateway timeout"
+        ):
+            agent.tool_manager.tool_execution_retry(calls, 1)
+        assert len(tries) == 2
+
+    def test_a_failed_call_keeps_the_other_results(self):
+        def send_email(to: str) -> str:
+            return "sent"
+
+        def charge_card(amount: int) -> str:
+            raise RuntimeError("gateway timeout")
+
+        agent = self._tool_agent([send_email, charge_card])
+        calls = [
+            {
+                "id": "e1",
+                "type": "function",
+                "function": {
+                    "name": "send_email",
+                    "arguments": json.dumps({"to": "a@b.c"}),
+                },
+            },
+            {
+                "id": "c1",
+                "type": "function",
+                "function": {
+                    "name": "charge_card",
+                    "arguments": json.dumps({"amount": 500}),
+                },
+            },
+        ]
+        results = {}
+        with pytest.raises(AgentToolExecutionError):
+            agent.tool_manager.handle_tool_calls(
+                calls, 1, turn_results=results
+            )
+        assert results["e1"] == "Function 'send_email' result:\nsent"
+        assert results["c1"].startswith(
+            "Error: Tool execution failed"
+        )
+        assert "gateway timeout" in results["c1"]
 
     def test_none_response_does_not_execute_or_raise(self):
         agent = self._agent()
