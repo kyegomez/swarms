@@ -12,6 +12,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 from dotenv import load_dotenv
+from litellm import ModelResponse
 from pydantic import BaseModel
 
 import swarms.utils.litellm_wrapper as litellm_wrapper
@@ -2745,6 +2746,100 @@ class TestLLMFailureRaises:
         assert calls == ["gpt-5.4", "claude-sonnet-4-6", "gpt-5.4"]
         assert "answer from gpt-5.4" in str(output)
         assert agent.model_name == "gpt-5.4"
+
+    @pytest.mark.parametrize("last_model_fails", [False, True])
+    @pytest.mark.parametrize(
+        "entry", ["run", "arun", "run_stream", "arun_stream"]
+    )
+    def test_a_fallback_after_a_tool_does_not_run_it_again(
+        self, monkeypatch, entry, last_model_fails
+    ):
+        models = ["gpt-5.4", "claude-sonnet-4-6", "gpt-5.4-mini"]
+        down = models if last_model_fails else models[:2]
+        charges, calls = [], []
+
+        def charge(amount: int) -> str:
+            """Charge the customer's card.
+
+            Args:
+                amount: Amount in dollars.
+            """
+            charges.append(amount)
+            return f"charged {amount}"
+
+        def completion(**params):
+            """Charge the card unless the request shows it was charged."""
+            calls.append(params["model"])
+            text, tool = "done", None
+            if "charged 50" not in str(params["messages"]):
+                text = None
+                tool = {
+                    "name": "charge",
+                    "arguments": '{"amount": 50}',
+                }
+            elif params["model"] in down:
+                raise RuntimeError("503")
+
+            if params.get("stream"):
+                call = tool and {"id": "c1", **tool}
+                return iter([_stream_chunk(text, call)])
+            message = {"content": text}
+            if tool:
+                message["tool_calls"] = [
+                    {"id": "c1", "type": "function", "function": tool}
+                ]
+            return ModelResponse(choices=[{"message": message}])
+
+        async def acompletion(**params):
+            reply = completion(**params)
+            if not params.get("stream"):
+                return reply
+
+            async def stream():
+                for chunk in reply:
+                    yield chunk
+
+            return stream()
+
+        async def drain(tokens):
+            return [token async for token in tokens]
+
+        monkeypatch.setattr(litellm_wrapper, "completion", completion)
+        monkeypatch.setattr(
+            litellm_wrapper, "acompletion", acompletion
+        )
+        agent = Agent(
+            agent_name="FallbackAgent",
+            fallback_models=models,
+            tools=[charge],
+            max_loops=2,
+            print_on=False,
+            persistent_memory=False,
+        )
+        before = list(agent.short_memory.conversation_history)
+        finish = {
+            "run": str,
+            "arun": asyncio.run,
+            "run_stream": list,
+            "arun_stream": lambda tokens: asyncio.run(drain(tokens)),
+        }[entry]
+
+        failed = False
+        try:
+            finish(getattr(agent, entry)(self.TASK))
+        except AgentLLMError:
+            failed = True
+
+        assert failed is last_model_fails
+        assert charges == [50]
+        assert calls == ["gpt-5.4", *models]
+        history = agent.short_memory.conversation_history
+        if last_model_fails:
+            assert history == before
+        else:
+            contents = [m["content"] for m in history]
+            assert contents.count(self.TASK) == 1
+            assert contents[-1] == "done"
 
     def test_an_error_outside_the_model_call_keeps_the_model(self):
         agent = self._agent(
