@@ -1,6 +1,7 @@
 import asyncio
 import re
 import pytest
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.structs.mixture_of_agents import MixtureOfAgents
 from swarms.structs.agent import Agent
 
@@ -650,15 +651,12 @@ def test_arun_matches_run_under_max_concurrency_keeping_failed_workers(
     assert "W2 (layer 1/2): Error: division by zero" in str(calls)
 
 
-def test_default_aggregator_model_is_not_retired():
-    import inspect
+def test_built_in_aggregator_uses_the_default_model():
+    agents, _ = _recording_agents(["W1"])
 
-    default = (
-        inspect.signature(MixtureOfAgents.__init__)
-        .parameters["aggregator_model_name"]
-        .default
-    )
-    assert default == "claude-sonnet-5-5"
+    moa = MixtureOfAgents(agents=agents)
+
+    assert moa.aggregator_agent.model_name == DEFAULT_MODEL_NAME
 
 
 @pytest.mark.parametrize("layers", [0, -1, None])
