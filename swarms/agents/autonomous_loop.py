@@ -58,6 +58,8 @@ from swarms.tools.dynamic_tool_loader import SEARCH_TOOL_NAME
 from swarms.utils.formatter import formatter
 from swarms.utils.index import exists, format_data_structure
 
+_PRIORITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+
 
 def _format_tool_error(function_name: str, error: Exception) -> str:
     """
@@ -1804,23 +1806,21 @@ class AutonomousAgentLoop:
         self,
     ) -> Optional[Dict[str, Any]]:
         """
-        Get the next executable subtask based on dependencies and status.
+        Get the ready subtask with the highest priority.
+
+        Ready means pending with every dependency completed. Plan
+        order breaks ties, and an unknown priority counts as medium.
 
         Returns:
-            Dictionary of the next subtask or None if all are done
+            Dictionary of the next subtask or None if none can run
         """
-        if not self.agent.autonomous_subtasks:
-            return None
+        best, best_rank = None, len(_PRIORITY_RANK)
 
-        # Find subtasks that are pending and have all dependencies completed
         for subtask in self.agent.autonomous_subtasks:
             if subtask["status"] != "pending":
                 continue
 
-            dependencies = subtask.get("dependencies", [])
-            if not dependencies:
-                return subtask
-
+            dependencies = subtask.get("dependencies") or []
             statuses = [
                 self.agent.subtask_status.get(dep)
                 for dep in dependencies
@@ -1828,18 +1828,24 @@ class AutonomousAgentLoop:
 
             # Only completed unblocks; failed and unknown do not.
             if all(status == "completed" for status in statuses):
-                return subtask
+                rank = _PRIORITY_RANK.get(
+                    str(subtask.get("priority")).lower(),
+                    _PRIORITY_RANK["medium"],
+                )
+                if rank < best_rank:
+                    best, best_rank = subtask, rank
+                continue
 
-            # Unreachable: skip so the run can terminate.
             blockers = [
                 dep
                 for dep, status in zip(dependencies, statuses)
                 if status in ("failed", "skipped")
             ]
-            if blockers:
+            # With other work ready, a revision can still save it.
+            if blockers and best is None:
                 self._skip_subtask(subtask, blockers)
 
-        return None
+        return best
 
     def _skip_subtask(
         self, subtask: Dict[str, Any], blockers: List[str]
