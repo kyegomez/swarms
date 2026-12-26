@@ -951,5 +951,34 @@ def test_boss_and_agent_specs_use_the_default_model():
     assert AgentSpec().model_name == DEFAULT_MODEL_NAME
 
 
+def test_to_dict_excludes_internal_runtime_state():
+    builder = AutoSwarmBuilder(name="serialized-builder")
+
+    dumped = builder.to_dict()
+
+    assert dumped["name"] == "serialized-builder"
+    assert "_usage_sources" not in dumped
+    assert "conversation" not in dumped
+    assert json.dumps(dumped)
+
+
+@pytest.mark.parametrize(
+    "verbose,expect_logs", [(True, True), (False, False)]
+)
+def test_verbose_controls_logging(verbose, expect_logs):
+    from swarms.structs.serialization import logger
+
+    messages = []
+    handler_id = logger.add(
+        lambda msg: messages.append(msg), level="INFO"
+    )
+    try:
+        AutoSwarmBuilder(name="log-check", verbose=verbose)
+    finally:
+        logger.remove(handler_id)
+
+    assert bool(messages) is expect_logs
+
+
 if __name__ == "__main__":
     run_all_tests()
