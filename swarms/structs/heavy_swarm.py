@@ -615,6 +615,9 @@ class HeavySwarm(SerializableMixin):
 
         Returns:
             Dict[str, str]: Each worker's answer or error, keyed by role.
+
+        Raises:
+            RuntimeError: If every worker fails.
         """
         keys = self._worker_keys()
         workers = [
@@ -640,6 +643,7 @@ class HeavySwarm(SerializableMixin):
             )
 
         results = {}
+        failures = []
 
         with tracker_context as tracker:
 
@@ -678,7 +682,17 @@ class HeavySwarm(SerializableMixin):
                     tracker.error(key, label)
                     self._log(
                         "ERROR",
-                        f"❌ Error in {label} Agent: {str(e)} Traceback: {traceback.format_exc()}",
+                        f"Error in {label} Agent: {str(e)} Traceback: {traceback.format_exc()}",
+                    )
+                    failures.append(f"{agent.agent_name}: {e}")
+                    # Role is the worker's name: messages_for drops System rows.
+                    self.conversation.add(
+                        role=agent.agent_name,
+                        content=(
+                            f"[WORKER FAILED] {agent.agent_name} did not answer. "
+                            f"Error: {e}. Its answer is missing from this synthesis."
+                        ),
+                        category="output",
                     )
                     return f"Error: {str(e)}"
 
@@ -702,9 +716,14 @@ class HeavySwarm(SerializableMixin):
                         tracker.error(key, labels[key])
                         self._log(
                             "ERROR",
-                            f"❌ Exception in {labels[key]} Agent: {str(e)}",
+                            f"Exception in {labels[key]} Agent: {str(e)}",
                         )
                         results[key] = f"Exception: {str(e)}"
+
+        if failures and len(failures) == len(workers):
+            raise RuntimeError(
+                f"Every HeavySwarm worker failed. First error: {failures[0]}"
+            )
 
         if self.show_dashboard:
             synth_label = {
