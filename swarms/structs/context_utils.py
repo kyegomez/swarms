@@ -265,7 +265,22 @@ def run_on_conversation(agent: Any, conversation: Any) -> str:
     prior, task = split_last_turn(
         messages_for(agent.agent_name, conversation)
     )
+    held = max(
+        (
+            index + 1
+            for index, turn in enumerate(prior)
+            if turn["role"] == "assistant"
+        ),
+        default=0,
+    )
+    memory = getattr(agent, "short_memory", None)
+    history = getattr(memory, "conversation_history", [])
+    start = len(history)
+
     response = agent.run(task=task, messages=prior)
+
+    if history is getattr(memory, "conversation_history", None):
+        del history[start : start + held]
 
     # run() honours output_type, which by default is the whole conversation, not the answer.
     answer = agent_answer(agent, fallback=response)
