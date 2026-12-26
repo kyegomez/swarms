@@ -382,8 +382,9 @@ class TestHandleLoadMarkdown:
 
     def test_missing_markdown_path_exits(self):
         args = make_args(command="load-markdown", markdown_path=None)
-        with patch("swarms.cli.commands.show_error"), pytest.raises(
-            SystemExit
+        with (
+            patch("swarms.cli.commands.show_error"),
+            pytest.raises(SystemExit),
         ):
             self.handle_load_markdown(args)
 
@@ -486,9 +487,10 @@ class TestHandleAgent:
             ["agent", "--name", "A", "--description", "d"]
             + ["--system-prompt", "s", "--task", "t", *flags]
         )
-        with patch("swarms.cli.commands.Agent") as mock_agent, patch(
-            "swarms.cli.commands.console"
-        ) as mock_console:
+        with (
+            patch("swarms.cli.commands.Agent") as mock_agent,
+            patch("swarms.cli.commands.console") as mock_console,
+        ):
             mock_agent.return_value.run.return_value = "hi"
             self.handle_agent(args)
 
@@ -512,9 +514,11 @@ class TestHandleAgent:
             ["agent", "--name", "A", "--description", "d"]
             + ["--system-prompt", "s"]
         )
-        with patch("swarms.cli.commands.Agent") as mock_agent, patch(
-            "swarms.cli.commands.show_error"
-        ) as mock_err, pytest.raises(SystemExit) as exit_info:
+        with (
+            patch("swarms.cli.commands.Agent") as mock_agent,
+            patch("swarms.cli.commands.show_error") as mock_err,
+            pytest.raises(SystemExit) as exit_info,
+        ):
             self.handle_agent(args)
         assert exit_info.value.code == 1
         assert "task" in str(mock_err.call_args)
@@ -637,12 +641,15 @@ class TestRunAutoswarm:
         if swarm_architecture:
             config["swarm_architecture"] = swarm_architecture
 
-        with patch(
-            "swarms.cli.commands.generate_swarm_config",
-            return_value=config,
-        ), patch(
-            "swarms.structs.swarm_router.SwarmRouter.run"
-        ) as mock_run:
+        with (
+            patch(
+                "swarms.cli.commands.generate_swarm_config",
+                return_value=config,
+            ),
+            patch(
+                "swarms.structs.swarm_router.SwarmRouter.run"
+            ) as mock_run,
+        ):
             self.run_autoswarm(
                 task="Write a haiku about rain",
                 model="gpt-4o",

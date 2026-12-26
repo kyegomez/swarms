@@ -501,10 +501,15 @@ def _tool_call_response(score: float) -> str:
 
 def test_workflow_run_with_drift_above_threshold_no_warning(caplog):
     wf = _make_workflow(drift_detection=True, drift_threshold=0.75)
-    with patch.object(
-        wf.agent_rearrange, "run", return_value="good output"
-    ), patch.object(
-        wf.drift_agent, "run", return_value=_tool_call_response(0.95)
+    with (
+        patch.object(
+            wf.agent_rearrange, "run", return_value="good output"
+        ),
+        patch.object(
+            wf.drift_agent,
+            "run",
+            return_value=_tool_call_response(0.95),
+        ),
     ):
         result = wf.run("task")
     assert result == "good output"
@@ -521,14 +526,16 @@ def test_workflow_run_with_drift_below_threshold_warns():
         [_tool_call_response(0.3), _tool_call_response(0.9)]
     )
     mock_logger = MagicMock()
-    with patch.object(
-        wf.agent_rearrange, "run", return_value="off-topic output"
-    ), patch.object(
-        wf.drift_agent,
-        "run",
-        side_effect=lambda *a, **kw: next(drift_responses),
-    ), patch.object(
-        sw_module, "logger", mock_logger
+    with (
+        patch.object(
+            wf.agent_rearrange, "run", return_value="off-topic output"
+        ),
+        patch.object(
+            wf.drift_agent,
+            "run",
+            side_effect=lambda *a, **kw: next(drift_responses),
+        ),
+        patch.object(sw_module, "logger", mock_logger),
     ):
         result = wf.run("task")
     assert result == "off-topic output"
@@ -540,10 +547,15 @@ def test_workflow_run_with_drift_below_threshold_warns():
 
 def test_workflow_run_drift_agent_failure_does_not_raise():
     wf = _make_workflow(drift_detection=True)
-    with patch.object(
-        wf.agent_rearrange, "run", return_value="output"
-    ), patch.object(
-        wf.drift_agent, "run", side_effect=RuntimeError("LLM error")
+    with (
+        patch.object(
+            wf.agent_rearrange, "run", return_value="output"
+        ),
+        patch.object(
+            wf.drift_agent,
+            "run",
+            side_effect=RuntimeError("LLM error"),
+        ),
     ):
         result = wf.run("task")
     assert result == "output"
@@ -551,10 +563,13 @@ def test_workflow_run_drift_agent_failure_does_not_raise():
 
 def test_workflow_run_drift_unparseable_response_does_not_raise():
     wf = _make_workflow(drift_detection=True)
-    with patch.object(
-        wf.agent_rearrange, "run", return_value="output"
-    ), patch.object(
-        wf.drift_agent, "run", return_value="not-a-tool-call"
+    with (
+        patch.object(
+            wf.agent_rearrange, "run", return_value="output"
+        ),
+        patch.object(
+            wf.drift_agent, "run", return_value="not-a-tool-call"
+        ),
     ):
         result = wf.run("task")
     assert result == "output"
@@ -586,10 +601,15 @@ def test_workflow_run_drift_retries_until_threshold_met():
         drift_call_count += 1
         return _tool_call_response(score)
 
-    with patch.object(
-        wf.agent_rearrange, "run", side_effect=pipeline_side_effect
-    ), patch.object(
-        wf.drift_agent, "run", side_effect=drift_side_effect
+    with (
+        patch.object(
+            wf.agent_rearrange,
+            "run",
+            side_effect=pipeline_side_effect,
+        ),
+        patch.object(
+            wf.drift_agent, "run", side_effect=drift_side_effect
+        ),
     ):
         result = wf.run("task")
 
@@ -617,10 +637,17 @@ def test_workflow_run_drift_stops_at_max_retries():
         pipeline_call_count += 1
         return f"output {pipeline_call_count}"
 
-    with patch.object(
-        wf.agent_rearrange, "run", side_effect=pipeline_side_effect
-    ), patch.object(
-        wf.drift_agent, "run", return_value=_tool_call_response(0.1)
+    with (
+        patch.object(
+            wf.agent_rearrange,
+            "run",
+            side_effect=pipeline_side_effect,
+        ),
+        patch.object(
+            wf.drift_agent,
+            "run",
+            return_value=_tool_call_response(0.1),
+        ),
     ):
         result = wf.run("task")
 
@@ -637,10 +664,15 @@ def test_workflow_drift_max_retries_zero_never_reruns():
         drift_max_retries=0,
     )
 
-    with patch.object(
-        wf.agent_rearrange, "run", return_value="only output"
-    ) as pipeline, patch.object(
-        wf.drift_agent, "run", return_value=_tool_call_response(0.1)
+    with (
+        patch.object(
+            wf.agent_rearrange, "run", return_value="only output"
+        ) as pipeline,
+        patch.object(
+            wf.drift_agent,
+            "run",
+            return_value=_tool_call_response(0.1),
+        ),
     ):
         result = wf.run("task")
 
@@ -663,11 +695,14 @@ def test_drift_judge_scores_every_attempt_through_a_real_agent():
         "type": "function",
     }
 
-    with patch.object(
-        wf.agent_rearrange, "run", return_value="output"
-    ) as pipeline, patch.object(
-        wf.drift_agent.llm, "run", return_value=[score_call]
-    ) as judge:
+    with (
+        patch.object(
+            wf.agent_rearrange, "run", return_value="output"
+        ) as pipeline,
+        patch.object(
+            wf.drift_agent.llm, "run", return_value=[score_call]
+        ) as judge,
+    ):
         wf.run("task")
 
     assert judge.call_count == 3

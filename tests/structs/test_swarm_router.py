@@ -1813,10 +1813,11 @@ def test_every_swarm_type_runs_and_returns_the_model_answer(
         **settings,
     )
 
-    with patch.object(
-        litellm_wrapper, "completion", _stub_completion
-    ), patch.object(
-        litellm_wrapper, "acompletion", _stub_acompletion
+    with (
+        patch.object(litellm_wrapper, "completion", _stub_completion),
+        patch.object(
+            litellm_wrapper, "acompletion", _stub_acompletion
+        ),
     ):
         output = router.run("What is the capital of France?")
 
