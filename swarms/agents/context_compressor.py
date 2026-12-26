@@ -12,6 +12,7 @@ from typing import Any, Optional
 from swarms.utils.llm_backend import completion
 from swarms.utils.litellm_wrapper import usage_from_response
 from loguru import logger
+from swarms.utils.litellm_tokenizer import count_tokens
 
 
 COMPRESSION_SYSTEM_PROMPT = """
@@ -175,13 +176,14 @@ class ContextCompressor:
                 f"{getattr(choice, 'finish_reason', None)}), "
                 f"keeping the uncompressed history"
             )
-        return summary
+        return self._with_task(agent, summary)
 
     def compress(self, agent: Any) -> Optional[str]:
         """
         Summarize the full conversation history and replace it in the
-        agent's ``short_memory``. Returns the summary string, or ``None`` if
-        there is nothing to compress.
+        agent's short_memory. Returns the summary, headed by the user's
+        latest request while a run is active, or None if there is nothing
+        to compress.
         """
         history = agent.short_memory.return_history_as_string()
         if not history.strip():
@@ -215,6 +217,46 @@ class ContextCompressor:
             f"{new_tokens} tokens for '{agent_name}'"
         )
         return summary
+
+    @staticmethod
+    def _with_task(agent: Any, summary: str) -> str:
+        """Put the user's latest request ahead of a history summary.
+
+        The history handed to the summarizer is cut to the newest turns
+        that fit the context window, so the request can be missing from
+        it. The request is the run's task, or in an interactive run the
+        newest message typed at the prompt. One over a quarter of the
+        window keeps only its start and end, so the compressed history
+        always has room to grow again.
+
+        Args:
+            agent: The agent whose history was summarized.
+            summary: The summarizer's reply.
+
+        Returns:
+            str: The request followed by the summary, or the summary alone
+            when the agent is not running a task.
+        """
+        task = getattr(agent, "_run_task", None)
+        if not task:
+            return summary
+
+        limit = agent.context_length // 4
+        kept, size = task, len(task)
+        tokens = count_tokens(kept, agent.model_name)
+        while tokens > limit and size:
+            size = size * limit // tokens
+            half = size // 2
+            kept = (
+                f"{task[:half]}\n[middle of the request left out]\n"
+                f"{task[len(task) - half:]}"
+            )
+            tokens = count_tokens(kept, agent.model_name)
+
+        return (
+            f"Latest request from the user:\n{kept}\n\n"
+            f"Summary of the work so far:\n{summary}"
+        )
 
     def maybe_compress(self, agent: Any) -> Optional[str]:
         """Compress only if conditions are met. Returns the summary or None."""

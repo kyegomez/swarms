@@ -480,6 +480,139 @@ class TestIntegration:
         assert conv.return_history_as_string() == before
 
 
+def _tool_call(name, arguments="{}"):
+    """Return a model turn that calls one tool."""
+    return [
+        {
+            "id": f"call_{name}",
+            "type": "function",
+            "function": {
+                "name": name,
+                "arguments": arguments,
+            },
+        }
+    ]
+
+
+class TestTaskSurvivesCompression:
+    """The history is cut to its newest turns before it is summarized, so a
+    large tool result used to push the task out of it for good.
+    """
+
+    CONTEXT_LENGTH = 12_000
+    TASK = "Find the ACME invoice total and answer in French."
+
+    def _requests(self, max_loops, task, replies):
+        """Run an agent and return its request texts and summary count."""
+
+        def read_report() -> str:
+            """Read the report."""
+            return "row 1 " * self.CONTEXT_LENGTH
+
+        agent = Agent(
+            max_loops=max_loops,
+            context_length=self.CONTEXT_LENGTH,
+            context_compression=True,
+            tools=[read_report],
+            print_on=False,
+        )
+        requests = []
+        replies = iter(replies)
+
+        def call_llm(task=None, messages=None, **kwargs):
+            requests.append(f"{task} {messages}")
+            return next(replies, "done")
+
+        agent.call_llm = call_llm
+        with patch(
+            "swarms.agents.context_compressor.completion",
+            return_value=_make_completion_response("Rows were read."),
+        ) as summarizer:
+            agent.run(task)
+        return requests, summarizer.call_count
+
+    @pytest.mark.parametrize(
+        "max_loops, replies",
+        [
+            (2, [_tool_call("read_report")]),
+            (
+                "auto",
+                [
+                    _tool_call(
+                        "create_plan",
+                        '{"task_description": "report", "steps": [{'
+                        '"step_id": "read", "description": "Read it", '
+                        '"priority": "high", "dependencies": []}]}',
+                    ),
+                    _tool_call("read_report"),
+                    _tool_call(
+                        "subtask_done",
+                        '{"task_id": "read", "summary": "read", '
+                        '"success": true}',
+                    ),
+                ],
+            ),
+        ],
+    )
+    def test_a_large_tool_result_does_not_remove_the_task(
+        self, max_loops, replies
+    ):
+        requests, summaries = self._requests(
+            max_loops, self.TASK, replies
+        )
+        assert summaries == 1
+        assert all(self.TASK in request for request in requests)
+
+    @pytest.mark.parametrize("run_async", [False, True])
+    def test_an_interactive_run_keeps_the_newest_request(
+        self, run_async, monkeypatch
+    ):
+        import asyncio
+
+        rows = "row 1 " * self.CONTEXT_LENGTH
+        typed = iter(["Second request", "", "exit"])
+        monkeypatch.setattr(
+            "swarms.structs.agent.formatter.console.input",
+            lambda prompt: next(typed),
+        )
+        agent = Agent(
+            max_loops=5,
+            interactive=True,
+            context_length=self.CONTEXT_LENGTH,
+            context_compression=True,
+            print_on=False,
+        )
+        requests = []
+        replies = iter(["first answer", rows])
+
+        def llm_run(task=None, messages=None, **kwargs):
+            requests.append(str(messages))
+            return next(replies, "done")
+
+        agent.llm = SimpleNamespace(run=llm_run)
+        with patch(
+            "swarms.agents.context_compressor.completion",
+            return_value=_make_completion_response("Rows were read."),
+        ):
+            if run_async:
+                asyncio.run(agent.arun("First request"))
+            else:
+                agent.run("First request")
+            after_the_run = ContextCompressor().compress(agent)
+        assert len(requests) == 3
+        assert "Second request" in requests[-1]
+        assert "First request" not in requests[-1]
+        assert after_the_run == "Rows were read."
+
+    def test_a_task_larger_than_the_window_is_shortened_once(self):
+        task = f"START {'word ' * 2 * self.CONTEXT_LENGTH} END"
+        requests, summaries = self._requests(4, task, [])
+        assert summaries == 1
+        assert len(requests) == 4
+        assert "START word" in requests[-1]
+        assert "word  END" in requests[-1]
+
+
 class TestShouldCompressSkipsTokenizing:
     """should_compress tokenized the whole history on every loop, even when
     it was nowhere near the context window, which was most of a tool turn.
