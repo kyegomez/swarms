@@ -31,6 +31,7 @@ Run:
 
 import json
 import os
+from types import SimpleNamespace
 
 import pytest
 
@@ -47,6 +48,7 @@ from swarms.structs.autonomous_loop_utils import (
     TOOL_OUTPUT_CONTEXT_SHARE,
     read_file_tool,
 )
+from swarms.utils import litellm_wrapper
 from swarms.utils.litellm_tokenizer import count_tokens
 
 
@@ -679,6 +681,36 @@ class TestModelFailureMovesToTheFallbackModel:
 
         assert "fallback answer" in str(output)
         assert calls.count("gpt-5.4-mini") == calls_before_failure + 1
+
+    @pytest.mark.parametrize("streaming", [False, True])
+    @pytest.mark.parametrize(
+        "finish_reason", ["refusal", "content_filter"]
+    )
+    def test_a_refused_plan_is_sent_once_per_model(
+        self, monkeypatch, finish_reason, streaming
+    ):
+        from swarms.schemas.agent_errors import AgentLLMError
+
+        calls = []
+        reply = SimpleNamespace(content=None, tool_calls=None)
+        choice = SimpleNamespace(
+            finish_reason=finish_reason, message=reply, delta=reply
+        )
+        response = SimpleNamespace(choices=[choice])
+
+        def refuse(**params):
+            calls.append(params["model"])
+            return iter([response]) if params["stream"] else response
+
+        monkeypatch.setattr(litellm_wrapper, "completion", refuse)
+        agent = build_agent(fallback_models=["gpt-5.4"])
+        callback = (lambda token: None) if streaming else None
+
+        with pytest.raises(AgentLLMError, match="refused"):
+            agent.run("test task", streaming_callback=callback)
+
+        assert calls == ["gpt-5.4-mini", "gpt-5.4"]
+        assert agent.llm.stream is False
 
 
 # --------------------------------------------------------------------------
