@@ -618,6 +618,13 @@ class _SpanHandle:
 _NOOP_HANDLE: "_SpanHandle" = _SpanHandle(None)
 
 
+def _end_span(span: "Span") -> None:
+    try:
+        span.end()
+    except Exception:
+        pass
+
+
 @contextmanager
 def _current_span(span: Optional["Span"]) -> Iterator[None]:
     """Make ``span`` the current one for the block, fail-safe.
@@ -636,21 +643,15 @@ def _current_span(span: Optional["Span"]) -> Iterator[None]:
         yield
         return
 
-    try:
-        from opentelemetry import trace
+    from opentelemetry import trace
 
-        # The caller ends the span and _SpanHandle records errors, so neither is done twice
-        with trace.use_span(
-            span,
-            end_on_exit=False,
-            record_exception=False,
-            set_status_on_exception=False,
-        ):
-            yield
-    except BaseException:
-        raise
-    finally:
-        pass
+    with trace.use_span(
+        span,
+        end_on_exit=False,
+        record_exception=False,
+        set_status_on_exception=False,
+    ):
+        yield
 
 
 def bind_context(func: Callable) -> Callable:
@@ -916,13 +917,17 @@ class SwarmTelemetry:
             span = self._tracer.start_span(
                 f"{type(obj).__name__}.init"
             )
+        except Exception:
+            return
+        try:
             self._set_identity(span, obj)
             span.set_attribute("swarms.config", init_config(obj))
             for key, value in extra_attributes.items():
                 span.set_attribute(key, _truncate(value))
-            span.end()
         except Exception:
             pass
+        finally:
+            _end_span(span)
 
     @contextmanager
     def capture_run(
@@ -964,7 +969,7 @@ class SwarmTelemetry:
                         f"swarms.input.{key}", _truncate(value)
                     )
         except Exception:
-            span = None
+            pass
 
         handle = _SpanHandle(span)
         try:
@@ -976,11 +981,8 @@ class SwarmTelemetry:
             handle.record_error(exc)
             raise
         finally:
-            try:
-                if span is not None:
-                    span.end()
-            except Exception:
-                pass
+            if span is not None:
+                _end_span(span)
 
     def capture_error(
         self,
@@ -1017,6 +1019,9 @@ class SwarmTelemetry:
             span = self._tracer.start_span(
                 name or f"{component}.error"
             )
+        except Exception:
+            return
+        try:
             if obj is not None:
                 self._set_identity(span, obj)
             span.set_attribute("swarms.status", "error")
@@ -1035,9 +1040,10 @@ class SwarmTelemetry:
             span.set_status(
                 Status(StatusCode.ERROR, _scrub(str(exc)))
             )
-            span.end()
         except Exception:
             pass
+        finally:
+            _end_span(span)
 
 
 @lru_cache(maxsize=1)

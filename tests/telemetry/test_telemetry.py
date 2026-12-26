@@ -1245,6 +1245,25 @@ class TestCaptureInit:
         cfg = json.loads(_attrs(span)["swarms.config"])
         assert cfg == {"size": 7, "label": "w"}
 
+    def test_span_is_ended_when_setting_attributes_raises(
+        self, spans, monkeypatch
+    ):
+        def failing_truncate(*args, **kwargs):
+            raise RuntimeError("attribute failed")
+
+        monkeypatch.setattr(otel, "_truncate", failing_truncate)
+
+        class Widget:
+            pass
+
+        capture_init(Widget(), extra="x")
+        with capture_run("Widget.run", Widget(), task="hi"):
+            pass
+        capture_error(ValueError("e"), Widget())
+
+        names = {span.name for span in _finished(spans)}
+        assert {"Widget.init", "Widget.run", "Widget.error"} <= names
+
 
 # ===========================================================================
 # Disabled path — everything is a safe no-op
