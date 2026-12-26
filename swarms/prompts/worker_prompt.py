@@ -1,5 +1,5 @@
 import datetime
-from typing import List
+from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -113,9 +113,9 @@ browser_and_terminal_tool_two = """
 
 # Function to generate the worker prompt
 def tool_usage_worker_prompt(
-    current_time=time, tools: List[callable] = []
-):
-    tool_docs = BaseTool(verbose=True, functions=tools)
+    current_time: str = time, tools: Optional[List[callable]] = None
+) -> str:
+    tool_docs = BaseTool(verbose=True, functions=tools or [])
 
     prompt = f"""
     **Date and Time**: {current_time}

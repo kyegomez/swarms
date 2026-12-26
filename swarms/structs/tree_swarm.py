@@ -430,7 +430,7 @@ class ForestSwarm:
         self,
         name: str = "default-forest-swarm",
         description: str = "Standard forest swarm",
-        trees: List[Tree] = [],
+        trees: Optional[List[Tree]] = None,
         rules: str = None,
         verbose: bool = False,
         *args,
@@ -442,7 +442,7 @@ class ForestSwarm:
         Args:
             name (str): Name of the forest swarm
             description (str): Description of the forest swarm
-            trees (List[Tree]): A list of trees in the structure
+            trees (Optional[List[Tree]]): A list of trees in the structure
             rules (str): Rules governing the forest swarm behavior
             verbose (bool): Whether to enable verbose logging
             *args: Additional positional arguments
@@ -450,7 +450,7 @@ class ForestSwarm:
         """
         self.name = name
         self.description = description
-        self.trees = trees
+        self.trees = [] if trees is None else trees
         self.verbose = verbose
         # Pass verbose to all trees
         for tree in self.trees:
