@@ -4,11 +4,10 @@ A `SqliteChannel` keeps the conversation as rows in a SQLite table. One
 database file can hold many named conversations, and several threads or
 processes can post to it at once.
 
-Run from the repository root. Both scripts use `runs/channels.db`, and SQLite
-does not create the folder, so make it first:
+Run from the repository root. Both scripts keep their conversations in
+`runs/channels.db`, which `SqliteChannel` creates on the first run:
 
 ```bash
-mkdir -p runs
 python examples/channel_examples/sqlite_channel/sqlite_channel.py
 ```
 
