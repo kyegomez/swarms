@@ -128,6 +128,8 @@ class ContextCompressor:
         it is the built-in one, because llm_args can override max_tokens
         and MCP tools are listed only there. A new summary keeps the system
         prompt and the rules, and is taken to be as long as the last one.
+        Another summarizer_max_tokens is kept free for the turns that follow,
+        so the next turn does not compress again.
 
         Args:
             agent: The agent about to send its history.
@@ -148,8 +150,12 @@ class ContextCompressor:
             return False
 
         tools = getattr(source, "tools_list_dictionary", None)
-        schemas = json.dumps(tools, default=str) if tools else ""
-        if history_bytes + len(schemas) <= room:
+        schemas = (
+            json.dumps(tools, default=str, ensure_ascii=False)
+            if tools
+            else ""
+        )
+        if history_bytes + len(schemas.encode()) <= room:
             return False
 
         if schemas:

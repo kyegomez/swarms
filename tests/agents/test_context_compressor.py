@@ -179,6 +179,7 @@ class TestLeavesRoomForTheReply:
         result_words=9_000,
         summary="Rows were read.",
         tool_words=1,
+        tool_word="word ",
         **options,
     ):
         """Run an agent that reads five reports and count its summaries."""
@@ -190,7 +191,9 @@ class TestLeavesRoomForTheReply:
         def read_report() -> str:
             return "word " * result_words
 
-        read_report.__doc__ = "Read a report. " + "word " * tool_words
+        read_report.__doc__ = (
+            "Read a report. " + tool_word * tool_words
+        )
         options = {
             "max_loops": 6,
             "max_tokens": 16_000,
@@ -265,6 +268,17 @@ class TestLeavesRoomForTheReply:
     )
     def test_every_request_fits_the_window(self, options):
         assert self._run(**options) >= 1
+
+    def test_a_tool_described_in_chinese_is_not_overcounted(self):
+        assert (
+            self._run(
+                max_tokens=8_000,
+                result_words=2_500,
+                tool_words=4_000,
+                tool_word="数据",
+            )
+            == 0
+        )
 
     @pytest.mark.parametrize(
         "options",
