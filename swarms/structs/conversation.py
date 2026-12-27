@@ -117,6 +117,7 @@ class Conversation:
         self.caching = cache_enabled
         self.memory_md_path = memory_md_path
         self._memory_md_lock = threading.Lock()
+        self._memory_md_blocks: Dict[int, tuple] = {}
 
         # Suppressed so the static system_prompt and rules are not re-appended to MEMORY.md every construction.
         self._suppress_memory_md = True
@@ -393,8 +394,15 @@ class Conversation:
                 f"Failed to archive MEMORY.md to {archive_path}: {e}"
             )
 
-    def _append_to_memory_md(self, role: str, content: Any) -> None:
-        """Append a single message to the MEMORY.md interaction log."""
+    def _append_to_memory_md(self, message: Dict[str, Any]) -> None:
+        """Append a message to the MEMORY.md log and note where it went.
+
+        The message is kept with its heading, so delete can find the entry.
+
+        Args:
+            message (Dict[str, Any]): The conversation_history row.
+        """
+        role, content = message["role"], message["content"]
         if getattr(self, "_suppress_memory_md", False):
             return
         if content is None:
@@ -417,9 +425,44 @@ class Conversation:
                     self.memory_md_path, "a", encoding="utf-8"
                 ) as f:
                     f.write(block)
+            self._memory_md_blocks[id(message)] = (
+                message,
+                block.split("\n", 1)[0],
+                len(block),
+            )
         except Exception as e:
             logger.error(
                 f"Failed to append to {self.memory_md_path}: {e}"
+            )
+
+    def _remove_from_memory_md(self, message: Dict[str, Any]) -> None:
+        """Take a deleted message out of the MEMORY.md log.
+
+        Args:
+            message (Dict[str, Any]): The row that was deleted. One that this
+                conversation did not write to the file is ignored.
+        """
+        written, heading, length = self._memory_md_blocks.pop(
+            id(message), (None, "", 0)
+        )
+        if written is not message:
+            return
+        try:
+            with self._memory_md_lock:
+                with open(
+                    self.memory_md_path, "r", encoding="utf-8"
+                ) as f:
+                    log = f.read()
+                start = log.rfind(heading)
+                if start == -1:
+                    return
+                partial = f"{self.memory_md_path}.tmp"
+                with open(partial, "w", encoding="utf-8") as f:
+                    f.write(log[:start] + log[start + length :])
+                os.replace(partial, self.memory_md_path)
+        except Exception as e:
+            logger.error(
+                f"Failed to remove from {self.memory_md_path}: {e}"
             )
 
     def add_in_memory(
@@ -469,7 +512,7 @@ class Conversation:
 
         # Persist to MEMORY.md if enabled
         if self.memory_md_path:
-            self._append_to_memory_md(role, content)
+            self._append_to_memory_md(message)
 
         # Counts the history line, so history reads reuse it instead of tokenizing again.
         if self.token_count is True:
@@ -823,9 +866,10 @@ class Conversation:
             results[call.get("id", "")] = formatter(value)
 
     def delete(self, index: str):
-        """Delete a message from the conversation history."""
-        self.conversation_history.pop(int(index))
+        """Delete a message from the history and from MEMORY.md."""
+        message = self.conversation_history.pop(int(index))
         self._str_cache = None
+        self._remove_from_memory_md(message)
 
     def update(self, index: str, role, content):
         """Update a message in the conversation history.
@@ -1349,6 +1393,7 @@ class Conversation:
     def clear(self):
         """Clear the conversation history."""
         self.conversation_history = []
+        self._memory_md_blocks = {}
         self._str_cache = None
 
     def reset(self) -> None:
