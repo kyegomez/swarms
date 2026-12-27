@@ -3153,7 +3153,7 @@ Subtask Breakdown:
         on a fallback model, STREAM_RESTART is yielded before the next text. It is a
         readable notice, so joined or printed tokens show the break. The final answer
         comes in full after it, so a reader can clear what it has shown so far. It is
-        never added to the agent's memory.
+        never added to this agent's own memory.
 
         Args:
             task: The prompt / task string.
