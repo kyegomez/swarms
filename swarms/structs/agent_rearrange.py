@@ -19,6 +19,7 @@ from swarms.structs.execution_utils import (
 )
 from swarms.structs.ma_blocks import find_agent_by_name
 from swarms.structs.ma_utils import check_duplicate_agent_names
+from swarms.structs.multi_agent_exec import copy_for_task
 from swarms.structs.serialization import SerializableMixin
 from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
@@ -876,20 +877,11 @@ class AgentRearrange(SerializableMixin):
         Returns:
             AgentRearrange: The copy.
         """
-        clone = self.__class__.__new__(self.__class__)
-        clone.__dict__.update(self.__dict__)
-        clone.workspace = WorkspaceManager(clone, enabled=False)
-
-        clone.conversation = Conversation(
-            time_enabled=True,
-            token_count=False,
-            message_id_on=True,
-            channel=self.channel,
+        return copy_for_task(
+            self,
+            agents=[copy_member(agent) for agent in self.agents],
+            workspace=WorkspaceManager(self, enabled=False),
         )
-
-        clone.agents = [copy_member(agent) for agent in self.agents]
-
-        return clone
 
     def batch_run(
         self,

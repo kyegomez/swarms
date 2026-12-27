@@ -1,4 +1,3 @@
-import copy
 import os
 from functools import partial
 from typing import Any
@@ -6,6 +5,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from swarms.structs.conversation import Conversation
+from swarms.structs.multi_agent_exec import copy_for_task
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
@@ -438,16 +438,15 @@ class ModelRouter:
             if not concurrent:
                 return [self.run(task) for task in tasks]
 
-            def run_isolated(task: str) -> Any:
-                # One conversation per worker; _usage stays shared.
-                worker = copy.copy(self)
-                worker.conversation = Conversation()
-                return worker.run(task)
-
             with ContextThreadPoolExecutor(
                 max_workers=os.cpu_count() or 1,
             ) as executor:
-                return list(executor.map(run_isolated, tasks))
+                return list(
+                    executor.map(
+                        lambda task: copy_for_task(self).run(task),
+                        tasks,
+                    )
+                )
         except Exception as e:
             raise RuntimeError(f"Batch execution failed: {e}") from e
 
