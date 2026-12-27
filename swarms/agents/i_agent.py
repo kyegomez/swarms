@@ -80,10 +80,7 @@ class IterativeReflectiveExpansion:
 
         self.agent = agent
 
-    @property
-    def usage(self) -> dict:
-        """Provider token usage summed over every call the agent has made."""
-        return total_usage(self)
+    usage = property(total_usage)
 
     def generate_initial_hypotheses(self, task: str) -> List[str]:
         """

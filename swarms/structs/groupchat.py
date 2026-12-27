@@ -547,11 +547,4 @@ class GroupChat(SerializableMixin):
         """
         return batched_run(self.run, tasks)
 
-    @property
-    def usage(self) -> dict:
-        """Return provider token usage summed over every agent.
-
-        Returns:
-            A dict of input, output, cached, reasoning, and total tokens.
-        """
-        return total_usage(self)
+    usage = property(total_usage)

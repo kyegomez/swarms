@@ -336,14 +336,7 @@ class PredictionMarket:
             **kwargs,
         )
 
-    @property
-    def usage(self) -> dict:
-        """Provider token usage summed over every agent in the market.
-
-        Returns:
-            Input, output, cached, reasoning and total tokens.
-        """
-        return total_usage(self)
+    usage = property(total_usage)
 
     def _set_output_schema(self, agent: Any, schema: Any) -> None:
         """Point an agent at a schema without rebuilding its LLM when possible."""

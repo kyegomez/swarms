@@ -491,13 +491,4 @@ class MultiAgentRouter:
                     logger.error(f"Error routing task {task!r}: {e}")
         return results
 
-    @property
-    def usage(self) -> dict:
-        """
-        Provider token usage summed over every agent this structure holds.
-
-        Returns:
-            A new dict with input_tokens, output_tokens, cached_tokens,
-            reasoning_tokens and total_tokens, totalled across every run.
-        """
-        return total_usage(self)
+    usage = property(total_usage)

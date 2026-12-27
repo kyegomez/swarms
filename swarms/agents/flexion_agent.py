@@ -250,10 +250,7 @@ class ReflexionAgent:
             f"Initialized {self.agent_name} with model {self.model_name}"
         )
 
-    @property
-    def usage(self) -> dict:
-        """Provider token usage summed over the actor, evaluator and reflector."""
-        return total_usage(self)
+    usage = property(total_usage)
 
     def act(
         self,

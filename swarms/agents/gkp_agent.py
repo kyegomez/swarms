@@ -75,10 +75,7 @@ class KnowledgeGenerator:
             f"Initialized {self.agent_name} with model {self.model_name}"
         )
 
-    @property
-    def usage(self) -> dict:
-        """Provider token usage of this component's agent."""
-        return total_usage(self)
+    usage = property(total_usage)
 
     def _create_knowledge_system_prompt(self) -> str:
         """
@@ -233,10 +230,7 @@ class Reasoner:
             f"Initialized {self.agent_name} with model {self.model_name}"
         )
 
-    @property
-    def usage(self) -> dict:
-        """Provider token usage of this component's agent."""
-        return total_usage(self)
+    usage = property(total_usage)
 
     def _create_reasoning_system_prompt(self) -> str:
         """
@@ -376,10 +370,7 @@ class GKPAgent:
             f"Initialized {self.agent_name} with model {self.model_name}"
         )
 
-    @property
-    def usage(self) -> dict:
-        """Provider token usage summed over the knowledge generator, reasoner and coordinator."""
-        return total_usage(self)
+    usage = property(total_usage)
 
     def _create_coordinator_system_prompt(self) -> str:
         """
