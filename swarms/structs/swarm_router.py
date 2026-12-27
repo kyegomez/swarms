@@ -41,7 +41,7 @@ from swarms.telemetry.otel import (
     trace_run,
 )
 from swarms.utils.generate_id import generate_id
-from swarms.utils.litellm_wrapper import add_usage, empty_usage
+from swarms.structs.usage_utils import total_usage
 from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager
@@ -549,10 +549,7 @@ class SwarmRouter(SerializableMixin):
         shared with another router contributes what it spent there too.
         Streaming calls are not counted.
         """
-        total = empty_usage()
-        for agent in self._usage_agents():
-            add_usage(total, agent.usage)
-        return total
+        return total_usage(self._usage_agents())
 
     def _usage_agents(self) -> List[Agent]:
         """Every distinct Agent the router or its built swarms hold."""

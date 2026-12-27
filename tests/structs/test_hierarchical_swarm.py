@@ -485,6 +485,7 @@ class StubAgent:
         self.outputs = iter(outputs)
         self.calls = 0
         self.output_type = "dict"
+        self.usage = {}
 
     def run(self, *args, **kwargs):
         self.calls += 1

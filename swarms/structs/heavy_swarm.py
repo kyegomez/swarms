@@ -28,6 +28,7 @@ from swarms.utils.heavy_swarm_dashboard import (
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
+from swarms.structs.usage_utils import total_usage
 from swarms.utils.litellm_wrapper import (
     LiteLLM,
     add_usage,
@@ -549,14 +550,7 @@ class HeavySwarm(SerializableMixin):
         Returns:
             dict: A new usage dict; mutating it does not affect the swarm.
         """
-        total = dict(self._question_usage)
-        agents = {}
-        for agent in (self.agents or {}).values():
-            if isinstance(getattr(agent, "usage", None), dict):
-                agents.setdefault(id(agent), agent)
-        for agent in agents.values():
-            add_usage(total, agent.usage)
-        return total
+        return total_usage(self._question_usage, self.agents)
 
     def create_agents(self):
         """Build the swarm's agents.
