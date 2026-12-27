@@ -1,7 +1,41 @@
 import ast
 import json
+from collections.abc import Iterable
 from contextlib import suppress
 from typing import Any
+
+
+class ToolCalls(list):
+    """The tool calls of one reply, and the text written beside them.
+
+    Args:
+        calls: The tool calls.
+        text: The text written beside them.
+    """
+
+    def __init__(
+        self, calls: Iterable[Any] = (), text: str = ""
+    ) -> None:
+        super().__init__(calls)
+        self.text = text
+
+
+def attach_text(calls: Any, text: Any) -> Any:
+    """Keep the text of a reply on the tool calls made beside it.
+
+    Args:
+        calls: A list of tool calls, or one tool call.
+        text: The content of the reply.
+
+    Returns:
+        A ToolCalls list holding both, or the calls unchanged when the
+        reply had no text.
+    """
+    if not isinstance(text, str) or not text.strip():
+        return calls
+    return ToolCalls(
+        calls if isinstance(calls, list) else [calls], text
+    )
 
 
 def _as_dict(value: Any) -> dict[str, Any] | None:

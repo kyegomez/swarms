@@ -17,6 +17,7 @@ from swarms.utils.history_output_formatter import (
 )
 from swarms.utils.litellm_tokenizer import count_tokens
 from swarms.utils.output_types import HistoryOutputType
+from swarms.utils.tool_call_utils import ToolCalls
 
 
 def setup_temp_conversations_dir():
@@ -83,6 +84,16 @@ def test_update_message():
     assert len(conv.conversation_history) == 1
     assert conv.conversation_history[0]["role"] == "assistant"
     assert conv.conversation_history[0]["content"] == "Hello, user!"
+
+
+def test_update_message_replaces_the_text_beside_a_tool_call():
+    conv = Conversation()
+    conv.add("assistant", ToolCalls([{"id": "c1"}], "It is 42."))
+    assert conv.search("42") == conv.conversation_history
+
+    conv.update(0, "assistant", "[redacted]")
+
+    assert conv.return_history_as_string() == "assistant: [redacted]"
 
 
 def test_update_message_out_of_bounds():
