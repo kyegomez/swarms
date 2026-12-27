@@ -6,7 +6,6 @@ This directory contains examples demonstrating sequential workflow patterns for 
 
 - [sequential_workflow_autosave_example.py](sequential_workflow_autosave_example.py) - **Autosave feature example** - Shows how to automatically save conversation history
 - [concurrent_workflow.py](concurrent_workflow.py) - Concurrent workflow patterns
-- [sequential_wofkflow.py](sequential_wofkflow.py) - Sequential workflow (typo in filename)
 - [sequential_workflow_example.py](sequential_workflow_example.py) - Complete sequential workflow example
 - [sequential_workflow.py](sequential_workflow.py) - Core sequential workflow implementation
 - [sonnet_4_5_sequential.py](sonnet_4_5_sequential.py) - Sequential workflow with Claude Sonnet 5.6

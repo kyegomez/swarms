@@ -59,7 +59,6 @@ This directory contains comprehensive examples demonstrating various multi-agent
 - [graph_workflow_example.py](graphworkflow_examples/graph_workflow_example.py) - Complete graph workflow example
 - [graph_workflow_validation.py](graphworkflow_examples/graph_workflow_validation.py) - Workflow validation
 - [graph/](graphworkflow_examples/graph/) - Core graph utilities
-- [example_images/](graphworkflow_examples/example_images/) - Visualization images
 
 ## Group Chat
 - [enhanced_collaboration_example.py](groupchat/enhanced_collaboration_example.py) - Analyst / researcher / strategist collaboration scenarios

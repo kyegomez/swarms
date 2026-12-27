@@ -19,10 +19,6 @@ This folder contains all spreadsheet-related examples for multi-agent systems, m
 - `financial_analysis/swarm_csv.py` - Financial analysis swarm implementation
 - `financial_analysis/swarm.csv` - Financial analysis output data
 
-### Output Data
-- `spreadsheet_swarm_run_id_*.csv` - Various run outputs from spreadsheet swarms
-- `swarm_outputs/` - Directory containing metadata and detailed outputs from swarm executions
-
 ## Usage
 
 Each example demonstrates different aspects of spreadsheet integration with multi-agent systems:
