@@ -10,7 +10,7 @@ agent = Agent(
     system_prompt=FINANCIAL_AGENT_SYS_PROMPT
     + "Output the <DONE> token when you're done creating a portfolio of etfs, index, funds, and more for AI",
     max_loops=1,
-    model_name="claude-3-sonnet-20240229",
+    model_name="claude-sonnet-5-6",
     user_name="Kye",
     retry_attempts=3,
     # streaming_on=True,

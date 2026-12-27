@@ -26,7 +26,7 @@ Use `StreamingTTSCallback` from the `voice_agents` package with any Swarms agent
 from swarms import Agent
 from voice_agents import StreamingTTSCallback
 
-agent = Agent(model_name="anthropic/claude-sonnet-4-5", ...)
+agent = Agent(model_name="anthropic/claude-sonnet-5-6", ...)
 tts_callback = StreamingTTSCallback(voice="alloy", model="tts-1")
 result = agent.run(task="Hello!", streaming_callback=tts_callback)
 tts_callback.flush()

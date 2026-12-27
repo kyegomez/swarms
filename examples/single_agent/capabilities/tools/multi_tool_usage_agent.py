@@ -122,8 +122,7 @@ class ToolAgent:
         self,
         functions: List[Callable],
         openai_api_key: str,
-        model_name: str = "gpt-4",
-        temperature: float = 0.1,
+        model_name: str = "gpt-6.2-sol",
     ):
         self.functions = {func.__name__: func for func in functions}
         self.function_specs = self._analyze_functions(functions)
@@ -133,7 +132,6 @@ class ToolAgent:
             agent_name="Tool-Agent",
             system_prompt=self.system_prompt,
             model_name=model_name,
-            temperature=temperature,
             llm_api_key=openai_api_key,
             max_loops=1,
             verbose=True,

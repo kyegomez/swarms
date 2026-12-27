@@ -41,7 +41,7 @@ from swarms.structs.graph_workflow import GraphWorkflow
 researcher = Agent(
     agent_name="Researcher",
     system_prompt="You are a concise research analyst. Respond in 2-3 sentences.",
-    model_name="claude-sonnet-4-5",
+    model_name="claude-sonnet-5-6",
     max_loops=1,
     print_on=False,
 )
@@ -52,7 +52,7 @@ analyst = Agent(
         "You receive raw research notes and extract the three most important "
         "data points. Be concise."
     ),
-    model_name="claude-sonnet-4-5",
+    model_name="claude-sonnet-5-6",
     max_loops=1,
     print_on=False,
 )
@@ -63,7 +63,7 @@ report_writer = Agent(
         "You receive structured analysis and write a one-paragraph executive "
         "summary suitable for a board briefing."
     ),
-    model_name="claude-sonnet-4-5",
+    model_name="claude-sonnet-5-6",
     max_loops=1,
     print_on=False,
 )

@@ -25,7 +25,7 @@ ANALYSIS FRAMEWORK:
 
 OUTPUT FORMAT:
 Provide structured, detailed descriptions that will enable accurate nutritional analysis. Be specific about quantities, preparation methods, and visual cues that indicate nutritional content. Focus on clarity and precision to support downstream nutritional calculations.""",
-    model_name="claude-sonnet-4-20250514",
+    model_name="gemini/gemini-4-neon",
     max_loops=1,
     dynamic_context_window=True,
     streaming_on=True,
@@ -64,7 +64,7 @@ EXPERTISE AREAS:
 
 OUTPUT REQUIREMENTS:
 Provide detailed, structured food descriptions that include specific food names, quantities, preparation methods, and any relevant nutritional considerations. Format information to facilitate accurate macro nutrient calculations.""",
-    model_name="claude-sonnet-4-20250514",
+    model_name="gemini/gemini-4-neon",
     max_loops=1,
     dynamic_context_window=True,
     streaming_on=True,
@@ -112,7 +112,7 @@ Provide comprehensive nutritional breakdowns including:
 
 ACCURACY STANDARDS:
 Maintain high precision in calculations, clearly indicate estimation confidence levels, and provide ranges when exact values cannot be determined. Always cite calculation methods and assumptions made.""",
-    model_name="claude-sonnet-4-20250514",
+    model_name="gemini/gemini-4-neon",
     max_loops=1,
     dynamic_context_window=True,
     streaming_on=True,

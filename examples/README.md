@@ -322,7 +322,7 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [DeepSeek Groq](models/deepseek/groq_deepseek_agent.py) | DeepSeek with Groq integration |
 | [Azure](models/azure/azure_agent.py) | Azure OpenAI |
 | [Mistral](models/mistral/mistral_example.py) | Mistral models |
-| [O3](models/openai/o3_agent.py) | O3 model integration |
+| [OpenAI reasoning](models/openai/o3_agent.py) | OpenAI reasoning model integration |
 | [Qwen](models/qwen/qwen_3_base.py) | Qwen model integration |
 | [Ollama](https://docs.swarms.world) | Local Ollama and other providers via LiteLLM—see docs and [models/](models/) |
 

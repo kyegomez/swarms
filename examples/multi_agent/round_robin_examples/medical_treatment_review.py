@@ -44,7 +44,7 @@ palliative = Agent(
         "back if the proposed plan trades quality of life for marginal "
         "survival benefit. Suggest concrete symptom-management additions."
     ),
-    model_name="gemini/gemini-2.5-pro",
+    model_name="claude-opus-5-6",
     max_loops=1,
 )
 

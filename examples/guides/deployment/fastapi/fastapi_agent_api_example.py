@@ -90,7 +90,7 @@ AGENT_CONFIGS = {
         - Performance attribution
         
         You communicate in precise, technical terms while maintaining clarity for stakeholders.""",
-        "model_name": "claude-sonnet-4-20250514",
+        "model_name": "gpt-6.2-sol",
         "capabilities": [
             "Trading strategy development",
             "Market analysis",
@@ -106,7 +106,7 @@ AGENT_CONFIGS = {
         "system_prompt": """You are a helpful AI assistant that can handle a wide variety of tasks.
         You provide clear, accurate, and helpful responses while maintaining a professional tone.
         Always strive to be thorough and accurate in your responses.""",
-        "model_name": "claude-sonnet-4-20250514",
+        "model_name": "gpt-6.2-sol",
         "capabilities": [
             "General assistance",
             "Problem solving",

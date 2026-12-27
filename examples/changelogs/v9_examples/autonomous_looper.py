@@ -4,10 +4,9 @@ from swarms import Agent
 agent = Agent(
     agent_name="Quantitative-Trading-Agent",
     agent_description="Advanced quantitative trading and algorithmic analysis agent",
-    model_name="anthropic/claude-sonnet-4-5",
+    model_name="claude-opus-5-6",
     max_loops="auto",
     dynamic_context_window=True,
-    top_p=None,
 )
 
 out = agent.run(

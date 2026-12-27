@@ -25,26 +25,23 @@ from swarms.structs.graph_workflow import GraphWorkflow
 # ---------------------------------------------------------------------------
 researcher = Agent(
     agent_name="Researcher",
-    model_name="claude-sonnet-4-5",
+    model_name="deepseek/deepseek-v4-pro",
     agent_description="Gathers and summarises relevant information on the topic.",
     max_loops=1,
-    temperature=1,
 )
 
 analyst = Agent(
     agent_name="Analyst",
-    model_name="claude-sonnet-4-5",
+    model_name="deepseek/deepseek-v4-pro",
     agent_description="Analyses the researcher's findings and draws insights.",
     max_loops=1,
-    temperature=1,
 )
 
 writer = Agent(
     agent_name="Writer",
-    model_name="claude-sonnet-4-5",
+    model_name="deepseek/deepseek-v4-pro",
     agent_description="Turns the analyst's insights into a clear, concise report.",
     max_loops=1,
-    temperature=1,
 )
 
 # ---------------------------------------------------------------------------

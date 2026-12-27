@@ -4,7 +4,7 @@ from swarms import Agent, AgentRearrange
 weather_data_agent = Agent(
     agent_name="Weather-Data-Agent",
     agent_description="Expert in weather data collection, agricultural commodity research, and meteorological analysis",
-    model_name="claude-sonnet-4-20250514",
+    model_name="gemini/gemini-4-neon",
     max_loops=1,
     system_prompt="""You are a quantitative weather data research specialist. Your role is to:
     1. Collect and analyze weather data from multiple sources (NOAA, Weather APIs, satellite data)
@@ -22,7 +22,7 @@ weather_data_agent = Agent(
 quant_analysis_agent = Agent(
     agent_name="Quant-Analysis-Agent",
     agent_description="Expert in quantitative analysis of weather patterns, arbitrage opportunities, and statistical modeling",
-    model_name="claude-sonnet-4-20250514",
+    model_name="gemini/gemini-4-neon",
     max_loops=1,
     system_prompt="""You are a quantitative analysis specialist focused on weather-driven arbitrage opportunities. Your role is to:
     1. Analyze weather data correlations with commodity price movements
@@ -41,7 +41,7 @@ quant_analysis_agent = Agent(
 trading_strategy_agent = Agent(
     agent_name="Trading-Strategy-Agent",
     agent_description="Expert in trading strategy development, risk assessment, and portfolio management for weather-driven arbitrage",
-    model_name="claude-sonnet-4-20250514",
+    model_name="gemini/gemini-4-neon",
     max_loops=1,
     system_prompt="""You are a quantitative trading strategy specialist focused on weather-driven arbitrage opportunities. Your role is to:
     1. Develop comprehensive trading strategies based on weather data and commodity analysis

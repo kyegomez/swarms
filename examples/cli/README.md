@@ -67,7 +67,7 @@ bash 01_setup_check.sh
 
 - **[10_autoswarm.sh](10_autoswarm.sh)** - Auto-generate swarm configurations
   ```bash
-  swarms autoswarm --task "Task description" --model "gpt-4"
+  swarms autoswarm --task "Task description" --model "gpt-6.2-sol"
   ```
 
 ### Utilities

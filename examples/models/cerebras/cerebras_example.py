@@ -4,7 +4,7 @@ agent = Agent(
     agent_name="Financial-Analysis-Agent",
     agent_description="Personal finance advisor agent",
     max_loops=4,
-    model_name="cerebras/llama3-70b-instruct",
+    model_name="cerebras/gpt-oss-120b",
     interactive=False,
     output_type="all",
 )
