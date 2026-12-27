@@ -3,8 +3,8 @@ graph_workflow_serialization.py
 
 Demonstrates the new serialization / deserialization API added to GraphWorkflow:
 
-  workflow.to_spec()           -> lightweight topology dict (no agent objects)
-  workflow.save_spec(path)     -> write that dict to a JSON file
+  workflow.to_dict(shallow=True) -> lightweight topology dict (no agent objects)
+  workflow.save(path)            -> write that dict to a JSON file
   GraphWorkflow.from_topology_spec(spec, registry) -> rebuild from dict + agents
 
 Round-trip:
@@ -68,7 +68,7 @@ original.compile()
 spec_path = os.path.join(
     os.path.dirname(__file__), "workflow_spec.json"
 )
-original.save_spec(spec_path)
+original.save(spec_path)
 print(f"Spec saved to: {spec_path}")
 
 # Inspect what was saved

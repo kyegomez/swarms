@@ -348,7 +348,7 @@ social_alg = SocialAlgorithms(
     ],
     social_algorithm=swarm_intelligence_algorithm,
     verbose=True,
-    max_execution_time=1000,  # 16+ minutes for multiple swarm iterations
+    output_type="final",  # return what the algorithm returns
 )
 
 if __name__ == "__main__":
@@ -361,28 +361,20 @@ if __name__ == "__main__":
     )
 
     print("=== SWARM INTELLIGENCE ALGORITHM RESULTS ===")
-    print(f"Task: {result.final_outputs['task']}")
-    print(
-        f"Total Iterations: {result.final_outputs['total_iterations']}"
-    )
-    print(
-        f"Total Discoveries: {result.final_outputs['total_discoveries']}"
-    )
-    print(f"Execution Time: {result.execution_time:.2f} seconds")
-    print(f"Total Communication Steps: {result.total_steps}")
+    print(f"Task: {result['task']}")
+    print(f"Total Loops: {result['total_loops']}")
+    print(f"Total Discoveries: {result['total_discoveries']}")
 
     print("\n=== PHEROMONE TRAILS (Solution Attractiveness) ===")
     for solution, attractiveness in sorted(
-        result.final_outputs["pheromone_trails"].items(),
+        result["pheromone_trails"].items(),
         key=lambda x: x[1],
         reverse=True,
     ):
         print(f"{solution}: {attractiveness:.2f}")
 
     print("\n=== EMERGENT SOLUTIONS ===")
-    for i, solution in enumerate(
-        result.final_outputs["emergent_solutions"]
-    ):
+    for i, solution in enumerate(result["emergent_solutions"]):
         print(
             f"Solution {i+1}: {solution['focus']} (attractiveness: {solution['attractiveness']:.2f})"
         )
@@ -390,11 +382,11 @@ if __name__ == "__main__":
         print()
 
     print("\n=== FINAL SWARM SYNTHESIS ===")
-    print(result.final_outputs["final_synthesis"][:500] + "...")
+    print(result["final_synthesis"][:500] + "...")
 
     print("\n=== SWARM BEHAVIOR PATTERNS ===")
     action_types = {}
-    for action in result.final_outputs["swarm_knowledge"]:
+    for action in result["swarm_knowledge"]:
         action_type = action.get("action_type", "unknown")
         action_types[action_type] = (
             action_types.get(action_type, 0) + 1

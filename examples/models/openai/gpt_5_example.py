@@ -17,7 +17,7 @@ Verify your OpenAI account here: https://platform.openai.com/settings/organizati
 from swarms import Agent
 
 agent = Agent(
-    name="Research Agent",
+    agent_name="Research Agent",
     description="A research agent that can answer questions",
     model_name="openai/gpt-5-2025-08-07",
     streaming_on=True,

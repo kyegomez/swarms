@@ -899,7 +899,6 @@ smart_database_swarm = HierarchicalSwarm(
     description="A comprehensive database management system with specialized agents for creation, schema management, data operations, and querying, coordinated by a database director",
     director_model_name="gpt-5.4",
     agents=database_specialists,
-    director_reasoning_enabled=False,
     max_loops=1,
     verbose=True,
 )

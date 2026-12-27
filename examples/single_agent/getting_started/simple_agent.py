@@ -1,7 +1,7 @@
 from swarms import Agent
 
 agent = Agent(
-    name="Research Agent",
+    agent_name="Research Agent",
     description="A research agent that can answer questions",
     model_name="claude-sonnet-4-20250514",
     streaming_on=True,

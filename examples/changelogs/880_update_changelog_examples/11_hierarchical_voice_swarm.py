@@ -18,9 +18,6 @@ tts_callbacks = {
     "Strategy-Consultant": StreamingTTSCallback(
         voice="alloy", model="openai/tts-1"
     ),
-    "Director": StreamingTTSCallback(
-        voice="echo", model="openai/tts-1"
-    ),
 }
 
 research_agent = Agent(
@@ -53,20 +50,10 @@ strategy_agent = Agent(
     streaming_callback=tts_callbacks.get("Strategy-Consultant"),
 )
 
-director_agent = Agent(
-    agent_name="Director",
-    agent_description="Coordinates the overall workflow and synthesizes final recommendations",
-    model_name="gpt-5.4",
-    max_loops=1,
-    verbose=False,
-    streaming_on=True,
-    streaming_callback=tts_callbacks.get("Director"),
-)
-
 swarm = HierarchicalSwarm(
     name="Voice-Hierarchical-Swarm",
-    director=director_agent,
-    workers=[research_agent, analysis_agent, strategy_agent],
+    director_model_name="gpt-5.4",
+    agents=[research_agent, analysis_agent, strategy_agent],
     max_loops=2,
 )
 

@@ -33,7 +33,6 @@ def create_vc_legal_agent():
         user_name="legal_corp",
         retry_attempts=3,
         context_length=200000,
-        return_step_meta=True,
         output_type="string",
         streaming_on=False,
     )

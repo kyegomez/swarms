@@ -23,7 +23,7 @@ black-box node.  Its merged output is forwarded to the outer Report-Writer
 agent as one combined prompt.
 
 Also shows:
-- Saving / loading the composed topology with to_spec() / from_topology_spec()
+- Saving / loading the composed topology with to_dict() / from_topology_spec()
 - Automatic checkpoint-dir nesting
 
 Requires ANTHROPIC_API_KEY.
@@ -113,7 +113,7 @@ print("\n" + "=" * 60)
 print("Serialising and reconstructing topology…")
 print("=" * 60)
 
-spec = outer.to_spec()
+spec = outer.to_dict(shallow=True)
 
 # Confirm subgraph is embedded in the spec
 subgraph_nodes = [

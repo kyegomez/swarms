@@ -232,7 +232,6 @@ Current Solana Data: {get_solana_price()}
     output_type="str-all-except-first",
     streaming_on=False,  # need to fix this bug where streaming is working but makes copies of the border when you scroll on the terminal
     print_on=True,
-    telemetry_enable=False,
 )
 
 
