@@ -106,7 +106,7 @@ class ReflexionMemory:
             limit (int): Maximum number of memories to retrieve
 
         Returns:
-            List[Dict[str, Any]]: Relevant memories, best match first. Empty when none share a meaningful word with the task.
+            List[Dict[str, Any]]: Relevant memories, best match first. Empty when none have the same task or share a meaningful word with it.
         """
         # Keyword scoring stands in for embedding similarity
         scored_memories = []
