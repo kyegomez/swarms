@@ -819,13 +819,31 @@ class MCPManager:
         return (connection.url,)
 
     def _connection_key(self, connection: MCPConnection) -> str:
+        """Identify a connection by its account and its token file.
+
+        Args:
+            connection: The connection to identify.
+
+        Returns:
+            The account key, and the path of the token file if one is set.
+        """
+        key = self._account_key(connection)
+        token_file = (
+            connection.oauth and connection.oauth.token_storage_path
+        )
+        if token_file:
+            key += f"::{Path(token_file).expanduser().resolve()}"
+        return key
+
+    def _account_key(self, connection: MCPConnection) -> str:
         """Identify a server together with the account used on it.
 
         Args:
             connection: The connection to identify.
 
         Returns:
-            A hash, so the key never carries a credential.
+            A hash, so the key never carries a credential. A token file
+            keeps it when the file is moved.
         """
         account: List[Any] = []
         if connection.command:
@@ -837,7 +855,6 @@ class MCPManager:
             account.append(sorted((connection.headers or {}).items()))
             if self._resolve_auth_type(connection) == "oauth":
                 oauth = connection.oauth or MCPOAuthConfig()
-                token_file = oauth.token_storage_path
                 account += [
                     oauth.grant_type,
                     _secret_identity(oauth.client_id),
@@ -845,8 +862,6 @@ class MCPManager:
                     oauth.scopes,
                     _secret_identity(oauth.token_url),
                     _secret_identity(oauth.access_token),
-                    token_file
-                    and str(Path(token_file).expanduser().resolve()),
                 ]
             else:
                 account.append(
@@ -1576,12 +1591,13 @@ class MCPManager:
             if client_id
             else None
         )
+        account = self._account_key(connection)
         storage = (
             MCPFileTokenStorage(
                 connection.url or "",
                 oauth.token_storage_path,
                 client_info=client_info,
-                account=key,
+                account=account,
             )
             if oauth.use_token_cache
             else MCPInMemoryTokenStorage(client_info=client_info)
@@ -1597,7 +1613,7 @@ class MCPManager:
             ]
             if files.count(storage.path.resolve()) > 1:
                 storage.path = storage.path.with_name(
-                    f"{storage.path.stem}-{key[:12]}{storage.path.suffix}"
+                    f"{storage.path.stem}-{account[:12]}{storage.path.suffix}"
                 )
 
         callback_server = _OAuthCallbackServer(oauth.redirect_uri)

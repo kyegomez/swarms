@@ -1410,6 +1410,43 @@ class TestSeveralAccounts:
         log_in(storages("staging", "prod")[0], "staging")
         assert tokens("prod", "staging") == ["prod", "staging"]
 
+    @pytest.mark.parametrize("accounts", [1, 2])
+    def test_a_moved_token_file_still_belongs_to_its_account(
+        self, tmp_path, accounts
+    ):
+        from mcp.shared.auth import OAuthToken
+
+        def storage_in(folder: str) -> MCPFileTokenStorage:
+            manager = MCPManager(
+                mcp_configs=[
+                    MCPConnection(
+                        url="https://x/mcp",
+                        headers={"X-Account": str(number)},
+                        oauth=MCPOAuthConfig(
+                            token_storage_path=str(
+                                tmp_path / folder / "t.json"
+                            )
+                        ),
+                    )
+                    for number in range(accounts)
+                ]
+            )
+            provider = manager._build_oauth_provider(
+                manager.connections[0]
+            )
+            return provider.context.storage
+
+        run_async(
+            storage_in("laptop").set_tokens(
+                OAuthToken(access_token="mine", token_type="Bearer")
+            )
+        )
+        (tmp_path / "laptop").rename(tmp_path / "server")
+
+        assert (
+            run_async(storage_in("server").get_tokens()) is not None
+        )
+
     @pytest.mark.parametrize("field", ["client_id", "client_secret"])
     def test_a_token_file_follows_the_value_of_an_env_variable(
         self, tmp_path, monkeypatch, field
