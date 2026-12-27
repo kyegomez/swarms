@@ -1,3 +1,5 @@
+import pytest
+
 from swarms.agents.flexion_agent import (
     ReflexionAgent,
     ReflexionMemory,
@@ -81,6 +83,26 @@ def test_unrelated_memories_are_not_returned():
         kepler
     ]
     assert memory.get_relevant_memories("Plan the budget") == []
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        "What is the capital of France?",
+        "How do I bake bread?",
+        "Why was Rome not built in a day?",
+    ],
+)
+def test_question_words_do_not_make_a_memory_relevant(task):
+    memory = ReflexionMemory()
+    memory.add_short_term_memory(
+        {
+            "task": "What is 2+2?",
+            "reflection": "I should show each step of the arithmetic. The answer was correct but I did not explain how it was derived.",
+        }
+    )
+
+    assert memory.get_relevant_memories(task) == []
 
 
 def test_memory_in_both_stores_is_returned_once():

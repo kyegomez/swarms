@@ -19,6 +19,17 @@ from swarms.tools.dynamic_tool_loader import _tokenize
 
 from loguru import logger
 
+_COMMON_WORDS = frozenset(
+    """
+    what which when where why how whose whom if then than so because while
+    do does did done doing have has had having was were been being will may
+    might must shall not no nor but they them their he him his she her we us
+    our me my mine yours there here also just only very more most much many
+    such each every both other another about into over under out up down
+    before after again between through during without within
+    """.split()
+)
+
 
 class ReflexionMemory:
     """
@@ -133,9 +144,10 @@ class ReflexionMemory:
         memory_task = memory.get("task", "")
         memory_reflection = memory.get("reflection", "")
 
-        task_words = set(_tokenize(task))
-        memory_words = set(
-            _tokenize(f"{memory_task} {memory_reflection}")
+        task_words = set(_tokenize(task)) - _COMMON_WORDS
+        memory_words = (
+            set(_tokenize(f"{memory_task} {memory_reflection}"))
+            - _COMMON_WORDS
         )
 
         if not task_words or not memory_words:
