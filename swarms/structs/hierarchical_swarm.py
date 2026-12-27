@@ -62,6 +62,7 @@ from swarms.utils.formatter import formatter
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
+from swarms.utils.litellm_wrapper import add_usage
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager
 
@@ -1100,7 +1101,9 @@ class HierarchicalSwarm:
 
         for original, member in pairs:
             if member is not original and isinstance(original, Agent):
-                original._add_usage(getattr(member, "usage", {}))
+                add_usage(
+                    original._usage, getattr(member, "usage", {})
+                )
 
     def batched_run(
         self,

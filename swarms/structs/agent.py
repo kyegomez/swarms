@@ -6,7 +6,7 @@ import threading
 import time
 import uuid
 from contextlib import nullcontext
-from functools import cached_property, lru_cache
+from functools import cached_property, lru_cache, partial
 from typing import (
     Any,
     Callable,
@@ -98,7 +98,11 @@ from swarms.utils.index import (
     format_data_structure,
 )
 from swarms.utils.litellm_tokenizer import count_tokens
-from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
+from swarms.utils.litellm_wrapper import (
+    LiteLLM,
+    add_usage,
+    empty_usage,
+)
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager
 from swarms.utils.workspace_utils import get_workspace_dir
@@ -712,7 +716,7 @@ class Agent:
             self.llm, "usage_hook", None
         ) is None and hasattr(self.llm, "usage_hook"):
             # A caller-supplied LiteLLM reports into this agent too.
-            self.llm.usage_hook = self._add_usage
+            self.llm.usage_hook = partial(add_usage, self._usage)
 
         self.reliability_check()
 
@@ -3415,11 +3419,6 @@ Subtask Breakdown:
         provider reports usage in the final chunk.
         """
         return dict(self._usage)
-
-    def _add_usage(self, call_usage: dict) -> None:
-        """Fold one completion's usage into the running total."""
-        for key in self._usage:
-            self._usage[key] += call_usage.get(key, 0)
 
     def list_output_types(self):
         return OutputType

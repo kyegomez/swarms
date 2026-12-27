@@ -7,7 +7,7 @@ from swarms.prompts.auto_agent_builder_prompt import (
 from swarms.structs.agent import Agent
 from swarms.structs.execution_utils import batched_run
 from swarms.telemetry.otel import capture_init, trace_run
-from swarms.utils.litellm_wrapper import empty_usage
+from swarms.utils.litellm_wrapper import add_usage, empty_usage
 from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.tool_call_utils import first_tool_call_args
 
@@ -326,8 +326,7 @@ class AutoAgentBuilder:
         try:
             output = builder.run(prompt)
         finally:
-            for key, value in builder.usage.items():
-                self._usage[key] += value
+            add_usage(self._usage, builder.usage)
         agents = _extract_agents(output)
 
         if not agents:

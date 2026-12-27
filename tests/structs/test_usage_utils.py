@@ -11,7 +11,11 @@ from swarms.structs.phased_fan_out_workflow import (
     PhasedFanOutWorkflow,
 )
 from swarms.structs.usage_utils import total_usage
-from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
+from swarms.utils.litellm_wrapper import (
+    LiteLLM,
+    add_usage,
+    empty_usage,
+)
 
 
 def _usage_agent(name, input_tokens, output_tokens):
@@ -19,12 +23,13 @@ def _usage_agent(name, input_tokens, output_tokens):
     agent = Agent(agent_name=name, max_loops=1, print_on=False)
 
     def run(self, task=None, *args, **kwargs):
-        self._add_usage(
+        add_usage(
+            self._usage,
             {
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
                 "total_tokens": input_tokens + output_tokens,
-            }
+            },
         )
         return f"{name}:{task}"
 
@@ -73,7 +78,7 @@ def test_total_usage_counts_a_member_that_keeps_a_usage_copy_once(
     }
 
     def run(self, task=None, *args, **kwargs):
-        self._add_usage({"total_tokens": 15})
+        add_usage(self._usage, {"total_tokens": 15})
         if self.tools_list_dictionary:
             name = self.tools_list_dictionary[0]["function"]["name"]
             return {

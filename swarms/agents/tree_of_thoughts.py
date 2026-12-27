@@ -80,7 +80,7 @@ from swarms.tools.base_tool import BaseTool
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
-from swarms.utils.litellm_wrapper import empty_usage
+from swarms.utils.litellm_wrapper import add_usage, empty_usage
 from swarms.utils.output_types import OutputType
 
 SearchAlgorithm = Literal["bfs", "dfs"]
@@ -473,9 +473,7 @@ class _SearchState:
         """
         with self.lock:
             self.llm_calls += 1
-            for key, value in agent.usage.items():
-                if key in self.usage:
-                    self.usage[key] += value
+            add_usage(self.usage, agent.usage)
 
 
 class TreeOfThoughts:
@@ -738,8 +736,7 @@ class TreeOfThoughts:
         )
 
         with self._usage_lock:
-            for key, value in state.usage.items():
-                self._usage[key] += value
+            add_usage(self._usage, state.usage)
 
         return TreeOfThoughtsResult(
             task=task,

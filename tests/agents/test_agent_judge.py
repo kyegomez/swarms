@@ -4,7 +4,7 @@ import pytest
 
 from swarms.agents.agent_judge import AgentJudge
 from swarms.structs.agent import Agent
-from swarms.utils.litellm_wrapper import empty_usage
+from swarms.utils.litellm_wrapper import add_usage, empty_usage
 
 
 def _judge(monkeypatch, max_loops=1):
@@ -18,7 +18,9 @@ def _judge(monkeypatch, max_loops=1):
         calls.append(
             {"task": task, "messages": kwargs.get("messages") or []}
         )
-        self._add_usage({"input_tokens": 10, "total_tokens": 12})
+        add_usage(
+            self._usage, {"input_tokens": 10, "total_tokens": 12}
+        )
         return f"verdict-{len(calls)}"
 
     monkeypatch.setattr(Agent, "call_llm", fake_call_llm)

@@ -25,7 +25,11 @@ from swarms.telemetry.otel import (
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
-from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
+from swarms.utils.litellm_wrapper import (
+    LiteLLM,
+    add_usage,
+    empty_usage,
+)
 from swarms.utils.output_types import OutputType
 
 PLACEHOLDER = re.compile(r"\{([A-Za-z_][\w\-]*)\}")
@@ -738,11 +742,7 @@ class PhasedFanOutWorkflow:
         """
         total = empty_usage()
         for agent in (self.last_run or {}).get("agents", []):
-            for key, value in (
-                getattr(agent, "usage", None) or {}
-            ).items():
-                if key in total:
-                    total[key] += value
+            add_usage(total, getattr(agent, "usage", None) or {})
         return total
 
     @trace_run(

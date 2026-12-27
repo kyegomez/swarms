@@ -3,7 +3,7 @@ import inspect
 import time
 import traceback
 from contextlib import contextmanager
-from functools import lru_cache
+from functools import lru_cache, partial
 from typing import Any, Callable, List, Optional
 
 from loguru import logger
@@ -13,7 +13,7 @@ from swarms.telemetry.otel import swarm_telemetry
 from swarms.utils import llm_backend
 from swarms.utils.formatter import formatter
 from swarms.utils.index import exists
-from swarms.utils.litellm_wrapper import LiteLLM
+from swarms.utils.litellm_wrapper import LiteLLM, add_usage
 
 DEFAULT_MODEL_NAME = "gpt-6.2-sol"
 
@@ -297,7 +297,7 @@ class LLMManager:
                 "prompt_caching": agent.prompt_caching,
                 "cache_config": agent.cache_config,
                 # The agent keeps the running total, so a rebuilt LLM does not reset it.
-                "usage_hook": agent._add_usage,
+                "usage_hook": partial(add_usage, agent._usage),
                 # Omitting these sends custom-endpoint traffic to the default provider instead.
                 "base_url": agent.llm_base_url,
                 "api_key": agent.llm_api_key,
