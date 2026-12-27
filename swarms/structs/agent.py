@@ -202,6 +202,7 @@ class Agent:
         autosave (bool): Autosave the state
         context_length (Optional[int]): The model's input window in tokens. Defaults to 128000. None looks it up from the model.
         context_compression (Optional[bool]): Summarise the history once it reaches 90 percent of context_length. Defaults to None, which turns it on only when max_loops is "auto".
+        max_tool_output_tokens (Optional[int]): The most tokens of one tool result the model is sent. A longer result is cut and says so. Defaults to None, which is 25 percent of context_length.
         transforms (Optional[Union[TransformConfig, dict, MessageTransforms]]): Message transformation configuration for handling context limits
         user_name (str): The user name
         long_term_memory (BaseVectorDatabase): The long term memory
@@ -452,6 +453,7 @@ class Agent:
         persistent_memory: bool = False,
         messages: Optional[List[Dict[str, Any]]] = None,
         description: Optional[str] = None,
+        max_tool_output_tokens: Optional[int] = None,
         *args,
         **kwargs,
     ):
@@ -560,6 +562,7 @@ class Agent:
         self.channel = channel
         self.dynamic_context_window = dynamic_context_window
         self.show_tool_execution_output = show_tool_execution_output
+        self.max_tool_output_tokens = max_tool_output_tokens
         self.reasoning_effort = reasoning_effort
         self.thinking_tokens = thinking_tokens
 
@@ -2127,6 +2130,13 @@ Subtask Breakdown:
                     f"{name} must be a positive integer, or None to "
                     f"look it up from the model, got {value!r}."
                 )
+
+        limit = self.max_tool_output_tokens
+        if limit is not None and limit <= 0:
+            raise AgentInitializationError(
+                "max_tool_output_tokens must be a positive integer, or "
+                f"None for a share of context_length, got {limit!r}."
+            )
 
         if (
             os.getenv("SWARMS_STRICT_MODEL_CHECK", "").lower()

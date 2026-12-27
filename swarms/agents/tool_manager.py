@@ -13,7 +13,9 @@ from swarms.prompts.handoffs_prompt import get_handoffs_prompt
 from swarms.schemas.agent_errors import AgentToolExecutionError
 from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.autonomous_loop_utils import (
+    TOOL_OUTPUT_CONTEXT_SHARE,
     get_autonomous_loop_tool_names,
+    truncate_tool_output,
 )
 from swarms.tools.base_tool import BaseTool
 from swarms.tools.dynamic_tool_loader import (
@@ -573,7 +575,7 @@ class ToolManager:
                 turn_calls,
                 output,
                 turn_results,
-                formatter=format_data_structure,
+                formatter=self._format_tool_output,
             )
 
         if agent.mcp_enabled:
@@ -652,7 +654,7 @@ class ToolManager:
                 turn_calls,
                 output,
                 turn_results,
-                formatter=format_data_structure,
+                formatter=self._format_tool_output,
             )
 
         if agent.mcp_enabled:
@@ -843,7 +845,9 @@ class ToolManager:
         if agent.tool_call_summary is True:
             summary = agent.llm_manager.run_side_call(
                 self.temp_llm_instance_for_tool_summary(),
-                TOOL_SUMMARY_PROMPT.format(output=output),
+                TOOL_SUMMARY_PROMPT.format(
+                    output=self._format_tool_output(output)
+                ),
                 current_loop=loop_count,
             )
             agent.short_memory.add(
@@ -881,7 +885,9 @@ class ToolManager:
         if agent.tool_call_summary is True:
             summary = await agent.llm_manager.arun_side_call(
                 self.temp_llm_instance_for_tool_summary(),
-                TOOL_SUMMARY_PROMPT.format(output=output),
+                TOOL_SUMMARY_PROMPT.format(
+                    output=self._format_tool_output(output)
+                ),
                 current_loop=loop_count,
             )
             agent.short_memory.add(
@@ -930,6 +936,33 @@ class ToolManager:
                 )
         return calls
 
+    def _format_tool_output(self, output: Any) -> str:
+        """Turn a tool's return value into text the model can be sent.
+
+        A result with fewer bytes than the limit has tokens is not counted,
+        because no token is shorter than one byte.
+
+        Args:
+            output: What the tool returned.
+
+        Returns:
+            str: The text. Past the agent's max_tool_output_tokens it is cut,
+                and ends with a note that gives the full length in tokens.
+        """
+        agent = self.agent
+        text = format_data_structure(output)
+        window = agent.context_length
+        if agent.max_tool_output_tokens is not None:
+            window = (
+                agent.max_tool_output_tokens
+                / TOOL_OUTPUT_CONTEXT_SHARE
+            )
+        if len(text.encode()) <= window * TOOL_OUTPUT_CONTEXT_SHARE:
+            return text
+        return truncate_tool_output(
+            text, context_window=window, model_name=agent.model_name
+        )
+
     def _record_tool_output(self, calls: list, output: Any) -> bool:
         """Add tool output to memory and print it.
 
@@ -948,7 +981,7 @@ class ToolManager:
         if not output:
             return False
 
-        formatted = format_data_structure(output)
+        formatted = self._format_tool_output(output)
         agent.short_memory.add(
             role="Tool Executor", content=formatted
         )

@@ -12,6 +12,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 from dotenv import load_dotenv
+from litellm import ModelResponse
 from pydantic import BaseModel
 
 import swarms.utils.litellm_wrapper as litellm_wrapper
@@ -1536,6 +1537,55 @@ class TestEmptyTaskGuard:
 
         with pytest.raises(ValueError, match="No task provided"):
             Agent.run(agent, empty_task)
+
+
+@pytest.mark.parametrize(
+    "options, sent_tokens",
+    [
+        ({"context_length": 1000}, 250),
+        ({"max_tool_output_tokens": 50}, 50),
+        ({}, None),
+    ],
+    ids=["share of the window", "own limit", "short enough"],
+)
+def test_a_long_tool_result_is_cut_before_the_model_sees_it(
+    options, sent_tokens
+):
+    def read_log() -> str:
+        """Read the log."""
+        return "word " * 2000
+
+    call = {
+        "id": "c1",
+        "type": "function",
+        "function": {"name": "read_log", "arguments": "{}"},
+    }
+    replies = [
+        {"role": "assistant", "content": None, "tool_calls": [call]},
+        {"role": "assistant", "content": "done"},
+    ]
+    requests = []
+
+    def completion(**params):
+        requests.append(list(params["messages"]))
+        return ModelResponse(choices=[{"message": replies.pop(0)}])
+
+    agent = Agent(
+        tools=[read_log], max_loops=2, print_on=False, **options
+    )
+    with patch("swarms.utils.litellm_wrapper.completion", completion):
+        agent.run("Summarise the log.")
+
+    results = [
+        row["content"] for row in requests[1] if row["role"] == "tool"
+    ]
+    assert len(results) == 1
+    if sent_tokens is None:
+        assert results[0].count("word") == 2000
+        assert "truncated" not in results[0]
+    else:
+        assert 0 < results[0].count("word") <= sent_tokens
+        assert "output truncated: showing the first" in results[0]
 
 
 class TestToolExecutionRetry:
