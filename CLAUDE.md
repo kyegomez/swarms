@@ -885,6 +885,23 @@ agent = Agent(
 result = agent.run("Use the available tools to complete the task.")
 ```
 
+Use two accounts on one server by giving each connection its own credentials (or its own `env` for a stdio server) and a name:
+
+```python
+from swarms.schemas.mcp_schemas import MCPConnection
+
+agent = Agent(
+    agent_name="TwoAccountsAgent",
+    model_name="gpt-5.4",
+    mcp_configs=[
+        MCPConnection(name="prod", url="http://localhost:8000/mcp", api_key="env:PROD_KEY"),
+        MCPConnection(name="staging", url="http://localhost:8000/mcp", api_key="env:STAGING_KEY"),
+    ],
+)
+```
+
+The first account's tools keep their names and the second's are prefixed: `query` runs on prod and `staging_query` on staging. Different servers that offer the same tool name are told apart the same way.
+
 Fetch tools manually:
 
 ```python

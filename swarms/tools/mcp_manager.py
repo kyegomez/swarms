@@ -18,6 +18,7 @@ MCPManager is the only object an Agent needs to hold.
 
 import asyncio
 import functools
+import hashlib
 import html
 import json
 import os
@@ -226,6 +227,9 @@ class MCPFileTokenStorage:
     ):
         self.server_url = server_url
         self._client_info = client_info
+        self._client_id = (
+            client_info.client_id if client_info else None
+        )
         if path:
             self.path = Path(path).expanduser()
         else:
@@ -252,6 +256,13 @@ class MCPFileTokenStorage:
             logger.warning(
                 f"MCP: OAuth token cache {self.path} belongs to {owner}, "
                 f"not {self.server_url}; ignoring it."
+            )
+            return {}
+        if data.get("client_id", self._client_id) != self._client_id:
+            logger.warning(
+                f"MCP: OAuth token cache {self.path} belongs to another "
+                "OAuth client; ignoring it. Set token_storage_path to "
+                "give each client its own file."
             )
             return {}
         return data
@@ -295,6 +306,7 @@ class MCPFileTokenStorage:
         data = self._read()
         data["tokens"] = json.loads(tokens.model_dump_json())
         data["server_url"] = self.server_url
+        data["client_id"] = self._client_id
         self._write(data)
 
     async def get_client_info(self):
@@ -316,6 +328,7 @@ class MCPFileTokenStorage:
             client_info.model_dump_json()
         )
         data["server_url"] = self.server_url
+        data["client_id"] = self._client_id
         self._write(data)
 
     def clear(self) -> None:
@@ -602,6 +615,11 @@ class MCPManager:
     * discover tools and expose them as OpenAI function-calling schemas
     * execute LLM tool calls against the server that owns each tool
 
+    Connections to one server are all kept when their credentials, headers
+    or env differ. A tool name that another server also offers, and every
+    tool of a second account on a server, is prefixed with the connection's
+    name, or with server and its position when it has none.
+
     Args:
         mcp_url: A single server URL or MCPConnection.
         mcp_urls: Several server URLs (or MCPConnection objects).
@@ -661,6 +679,7 @@ class MCPManager:
 
         self._tools_cache: Optional[List[Dict[str, Any]]] = None
         self._tool_routes: Dict[str, MCPConnection] = {}
+        self._tool_aliases: Dict[str, str] = {}
         self._oauth_providers: Dict[str, Any] = {}
         self._client_credentials: Dict[
             str, _ClientCredentialsToken
@@ -763,10 +782,87 @@ class MCPManager:
         return connections
 
     @staticmethod
-    def _connection_key(connection: MCPConnection) -> str:
+    def _server_key(
+        connection: MCPConnection,
+    ) -> Tuple[Optional[str], ...]:
+        """Identify a server by its command or URL, whatever the account."""
         if connection.command:
-            return f"stdio::{connection.command}::{' '.join(connection.args or [])}"
-        return f"http::{connection.url}"
+            return (connection.command, *(connection.args or []))
+        return (connection.url,)
+
+    def _connection_key(self, connection: MCPConnection) -> str:
+        """Identify a server together with the account used on it.
+
+        Args:
+            connection: The connection to identify.
+
+        Returns:
+            A hash, so the key never carries a credential.
+        """
+        account: List[Any] = []
+        if connection.command:
+            account.append(sorted((connection.env or {}).items()))
+        else:
+            account.append(sorted((connection.headers or {}).items()))
+            if self._resolve_auth_type(connection) == "oauth":
+                oauth = connection.oauth or MCPOAuthConfig()
+                account += [
+                    oauth.grant_type,
+                    oauth.client_id,
+                    oauth.client_secret,
+                    oauth.scopes,
+                    oauth.token_url,
+                    oauth.access_token,
+                    oauth.token_storage_path,
+                ]
+            else:
+                account.append(connection.authorization_token)
+                if connection.api_key:
+                    account += [
+                        connection.api_key,
+                        connection.api_key_header,
+                        connection.api_key_prefix,
+                    ]
+
+        identity = repr((self._server_key(connection), account))
+        return hashlib.sha256(identity.encode()).hexdigest()
+
+    def _accounts_on_server(
+        self, connection: MCPConnection
+    ) -> List[MCPConnection]:
+        """List every connection to the same server, in configured order."""
+        server = self._server_key(connection)
+        return [
+            other
+            for other in self.connections
+            if self._server_key(other) == server
+        ]
+
+    def _server_handle(self, connection: MCPConnection) -> str:
+        """Give a connection a short name no other connection here has.
+
+        Args:
+            connection: One of this manager's connections.
+
+        Returns:
+            The connection's name in letters, digits, dashes and
+            underscores, or server and its position when it has no usable
+            name.
+        """
+        used: set = set()
+        handle = "server"
+        for position, other in enumerate(self.connections, start=1):
+            handle = re.sub(
+                r"[^A-Za-z0-9_-]+", "_", other.name or ""
+            ).strip("_-")[:20]
+            if not handle[:1].isalpha():
+                handle = f"server{position}"
+            while handle.lower() in used:
+                handle = f"{handle}_{position}"
+            used.add(handle.lower())
+            if other is connection:
+                break
+        return handle
 
     def label(self, connection: MCPConnection) -> str:
         return (
@@ -825,6 +921,7 @@ class MCPManager:
         """Drop cached tool schemas and routing information."""
         self._tools_cache = None
         self._tool_routes = {}
+        self._tool_aliases = {}
 
     def clear_auth_cache(self) -> None:
         """Forget in-process OAuth providers and cached client tokens."""
@@ -883,7 +980,16 @@ class MCPManager:
 
         tools: List[Dict[str, Any]] = []
         routes: Dict[str, MCPConnection] = {}
+        aliases: Dict[str, str] = {}
         failures: List[str] = []
+
+        offered = [
+            name
+            for result in results
+            if not isinstance(result, BaseException)
+            for name in {self._tool_name(tool) for tool in result}
+            if name
+        ]
 
         for connection, result in zip(self.connections, results):
             label = self.label(connection)
@@ -894,8 +1000,20 @@ class MCPManager:
                 )
                 continue
 
+            handle = self._server_handle(connection)
+            same_server = self._accounts_on_server(connection)
+            renamed = 0
+
             for tool in result:
-                name = self._tool_name(tool)
+                server_name = self._tool_name(tool)
+                name = server_name
+                if name and (
+                    connection is not same_server[0]
+                    or routes.get(name, connection) is not connection
+                ):
+                    name = self._prefixed_tool_name(
+                        handle, name, offered
+                    )
                 if name and name in routes:
                     logger.warning(
                         f"MCP [{self.agent_name}]: duplicate tool '{name}' from "
@@ -903,9 +1021,25 @@ class MCPManager:
                         f"{self.label(routes[name])}."
                     )
                     continue
+                if name and server_name and name != server_name:
+                    aliases[name] = server_name
+                    renamed += 1
+                if name and (
+                    name != server_name
+                    or len(same_server) > 1
+                    or offered.count(name) > 1
+                ):
+                    tool = self._mark_tool(tool, name, handle)
                 if name:
                     routes[name] = connection
                 tools.append(tool)
+
+            if renamed:
+                logger.warning(
+                    f"MCP [{self.agent_name}]: {renamed} tool(s) are "
+                    f"offered as '{handle}_<tool>' to tell them apart "
+                    "from another configured server's."
+                )
 
         if not tools and failures:
             raise AgentMCPConnectionError(
@@ -916,6 +1050,7 @@ class MCPManager:
         if format == "openai":
             self._tools_cache = tools
             self._tool_routes = routes
+            self._tool_aliases = aliases
 
         if self.verbose:
             logger.info(
@@ -939,6 +1074,58 @@ class MCPManager:
             function = tool.get("function") or {}
             return function.get("name") or tool.get("name")
         return getattr(tool, "name", None)
+
+    @staticmethod
+    def _prefixed_tool_name(
+        handle: str, name: str, offered: List[str]
+    ) -> str:
+        """Build a tool name that tells which server the tool is on.
+
+        Args:
+            handle: The short name of the server.
+            name: The tool's name on that server.
+            offered: Names the servers offer, which the result avoids.
+
+        Returns:
+            A name within the 64 letters, digits, dashes and underscores
+            that providers accept. One that had to change to fit ends in a
+            hash of the tool's own name.
+        """
+        wanted = f"{handle}_{name}"
+        fitted = re.sub(r"[^A-Za-z0-9_-]", "_", wanted)[:64]
+        if fitted == wanted and fitted not in offered:
+            return fitted
+
+        digest = hashlib.sha256(name.encode()).hexdigest()[:8]
+        return f"{fitted[:55]}_{digest}"
+
+    @staticmethod
+    def _mark_tool(tool: Any, name: str, handle: str) -> Any:
+        """Copy a tool with a new name and its server in the description.
+
+        Args:
+            tool: An OpenAI tool schema or an MCP tool.
+            name: The name the model calls it by.
+            handle: The short name of the server.
+
+        Returns:
+            The copy, of the same kind as the tool given.
+        """
+        if isinstance(tool, dict):
+            function = dict(tool["function"], name=name)
+            function["description"] = (
+                f"[MCP server: {handle}] {function['description']}"
+            )
+            return dict(tool, function=function)
+
+        return tool.model_copy(
+            update={
+                "name": name,
+                "description": (
+                    f"[MCP server: {handle}] {tool.description or ''}"
+                ),
+            }
+        )
 
     async def _alist_tools(
         self, connection: MCPConnection, format: str = "openai"
@@ -1093,7 +1280,8 @@ class MCPManager:
 
         try:
             result = await session.call_tool(
-                name=name, arguments=arguments
+                name=self._tool_aliases.get(name, name),
+                arguments=arguments,
             )
         except (asyncio.CancelledError, KeyboardInterrupt):
             raise
@@ -1352,13 +1540,29 @@ class MCPManager:
         )
         storage = (
             MCPFileTokenStorage(
-                connection.url or key,
+                connection.url or "",
                 oauth.token_storage_path,
                 client_info=client_info,
             )
             if oauth.use_token_cache
             else MCPInMemoryTokenStorage(client_info=client_info)
         )
+        same_file = [
+            other
+            for other in self._accounts_on_server(connection)
+            if other.oauth is not None
+            and other.oauth.token_storage_path
+            == oauth.token_storage_path
+        ]
+        if (
+            isinstance(storage, MCPFileTokenStorage)
+            and same_file
+            and connection is not same_file[0]
+        ):
+            handle = self._server_handle(connection)
+            storage.path = storage.path.with_name(
+                f"{storage.path.stem}-{handle}{storage.path.suffix}"
+            )
 
         callback_server = _OAuthCallbackServer(oauth.redirect_uri)
         label = self.label(connection)

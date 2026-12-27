@@ -81,7 +81,7 @@ class MCPOAuthConfig(BaseModel):
     )
     token_storage_path: Optional[str] = Field(
         default=None,
-        description="File used to cache OAuth tokens. Defaults to ~/.swarms/mcp_auth/<server>.json.",
+        description="File used to cache OAuth tokens. Defaults to ~/.swarms/mcp_auth/<server>.json, with the connection name added for a second account on the same server.",
     )
     use_token_cache: bool = Field(
         default=True,
@@ -112,7 +112,7 @@ class MCPConnection(BaseModel):
     )
     name: Optional[str] = Field(
         default=None,
-        description="Human readable name for the server, used in logs and tool routing",
+        description="Human readable name for the server, used in logs and as the tool name prefix when servers offer the same tools",
     )
     tool_configurations: Optional[Dict[Any, Any]] = Field(
         default=None,
