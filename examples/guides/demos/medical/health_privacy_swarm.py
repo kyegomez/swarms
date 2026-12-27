@@ -59,7 +59,6 @@ gatekeeper_agent = Agent(
     streaming_on=True,
     verbose=True,
     stopping_token="<DONE>",
-    state_save_file_type="json",
     saved_state_path="gatekeeper_agent.json",
 )
 
@@ -103,7 +102,6 @@ boss_agent = Agent(
     streaming_on=True,
     verbose=True,
     stopping_token="<DONE>",
-    state_save_file_type="json",
     saved_state_path="boss_agent.json",
 )
 
@@ -148,7 +146,6 @@ worker1 = Agent(
     streaming_on=True,
     verbose=True,
     stopping_token="<DONE>",
-    state_save_file_type="json",
     saved_state_path="worker1.json",
 )
 
@@ -193,7 +190,6 @@ worker2 = Agent(
     streaming_on=True,
     verbose=True,
     stopping_token="<DONE>",
-    state_save_file_type="json",
     saved_state_path="worker2.json",
 )
 

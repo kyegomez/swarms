@@ -26,7 +26,6 @@ managing_director = Agent(
     streaming_on=True,
     verbose=True,
     stopping_token="<DONE>",
-    state_save_file_type="json",
     saved_state_path="managing-director.json",
 )
 
@@ -50,7 +49,6 @@ vp_finance = Agent(
     streaming_on=True,
     verbose=True,
     stopping_token="<DONE>",
-    state_save_file_type="json",
     saved_state_path="vp-finance.json",
 )
 
@@ -74,7 +72,6 @@ industry_analyst = Agent(
     streaming_on=True,
     verbose=True,
     stopping_token="<DONE>",
-    state_save_file_type="json",
     saved_state_path="industry-analyst.json",
 )
 
@@ -98,7 +95,6 @@ tech_expert = Agent(
     streaming_on=True,
     verbose=True,
     stopping_token="<DONE>",
-    state_save_file_type="json",
     saved_state_path="tech-expert.json",
 )
 
@@ -122,7 +118,6 @@ market_researcher = Agent(
     streaming_on=True,
     verbose=True,
     stopping_token="<DONE>",
-    state_save_file_type="json",
     saved_state_path="market-researcher.json",
 )
 
@@ -146,7 +141,6 @@ regulatory_specialist = Agent(
     streaming_on=True,
     verbose=True,
     stopping_token="<DONE>",
-    state_save_file_type="json",
     saved_state_path="regulatory-specialist.json",
 )
 

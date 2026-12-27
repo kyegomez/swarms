@@ -8,7 +8,7 @@ agent = Agent(
     system_prompt="You are a financial agent that can help with financial planning and investment decisions",
     max_loops=1,  # Set the number of interactions
     interactive=True,  # Enable interactive mode for real-time feedback
-    streaming=True,
+    streaming_on=True,
 )
 
 # Run the agent with a task

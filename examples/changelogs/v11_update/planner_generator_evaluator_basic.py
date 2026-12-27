@@ -4,9 +4,9 @@ harness = PlannerGeneratorEvaluator(
     planner_model_name="gpt-5.4",
     generator_model_name="claude-sonnet-4-6",
     evaluator_model_name="claude-sonnet-4-6",
-    score_threshold=0.8,  # minimum score to proceed
-    max_retries=3,  # max Generator retries per step
-    shared_file_path="./workspace/pge_shared.md",
+    default_thresholds={"quality": 0.8},  # minimum score to proceed
+    max_retries_per_step=3,  # max Generator retries per step
+    shared_state_path="./pge_shared.md",
 )
 
 result = harness.run(

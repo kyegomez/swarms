@@ -1,5 +1,5 @@
 import sys
-from swarms import Agent, GraphWorkflow, Edge, Node, NodeType
+from swarms import Agent, GraphWorkflow
 
 # --- Agents ---
 analyst = Agent(
@@ -29,21 +29,13 @@ reviewer = Agent(
 # --- Build the graph ---
 workflow = GraphWorkflow()
 
-workflow.add_node(
-    Node(id="analyst", type=NodeType.AGENT, agent=analyst)
-)
-workflow.add_node(
-    Node(id="writer", type=NodeType.AGENT, agent=writer)
-)
-workflow.add_node(
-    Node(id="reviewer", type=NodeType.AGENT, agent=reviewer)
-)
+workflow.add_nodes([analyst, writer, reviewer])
 
-workflow.add_edge(Edge(source="analyst", target="writer"))
-workflow.add_edge(Edge(source="writer", target="reviewer"))
+workflow.add_edge(analyst, writer)
+workflow.add_edge(writer, reviewer)
 
-workflow.set_entry_points(["analyst"])
-workflow.set_end_points(["reviewer"])
+workflow.set_entry_points(["Analyst"])
+workflow.set_end_points(["Reviewer"])
 
 # --- Callbacks ---
 completed_nodes: list[str] = []
@@ -56,7 +48,7 @@ def on_node_complete(node_name: str, result: str) -> None:
     )
 
 
-def streaming_callback(token: str) -> None:
+def streaming_callback(node_name: str, token: str) -> None:
     sys.stdout.write(token)
     sys.stdout.flush()
 

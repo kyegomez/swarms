@@ -116,7 +116,6 @@ def create_medical_diagnosis_swarm():
         agents=medical_agents,
         max_loops=2,
         output_type="dict-all-except-first",
-        reasoning_enabled=True,
     )
 
 
@@ -234,7 +233,6 @@ def create_legal_research_swarm():
         agents=legal_agents,
         max_loops=2,
         output_type="dict-all-except-first",
-        reasoning_enabled=True,
     )
 
 
@@ -352,7 +350,6 @@ def create_software_development_swarm():
         agents=development_agents,
         max_loops=2,
         output_type="dict-all-except-first",
-        reasoning_enabled=True,
     )
 
 
