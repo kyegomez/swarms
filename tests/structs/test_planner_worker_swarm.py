@@ -77,6 +77,23 @@ def test_judge_gets_the_goal_and_each_result_once():
     assert counts == (1, 1)
 
 
+def test_planner_reads_a_plan_with_text_before_it():
+    """A planner that answers in text still yields its tasks."""
+    reply = (
+        'Plan: {"plan": "p", '
+        '"tasks": [{"title": "t1", "description": "d"}]}'
+    )
+    swarm = PlannerWorkerSwarm(agents=[_usage_agent("Worker", 0, 0)])
+
+    with patch(
+        "swarms.structs.planner_worker_swarm.Agent",
+        return_value=_usage_agent("Planner", 0, 0, reply),
+    ):
+        tasks = swarm._run_planner("TASK")
+
+    assert [task.title for task in tasks] == ["t1"]
+
+
 def test_worker_pool_defaults_to_one_worker_per_agent():
     """Workers wait on model calls, so the CPU count does not cap the pool."""
     agents = [object()] * 8

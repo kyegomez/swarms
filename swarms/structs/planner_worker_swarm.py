@@ -38,6 +38,7 @@ from swarms.utils.history_output_formatter import (
 )
 from swarms.utils.litellm_wrapper import add_usage, empty_usage
 from swarms.utils.output_types import OutputType
+from swarms.utils.parse_json import _parse_json
 from swarms.utils.workspace_manager import WorkspaceManager
 
 
@@ -711,7 +712,7 @@ class PlannerWorkerSwarm:
             # Try parsing as JSON string
             if isinstance(output, str):
                 try:
-                    data = json.loads(output)
+                    data = _parse_json(output)
                     return model_class(**data)
                 except (json.JSONDecodeError, TypeError):
                     pass
