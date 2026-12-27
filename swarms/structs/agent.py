@@ -201,7 +201,7 @@ class Agent:
         saved_state_path (str): The path to the saved state
         autosave (bool): Autosave the state
         context_length (Optional[int]): The model's input window in tokens. Defaults to 128000. None looks it up from the model.
-        context_compression (Optional[bool]): Summarise the history once it reaches 90 percent of context_length. Defaults to None, which turns it on only when max_loops is "auto".
+        context_compression (Optional[bool]): Summarise the history once it reaches 90 percent of context_length, or sooner when the tool schemas and max_tokens would no longer fit beside it. Defaults to None, which turns it on only when max_loops is "auto".
         transforms (Optional[Union[TransformConfig, dict, MessageTransforms]]): Message transformation configuration for handling context limits
         user_name (str): The user name
         long_term_memory (BaseVectorDatabase): The long term memory

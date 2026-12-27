@@ -587,3 +587,138 @@ class TestUsageRatioReusesMessageCounts:
         )
         messages = len(conv.conversation_history)
         assert exact <= estimate <= exact + messages
+
+
+class TestLeavesRoomForTheReply:
+    """A provider that counts max_tokens against the window rejected the
+    request while the history was still under 90 percent of it.
+    """
+
+    WINDOW = 40_000
+
+    @staticmethod
+    def _reply(name=None, arguments="{}", call_id="call"):
+        """Return a model reply that calls one tool, or a text reply."""
+        from litellm import ModelResponse
+
+        function = {"name": name, "arguments": arguments}
+        call = {
+            "id": call_id,
+            "type": "function",
+            "function": function,
+        }
+        message = {
+            "role": "assistant",
+            "content": None if name else "done",
+            "tool_calls": [call] if name else None,
+        }
+        return ModelResponse(choices=[{"message": message}])
+
+    def _run(
+        self,
+        rejects=True,
+        run_async=False,
+        result_words=9_000,
+        summary="Rows were read.",
+        tool_words=1,
+        **options,
+    ):
+        """Run an agent that reads five reports and count its summaries."""
+        import asyncio
+        import json
+
+        from swarms.utils.litellm_tokenizer import count_tokens
+
+        def read_report() -> str:
+            return "word " * result_words
+
+        read_report.__doc__ = "Read a report. " + "word " * tool_words
+        options = {
+            "max_loops": 6,
+            "max_tokens": 16_000,
+            "context_length": self.WINDOW,
+            **options,
+        }
+        agent = Agent(
+            model_name="gpt-4o",
+            context_compression=True,
+            tools=[read_report],
+            print_on=False,
+            persistent_memory=False,
+            retry_attempts=1,
+            **options,
+        )
+        replies = [
+            self._reply("read_report", call_id=f"read_{i}")
+            for i in range(5)
+        ]
+        if options["max_loops"] == "auto":
+            plan = {
+                "task_description": "report",
+                "steps": [{"step_id": "read", "description": "Read"}],
+            }
+            done = {"task_id": "read", "summary": "", "success": True}
+            replies = [
+                self._reply("create_plan", json.dumps(plan)),
+                *replies,
+                self._reply("subtask_done", json.dumps(done)),
+            ]
+        replies = iter(replies)
+
+        def complete(**request):
+            tokens = request["max_tokens"] + count_tokens(
+                json.dumps([request["messages"], request["tools"]])
+            )
+            if rejects and tokens > self.WINDOW:
+                raise ValueError(f"requested {tokens} tokens")
+            return next(replies, self._reply())
+
+        async def acomplete(**request):
+            return complete(**request)
+
+        with (
+            patch(
+                "swarms.utils.litellm_wrapper.completion", complete
+            ),
+            patch(
+                "swarms.utils.litellm_wrapper.acompletion", acomplete
+            ),
+            patch(
+                "swarms.agents.context_compressor.completion",
+                return_value=_make_completion_response(summary),
+            ) as summarizer,
+        ):
+            if run_async:
+                asyncio.run(agent.arun("Read the reports."))
+            else:
+                agent.run("Read the reports.")
+        return summarizer.call_count
+
+    @pytest.mark.parametrize(
+        "options",
+        [
+            {},
+            {"run_async": True},
+            {"max_loops": "auto"},
+            {"max_tokens": 100, "llm_args": {"max_tokens": 16_000}},
+            {"max_tokens": 8_000, "tool_words": 8_000},
+        ],
+        ids=["run", "arun", "auto", "llm_args", "tool_schemas"],
+    )
+    def test_every_request_fits_the_window(self, options):
+        assert self._run(**options) >= 1
+
+    @pytest.mark.parametrize(
+        "options",
+        [
+            {"max_tokens": 50_000},
+            {"system_prompt": "word " * 21_000},
+            {"summary": "word " * 22_000},
+        ],
+        ids=["reply_over_window", "long_prompt", "long_summary"],
+    )
+    def test_compresses_once_at_most_when_a_summary_cannot_fit(
+        self, options
+    ):
+        options = {"rejects": False, "result_words": 7_000, **options}
+        assert self._run(**options) <= 1

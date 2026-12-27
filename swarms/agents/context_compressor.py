@@ -7,15 +7,17 @@ summary, preserving the system prompt and keeping the agent within its token
 budget for an unbounded run.
 """
 
+import json
 from typing import Any, Optional
 
 from swarms.utils.llm_backend import completion
 from swarms.utils.litellm_wrapper import (
+    LiteLLM,
     add_usage,
     usage_from_response,
 )
 from loguru import logger
-
+from swarms.utils.litellm_tokenizer import count_tokens
 
 COMPRESSION_SYSTEM_PROMPT = """
 You are a conversation compression expert. Your job is to produce a faithful, dense summary of an ongoing agent conversation so that the agent can continue its work without losing critical context.
@@ -43,7 +45,8 @@ class ContextCompressor:
     """
     Monitors an agent's short-term memory token usage during
     ``max_loops="auto"`` runs and compresses the history into a summary when
-    usage crosses a configurable fraction of the context window.
+    usage crosses a configurable fraction of the context window, or sooner
+    when the history leaves no room for the tool schemas and the reply.
 
     The agent's ``system_prompt`` is preserved because it is stored on the
     ``Conversation`` object outside of ``conversation_history``; only the
@@ -86,12 +89,13 @@ class ContextCompressor:
         return tokens / float(context_length)
 
     def should_compress(self, agent: Any) -> bool:
-        """True once usage has crossed the threshold.
+        """True once usage has crossed the threshold, or the history leaves
+        no room for the tool schemas and the reply.
 
         Loop-mode gating (auto vs integer) is now handled by the agent's
         ``context_compression`` flag at construction; this method just
         measures the token budget. Tokens are only counted once the
-        history's size in bytes could reach the threshold.
+        history's size in bytes could reach either limit.
         """
         context_length = getattr(agent, "context_length", None)
         if not context_length:
@@ -101,14 +105,79 @@ class ContextCompressor:
         history = getattr(
             agent.short_memory, "conversation_history", None
         )
+        history_bytes = (
+            self._history_bytes(history)
+            if isinstance(history, list)
+            else float("inf")
+        )
         if (
-            isinstance(history, list)
-            and self._history_bytes(history)
-            < self.threshold * context_length
+            history_bytes >= self.threshold * context_length
+            and self.usage_ratio(agent) >= self.threshold
         ):
+            return True
+
+        return self._crowds_out_reply(agent, history_bytes)
+
+    def _crowds_out_reply(
+        self, agent: Any, history_bytes: float
+    ) -> bool:
+        """Check whether the history leaves too little room for the reply.
+
+        The reply size and the tools are read from the agent's client when
+        it is the built-in one, because llm_args can override max_tokens
+        and MCP tools are listed only there. A new summary keeps the system
+        prompt and the rules, and is taken to be as long as the last one.
+
+        Args:
+            agent: The agent about to send its history.
+            history_bytes: Upper bound on the history's size in tokens.
+
+        Returns:
+            bool: True when the history, the tool schemas and max_tokens
+            exceed context_length and compressing would make them fit.
+            False when it would not, so an agent whose max_tokens fills its
+            window does not compress on every turn.
+        """
+        llm = getattr(agent, "llm", None)
+        source = llm if isinstance(llm, LiteLLM) else agent
+        room = agent.context_length - (
+            getattr(source, "max_tokens", None) or 0
+        )
+        if room < self.summarizer_max_tokens:
             return False
 
-        return self.usage_ratio(agent) >= self.threshold
+        tools = getattr(source, "tools_list_dictionary", None)
+        schemas = json.dumps(tools, default=str) if tools else ""
+        if history_bytes + len(schemas) <= room:
+            return False
+
+        if schemas:
+            room -= count_tokens(schemas, agent.model_name)
+
+        memory = agent.short_memory
+        if memory.count_history_tokens() <= room:
+            return False
+
+        last_summary = next(
+            (
+                row["content"]
+                for row in reversed(memory.conversation_history)
+                if str(row.get("content")).startswith(
+                    "[Compressed Memory Summary]"
+                )
+            ),
+            None,
+        )
+        kept = "\n\n".join(
+            filter(
+                None,
+                (memory.system_prompt, memory.rules, last_summary),
+            )
+        )
+        kept_tokens = (
+            count_tokens(kept, agent.model_name) if kept else 0
+        )
+        return room >= kept_tokens + self.summarizer_max_tokens
 
     @staticmethod
     def _history_bytes(history: list) -> int:
