@@ -1,4 +1,4 @@
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 import pytest
 
@@ -36,7 +36,7 @@ def test_run_aggregates_on_configured_model_and_prompt(
         ["sample", "sample"],
         prompt=expected,
         model_name="claude-sonnet-5",
-        on_usage=agent._add_usage,
+        on_usage=ANY,
     )
 
 
@@ -83,6 +83,16 @@ def test_usage_counts_samples_when_eval_returns_early():
         assert agent.run("task", answer="missing") is None
 
     assert agent.usage == _totals(2)
+
+
+def test_each_run_returns_only_its_own_task():
+    agent = SelfConsistencyAgent(num_samples=1)
+
+    with patch("swarms.agents.consistency_agent.Agent", _UsageAgent):
+        results = agent.batched_run(["Q1", "Q2"])
+
+    assert [len(rows) for rows in results] == [3, 3]
+    assert [rows[0]["content"] for rows in results] == ["Q1", "Q2"]
 
 
 @pytest.mark.parametrize(

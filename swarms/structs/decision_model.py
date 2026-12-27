@@ -11,6 +11,7 @@ import httpx
 from loguru import logger
 
 from swarms.telemetry.otel import capture_init, trace_run
+from swarms.utils.litellm_wrapper import add_usage
 
 RETRYABLE_STATUSES = frozenset({408, 429, 500, 502, 503, 504, 529})
 
@@ -746,8 +747,7 @@ class DecisionModel:
         if not isinstance(usage, dict):
             return
         with self._usage_lock:
-            for key in self._usage:
-                self._usage[key] += usage.get(key) or 0
+            add_usage(self._usage, usage)
 
     def _request(
         self,

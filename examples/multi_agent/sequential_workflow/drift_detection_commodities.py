@@ -52,7 +52,7 @@ workflow = SequentialWorkflow(
     max_loops=1,
     drift_detection=True,
     drift_threshold=0.75,
-    drift_model="claude-sonnet-4-5",
+    drift_model="gemini/gemini-4-neon",
 )
 
 if __name__ == "__main__":

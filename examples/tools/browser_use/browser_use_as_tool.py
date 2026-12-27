@@ -84,7 +84,7 @@ def browser_agent_tool(task: str):
 
 
 agent = Agent(
-    name="Browser Agent",
+    agent_name="Browser Agent",
     model_name="gpt-5.4",
     tools=[browser_agent_tool],
 )

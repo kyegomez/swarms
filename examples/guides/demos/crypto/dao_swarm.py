@@ -101,7 +101,7 @@ You are the Operations Coordinator Agent for a DAO focused on decentralized gove
 marketing_agent = Agent(
     agent_name="Marketing-Agent",
     system_prompt=MARKETING_AGENT_SYS_PROMPT,
-    model_name="claude-sonnet-4-20250514",
+    model_name="deepseek/deepseek-v4-pro",
     max_loops=1,
     verbose=True,
 )
@@ -109,7 +109,7 @@ marketing_agent = Agent(
 product_agent = Agent(
     agent_name="Product-Agent",
     system_prompt=PRODUCT_AGENT_SYS_PROMPT,
-    model_name="claude-sonnet-4-20250514",
+    model_name="deepseek/deepseek-v4-pro",
     max_loops=1,
     verbose=True,
 )
@@ -117,7 +117,7 @@ product_agent = Agent(
 growth_agent = Agent(
     agent_name="Growth-Agent",
     system_prompt=GROWTH_AGENT_SYS_PROMPT,
-    model_name="claude-sonnet-4-20250514",
+    model_name="deepseek/deepseek-v4-pro",
     max_loops=1,
     verbose=True,
 )
@@ -125,7 +125,7 @@ growth_agent = Agent(
 treasury_agent = Agent(
     agent_name="Treasury-Agent",
     system_prompt=TREASURY_AGENT_SYS_PROMPT,
-    model_name="claude-sonnet-4-20250514",
+    model_name="deepseek/deepseek-v4-pro",
     max_loops=1,
     verbose=True,
 )
@@ -133,7 +133,7 @@ treasury_agent = Agent(
 operations_agent = Agent(
     agent_name="Operations-Agent",
     system_prompt=OPERATIONS_AGENT_SYS_PROMPT,
-    model_name="claude-sonnet-4-20250514",
+    model_name="deepseek/deepseek-v4-pro",
     max_loops=1,
     verbose=True,
 )

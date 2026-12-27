@@ -83,10 +83,9 @@ def run_finance_circular_swarm():
 
     result = circular_swarm(agents, tasks)
     print("\nResults:")
-    for log in result["history"]:
-        print(f"\n{log['agent_name']}:")
-        print(f"Task: {log['task']}")
-        print(f"Response: {log['response']}")
+    for message in result:
+        print(f"\n{message['role']}:")
+        print(message["content"])
 
 
 def run_healthcare_grid_swarm():
@@ -127,9 +126,9 @@ async def run_communication_examples():
         finance_sender, finance_receivers, market_alert
     )
     print("\nBroadcast Results:")
-    for log in result["history"]:
-        print(f"\n{log['agent_name']}:")
-        print(f"Response: {log['response']}")
+    for message in result:
+        print(f"\n{message['role']}:")
+        print(message["content"])
 
     # Healthcare emergency
     health_sender = create_healthcare_agents()[0]
@@ -142,9 +141,9 @@ async def run_communication_examples():
         health_sender, health_receivers, emergency_case
     )
     print("\nConsultation Results:")
-    for log in result["history"]:
-        print(f"\n{log['agent_name']}:")
-        print(f"Response: {log['response']}")
+    for message in result:
+        print(f"\n{message['role']}:")
+        print(message["content"])
 
 
 async def run_all_examples():

@@ -10,7 +10,7 @@ workflow = SequentialWorkflow(
     agents=agents,
     drift_detection=True,  # enable post-pipeline alignment check
     drift_threshold=0.75,  # warn if alignment score < 0.75
-    drift_model="claude-sonnet-4-5",
+    drift_model="claude-sonnet-5-6",
 )
 
 result = workflow.run(

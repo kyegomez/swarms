@@ -8,7 +8,7 @@ IMAGE_GEN_SYSTEM_PROMPT = (
 image_gen_agent = Agent(
     agent_name="Image-Generation-Agent",
     agent_description="Agent specialized in generating high-quality, photorealistic images from textual prompts.",
-    model_name="gemini/gemini-2.5-flash-image-preview",  # Replace with your preferred image generation model if available
+    model_name="gemini/gemini-3.1-flash-image",  # Replace with your preferred image generation model if available
     max_loops=1,
     dynamic_context_window=True,
 )

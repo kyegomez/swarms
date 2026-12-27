@@ -19,7 +19,7 @@ skills_path = repo_root / "example_skills"
 # Create an agent with skills
 agent = Agent(
     agent_name="Financial Analyst",
-    model_name="gpt-4o",
+    model_name="claude-sonnet-5-6",
     max_loops=1,
     skills_dir=str(skills_path),
 )

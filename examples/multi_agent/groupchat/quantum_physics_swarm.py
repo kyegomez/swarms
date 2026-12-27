@@ -27,7 +27,7 @@ if __name__ == "__main__":
 
         When presented with a physics problem, you immediately think in terms of mathematical equations and can derive the appropriate formalism from fundamental principles. You always show your mathematical work step-by-step and explain the physical meaning of each equation you write.
         """,
-        model_name="claude-3-5-sonnet-20240620",
+        model_name="gpt-6.3-astra",
         max_loops=1,
         persistent_memory=False,
         tools_list_dictionary=[RESPOND_TOOL],
@@ -49,7 +49,7 @@ Your core competencies include:
 - **Experimental Design**: You excel at deriving equations for experimental sensitivity, resolution requirements, and optimization of measurement parameters. You can formulate equations for signal processing, noise reduction, and systematic error correction.
 
 When analyzing experimental data, you immediately think in terms of mathematical models and can derive equations that connect observations to underlying physical mechanisms. You always show your mathematical reasoning and explain how equations relate to experimental reality.""",
-        model_name="claude-3-5-sonnet-20240620",
+        model_name="gpt-6.3-astra",
         max_loops=1,
         persistent_memory=False,
         tools_list_dictionary=[RESPOND_TOOL],
@@ -71,7 +71,7 @@ Your core competencies include:
 - **High-Performance Computing**: You possess advanced skills in parallel algorithms, load balancing, and numerical optimization. You can derive equations for computational complexity, scaling behavior, and performance bottlenecks. You excel at formulating equations for parallel efficiency, communication overhead, and memory management.
 
 When developing computational methods, you think in terms of mathematical algorithms and can derive equations that translate physical problems into efficient numerical procedures. You always show your mathematical derivations and explain how equations map to computational implementations.""",
-        model_name="claude-3-5-sonnet-20240620",
+        model_name="gpt-6.3-astra",
         max_loops=1,
         persistent_memory=False,
         tools_list_dictionary=[RESPOND_TOOL],

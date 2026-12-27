@@ -6,5 +6,5 @@ load_dotenv()
 model_router = ModelRouter()
 
 model_router.run(
-    "What are the best ways to analyze macroeconomic data? Use openai gpt-4o models"
+    "What are the best ways to analyze macroeconomic data? Use openai gpt-6.2-sol models"
 )

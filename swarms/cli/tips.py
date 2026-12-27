@@ -60,7 +60,7 @@ AGENT_FLAG_TIPS: List[str] = [
     "Pick the response shape with [bold]--output-type json[/bold] (or [bold]str[/bold] / [bold]dict[/bold])",
     "Force non-interactive runs with [bold]--no-interactive[/bold] — handy for CI",
     "Connect an MCP tool server with [bold]--mcp-url http://localhost:8000/sse[/bold]",
-    "Let the model self-extend context with [bold]--dynamic-context-window[/bold]",
+    "Send the whole history instead of the latest part that fits with [bold]--no-dynamic-context-window[/bold]",
     "Tag runs with [bold]--user-name '...'[/bold] for cleaner logs",
 ]
 
@@ -113,7 +113,7 @@ MODEL_FLAG_TIPS: List[str] = [
     "[bold]--model-name groq/llama-3.3-70b-versatile[/bold] is the fastest open-weight option",
     "[bold]--model-name gemini/gemini-3.6-flash[/bold] gives you million-token context natively",
     "Local models work via Ollama or vLLM — point [bold]--model-name[/bold] at the endpoint",
-    "Different commands have different defaults: [bold]swarms agent[/bold] uses gpt-4, [bold]swarms chat[/bold] uses gpt-5.4",
+    "[bold]swarms agent[/bold] and [bold]swarms chat[/bold] use the same default model — change it with [bold]--model-name[/bold]",
 ]
 
 COMMUNITY_TIPS: List[str] = [

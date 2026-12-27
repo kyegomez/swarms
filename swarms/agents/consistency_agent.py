@@ -20,6 +20,7 @@ Key Features:
 
 import re
 from concurrent.futures import as_completed
+from functools import partial
 from typing import Any, Callable, Dict, List, Optional, Union
 
 from loguru import logger
@@ -36,7 +37,7 @@ from swarms.utils.any_to_str import any_to_str
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
-from swarms.utils.litellm_wrapper import empty_usage
+from swarms.utils.litellm_wrapper import add_usage, empty_usage
 from swarms.utils.output_types import OutputType
 
 
@@ -207,10 +208,6 @@ class SelfConsistencyAgent:
         """Provider token usage summed over every sample and aggregation agent this instance has run."""
         return dict(self._usage)
 
-    def _add_usage(self, call_usage: dict) -> None:
-        for key in self._usage:
-            self._usage[key] += call_usage.get(key, 0)
-
     def run(
         self,
         task: str,
@@ -252,6 +249,7 @@ class SelfConsistencyAgent:
         """
         responses = []
 
+        self.conversation.clear()
         self.conversation.add(role="User", content=task)
 
         # Generate multiple independent responses concurrently
@@ -272,7 +270,7 @@ class SelfConsistencyAgent:
             }
             for future in as_completed(futures):
                 response = future.result()
-                self._add_usage(futures[future].usage)
+                add_usage(self._usage, futures[future].usage)
                 responses.append(response)
 
         self.conversation.add(role=self.name, content=responses)
@@ -316,7 +314,7 @@ class SelfConsistencyAgent:
                 prompt=self.majority_voting_prompt
                 or majority_voting_prompt,
                 model_name=self.model_name,
-                on_usage=self._add_usage,
+                on_usage=partial(add_usage, self._usage),
             )
 
         agent = self.aggregator_agent
@@ -328,8 +326,9 @@ class SelfConsistencyAgent:
 
         # The caller's agent keeps a lifetime total, so count only this vote
         after = agent.usage
-        self._add_usage(
-            {key: after[key] - before.get(key, 0) for key in after}
+        add_usage(
+            self._usage,
+            {key: after[key] - before.get(key, 0) for key in after},
         )
 
         return final_answer

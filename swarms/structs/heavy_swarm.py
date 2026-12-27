@@ -1,6 +1,7 @@
 import concurrent.futures
 import json
 import traceback
+from functools import partial
 from contextlib import nullcontext
 from typing import Callable, Dict, List, Optional
 
@@ -8,6 +9,7 @@ from swarms.agents.heavy_swarm_agents import (
     SwarmVariant,
     build_heavy_swarm_agents,
 )
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.prompts.heavy_swarm_prompts import (
     grok_heavy_schema,
     grok_schema,
@@ -26,7 +28,12 @@ from swarms.utils.heavy_swarm_dashboard import (
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
-from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
+from swarms.structs.usage_utils import total_usage
+from swarms.utils.litellm_wrapper import (
+    LiteLLM,
+    add_usage,
+    empty_usage,
+)
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
@@ -85,8 +92,8 @@ class HeavySwarm(SerializableMixin):
             >>> swarm = HeavySwarm(
             ...     name="AnalysisSwarm",
             ...     description="Market analysis swarm",
-            ...     question_agent_model_name="gpt-5.4",
-            ...     worker_model_name="gpt-5.4",
+            ...     question_agent_model_name="gpt-6.2-sol",
+            ...     worker_model_name="gpt-6.2-sol",
             ...     show_dashboard=True,
             ...     max_loops=3
             ... )
@@ -108,8 +115,8 @@ class HeavySwarm(SerializableMixin):
             "A swarm of agents that can analyze a task and generate "
             "specialized questions for each agent role"
         ),
-        question_agent_model_name: str = "gpt-5.4",
-        worker_model_name: str = "gpt-5.4",
+        question_agent_model_name: str = DEFAULT_MODEL_NAME,
+        worker_model_name: str = DEFAULT_MODEL_NAME,
         verbose: bool = False,
         show_dashboard: bool = False,
         agent_prints_on: bool = False,
@@ -126,9 +133,9 @@ class HeavySwarm(SerializableMixin):
             description (str, optional): Description of the swarm's purpose and capabilities.
                 Defaults to standard description.
             question_agent_model_name (str, optional): Language model for
-                question generation. Defaults to "gpt-5.4".
+                question generation. Defaults to the Agent default model.
             worker_model_name (str, optional): Language model for specialized
-                worker agents. Defaults to "gpt-5.4".
+                worker agents. Defaults to the Agent default model.
             verbose (bool, optional): Enable detailed logging and debug output. Defaults to False.
             show_dashboard (bool, optional): Enable rich dashboard with
                 progress visualization. Defaults to False.
@@ -543,26 +550,7 @@ class HeavySwarm(SerializableMixin):
         Returns:
             dict: A new usage dict; mutating it does not affect the swarm.
         """
-        total = dict(self._question_usage)
-        agents = {}
-        for agent in (self.agents or {}).values():
-            if isinstance(getattr(agent, "usage", None), dict):
-                agents.setdefault(id(agent), agent)
-        for agent in agents.values():
-            for key, value in agent.usage.items():
-                if key in total:
-                    total[key] += value
-        return total
-
-    def _add_question_usage(self, call_usage: dict) -> None:
-        """Fold one question-generation call's usage into the swarm total.
-
-        Args:
-            call_usage (dict): The per-call usage ``LiteLLM`` passes to its
-                ``usage_hook``.
-        """
-        for key in self._question_usage:
-            self._question_usage[key] += call_usage.get(key, 0)
+        return total_usage(self._question_usage, self.agents)
 
     def create_agents(self):
         """Build the swarm's agents.
@@ -1013,11 +1001,11 @@ class HeavySwarm(SerializableMixin):
 
         question_agent = LiteLLM(
             system_prompt=prompt,
-            model=self.question_agent_model_name,
+            model_name=self.question_agent_model_name,
             tools_list_dictionary=active_schema,
             max_tokens=max_tokens,
             top_p=None,  # Anthropic rejects temperature and top_p together
-            usage_hook=self._add_question_usage,
+            usage_hook=partial(add_usage, self._question_usage),
         )
 
         # Get raw tool calls from LiteLLM

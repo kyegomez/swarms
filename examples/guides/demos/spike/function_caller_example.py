@@ -26,15 +26,6 @@ class CollegesRecommendation(BaseModel):
 
 load_dotenv()
 
-# Get the API key from environment variable
-api_key = os.getenv("GROQ_API_KEY")
-
-# Initialize the model
-model = LiteLLM(
-    model_name="groq/llama-3.1-70b-versatile",
-    temperature=0.1,
-)
-
 function_caller = LiteLLM(
     model_name="gpt-5.4",
     system_prompt="""You are a college selection final decision maker. Your role is to:

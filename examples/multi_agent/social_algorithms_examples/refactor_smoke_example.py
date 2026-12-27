@@ -46,10 +46,11 @@ def main() -> None:
         name="ResearchAnalysisWriteup",
         agents=[researcher, analyst, writer],
         social_algorithm=research_analysis_writeup,
+        output_type="final",
         verbose=False,
     )
 
-    print("agent names:", swarm.get_agent_names())
+    print("agent names:", [a.agent_name for a in swarm.agents])
 
     extra = Agent(
         agent_name="Reviewer",
@@ -58,12 +59,12 @@ def main() -> None:
         print_on=False,
     )
     swarm.add_agent(extra)
-    print("after add:", swarm.get_agent_names())
+    print("after add:", [a.agent_name for a in swarm.agents])
     swarm.remove_agent("Reviewer")
-    print("after remove:", swarm.get_agent_names())
+    print("after remove:", [a.agent_name for a in swarm.agents])
 
     result = swarm.run("the rise of vector databases")
-    print("final writeup:\n", result.final_outputs["writeup"])
+    print("final writeup:\n", result["writeup"])
 
 
 if __name__ == "__main__":

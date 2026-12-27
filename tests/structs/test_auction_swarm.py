@@ -40,6 +40,7 @@ def test_run_raises_when_every_winner_fails(monkeypatch):
     [
         ('{"confidence": NaN, "estimated_cost": 2.0}', (0.0, 1.0)),
         ('{"confidence": "inf", "estimated_cost": 2.0}', (0.0, 1.0)),
+        ('{"confidence": 1%s}' % ("0" * 309), (0.0, 1.0)),
         ('{"confidence": 0.9, "estimated_cost": NaN}', (0.0, 1.0)),
         ('{"confidence": 0.9, "estimated_cost": "-inf"}', (0.0, 1.0)),
         ('{"confidence": 0.9, "estimated_cost": 2.0}', (0.9, 2.0)),

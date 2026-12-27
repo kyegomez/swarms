@@ -5,7 +5,6 @@ from typing import Any, Dict, Optional
 
 from datasets import load_dataset
 from loguru import logger
-from tqdm import tqdm
 
 from swarms.structs.agent import Agent
 from swarms.structs.council_as_judge import CouncilAsAJudge
@@ -175,9 +174,7 @@ class CouncilJudgeEvaluator:
 
         start_time = time.time()
 
-        for idx, example in enumerate(
-            tqdm(dataset, desc="Evaluating samples")
-        ):
+        for idx, example in enumerate(dataset):
             try:
                 # Get the input text and correct answer based on dataset structure
                 input_text = self._get_input_text(

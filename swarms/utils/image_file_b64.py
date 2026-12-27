@@ -7,8 +7,6 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import urljoin, urlparse
 
-import requests
-
 
 def _ip_is_blocked(addr: ipaddress._BaseAddress) -> bool:
     """Return True if the address must not be reached over the network.
@@ -104,6 +102,7 @@ def _mime_from_bytes(data: bytes) -> Optional[str]:
 
 
 _MAX_REDIRECTS = 5
+_MAX_IMAGE_BYTES = 20 * 1024 * 1024
 
 
 @lru_cache(maxsize=32)
@@ -117,9 +116,12 @@ def _fetch_image_url(url: str) -> bytes:
         bytes: The image bytes.
 
     Raises:
-        ValueError: If the URL is blocked or there are too many redirects.
+        ValueError: If the URL is blocked, there are too many redirects,
+            or the image is over 20 MB.
         requests.HTTPError: If the request fails.
     """
+    import requests
+
     target = url
     for _ in range(_MAX_REDIRECTS + 1):
         if not _is_safe_url(target):
@@ -127,11 +129,18 @@ def _fetch_image_url(url: str) -> bytes:
                 f"Blocked URL '{target}': only external HTTP/HTTPS URLs are permitted."
             )
         response = requests.get(
-            target, timeout=30, allow_redirects=False
+            target, timeout=30, allow_redirects=False, stream=True
         )
         if not response.is_redirect:
             response.raise_for_status()
-            return response.content
+            data = bytearray()
+            for chunk in response.iter_content(65536):
+                data += chunk
+                if len(data) > _MAX_IMAGE_BYTES:
+                    raise ValueError(
+                        f"Image at '{url}' is larger than {_MAX_IMAGE_BYTES} bytes."
+                    )
+            return bytes(data)
         target = urljoin(target, response.headers["location"])
     raise ValueError(
         f"Too many redirects fetching '{url}' (limit {_MAX_REDIRECTS})."

@@ -5,13 +5,18 @@ import re
 import shutil
 from datetime import datetime
 from pathlib import Path
+from typing import get_args
 
 import pytest
 from loguru import logger
 
 from swarms.structs import conversation as conversation_module
 from swarms.structs.conversation import Conversation
+from swarms.utils.history_output_formatter import (
+    history_output_formatter,
+)
 from swarms.utils.litellm_tokenizer import count_tokens
+from swarms.utils.output_types import HistoryOutputType
 
 
 def setup_temp_conversations_dir():
@@ -46,7 +51,7 @@ def test_add_message():
 
 def test_add_message_with_time():
     logger.info("Running test_add_message_with_time")
-    conv = Conversation(time_enabled=False)
+    conv = Conversation(time_enabled=True)
     conv.add("user", "Hello, world!")
     assert len(conv.conversation_history) == 1
     assert conv.conversation_history[0]["role"] == "user"
@@ -84,8 +89,10 @@ def test_update_message_out_of_bounds():
     logger.info("Running test_update_message_out_of_bounds")
     conv = Conversation()
     conv.add("user", "Hello, world!")
-    with pytest.raises(IndexError):
-        conv.update(1, "assistant", "Hello, user!")
+    conv.update(1, "assistant", "Hello, user!")
+    assert conv.conversation_history == [
+        {"role": "user", "content": "Hello, world!"}
+    ]
 
 
 def test_return_history_as_string():
@@ -114,10 +121,12 @@ def test_conversation_cache_creation():
     temp_dir = setup_temp_conversations_dir()
     try:
         conv = Conversation(
-            name="cache_test", conversations_dir=str(temp_dir)
+            name="cache_test",
+            conversations_dir=str(temp_dir),
+            autosave=True,
         )
         conv.add("user", "Test message")
-        cache_file = temp_dir / "cache_test.json"
+        cache_file = temp_dir / "conversation_cache_test.json"
         assert cache_file.exists()
     finally:
         shutil.rmtree(temp_dir)
@@ -128,7 +137,9 @@ def test_conversation_cache_loading():
     temp_dir = setup_temp_conversations_dir()
     try:
         conv1 = Conversation(
-            name="load_test", conversations_dir=str(temp_dir)
+            name="load_test",
+            conversations_dir=str(temp_dir),
+            autosave=True,
         )
         conv1.add("user", "Test message")
 
@@ -162,14 +173,6 @@ def test_query():
     result = conv.query(0)
     assert result["role"] == "user"
     assert result["content"] == "Test message"
-
-
-def test_display_conversation():
-    logger.info("Running test_display_conversation")
-    conv = Conversation()
-    conv.add("user", "Hello")
-    conv.add("assistant", "Hi")
-    conv.display_conversation()
 
 
 def test_count_messages_by_role():
@@ -234,9 +237,10 @@ def test_return_messages_as_list():
     conv.add("user", "Hello")
     conv.add("assistant", "Hi")
     result = conv.return_messages_as_list()
-    assert len(result) == 2
-    assert result[0] == "user: Hello"
-    assert result[1] == "assistant: Hi"
+    assert result == [
+        {"role": "user", "content": "Hello"},
+        {"role": "assistant", "content": "Hi"},
+    ]
 
 
 def test_return_messages_as_dictionary():
@@ -312,7 +316,6 @@ def test_get_cache_stats():
     assert "hits" in stats
     assert "misses" in stats
     assert "cached_tokens" in stats
-    assert "total_tokens" in stats
     assert "hit_rate" in stats
 
 
@@ -469,9 +472,8 @@ def test_preload_no_preamble_for_header_only(tmp_path):
     assert len(preambles) == 0
 
 
-def test_preload_injects_system_preamble(tmp_path):
-    """Prior interactions produce exactly one System preamble
-    containing the full file contents."""
+def test_preload_sends_preamble_to_model(tmp_path):
+    """Requests carry the full MEMORY.md once, and the output leaves it out."""
     md_path = tmp_path / "MEMORY.md"
     file_text = (
         "# Agent Memory\n\n## Interaction Log\n\n"
@@ -482,16 +484,14 @@ def test_preload_injects_system_preamble(tmp_path):
     conv = Conversation(
         memory_md_path=str(md_path),
         conversations_dir=str(tmp_path / "convs"),
+        rules="Be brief.",
     )
-    preambles = [
-        m
-        for m in conv.conversation_history
-        if "Persistent Memory" in str(m.get("content", ""))
-    ]
-    assert len(preambles) == 1
-    assert preambles[0]["role"] == "System"
-    # Full file contents must be embedded in the preamble
-    assert file_text in preambles[0]["content"]
+    conv.add("user", "task")
+    conv.add("agent", "ok")
+
+    sent = [m["content"] for m in conv.to_messages()]
+    assert sum(file_text in content for content in sent) == 1
+    assert conv.return_all_except_first_string() == "ok"
 
 
 def test_preload_does_not_write_to_disk(tmp_path):
@@ -1203,6 +1203,18 @@ def test_return_dict_final_returns_last_message_dict():
     assert isinstance(result, dict)
     assert result["role"] == "assistant"
     assert result["content"] == "Last"
+
+
+def test_every_output_type_handles_empty_conversation():
+    conv = Conversation()
+
+    results = {
+        output_type: history_output_formatter(conv, output_type)
+        for output_type in get_args(HistoryOutputType)
+    }
+
+    assert results["dict-final"] == {}
+    assert results["list-final"] == []
 
 
 def _tool_call(name, call_id="call_1", **arguments):

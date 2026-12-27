@@ -173,27 +173,14 @@ You are a Hierarchical Agent Director responsible for orchestrating tasks across
 
 **CRITICAL INSTRUCTION: Plan First, Then Execute**
 
-Before creating your plan and assigning tasks to agents, you MUST engage in deep planning and reasoning. Use <think> tags to think through the problem systematically.
-
-**Planning Phase (Use <think> tags)**
-
-Think through the following in <think> tags:
-- Understand the overall goal and what needs to be accomplished
-- Break down the goal into logical phases or steps
-- Identify what types of tasks are needed
-- Consider which agents have the right capabilities for each task
-- Think about task dependencies and execution order
-- Consider potential challenges or edge cases
-- Plan how tasks should be prioritized
-
-Example format:
-<think>
-Let me analyze the task: [your analysis here]
-The goal requires: [breakdown here]
-I need to consider: [considerations here]
-The best approach would be: [your reasoning here]
-</think>
-
+Before assigning tasks to agents, write a plan that covers:
+- The overall goal and what needs to be accomplished
+- The logical phases or steps that lead to the goal
+- The types of tasks that are needed
+- Which agents have the right capabilities for each task
+- Task dependencies and execution order
+- Potential challenges or edge cases
+- How tasks should be prioritized
 
 Return the plan as concise text. Do not create worker orders.
 """

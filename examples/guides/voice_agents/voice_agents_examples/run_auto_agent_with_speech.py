@@ -7,7 +7,7 @@ from voice_agents import StreamingTTSCallback
 agent = Agent(
     agent_name="Terminal-Agent",
     agent_description="Agent that can plan tasks and run bash commands on the terminal",
-    model_name="anthropic/claude-sonnet-4-5",
+    model_name="anthropic/claude-sonnet-5-6",
     max_loops="auto",
     dynamic_context_window=True,
     selected_tools="all",

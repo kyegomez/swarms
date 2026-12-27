@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.structs.auto_agent_builder import AutoAgentBuilder
 from swarms.utils import litellm_wrapper
 
@@ -66,3 +67,7 @@ def test_usage_adds_up_every_build_configs_call(monkeypatch):
 
     builder.run("Research EVs again.")
     assert builder.usage == {k: 2 * v for k, v in once.items()}
+
+
+def test_builder_agent_uses_the_default_model():
+    assert AutoAgentBuilder().model_name == DEFAULT_MODEL_NAME

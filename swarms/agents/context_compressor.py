@@ -10,7 +10,10 @@ budget for an unbounded run.
 from typing import Any, Optional
 
 from swarms.utils.llm_backend import completion
-from swarms.utils.litellm_wrapper import usage_from_response
+from swarms.utils.litellm_wrapper import (
+    add_usage,
+    usage_from_response,
+)
 from loguru import logger
 
 
@@ -163,9 +166,9 @@ class ContextCompressor:
             **endpoint,
         )
         call_usage = usage_from_response(response)
-        add_usage = getattr(agent, "_add_usage", None)
-        if add_usage is not None and call_usage is not None:
-            add_usage(call_usage)
+        agent_usage = getattr(agent, "_usage", None)
+        if agent_usage is not None and call_usage is not None:
+            add_usage(agent_usage, call_usage)
         choice = response.choices[0]
         summary = choice.message.content
         if not summary or not summary.strip():

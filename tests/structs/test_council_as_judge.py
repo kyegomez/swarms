@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 import swarms.utils.litellm_wrapper as litellm_wrapper
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.structs.council_as_judge import (
     CouncilAsAJudge,
     aggregator_system_prompt,
@@ -185,3 +186,13 @@ def test_run_adds_verdicts_in_dimension_order():
     assert [m["role"] for m in history[1:-1]] == [
         judge.agent_name for judge in judges
     ]
+
+
+def test_judges_and_aggregator_use_the_default_model():
+    council = CouncilAsAJudge()
+    agents = [
+        *council.judge_agents.values(),
+        council.aggregator_agent,
+    ]
+
+    assert {a.model_name for a in agents} == {DEFAULT_MODEL_NAME}
