@@ -10,7 +10,6 @@ from swarms import ModelRouter
 router = ModelRouter(
     max_tokens=4000,
     temperature=0.5,
-    max_workers=10,
 )
 
 task1 = "Analyze the sentiment and key themes in this customer feedback: The product is great but delivery was slow."

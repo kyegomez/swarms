@@ -68,7 +68,7 @@ Always use the available tools when they are relevant to the task. If you determ
 quality_control_agent = Agent(
     agent_name="Quality Control Agent",
     agent_description="A quality control agent that analyzes images and provides a detailed report on the quality of the product in the image.",
-    # model_name="anthropic/claude-3-opus-20240229",
+    # model_name="anthropic/claude-opus-5-6",
     model_name="gpt-5.4",
     system_prompt=custom_system_prompt,
     max_loops=1,

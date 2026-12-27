@@ -94,32 +94,25 @@ def create_code_agents():
     return agents
 
 
-def create_consensus_agent():
-    """Create the consensus agent for code quality evaluation"""
-    return Agent(
-        agent_name="Code-Quality-Evaluator",
-        agent_description="Senior code reviewer evaluating implementations across multiple criteria",
-        system_prompt=CONSENSUS_EVALUATOR_PROMPT,
-        model_name="gpt-5.4",
-        max_loops=1,
-        max_tokens=5000,
-        temperature=0.3,  # Lower temperature for more consistent evaluation
-    )
-
-
 def main():
     """Main function to run the Snake game code quality voting example"""
 
     # Create agents
     coding_agents = create_code_agents()
-    consensus_agent = create_consensus_agent()
 
     # Create Majority Voting system with multi-loop capability
     snake_game_voting = MajorityVoting(
         name="Snake-Game-Code-Quality-Voting",
         description="Multi-agent system for creating and evaluating Snake game implementations",
         agents=coding_agents,
-        consensus_agent=consensus_agent,
+        consensus_agent_name="Code-Quality-Evaluator",
+        consensus_agent_description="Senior code reviewer evaluating implementations across multiple criteria",
+        consensus_agent_prompt=CONSENSUS_EVALUATOR_PROMPT,
+        consensus_agent_model_name="gpt-5.4",
+        additional_consensus_agent_kwargs={
+            "max_tokens": 5000,
+            "temperature": 0.3,  # Lower temperature for more consistent evaluation
+        },
         max_loops=1,  # Enable multi-loop refinement
         verbose=True,
     )

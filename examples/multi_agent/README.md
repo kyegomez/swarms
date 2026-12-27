@@ -15,7 +15,6 @@ This directory contains comprehensive examples demonstrating various multi-agent
 ## Batched Grid Workflow
 - [batched_grid_advanced_example.py](batched_grid_workflow/batched_grid_advanced_example.py) - Advanced batched grid workflow
 - [batched_grid_simple_example.py](batched_grid_workflow/batched_grid_simple_example.py) - Simple batched grid example
-- [batched_grid_swarm_router.py](batched_grid_workflow/batched_grid_swarm_router.py) - Router for batched grid swarms
 - [batched_grid_workflow_example.py](batched_grid_workflow/batched_grid_workflow_example.py) - Complete workflow example
 - [README.md](batched_grid_workflow/README.md) - Detailed documentation
 
@@ -25,7 +24,6 @@ This directory contains comprehensive examples demonstrating various multi-agent
 - [README.md](broadcast_examples/README.md) - Detailed documentation
 
 ## Concurrent Examples
-- [asi.py](concurrent_examples/asi.py) - ASI (Artificial Super Intelligence) example
 - [concurrent_example_dashboard.py](concurrent_examples/concurrent_example_dashboard.py) - Dashboard for concurrent workflows
 - [concurrent_example.py](concurrent_examples/concurrent_example.py) - Basic concurrent execution
 - [concurrent_mix.py](concurrent_examples/concurrent_mix.py) - Mixed concurrent patterns
@@ -61,7 +59,6 @@ This directory contains comprehensive examples demonstrating various multi-agent
 - [graph_workflow_example.py](graphworkflow_examples/graph_workflow_example.py) - Complete graph workflow example
 - [graph_workflow_validation.py](graphworkflow_examples/graph_workflow_validation.py) - Workflow validation
 - [graph/](graphworkflow_examples/graph/) - Core graph utilities
-- [example_images/](graphworkflow_examples/example_images/) - Visualization images
 
 ## Group Chat
 - [enhanced_collaboration_example.py](groupchat/enhanced_collaboration_example.py) - Analyst / researcher / strategist collaboration scenarios

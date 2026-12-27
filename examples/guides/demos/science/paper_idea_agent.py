@@ -58,7 +58,6 @@ tools = [
 
 agent = Agent(
     agent_name="Paper Idea Agent",
-    agent_role="You are an experienced AI researcher tasked with proposing high-impact research ideas.",
     system_prompt=PAPER_IDEA_AGENT_SYSTEM_PROMPT,
     tools_list_dictionary=tools,
     max_loops=1,

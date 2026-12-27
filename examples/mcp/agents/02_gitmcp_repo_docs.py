@@ -19,8 +19,8 @@ Run:
 
 from swarms import Agent
 
-# Any LiteLLM model works; gpt-4o-mini is cheap and good at tool use.
-MODEL = "gpt-4o-mini"
+# Any LiteLLM model works; gpt-6.2-sol is good at tool use.
+MODEL = "gpt-6.2-sol"
 
 # Point GitMCP at whichever repo you want the agent to be an expert on.
 OWNER, REPO = "kyegomez", "swarms"

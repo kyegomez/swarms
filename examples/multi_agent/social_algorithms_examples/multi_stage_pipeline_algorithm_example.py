@@ -345,7 +345,7 @@ social_alg = SocialAlgorithms(
     ],
     social_algorithm=multi_stage_pipeline_algorithm,
     verbose=True,
-    max_execution_time=1500,  # 25 minutes for complex pipeline
+    output_type="final",  # return what the algorithm returns
 )
 
 if __name__ == "__main__":
@@ -354,13 +354,11 @@ if __name__ == "__main__":
     )
 
     print("=== MULTI-STAGE PIPELINE ALGORITHM RESULTS ===")
-    print(f"Task: {result.final_outputs['task']}")
-    print(f"Total Stages: {result.final_outputs['total_stages']}")
-    print(f"Execution Time: {result.execution_time:.2f} seconds")
-    print(f"Total Communication Steps: {result.total_steps}")
+    print(f"Task: {result['task']}")
+    print(f"Total Stages: {result['total_stages']}")
 
     print("\n=== PIPELINE STAGES ===")
-    for stage in result.final_outputs["pipeline_stages"]:
+    for stage in result["pipeline_stages"]:
         print(f"Stage: {stage['name']} ({stage['type']})")
         print(f"  Description: {stage['description']}")
         if "depends_on" in stage:
@@ -368,9 +366,7 @@ if __name__ == "__main__":
         print()
 
     print("\n=== STAGE RESULTS ===")
-    for stage_name, stage_data in result.final_outputs[
-        "pipeline_results"
-    ].items():
+    for stage_name, stage_data in result["pipeline_results"].items():
         print(f"Stage: {stage_name} ({stage_data['type']})")
         print(f"  Status: {stage_data['status']}")
         print(f"  Results: {len(stage_data['results'])} outputs")
@@ -381,12 +377,10 @@ if __name__ == "__main__":
         print()
 
     print("\n=== FINAL SYNTHESIS ===")
-    synthesis_stage = result.final_outputs["pipeline_results"].get(
-        "synthesis", {}
-    )
+    synthesis_stage = result["pipeline_results"].get("synthesis", {})
     if "results" in synthesis_stage and synthesis_stage["results"]:
         final_output = synthesis_stage["results"][0]["result"]
         print(final_output[:500] + "...")
 
     print("\n=== PIPELINE SUMMARY ===")
-    print(result.final_outputs["pipeline_summary"][:500] + "...")
+    print(result["pipeline_summary"][:500] + "...")

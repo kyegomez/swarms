@@ -23,7 +23,7 @@ from swarms import Agent
 
 agent = Agent(
     agent_name="MCP-Agent",
-    model_name="gpt-4o-mini",              # any LiteLLM model with tool use
+    model_name="gpt-6.2-sol",              # any LiteLLM model with tool use
     mcp_url="https://mcp.deepwiki.com/mcp",  # one server
     max_loops=1,
 )
@@ -34,7 +34,7 @@ print(agent.run("Use your tools to explain the kyegomez/swarms repo."))
 
 ```python
 agent = Agent(
-    model_name="gpt-4o-mini",
+    model_name="gpt-6.2-sol",
     mcp_urls=[
         "https://mcp.deepwiki.com/mcp",
         "https://learn.microsoft.com/api/mcp",
@@ -64,7 +64,7 @@ streamable-HTTP endpoint; prefer it when available.
 ```python
 # Example: repo-scoped documentation assistant via GitMCP
 agent = Agent(
-    model_name="gpt-4o-mini",
+    model_name="gpt-6.2-sol",
     mcp_url="https://gitmcp.io/kyegomez/swarms",
     max_loops=1,
 )
@@ -93,7 +93,7 @@ These are free to use but require a key. How the key is passed differs per serve
 import os
 key = os.environ["EXA_API_KEY"]  # free at https://dashboard.exa.ai/api-keys
 agent = Agent(
-    model_name="gpt-4o-mini",
+    model_name="gpt-6.2-sol",
     mcp_url=f"https://mcp.exa.ai/mcp?exaApiKey={key}",
     max_loops=1,
 )
@@ -104,7 +104,7 @@ agent = Agent(
 
 ```python
 agent = Agent(
-    model_name="gpt-4o-mini",
+    model_name="gpt-6.2-sol",
     mcp_url="https://example-server.com/mcp",
     mcp_api_key="env:MY_SERVER_KEY",
 )
@@ -114,7 +114,7 @@ agent = Agent(
 
 ```python
 agent = Agent(
-    model_name="gpt-4o-mini",
+    model_name="gpt-6.2-sol",
     mcp_url="https://example-server.com/mcp",
     mcp_headers={"x-api-key": os.environ["MY_SERVER_KEY"]},
 )
@@ -133,7 +133,7 @@ and many more.
 
 ```python
 agent = Agent(
-    model_name="gpt-4o-mini",
+    model_name="gpt-6.2-sol",
     mcp_url="https://api.githubcopilot.com/mcp/",
     mcp_api_key="env:GITHUB_TOKEN",
 )
@@ -154,7 +154,7 @@ Registries that list hundreds of servers with their transports and auth:
 
 ## Model note
 
-The examples use `gpt-4o-mini`, which works cleanly for MCP tool use. Swap `MODEL`
+The examples use `gpt-6.2-sol`, which works cleanly for MCP tool use. Swap `MODEL`
 for any LiteLLM-supported model you have a key for.
 
 ---

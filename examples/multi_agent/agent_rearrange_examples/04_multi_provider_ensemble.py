@@ -3,13 +3,13 @@ Topology 4 — Multi-provider ensemble (parallel models → aggregator)
 ==================================================================
 
 Three workers run the same task in parallel, each backed by a different
-LLM (mixing OpenAI and Anthropic). An aggregator merges their answers
+LLM (mixing OpenAI, Anthropic and Google). An aggregator merges their answers
 into a single high-confidence response.
 
-    Haiku_Worker, GPT4o_Worker, Sonnet_Worker -> Aggregator
+    Haiku_Worker, Gemini_Worker, Sonnet_Worker -> Aggregator
     \____________________parallel__________________/
 
-Requires OPENAI_API_KEY and ANTHROPIC_API_KEY in the env.
+Requires OPENAI_API_KEY, ANTHROPIC_API_KEY and GEMINI_API_KEY in the env.
 """
 
 import time
@@ -35,7 +35,9 @@ common_prompt = (
 haiku = _agent(
     "Haiku_Worker", "claude-haiku-4-5-20251001", common_prompt
 )
-gpt4o = _agent("GPT4o_Worker", "gpt-4o-mini", common_prompt)
+gemini = _agent(
+    "Gemini_Worker", "gemini/gemini-4-neon", common_prompt
+)
 sonnet = _agent("Sonnet_Worker", "claude-sonnet-4-6", common_prompt)
 aggregator = _agent(
     "Aggregator",
@@ -47,8 +49,8 @@ aggregator = _agent(
 
 pipeline = AgentRearrange(
     name="multi-provider-ensemble",
-    agents=[haiku, gpt4o, sonnet, aggregator],
-    flow="Haiku_Worker, GPT4o_Worker, Sonnet_Worker -> Aggregator",
+    agents=[haiku, gemini, sonnet, aggregator],
+    flow="Haiku_Worker, Gemini_Worker, Sonnet_Worker -> Aggregator",
     max_loops=1,
     output_type="dict",
     autosave=False,
@@ -72,7 +74,7 @@ def main() -> None:
 
     order = [
         "Haiku_Worker",
-        "GPT4o_Worker",
+        "Gemini_Worker",
         "Sonnet_Worker",
         "Aggregator",
     ]

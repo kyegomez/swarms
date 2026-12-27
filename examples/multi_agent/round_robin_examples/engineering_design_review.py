@@ -43,7 +43,7 @@ security = Agent(
         "authz, data exposure, supply chain, and trust boundaries. "
         "Name at least one concrete attack the prior speakers missed."
     ),
-    model_name="gemini/gemini-2.5-pro",
+    model_name="gemini/gemini-4-neon",
     max_loops=1,
 )
 

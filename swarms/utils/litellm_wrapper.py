@@ -121,6 +121,18 @@ def empty_usage() -> dict:
     }
 
 
+def add_usage(total: dict, call_usage: dict) -> None:
+    """Add token counts to a running total, in place.
+
+    Args:
+        total: The running total to update.
+        call_usage: Token counts to add. A missing or None count adds 0,
+            and keys that total lacks are ignored.
+    """
+    for key in total:
+        total[key] += call_usage.get(key) or 0
+
+
 def _field(obj: any, name: str, default: any = None) -> any:
     """Return a named field from a dict or object, or default.
 
@@ -1237,8 +1249,7 @@ class LiteLLM:
         """
         if call_usage is None:
             return
-        for key in self.usage:
-            self.usage[key] += call_usage[key]
+        add_usage(self.usage, call_usage)
         if self.usage_hook is not None:
             self.usage_hook(call_usage)
 

@@ -5,7 +5,7 @@ from swarms_tools import exa_search
 agent = Agent(
     agent_name="Quantitative-Trading-Agent",
     agent_description="Advanced quantitative trading and algorithmic analysis agent",
-    model_name="claude-sonnet-4-20250514",
+    model_name="gemini/gemini-4-neon",
     max_loops=1,
     tools=[exa_search],
     dynamic_context_window=True,

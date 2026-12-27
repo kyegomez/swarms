@@ -91,7 +91,6 @@ class FraudClassifier:
             user_name="swarms_corp",
             retry_attempts=1,
             context_length=200000,
-            return_step_meta=False,
             output_type="json",  # Expect JSON output
             streaming_on=False,
         )
@@ -107,7 +106,6 @@ class FraudClassifier:
             user_name="swarms_corp",
             retry_attempts=1,
             context_length=200000,
-            return_step_meta=False,
             output_type="json",
             streaming_on=False,
         )
@@ -123,7 +121,6 @@ class FraudClassifier:
             user_name="swarms_corp",
             retry_attempts=1,
             context_length=200000,
-            return_step_meta=False,
             output_type="json",
             streaming_on=False,
         )
@@ -139,7 +136,6 @@ class FraudClassifier:
             user_name="swarms_corp",
             retry_attempts=1,
             context_length=200000,
-            return_step_meta=False,
             output_type="json",
             streaming_on=False,
         )

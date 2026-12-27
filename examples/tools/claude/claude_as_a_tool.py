@@ -51,7 +51,7 @@ class ClaudeAppGenerator:
         system_prompt: str = None,
         debug_mode: bool = False,
         max_steps: int = 40,
-        model: str = "claude-sonnet-4-20250514",
+        model: str = "claude-sonnet-5-6",
         max_thinking_tokens: int = 1000,
     ):
         """

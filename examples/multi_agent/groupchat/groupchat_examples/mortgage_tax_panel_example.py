@@ -26,7 +26,7 @@ def create_mortgage_tax_panel():
 
         When discussing cases, provide legally sound tax advice, consider recent tax law changes,
         and collaborate with other specialists to ensure comprehensive financial planning.""",
-        model_name="claude-3-5-sonnet-20240620",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         persistent_memory=False,
         tools_list_dictionary=[RESPOND_TOOL],
@@ -46,7 +46,7 @@ def create_mortgage_tax_panel():
 
         When discussing cases, analyze lending options, consider credit profiles,
         and evaluate debt-to-income ratios for optimal mortgage solutions.""",
-        model_name="claude-3-5-sonnet-20240620",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         persistent_memory=False,
         tools_list_dictionary=[RESPOND_TOOL],
@@ -66,7 +66,7 @@ def create_mortgage_tax_panel():
 
         When discussing cases, focus on accounting implications, tax efficiency,
         and financial reporting requirements for real estate transactions.""",
-        model_name="claude-3-5-sonnet-20240620",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         persistent_memory=False,
         tools_list_dictionary=[RESPOND_TOOL],
@@ -86,7 +86,7 @@ def create_mortgage_tax_panel():
 
         When discussing cases, consider overall financial goals, investment strategy,
         and how mortgage decisions impact long-term financial planning.""",
-        model_name="claude-3-5-sonnet-20240620",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         persistent_memory=False,
         tools_list_dictionary=[RESPOND_TOOL],
@@ -106,7 +106,7 @@ def create_mortgage_tax_panel():
 
         When discussing cases, evaluate legal implications, ensure compliance,
         and address potential legal issues in real estate transactions.""",
-        model_name="claude-3-5-sonnet-20240620",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         persistent_memory=False,
         tools_list_dictionary=[RESPOND_TOOL],

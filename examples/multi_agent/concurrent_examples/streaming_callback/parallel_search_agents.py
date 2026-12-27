@@ -5,7 +5,7 @@ import time
 
 agent = Agent(
     agent_name="Web Scraper Agent",
-    model_name="groq/moonshotai/kimi-k2-instruct",
+    model_name="gemini/gemini-4-neon",
     system_prompt="You are a web scraper agent. You are given a URL and you need to scrape the website and return the data in a structured format. The format type should be full",
     tools=[scrape_and_format_sync],
     dynamic_context_window=True,

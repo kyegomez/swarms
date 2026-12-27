@@ -20,7 +20,7 @@ import time
 from swarms import Agent, AgentRearrange
 
 
-MODEL = "gpt-4o-mini"
+MODEL = "gpt-6-luna"
 
 planner = Agent(
     agent_name="Planner",
