@@ -23,7 +23,6 @@ This directory contains comprehensive demonstration examples showcasing various 
 
 ## Hackathon Examples
 - [fraud.py](hackathon_feb16/fraud.py) - Fraud detection system
-- [sarasowti.py](hackathon_feb16/sarasowti.py) - Sarasowti project implementation
 
 ## Insurance
 - [insurance_swarm.py](insurance/insurance_swarm.py) - Insurance processing swarm
