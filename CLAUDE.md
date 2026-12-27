@@ -902,6 +902,8 @@ agent = Agent(
 
 The first account's tools keep their names and the second's are prefixed: `query` runs on prod and `staging_query` on staging. Different servers that offer the same tool name are told apart the same way.
 
+Accounts that log in through the browser (`MCPOAuthConfig` without `access_token` or `client_credentials`) each need their own `redirect_uri`, for example `http://127.0.0.1:8766/callback` for the second. They also need a different `client_id`, header or `token_storage_path`: a different `name` alone does not make a second account.
+
 Fetch tools manually:
 
 ```python

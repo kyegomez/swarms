@@ -1249,6 +1249,35 @@ class TestSeveralAccounts:
             tool.name for tool in manager.get_tools(format="mcp")
         ] == names
 
+    def test_similar_names_stay_apart(self, stub_server):
+        stub_server.tools = {"/mcp": ["c", "b_c"]}
+        names = [
+            "customer-support-prod-eu",
+            "customer-support-prod-us",
+        ]
+        manager = MCPManager(
+            mcp_configs=[
+                MCPConnection(
+                    name=name,
+                    url=f"{stub_server.origin}/mcp",
+                    authorization_token=name,
+                )
+                for name in ("first", *names, "a_b", "a")
+            ],
+            retry_attempts=1,
+        )
+        tools = [tool["function"] for tool in manager.get_tools()]
+
+        assert len({tool["name"] for tool in tools}) == 10
+        for index, tool in enumerate(tools):
+            account = ("first", *names, "a_b", "a")[index // 2]
+            assert tool["description"].startswith(
+                f"[MCP server: {account}] "
+            )
+            assert manager.call_tool(tool["name"])["result"] == (
+                f"{('c', 'b_c')[index % 2]} as Bearer {account}"
+            )
+
     @pytest.mark.parametrize("path", [None, "tokens.json"])
     def test_browser_logins_are_cached_apart(
         self, tmp_path, monkeypatch, path
@@ -1259,20 +1288,20 @@ class TestSeveralAccounts:
             "swarms.tools.mcp_manager.DEFAULT_TOKEN_CACHE_DIR",
             tmp_path,
         )
+        folders = {"prod": tmp_path, "staging": tmp_path / "x" / ".."}
 
-        def storages(*clients: str) -> list[MCPFileTokenStorage]:
+        def storages(*accounts: str) -> list[MCPFileTokenStorage]:
             manager = MCPManager(
                 mcp_configs=[
                     MCPConnection(
-                        name="Same Name",
                         url="https://x/mcp",
+                        headers={"X-Account": account},
                         oauth=MCPOAuthConfig(
-                            client_id=client,
                             token_storage_path=path
-                            and str(tmp_path / path),
+                            and str(folders[account] / path)
                         ),
                     )
-                    for client in clients
+                    for account in accounts
                 ]
             )
             return [
@@ -1280,20 +1309,37 @@ class TestSeveralAccounts:
                 for c in manager.connections
             ]
 
-        def token(storage: MCPFileTokenStorage) -> str | None:
-            tokens = run_async(storage.get_tokens())
-            return tokens and tokens.access_token
-
-        first, second = storages("a", "b")
-        run_async(
-            first.set_tokens(
-                OAuthToken(access_token="for-a", token_type="Bearer")
+        def log_in(storage: MCPFileTokenStorage, token: str) -> None:
+            run_async(
+                storage.set_tokens(
+                    OAuthToken(
+                        access_token=token, token_type="Bearer"
+                    )
+                )
             )
-        )
 
-        assert (token(first), token(second)) == ("for-a", None)
-        assert [token(s) for s in storages("a")] == ["for-a"]
-        assert [token(s) for s in storages("b", "a")] == [None, None]
+        def tokens(*accounts: str) -> list[str | None]:
+            found = [
+                run_async(storage.get_tokens())
+                for storage in storages(*accounts)
+            ]
+            return [token and token.access_token for token in found]
+
+        legacy = MCPFileTokenStorage(
+            "https://x/mcp", path and str(tmp_path / path)
+        )
+        log_in(legacy, "legacy")
+        assert tokens("prod") == ["legacy"]
+        assert tokens("prod", "staging") == [None, None]
+
+        log_in(storages("prod")[0], "prod alone")
+        assert tokens("prod") == ["prod alone"]
+        assert tokens("staging") == [None]
+
+        log_in(storages("prod", "staging")[0], "prod")
+        assert tokens("staging", "prod") == [None, "prod"]
+        log_in(storages("staging", "prod")[0], "staging")
+        assert tokens("prod", "staging") == ["prod", "staging"]
 
 
 ########################################################

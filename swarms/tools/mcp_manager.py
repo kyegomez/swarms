@@ -38,6 +38,7 @@ from typing import (
     List,
     Literal,
     Optional,
+    Set,
     Tuple,
     Union,
 )
@@ -216,7 +217,8 @@ class MCPFileTokenStorage:
 
     Tokens and dynamically registered client credentials are cached per server
     so an interactive OAuth flow only has to run once. The cache file is
-    written with 0600 permissions.
+    written with 0600 permissions. With an account, a file written for a
+    different one is ignored.
     """
 
     def __init__(
@@ -224,12 +226,11 @@ class MCPFileTokenStorage:
         server_url: str,
         path: Optional[str] = None,
         client_info: Any = None,
+        account: Optional[str] = None,
     ):
         self.server_url = server_url
+        self.account = account
         self._client_info = client_info
-        self._client_id = (
-            client_info.client_id if client_info else None
-        )
         if path:
             self.path = Path(path).expanduser()
         else:
@@ -258,16 +259,21 @@ class MCPFileTokenStorage:
                 f"not {self.server_url}; ignoring it."
             )
             return {}
-        if data.get("client_id", self._client_id) != self._client_id:
+        if (
+            self.account
+            and data.get("account", self.account) != self.account
+        ):
             logger.warning(
                 f"MCP: OAuth token cache {self.path} belongs to another "
-                "OAuth client; ignoring it. Set token_storage_path to "
-                "give each client its own file."
+                "account; ignoring it. Set token_storage_path to give "
+                "each account its own file."
             )
             return {}
         return data
 
     def _write(self, data: Dict[str, Any]) -> None:
+        if self.account:
+            data["account"] = self.account
         with self._lock:
             try:
                 self.path.parent.mkdir(
@@ -306,7 +312,6 @@ class MCPFileTokenStorage:
         data = self._read()
         data["tokens"] = json.loads(tokens.model_dump_json())
         data["server_url"] = self.server_url
-        data["client_id"] = self._client_id
         self._write(data)
 
     async def get_client_info(self):
@@ -328,7 +333,6 @@ class MCPFileTokenStorage:
             client_info.model_dump_json()
         )
         data["server_url"] = self.server_url
-        data["client_id"] = self._client_id
         self._write(data)
 
     def clear(self) -> None:
@@ -806,6 +810,7 @@ class MCPManager:
             account.append(sorted((connection.headers or {}).items()))
             if self._resolve_auth_type(connection) == "oauth":
                 oauth = connection.oauth or MCPOAuthConfig()
+                token_file = oauth.token_storage_path
                 account += [
                     oauth.grant_type,
                     oauth.client_id,
@@ -813,7 +818,8 @@ class MCPManager:
                     oauth.scopes,
                     oauth.token_url,
                     oauth.access_token,
-                    oauth.token_storage_path,
+                    token_file
+                    and str(Path(token_file).expanduser().resolve()),
                 ]
             else:
                 account.append(connection.authorization_token)
@@ -849,7 +855,7 @@ class MCPManager:
             underscores, or server and its position when it has no usable
             name.
         """
-        used: set = set()
+        used: Set[str] = set()
         handle = "server"
         for position, other in enumerate(self.connections, start=1):
             handle = re.sub(
@@ -1001,7 +1007,9 @@ class MCPManager:
                 continue
 
             handle = self._server_handle(connection)
+            shown_name = connection.name or handle
             same_server = self._accounts_on_server(connection)
+            taken = {*offered, *routes}
             renamed = 0
 
             for tool in result:
@@ -1012,7 +1020,7 @@ class MCPManager:
                     or routes.get(name, connection) is not connection
                 ):
                     name = self._prefixed_tool_name(
-                        handle, name, offered
+                        handle, name, taken
                     )
                 if name and name in routes:
                     logger.warning(
@@ -1029,16 +1037,16 @@ class MCPManager:
                     or len(same_server) > 1
                     or offered.count(name) > 1
                 ):
-                    tool = self._mark_tool(tool, name, handle)
+                    tool = self._mark_tool(tool, name, shown_name)
                 if name:
                     routes[name] = connection
                 tools.append(tool)
 
             if renamed:
                 logger.warning(
-                    f"MCP [{self.agent_name}]: {renamed} tool(s) are "
-                    f"offered as '{handle}_<tool>' to tell them apart "
-                    "from another configured server's."
+                    f"MCP [{self.agent_name}]: {renamed} tool(s) from "
+                    f"'{shown_name}' are offered as '{handle}_<tool>' "
+                    "to tell them apart from another configured server's."
                 )
 
         if not tools and failures:
@@ -1077,36 +1085,37 @@ class MCPManager:
 
     @staticmethod
     def _prefixed_tool_name(
-        handle: str, name: str, offered: List[str]
+        handle: str, name: str, taken: Set[str]
     ) -> str:
         """Build a tool name that tells which server the tool is on.
 
         Args:
             handle: The short name of the server.
             name: The tool's name on that server.
-            offered: Names the servers offer, which the result avoids.
+            taken: Names already in use, which the result avoids.
 
         Returns:
             A name within the 64 letters, digits, dashes and underscores
-            that providers accept. One that had to change to fit ends in a
-            hash of the tool's own name.
+            that providers accept. One that is taken, or had to change to
+            fit, ends in a hash.
         """
         wanted = f"{handle}_{name}"
         fitted = re.sub(r"[^A-Za-z0-9_-]", "_", wanted)[:64]
-        if fitted == wanted and fitted not in offered:
+        if fitted == wanted and fitted not in taken:
             return fitted
 
-        digest = hashlib.sha256(name.encode()).hexdigest()[:8]
+        identity = repr((handle, name))
+        digest = hashlib.sha256(identity.encode()).hexdigest()[:8]
         return f"{fitted[:55]}_{digest}"
 
     @staticmethod
-    def _mark_tool(tool: Any, name: str, handle: str) -> Any:
+    def _mark_tool(tool: Any, name: str, server: str) -> Any:
         """Copy a tool with a new name and its server in the description.
 
         Args:
             tool: An OpenAI tool schema or an MCP tool.
             name: The name the model calls it by.
-            handle: The short name of the server.
+            server: The server's full name, shown to the model.
 
         Returns:
             The copy, of the same kind as the tool given.
@@ -1114,7 +1123,7 @@ class MCPManager:
         if isinstance(tool, dict):
             function = dict(tool["function"], name=name)
             function["description"] = (
-                f"[MCP server: {handle}] {function['description']}"
+                f"[MCP server: {server}] {function['description']}"
             )
             return dict(tool, function=function)
 
@@ -1122,7 +1131,7 @@ class MCPManager:
             update={
                 "name": name,
                 "description": (
-                    f"[MCP server: {handle}] {tool.description or ''}"
+                    f"[MCP server: {server}] {tool.description or ''}"
                 ),
             }
         )
@@ -1543,26 +1552,24 @@ class MCPManager:
                 connection.url or "",
                 oauth.token_storage_path,
                 client_info=client_info,
+                account=key,
             )
             if oauth.use_token_cache
             else MCPInMemoryTokenStorage(client_info=client_info)
         )
-        same_file = [
-            other
-            for other in self._accounts_on_server(connection)
-            if other.oauth is not None
-            and other.oauth.token_storage_path
-            == oauth.token_storage_path
-        ]
-        if (
-            isinstance(storage, MCPFileTokenStorage)
-            and same_file
-            and connection is not same_file[0]
-        ):
-            handle = self._server_handle(connection)
-            storage.path = storage.path.with_name(
-                f"{storage.path.stem}-{handle}{storage.path.suffix}"
-            )
+        if isinstance(storage, MCPFileTokenStorage):
+            files = [
+                MCPFileTokenStorage(
+                    connection.url or "",
+                    other.oauth.token_storage_path,
+                ).path.resolve()
+                for other in self._accounts_on_server(connection)
+                if other.oauth is not None
+            ]
+            if files.count(storage.path.resolve()) > 1:
+                storage.path = storage.path.with_name(
+                    f"{storage.path.stem}-{key[:12]}{storage.path.suffix}"
+                )
 
         callback_server = _OAuthCallbackServer(oauth.redirect_uri)
         label = self.label(connection)
