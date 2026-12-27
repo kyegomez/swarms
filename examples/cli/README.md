@@ -72,11 +72,6 @@ bash 01_setup_check.sh
 
 ### Utilities
 
-- **[11_features.sh](11_features.sh)** - Display all available features
-  ```bash
-  swarms features
-  ```
-
 - **[12_help.sh](12_help.sh)** - Display help documentation
   ```bash
   swarms help
@@ -85,11 +80,6 @@ bash 01_setup_check.sh
 - **[13_auto_upgrade.sh](13_auto_upgrade.sh)** - Update Swarms package
   ```bash
   swarms auto-upgrade
-  ```
-
-- **[14_book_call.sh](14_book_call.sh)** - Schedule strategy session
-  ```bash
-  swarms book-call
   ```
 
 - **[research_agent_example.sh](research_agent_example.sh)** - Research agent example
@@ -182,10 +172,8 @@ All scripts are located in `examples/cli/`:
 - `examples/cli/08_llm_council.sh`
 - `examples/cli/09_heavy_swarm.sh`
 - `examples/cli/10_autoswarm.sh`
-- `examples/cli/11_features.sh`
 - `examples/cli/12_help.sh`
 - `examples/cli/13_auto_upgrade.sh`
-- `examples/cli/14_book_call.sh`
 - `examples/cli/research_agent_example.sh`
 - `examples/cli/run_all_examples.sh`
 

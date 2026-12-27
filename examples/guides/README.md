@@ -32,7 +32,6 @@ This directory contains comprehensive guides and tutorials for using Swarms effe
 - [building.jpg](nano_banana_jarvis_agent/building.jpg) - Building image
 - [hk.jpg](nano_banana_jarvis_agent/hk.jpg) - Hong Kong image
 - [miami.jpg](nano_banana_jarvis_agent/miami.jpg) - Miami image
-- [annotated_images/](nano_banana_jarvis_agent/annotated_images/) - Collection of annotated images for training/testing
 
 ## Smart Database
 - [README.md](smart_database/README.md) - Smart database documentation
@@ -79,11 +78,6 @@ This directory contains comprehensive guides and tutorials for using Swarms effe
 - [demos/](demos/) - Various demonstration examples including apps, crypto, finance, insurance, legal, medical, real estate, science, and synthetic data
 - [README.md](demos/README.md) - Demos documentation
 
-## Fairy Swarm
-- [fairy_swarm.py](fairy_swarm/fairy_swarm.py) - Fairy swarm implementation
-- [fairy_swarm_examples/](fairy_swarm/fairy_swarm_examples/) - Fairy swarm examples including basic, analytical research, custom fairies, multi-page wireframe, selected fairies, standalone tools, and custom tools
-- [README.md](fairy_swarm/fairy_swarm_examples/README.md) - Fairy swarm examples documentation
-
 ## Mem0 Integration
 - [mem0_and_swarms.py](mem0/mem0_and_swarms.py) - Mem0 memory management integration with Swarms
 
@@ -102,6 +96,5 @@ This directory contains comprehensive guides and tutorials for using Swarms effe
 - [cron_job_examples/](deployment/cron_job_examples/) - Cron job examples
 
 ## V9 Examples (Autonomous Looper)
-- [autonomous_looper.py](v9_examples/autonomous_looper.py) - Autonomous looper implementation
 - [example_autonomous_looper_tools.py](v9_examples/example_autonomous_looper_tools.py) - Configuring selected tools
 - [example_sub_agents.py](v9_examples/example_sub_agents.py) - Sub-agent creation and delegation

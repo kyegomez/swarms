@@ -15,14 +15,12 @@ Set the matching API key as an environment variable before running any example (
 
 ### Azure OpenAI
 - [azure_agent.py](azure/azure_agent.py) — Azure OpenAI integration
-- [azure_model_support.py](azure/azure_model_support.py) — Azure model support
 
 ### Cerebras
 - [cerebras_example.py](cerebras/cerebras_example.py) — Cerebras model integration
 
 ### DeepSeek
 - [deepseek_r1.py](deepseek/deepseek_r1.py) — DeepSeek V4 Pro (native API)
-- [groq_deepseek_agent.py](deepseek/groq_deepseek_agent.py) — DeepSeek on Groq agent
 
 ### GPT-OSS
 - [gpt_os_agent.py](gpt_oss/gpt_os_agent.py) — GPT-OSS agent
@@ -59,7 +57,6 @@ Set the matching API key as an environment variable before running any example (
 ### OpenRouter
 - [glm_or.py](openrouter/glm_or.py) — GLM via OpenRouter
 - [glm_flash_or.py](openrouter/glm_flash_or.py) — GLM 5.3 Flash via OpenRouter
-- [hy3_or.py](openrouter/hy3_or.py) — Hunyuan 3 via OpenRouter
 
 ### Qwen
 - [qwen_3_base.py](qwen/qwen_3_base.py) — Qwen 3 base model
