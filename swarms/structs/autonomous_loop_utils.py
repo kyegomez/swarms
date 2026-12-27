@@ -694,6 +694,57 @@ def respond_to_user_tool(
     return f"Message sent to user: {message}"
 
 
+def _resolve_tool_path(
+    agent: Any, path: str, empty_is_workspace: bool = False
+) -> str:
+    """
+    Return the full path a tool should use.
+
+    Args:
+        agent: The agent whose workspace a relative path joins onto
+        path: Path given by the model (relative to workspace or absolute)
+        empty_is_workspace: Treat an empty path as the workspace itself
+
+    Returns:
+        str: The path as given when absolute, else joined onto the workspace
+    """
+    if empty_is_workspace and not path:
+        return agent._get_agent_workspace_dir()
+
+    if os.path.isabs(path):
+        return path
+
+    return os.path.join(agent._get_agent_workspace_dir(), path)
+
+
+def _record_file_operation(
+    agent: Any, message: str, is_error: bool = False
+) -> str:
+    """
+    Add a File Operations row to the agent's memory and log it.
+
+    Args:
+        agent: The agent instance
+        message: What the tool did, or the error it returns
+        is_error: Log as an error and mark the row as one
+
+    Returns:
+        str: The message as given
+    """
+    if is_error:
+        logger.error(message)
+
+    agent.short_memory.add(
+        role="File Operations",
+        content=f"Error: {message}" if is_error else message,
+    )
+
+    if not is_error and agent.verbose:
+        logger.info(message)
+
+    return message
+
+
 def create_file_tool(
     agent: Any, file_path: str, content: str, **kwargs
 ) -> str:
@@ -710,12 +761,7 @@ def create_file_tool(
         str: Path to the created file or error message
     """
     try:
-        # Resolve path - if relative, use agent workspace
-        if not os.path.isabs(file_path):
-            workspace_dir = agent._get_agent_workspace_dir()
-            full_path = os.path.join(workspace_dir, file_path)
-        else:
-            full_path = file_path
+        full_path = _resolve_tool_path(agent, file_path)
 
         # Create parent directories if they don't exist
         os.makedirs(os.path.dirname(full_path), exist_ok=True)
@@ -728,24 +774,15 @@ def create_file_tool(
         with open(full_path, "w", encoding="utf-8") as f:
             f.write(content)
 
-        # Add to memory
-        agent.short_memory.add(
-            role="File Operations",
-            content=f"Created file: {full_path}",
-        )
-
-        if agent.verbose:
-            logger.info(f"Created file: {full_path}")
+        _record_file_operation(agent, f"Created file: {full_path}")
 
         return f"Successfully created file: {full_path}"
     except Exception as e:
-        error_msg = f"Error creating file {file_path}: {str(e)}"
-        logger.error(error_msg)
-        agent.short_memory.add(
-            role="File Operations",
-            content=f"Error: {error_msg}",
+        return _record_file_operation(
+            agent,
+            f"Error creating file {file_path}: {str(e)}",
+            is_error=True,
         )
-        return error_msg
 
 
 def update_file_tool(
@@ -769,12 +806,7 @@ def update_file_tool(
         str: Success message or error message
     """
     try:
-        # Resolve path - if relative, use agent workspace
-        if not os.path.isabs(file_path):
-            workspace_dir = agent._get_agent_workspace_dir()
-            full_path = os.path.join(workspace_dir, file_path)
-        else:
-            full_path = file_path
+        full_path = _resolve_tool_path(agent, file_path)
 
         # Check if file exists
         if not os.path.exists(full_path):
@@ -790,24 +822,17 @@ def update_file_tool(
                 f.write(content)
             action = "updated"
 
-        # Add to memory
-        agent.short_memory.add(
-            role="File Operations",
-            content=f"{action.capitalize()} file: {full_path}",
+        _record_file_operation(
+            agent, f"{action.capitalize()} file: {full_path}"
         )
-
-        if agent.verbose:
-            logger.info(f"{action.capitalize()} file: {full_path}")
 
         return f"Successfully {action} file: {full_path}"
     except Exception as e:
-        error_msg = f"Error updating file {file_path}: {str(e)}"
-        logger.error(error_msg)
-        agent.short_memory.add(
-            role="File Operations",
-            content=f"Error: {error_msg}",
+        return _record_file_operation(
+            agent,
+            f"Error updating file {file_path}: {str(e)}",
+            is_error=True,
         )
-        return error_msg
 
 
 def read_file_tool(agent: Any, file_path: str, **kwargs) -> str:
@@ -823,12 +848,7 @@ def read_file_tool(agent: Any, file_path: str, **kwargs) -> str:
         str: File contents or error message
     """
     try:
-        # Resolve path - if relative, use agent workspace
-        if not os.path.isabs(file_path):
-            workspace_dir = agent._get_agent_workspace_dir()
-            full_path = os.path.join(workspace_dir, file_path)
-        else:
-            full_path = file_path
+        full_path = _resolve_tool_path(agent, file_path)
 
         # Check if file exists
         if not os.path.exists(full_path):
@@ -843,24 +863,17 @@ def read_file_tool(agent: Any, file_path: str, **kwargs) -> str:
             model_name=agent.model_name,
         )
 
-        # Add to memory
-        agent.short_memory.add(
-            role="File Operations",
-            content=f"Read file: {full_path} ({len(raw)} characters)",
+        _record_file_operation(
+            agent, f"Read file: {full_path} ({len(raw)} characters)"
         )
-
-        if agent.verbose:
-            logger.info(f"Read file: {full_path}")
 
         return content
     except Exception as e:
-        error_msg = f"Error reading file {file_path}: {str(e)}"
-        logger.error(error_msg)
-        agent.short_memory.add(
-            role="File Operations",
-            content=f"Error: {error_msg}",
+        return _record_file_operation(
+            agent,
+            f"Error reading file {file_path}: {str(e)}",
+            is_error=True,
         )
-        return error_msg
 
 
 def list_directory_tool(
@@ -878,17 +891,9 @@ def list_directory_tool(
         str: Formatted list of directory contents
     """
     try:
-        # Resolve path - if relative or empty, use agent workspace
-        if not directory_path or not os.path.isabs(directory_path):
-            workspace_dir = agent._get_agent_workspace_dir()
-            if directory_path:
-                full_path = os.path.join(
-                    workspace_dir, directory_path
-                )
-            else:
-                full_path = workspace_dir
-        else:
-            full_path = directory_path
+        full_path = _resolve_tool_path(
+            agent, directory_path, empty_is_workspace=True
+        )
 
         # Check if directory exists
         if not os.path.exists(full_path):
@@ -912,26 +917,18 @@ def list_directory_tool(
         result = f"Directory listing for: {full_path}\n\n"
         result += "\n".join(items) if items else "Directory is empty"
 
-        # Add to memory
-        agent.short_memory.add(
-            role="File Operations",
-            content=f"Listed directory: {full_path} ({len(items)} items)",
+        _record_file_operation(
+            agent,
+            f"Listed directory: {full_path} ({len(items)} items)",
         )
-
-        if agent.verbose:
-            logger.info(f"Listed directory: {full_path}")
 
         return result
     except Exception as e:
-        error_msg = (
-            f"Error listing directory {directory_path}: {str(e)}"
+        return _record_file_operation(
+            agent,
+            f"Error listing directory {directory_path}: {str(e)}",
+            is_error=True,
         )
-        logger.error(error_msg)
-        agent.short_memory.add(
-            role="File Operations",
-            content=f"Error: {error_msg}",
-        )
-        return error_msg
 
 
 def delete_file_tool(agent: Any, file_path: str, **kwargs) -> str:
@@ -947,12 +944,7 @@ def delete_file_tool(agent: Any, file_path: str, **kwargs) -> str:
         str: Success message or error message
     """
     try:
-        # Resolve path - if relative, use agent workspace
-        if not os.path.isabs(file_path):
-            workspace_dir = agent._get_agent_workspace_dir()
-            full_path = os.path.join(workspace_dir, file_path)
-        else:
-            full_path = file_path
+        full_path = _resolve_tool_path(agent, file_path)
 
         # Check if file exists
         if not os.path.exists(full_path):
@@ -967,24 +959,15 @@ def delete_file_tool(agent: Any, file_path: str, **kwargs) -> str:
         # Delete file
         os.remove(full_path)
 
-        # Add to memory
-        agent.short_memory.add(
-            role="File Operations",
-            content=f"Deleted file: {full_path}",
-        )
-
-        if agent.verbose:
-            logger.info(f"Deleted file: {full_path}")
+        _record_file_operation(agent, f"Deleted file: {full_path}")
 
         return f"Successfully deleted file: {full_path}"
     except Exception as e:
-        error_msg = f"Error deleting file {file_path}: {str(e)}"
-        logger.error(error_msg)
-        agent.short_memory.add(
-            role="File Operations",
-            content=f"Error: {error_msg}",
+        return _record_file_operation(
+            agent,
+            f"Error deleting file {file_path}: {str(e)}",
+            is_error=True,
         )
-        return error_msg
 
 
 _BASH_BLOCKLIST = [
@@ -1198,16 +1181,9 @@ def grep_tool(
         str: Matching lines or error message
     """
     try:
-        # Resolve path
-        if not path or not os.path.isabs(path):
-            workspace_dir = agent._get_agent_workspace_dir()
-            full_path = (
-                os.path.join(workspace_dir, path)
-                if path
-                else workspace_dir
-            )
-        else:
-            full_path = path
+        full_path = _resolve_tool_path(
+            agent, path, empty_is_workspace=True
+        )
 
         if not os.path.exists(full_path):
             return f"Error: Path does not exist: {full_path}"
@@ -1304,15 +1280,9 @@ def glob_tool(
         passed straight to read_file without editing.
     """
     try:
-        if not path or not os.path.isabs(path):
-            workspace_dir = agent._get_agent_workspace_dir()
-            full_path = (
-                os.path.join(workspace_dir, path)
-                if path
-                else workspace_dir
-            )
-        else:
-            full_path = path
+        full_path = _resolve_tool_path(
+            agent, path, empty_is_workspace=True
+        )
 
         root = Path(full_path)
 
@@ -1341,18 +1311,10 @@ def glob_tool(
             model_name=agent.model_name,
         )
 
-        agent.short_memory.add(
-            role="File Operations",
-            content=(
-                f"glob {pattern!r} in {full_path} -> "
-                f"{len(matches)} files"
-            ),
+        _record_file_operation(
+            agent,
+            f"glob {pattern!r} in {full_path} -> {len(matches)} files",
         )
-
-        if agent.verbose:
-            logger.info(
-                f"glob {pattern!r} in {full_path} -> {len(matches)} files"
-            )
 
         return output
     except Exception as e:
