@@ -1752,6 +1752,42 @@ class TestToolFailureIsNotAnLLMError:
         ), f"a tool failure re-ran the model {len(llm_calls)} times"
 
 
+@pytest.mark.parametrize("use_async", [False, True])
+@pytest.mark.parametrize("cut_off", [0, 1])
+def test_cut_off_tool_call_gets_its_own_error(cut_off, use_async):
+    """#4737: it was given the result of the call that did run."""
+    arguments = ['{"a": 1, "b": 2}', '{"a": 3, "b": 4}']
+    arguments[cut_off] = '{"a": 1, "b'
+    agent = _patched_agent(
+        "CutOffAgent",
+        model_name="gpt-5.4",
+        dynamic_tools=False,
+        tools=[_add],
+    )
+    response = [
+        {
+            "type": "function",
+            "id": f"call-{index}",
+            "function": {"name": "_add", "arguments": text},
+        }
+        for index, text in enumerate(arguments)
+    ]
+    calls = agent.short_memory.record_assistant(response)
+    results = {}
+
+    manager = agent.tool_manager
+    if use_async:
+        asyncio.run(
+            manager.ahandle_tool_calls(response, 1, calls, results)
+        )
+    else:
+        manager.handle_tool_calls(response, 1, calls, results)
+
+    ran = 1 - cut_off
+    assert results[f"call-{ran}"].endswith(["3", "7"][ran])
+    assert "JSONDecodeError" in results[f"call-{cut_off}"]
+
+
 def test_failed_worker_keeps_its_error_instead_of_its_prompt():
     from swarms.structs.context_utils import (
         agent_answer,

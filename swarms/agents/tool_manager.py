@@ -558,6 +558,9 @@ class ToolManager:
             )
 
         if exists(agent.tools):
+            readable_calls = self._answer_unreadable_calls(
+                turn_calls, turn_results
+            )
             try:
                 output = self.tool_execution_retry(
                     response, loop_count
@@ -570,7 +573,7 @@ class ToolManager:
                     )
                 raise
             agent.short_memory.map_batch_results(
-                turn_calls,
+                readable_calls,
                 output,
                 turn_results,
                 formatter=format_data_structure,
@@ -637,6 +640,9 @@ class ToolManager:
                 )
 
         if exists(agent.tools):
+            readable_calls = self._answer_unreadable_calls(
+                turn_calls, turn_results
+            )
             try:
                 output = await self.atool_execution_retry(
                     response, loop_count
@@ -649,7 +655,7 @@ class ToolManager:
                     )
                 raise
             agent.short_memory.map_batch_results(
-                turn_calls,
+                readable_calls,
                 output,
                 turn_results,
                 formatter=format_data_structure,
@@ -698,6 +704,36 @@ class ToolManager:
             for call in response
             if _name(call) != SEARCH_TOOL_NAME
         ]
+
+    def _answer_unreadable_calls(
+        self, turn_calls: list, turn_results: dict
+    ) -> list:
+        """Answer each call whose arguments are not valid JSON and return the rest.
+
+        The tool executor skips these calls, so they have no output of their own.
+
+        Args:
+            turn_calls: Tool calls recorded this turn.
+            turn_results: Results keyed by tool call id, updated in place.
+
+        Returns:
+            list: The calls the tool executor can run, in order.
+        """
+        readable = []
+        for call in turn_calls:
+            try:
+                if isinstance(call["arguments"], str):
+                    json.loads(call["arguments"])
+                readable.append(call)
+            except json.JSONDecodeError as error:
+                if call["id"] in turn_results:
+                    continue
+                result = _format_tool_error(call["name"], error)
+                self.agent.short_memory.add(
+                    role="Tool Executor", content=result
+                )
+                turn_results[call["id"]] = result
+        return readable
 
     def _run_handoff_calls(
         self, response: list, turn_results: dict, loop_count: int
