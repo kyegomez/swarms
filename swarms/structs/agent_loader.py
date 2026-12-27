@@ -20,7 +20,6 @@ from pydantic import (
     PositiveInt,
     ValidationError,
 )
-from tqdm import tqdm
 
 from swarms.structs.agent import Agent
 from swarms.structs.swarm_router import SwarmRouter
@@ -519,11 +518,7 @@ class AgentLoader:
                 for row in rows
             ]
 
-            for future in tqdm(
-                futures,
-                total=len(futures),
-                desc="Loading agents",
-            ):
+            for future in futures:
                 try:
                     agent = future.result()
                     if agent:
