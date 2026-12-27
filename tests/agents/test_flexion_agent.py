@@ -91,6 +91,7 @@ def test_unrelated_memories_are_not_returned():
         "What is the capital of France?",
         "How do I bake bread?",
         "Why was Rome not built in a day?",
+        "Why doesn't my Python script exit?",
     ],
 )
 def test_question_words_do_not_make_a_memory_relevant(task):
@@ -98,11 +99,20 @@ def test_question_words_do_not_make_a_memory_relevant(task):
     memory.add_short_term_memory(
         {
             "task": "What is 2+2?",
-            "reflection": "I should show each step of the arithmetic. The answer was correct but I did not explain how it was derived.",
+            "reflection": "I should show each step of the arithmetic. The answer was correct but I did not explain how it was derived, and it doesn't show a check.",
         }
     )
 
     assert memory.get_relevant_memories(task) == []
+
+
+def test_the_same_task_is_recalled_without_any_longer_word():
+    memory = ReflexionMemory()
+    entry = {"task": "What is 7 * 8?", "reflection": "Show steps."}
+    memory.add_short_term_memory(entry)
+
+    assert memory.get_relevant_memories("what is 7 * 8?") == [entry]
+    assert memory.get_relevant_memories("What is 2+2?") == []
 
 
 def test_memory_in_both_stores_is_returned_once():

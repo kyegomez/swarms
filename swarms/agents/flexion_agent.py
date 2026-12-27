@@ -26,7 +26,10 @@ _COMMON_WORDS = frozenset(
     might must shall not no nor but they them their he him his she her we us
     our me my mine yours there here also just only very more most much many
     such each every both other another about into over under out up down
-    before after again between through during without within
+    before after again between through during without within until
+    itself himself herself myself yourself themselves ours hers theirs
+    don doesn didn isn aren wasn weren hasn haven hadn won wouldn couldn
+    shouldn ve ll re
     """.split()
 )
 
@@ -143,6 +146,11 @@ class ReflexionMemory:
         # Simple implementation - count shared words between task and memory task
         memory_task = memory.get("task", "")
         memory_reflection = memory.get("reflection", "")
+
+        if task.strip() and (
+            task.strip().lower() == memory_task.strip().lower()
+        ):
+            return 1.0
 
         task_words = set(_tokenize(task)) - _COMMON_WORDS
         memory_words = (
