@@ -1,4 +1,3 @@
-import copy
 import traceback
 from typing import (
     Any,
@@ -31,6 +30,7 @@ from swarms.structs.llm_council import LLMCouncil
 from swarms.structs.ma_utils import list_all_agents
 from swarms.structs.majority_voting import MajorityVoting
 from swarms.structs.mixture_of_agents import MixtureOfAgents
+from swarms.structs.multi_agent_exec import copy_for_task
 from swarms.structs.multi_agent_router import MultiAgentRouter
 from swarms.structs.planner_worker_swarm import PlannerWorkerSwarm
 from swarms.structs.round_robin import RoundRobinSwarm
@@ -1163,9 +1163,7 @@ class SwarmRouter(SerializableMixin):
 
         def run_on_copy(task: str, *run_args, **run_kwargs) -> Any:
             # One swarm, and so one conversation, per concurrent task.
-            router = copy.copy(self)
-            router._swarm_cache = {}
-            router.swarm = None
+            router = copy_for_task(self, _swarm_cache={}, swarm=None)
             return router.run(task, *run_args, **run_kwargs)
 
         return run_concurrently(

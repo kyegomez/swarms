@@ -1,4 +1,3 @@
-import copy
 import inspect
 import json
 import traceback
@@ -48,7 +47,10 @@ from swarms.structs.ma_utils import (
     check_duplicate_agent_names,
     list_all_agents,
 )
-from swarms.structs.multi_agent_exec import run_single_agent
+from swarms.structs.multi_agent_exec import (
+    copy_for_task,
+    run_single_agent,
+)
 from swarms.structs.omni_agent_types import AgentListType
 from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
@@ -1064,26 +1066,6 @@ class HierarchicalSwarm:
             )
             return []
 
-    def _copy_for_task(self) -> "HierarchicalSwarm":
-        """Build a copy of this swarm that runs one task on its own agents.
-
-        Returns:
-            The copy, with its own conversation, cursors and agents.
-        """
-        swarm = copy.copy(self)
-        swarm._delivered = {}
-        swarm.conversation = Conversation(
-            time_enabled=False, channel=self.channel
-        )
-        swarm.director = copy_member(self.director)
-        swarm.agents = [copy_member(agent) for agent in self.agents]
-        swarm._helpers = {
-            kind: copy_member(helper)
-            for kind, helper in self._helpers.items()
-        }
-
-        return swarm
-
     def _return_usage(self, swarm: "HierarchicalSwarm") -> None:
         """Add the usage of a copy's agents to this swarm's agents.
 
@@ -1140,7 +1122,16 @@ class HierarchicalSwarm:
 
         def run_on_copy(task: str, *run_args, **run_kwargs) -> Any:
             # Concurrent tasks each need their own conversation and agents.
-            swarm = self._copy_for_task()
+            swarm = copy_for_task(
+                self,
+                _delivered={},
+                director=copy_member(self.director),
+                agents=[copy_member(agent) for agent in self.agents],
+                _helpers={
+                    kind: copy_member(helper)
+                    for kind, helper in self._helpers.items()
+                },
+            )
             copies.append(swarm)
             return swarm.run(task, *run_args, **run_kwargs)
 
