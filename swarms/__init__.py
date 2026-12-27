@@ -16,10 +16,10 @@ from swarms.utils import *  # noqa: E402, F403
 
 
 def __getattr__(name: str) -> str:
-    """Resolve ``swarms.__version__`` on first access.
+    """Resolve swarms.__version__ on first access.
 
     The version comes from the installed distribution's metadata rather
-    than a literal here, so it cannot drift from ``pyproject.toml``.
+    than a literal here, so it cannot drift from pyproject.toml.
     Resolving it lazily keeps the dist-info scan off the import path for
     the majority of programs, which never read it.
     """
@@ -44,5 +44,5 @@ def __getattr__(name: str) -> str:
 
 
 def __dir__() -> list:
-    """Advertise ``__version__`` before anything has accessed it."""
+    """Advertise __version__ before anything has accessed it."""
     return sorted(set(globals()) | {"__version__"})

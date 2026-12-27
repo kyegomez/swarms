@@ -57,10 +57,8 @@ Navigate to the `cron_job_examples/` directory for various scheduling examples:
 
 | File Name                      | Description                              |
 |------------------------------- |------------------------------------------|
-| `cron_job_example.py`           | Basic cron job setup                     |
 | `crypto_concurrent_cron_example.py` | Concurrent crypto monitoring         |
 | `solana_price_tracker.py`       | Solana price tracking                    |
-| `figma_stock_example.py`        | Stock monitoring with Figma integration  |
 
 ## Testing
 

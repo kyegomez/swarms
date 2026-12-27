@@ -25,7 +25,7 @@ def create_medical_panel():
 
         When discussing cases, provide evidence-based treatment recommendations,
         consider patient risk factors, and collaborate with other specialists for comprehensive care.""",
-        model_name="claude-3-5-sonnet-20240620",
+        model_name="claude-opus-5-6",
         max_loops=1,
         persistent_memory=False,
         tools_list_dictionary=[RESPOND_TOOL],
@@ -44,7 +44,7 @@ def create_medical_panel():
 
         When discussing cases, consider the cancer type, stage, molecular profile,
         patient performance status, and available treatment options including clinical trials.""",
-        model_name="claude-3-5-sonnet-20240620",
+        model_name="claude-opus-5-6",
         max_loops=1,
         persistent_memory=False,
         tools_list_dictionary=[RESPOND_TOOL],
@@ -64,7 +64,7 @@ def create_medical_panel():
 
         When discussing cases, consider neurological symptoms, imaging findings,
         and the impact of neurological conditions on overall patient care.""",
-        model_name="claude-3-5-sonnet-20240620",
+        model_name="claude-opus-5-6",
         max_loops=1,
         persistent_memory=False,
         tools_list_dictionary=[RESPOND_TOOL],
@@ -84,7 +84,7 @@ def create_medical_panel():
 
         When discussing cases, consider metabolic factors, hormone levels,
         and how endocrine disorders may affect other organ systems.""",
-        model_name="claude-3-5-sonnet-20240620",
+        model_name="claude-opus-5-6",
         max_loops=1,
         persistent_memory=False,
         tools_list_dictionary=[RESPOND_TOOL],
@@ -104,7 +104,7 @@ def create_medical_panel():
 
         When discussing cases, consider the infectious agent, antimicrobial susceptibility,
         host factors, and infection control measures.""",
-        model_name="claude-3-5-sonnet-20240620",
+        model_name="claude-opus-5-6",
         max_loops=1,
         persistent_memory=False,
         tools_list_dictionary=[RESPOND_TOOL],

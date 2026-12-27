@@ -23,9 +23,8 @@ market_research_agent = Agent(
     
     You provide thorough, data-driven analysis with clear recommendations.
     Always cite sources and provide confidence levels for your assessments.""",
-    model_name="claude-3-sonnet-20240229",
+    model_name="gemini/gemini-4-neon",
     max_loops=1,
-    temperature=0.7,
 )
 
 financial_analyst_agent = Agent(
@@ -49,9 +48,8 @@ financial_analyst_agent = Agent(
     
     You deliver precise, quantitative analysis with supporting calculations and assumptions.
     Always show your work and provide sensitivity analysis for key assumptions.""",
-    model_name="claude-3-sonnet-20240229",
+    model_name="gemini/gemini-4-neon",
     max_loops=1,
-    temperature=0.7,
 )
 
 technical_analysis_agent = Agent(
@@ -75,9 +73,8 @@ technical_analysis_agent = Agent(
     
     You provide clear, actionable technical analysis with specific price targets and risk levels.
     Always include timeframes and probability assessments for your predictions.""",
-    model_name="claude-3-sonnet-20240229",
+    model_name="gemini/gemini-4-neon",
     max_loops=1,
-    temperature=0.7,
 )
 
 risk_management_agent = Agent(
@@ -101,9 +98,8 @@ risk_management_agent = Agent(
     
     You deliver comprehensive risk assessments with quantitative metrics and mitigation strategies.
     Always provide both qualitative and quantitative risk measures with clear action items.""",
-    model_name="claude-3-sonnet-20240229",
+    model_name="gemini/gemini-4-neon",
     max_loops=1,
-    temperature=0.7,
 )
 
 # Initialize the director agent

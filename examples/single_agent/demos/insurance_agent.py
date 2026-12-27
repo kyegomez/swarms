@@ -157,7 +157,6 @@ agent = Agent(
     user_name="swarms_corp",  # User name for the agent
     retry_attempts=3,  # Number of retry attempts for failed tasks
     context_length=200000,  # Maximum length of the context to consider
-    return_step_meta=False,
     output_type="string",
 )
 

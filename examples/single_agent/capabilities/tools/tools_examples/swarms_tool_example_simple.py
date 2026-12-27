@@ -16,7 +16,6 @@ agent = Agent(
     max_loops=1,
     model_name="gpt-5.4",
     user_name="swarms_corp",
-    return_step_meta=False,
     output_type="str",  # "json", "dict", "csv" OR "string" "yaml" and
     auto_generate_prompt=False,  # Auto generate prompt for the agent based on name, description, and system prompt, task
     max_tokens=4000,  # max output tokens

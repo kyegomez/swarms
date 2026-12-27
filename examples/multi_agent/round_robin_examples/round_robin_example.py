@@ -35,7 +35,7 @@ synthesiser = Agent(
         "You are a synthesiser. Reconcile the optimist's case and the "
         "skeptic's pushback into one clear recommendation."
     ),
-    model_name="gemini/gemini-2.5-pro",
+    model_name="gemini/gemini-4-neon",
     max_loops=1,
 )
 

@@ -13,6 +13,7 @@ from swarms.agents.tree_of_thoughts import (
     parse_tool_call,
 )
 from swarms.structs.agent import Agent
+from swarms.utils.litellm_wrapper import add_usage
 
 # root -> A, B, C; A dead-ends; B -> B1 -> the right answer.
 TREE = {
@@ -70,12 +71,13 @@ class ScriptedModel:
     def __call__(self, agent, prompt):
         role = agent.agent_name.rsplit("-", 1)[-1]
         self.prompts[role].append(prompt)
-        agent._add_usage(
+        add_usage(
+            agent._usage,
             {
                 "input_tokens": 10,
                 "output_tokens": 5,
                 "total_tokens": 15,
-            }
+            },
         )
         if role == "generator":
             steps = _steps(prompt, "STEPS SO FAR:\n")

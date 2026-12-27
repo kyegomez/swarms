@@ -14,6 +14,7 @@ from swarms.structs.swarm_router import (
     SwarmType,
 )
 from swarms.structs.agent import Agent
+from swarms.utils.litellm_wrapper import add_usage
 
 
 def create_sample_agents():
@@ -1482,7 +1483,9 @@ def test_usage_includes_agents_a_swarm_holds_in_a_dict(
         )
     assert held
     for agent in held:
-        agent._add_usage({"input_tokens": 10, "total_tokens": 10})
+        add_usage(
+            agent._usage, {"input_tokens": 10, "total_tokens": 10}
+        )
 
     assert router.usage["input_tokens"] == 10 * len(held)
 

@@ -10,7 +10,6 @@ This directory contains the Nano Banana Jarvis agent example, demonstrating visi
 ## Images
 
 - Sample images included: building.jpg, hk.jpg, image.jpg, miami.jpg
-- [annotated_images/](annotated_images/) - Directory containing annotated image examples
 
 ## Overview
 

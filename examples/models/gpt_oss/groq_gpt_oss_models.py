@@ -37,7 +37,6 @@ agent = Agent(
     output_type="str-all-except-first",
     max_loops="auto",
     interactive=True,
-    no_reasoning_prompt=True,
     streaming_on=True,
 )
 

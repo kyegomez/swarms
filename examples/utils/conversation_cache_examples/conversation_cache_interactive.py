@@ -10,10 +10,9 @@ from swarms import Agent
 def main() -> None:
     agent = Agent(
         agent_name="CacheTestAgent",
-        model_name="claude-sonnet-4-5",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         verbose=False,
-        temperature=1.0,
     )
 
     print("\n=== Conversation Cache Interactive Test ===")

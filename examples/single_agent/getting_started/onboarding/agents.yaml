@@ -1,7 +1,7 @@
 agents:
   - agent_name: "Financial-Analysis-Agent"
     model:
-      model_name: "gpt-4"
+      model_name: "deepseek/deepseek-v4-pro"
       temperature: 0.1
       max_tokens: 2000
     system_prompt: "financial_agent_sys_prompt"
@@ -18,7 +18,7 @@ agents:
 
   - agent_name: "Stock-Analysis-Agent"
     model:
-      model_name: "gpt-4"
+      model_name: "deepseek/deepseek-v4-pro"
       temperature: 0.2
       max_tokens: 1500
     system_prompt: "stock_agent_sys_prompt"

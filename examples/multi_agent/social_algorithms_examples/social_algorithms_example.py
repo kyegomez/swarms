@@ -81,7 +81,7 @@ social_alg = SocialAlgorithms(
     description="Research, critique, revise, then edit into a final answer",
     agents=[researcher, critic, editor],
     social_algorithm=peer_review,
-    max_execution_time=600,
+    output_type="final",  # return what the algorithm returns
     verbose=True,
 )
 
@@ -91,11 +91,7 @@ result = social_alg.run(
 )
 
 print("\n=== FINAL ANSWER ===")
-print(result.final_outputs["result"])
-
-print("\n=== RUN STATS ===")
-print(f"agent messages: {result.total_steps}")
-print(f"elapsed:        {result.execution_time:.1f}s")
+print(result)
 
 # Every agent call is recorded automatically — the algorithm reports nothing.
 print("\n=== TRANSCRIPT ===")
