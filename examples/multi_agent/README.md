@@ -24,7 +24,6 @@ This directory contains comprehensive examples demonstrating various multi-agent
 - [README.md](broadcast_examples/README.md) - Detailed documentation
 
 ## Concurrent Examples
-- [asi.py](concurrent_examples/asi.py) - ASI (Artificial Super Intelligence) example
 - [concurrent_example_dashboard.py](concurrent_examples/concurrent_example_dashboard.py) - Dashboard for concurrent workflows
 - [concurrent_example.py](concurrent_examples/concurrent_example.py) - Basic concurrent execution
 - [concurrent_mix.py](concurrent_examples/concurrent_mix.py) - Mixed concurrent patterns
