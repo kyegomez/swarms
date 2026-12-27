@@ -1,4 +1,5 @@
 import asyncio
+import copy
 import json
 import time
 import traceback
@@ -75,6 +76,30 @@ def _clip(value: Any, limit: int) -> str:
     """Text of a value, cut to limit characters."""
     text = str(value)
     return text[:limit] + "..." if len(text) > limit else text
+
+
+def _hide_binary(result: dict) -> dict:
+    """Copy an MCP result with a note in place of its base64 data."""
+    result = copy.deepcopy(result)
+    payload = result.get("result")
+    blocks = (
+        payload.get("content") if isinstance(payload, dict) else None
+    )
+    for block in blocks if isinstance(blocks, list) else []:
+        kind = block.get("type") if isinstance(block, dict) else None
+        if kind in ("image", "audio"):
+            holder, key = block, "data"
+        elif kind == "resource":
+            holder, key = block.get("resource"), "blob"
+        else:
+            continue
+
+        data = holder.get(key) if isinstance(holder, dict) else None
+        if isinstance(data, str):
+            size = len(data.rstrip("=")) * 3 // 4
+            holder[key] = f"[{size:,} bytes, not shown]"
+
+    return result
 
 
 class ToolManager:
@@ -1197,7 +1222,8 @@ class ToolManager:
         ]
         for call, result in zip(calls, results or []):
             turn_results.setdefault(
-                call["id"], format_data_structure(result)
+                call["id"],
+                format_data_structure(_hide_binary(result)),
             )
 
     def _record_mcp_response(self, tool_response: Any) -> bool:
@@ -1217,7 +1243,8 @@ class ToolManager:
                 )
             return False
 
-        text = f"MCP Tool Response: \n\n {json.dumps(tool_response, indent=2, default=str)}"
+        shown = [_hide_binary(result) for result in tool_response]
+        text = f"MCP Tool Response: \n\n {json.dumps(shown, indent=2, default=str)}"
         if agent.print_on is True:
             formatter.print_panel(
                 content=text,

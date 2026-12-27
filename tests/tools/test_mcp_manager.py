@@ -1434,6 +1434,36 @@ class TestAgentIntegration:
         results = [m["content"].splitlines()[-1] for m in tools[1::2]]
         assert results == ["result: 5", "result: 5"]
 
+    def test_model_gets_a_note_instead_of_binary_data(self):
+        from mcp.types import CallToolResult
+
+        from swarms import Agent
+
+        data = "QUJD" * 999 + "QUI="
+        file = {"uri": "file:///a.pdf", "blob": data}
+        blocks = [
+            {"type": "image", "data": data, "mimeType": "image/png"},
+            {"type": "audio", "data": data, "mimeType": "audio/wav"},
+            {"type": "resource", "resource": file},
+        ]
+        reply = CallToolResult.model_validate({"content": blocks})
+        result = MCPManager._extract_result(reply)
+        result["content"].append({"type": "image", "data": 42})
+        results = [{"result": result}]
+        agent = Agent(mcp_url="http://x/mcp", llm=object())
+        agent.mcp_manager.execute_tool_calls = lambda *a, **k: results
+        agent.llm_manager.run_side_call = lambda *a, **k: "done"
+        call = {"id": "c1", "name": "x", "function": {"name": "x"}}
+        sent = {}
+
+        agent.tool_manager.handle_tool_calls([call], 1, [call], sent)
+        agent.autonomous_loop._execute_mcp_calls([call], {}, 1)
+
+        text = f"{sent}{agent.short_memory.get_str()}"
+        assert data not in text
+        assert text.count("[2,999 bytes, not shown]") == 9
+        assert result["content"][0]["data"] == data
+
 
 ########################################################
 # Real remote MCP server (network)
