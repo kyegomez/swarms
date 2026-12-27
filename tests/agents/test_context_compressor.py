@@ -146,6 +146,20 @@ class TestShouldCompress:
             result = cc.should_compress(agent)
         assert result is True
 
+    def test_a_tool_described_in_chinese_is_not_overcounted(self):
+        agent = _make_agent(context_length=40_000, tokens=12_500)
+        agent.max_tokens = 8_000
+        agent.tools_list_dictionary = [
+            {"description": "数据" * 4_000}
+        ]
+        agent.short_memory.system_prompt = None
+        agent.short_memory.rules = None
+        agent.short_memory.conversation_history = [
+            {"role": "User", "content": "word " * 12_500}
+        ]
+
+        assert ContextCompressor().should_compress(agent) is False
+
 
 class TestLeavesRoomForTheReply:
     """A provider that counts max_tokens against the window rejected the
@@ -179,7 +193,6 @@ class TestLeavesRoomForTheReply:
         result_words=9_000,
         summary="Rows were read.",
         tool_words=1,
-        tool_word="word ",
         **options,
     ):
         """Run an agent that reads five reports and count its summaries."""
@@ -191,9 +204,7 @@ class TestLeavesRoomForTheReply:
         def read_report() -> str:
             return "word " * result_words
 
-        read_report.__doc__ = (
-            "Read a report. " + tool_word * tool_words
-        )
+        read_report.__doc__ = "Read a report. " + "word " * tool_words
         options = {
             "max_loops": 6,
             "max_tokens": 16_000,
@@ -268,17 +279,6 @@ class TestLeavesRoomForTheReply:
     )
     def test_every_request_fits_the_window(self, options):
         assert self._run(**options) >= 1
-
-    def test_a_tool_described_in_chinese_is_not_overcounted(self):
-        assert (
-            self._run(
-                max_tokens=8_000,
-                result_words=2_500,
-                tool_words=4_000,
-                tool_word="数据",
-            )
-            == 0
-        )
 
     @pytest.mark.parametrize(
         "options",
