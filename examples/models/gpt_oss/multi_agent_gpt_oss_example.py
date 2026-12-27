@@ -17,7 +17,7 @@ ConcurrentWorkflow -> [Bitcoin Agent, Ethereum Agent, Solana Agent, etc.] -> Par
 """
 
 from swarms import Agent
-from swarms_tools import coin_gecko_coin_api
+from swarms_tools.finance.coingecko_tool import coin_gecko_coin_api
 
 # Initialize the agent
 agent = Agent(

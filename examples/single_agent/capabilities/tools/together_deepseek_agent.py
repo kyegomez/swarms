@@ -1,6 +1,7 @@
 from swarms import Agent
 from dotenv import load_dotenv
-from swarms_tools import fetch_htx_data, coin_gecko_coin_api
+from swarms_tools.finance.coingecko_tool import coin_gecko_coin_api
+from swarms_tools.finance.htx_tool import fetch_htx_data
 
 load_dotenv()
 

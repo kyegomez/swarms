@@ -21,7 +21,7 @@ from typing import List
 from loguru import logger
 
 from swarms import Agent, CronJob, ConcurrentWorkflow
-from swarms_tools import coin_gecko_coin_api
+from swarms_tools.finance.coingecko_tool import coin_gecko_coin_api
 
 
 def create_crypto_specific_agents() -> List[Agent]:

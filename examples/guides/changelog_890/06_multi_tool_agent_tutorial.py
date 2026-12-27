@@ -20,11 +20,11 @@ from swarms import Agent
 # For this demo, we'll show the pattern even if tools aren't available
 
 try:
-    from swarms_tools import (
-        exa_search,
-        yahoo_finance_api,
+    from swarms_tools import exa_search
+    from swarms_tools.finance.coingecko_tool import (
         coin_gecko_coin_api,
     )
+    from swarms_tools.finance.yahoo_finance import yahoo_finance_api
 
     TOOLS_AVAILABLE = True
 except ImportError:
