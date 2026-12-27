@@ -32,7 +32,7 @@ from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
 from swarms.utils.output_types import OutputType
-from swarms.utils.litellm_wrapper import empty_usage
+from swarms.utils.litellm_wrapper import add_usage, empty_usage
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
@@ -817,11 +817,10 @@ class PlannerWorkerSwarm:
         Args:
             agent: The planner or judge that just ran.
         """
-        for key, value in (
-            getattr(agent, "usage", None) or {}
-        ).items():
-            if key in self._single_use_usage:
-                self._single_use_usage[key] += value
+        add_usage(
+            self._single_use_usage,
+            getattr(agent, "usage", None) or {},
+        )
 
     def _run_judge(self, img: Optional[str] = None) -> CycleVerdict:
         """Run the judge agent to evaluate cycle results."""

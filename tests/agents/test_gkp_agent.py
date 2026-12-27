@@ -1,5 +1,6 @@
 from swarms.agents.gkp_agent import GKPAgent, KnowledgeGenerator
 from swarms.structs.agent import Agent
+from swarms.utils.litellm_wrapper import add_usage
 
 
 def test_each_path_and_each_query_gets_its_own_answer(monkeypatch):
@@ -77,12 +78,13 @@ def test_usage_sums_generation_reasoning_and_coordination_across_runs(
 
     def fake_call_llm(self, task=None, *args, **kwargs):
         calls.append(self.agent_name)
-        self._add_usage(
+        add_usage(
+            self._usage,
             {
                 "input_tokens": 10,
                 "output_tokens": 2,
                 "total_tokens": 12,
-            }
+            },
         )
         if self.agent_name.endswith("knowledge-generator"):
             return "Knowledge 1: one.\n\nKnowledge 2: two."

@@ -37,7 +37,11 @@ from swarms.telemetry.otel import (
     trace_run,
 )
 from swarms.utils.generate_id import generate_id
-from swarms.utils.litellm_wrapper import TASK_TURN_KEY, empty_usage
+from swarms.utils.litellm_wrapper import (
+    TASK_TURN_KEY,
+    add_usage,
+    empty_usage,
+)
 from swarms.utils.loguru_logger import initialize_logger
 
 logger = initialize_logger(log_folder="graph_workflow")
@@ -1858,9 +1862,7 @@ class GraphWorkflow:
         """
         total = empty_usage()
         for agent in self._usage_agents():
-            for key, value in agent.usage.items():
-                if key in total:
-                    total[key] += value
+            add_usage(total, agent.usage)
         return total
 
     def _usage_agents(

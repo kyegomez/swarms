@@ -1,6 +1,7 @@
 import concurrent.futures
 import json
 import traceback
+from functools import partial
 from contextlib import nullcontext
 from typing import Callable, Dict, List, Optional
 
@@ -27,7 +28,11 @@ from swarms.utils.heavy_swarm_dashboard import (
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
-from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
+from swarms.utils.litellm_wrapper import (
+    LiteLLM,
+    add_usage,
+    empty_usage,
+)
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
@@ -550,20 +555,8 @@ class HeavySwarm(SerializableMixin):
             if isinstance(getattr(agent, "usage", None), dict):
                 agents.setdefault(id(agent), agent)
         for agent in agents.values():
-            for key, value in agent.usage.items():
-                if key in total:
-                    total[key] += value
+            add_usage(total, agent.usage)
         return total
-
-    def _add_question_usage(self, call_usage: dict) -> None:
-        """Fold one question-generation call's usage into the swarm total.
-
-        Args:
-            call_usage (dict): The per-call usage ``LiteLLM`` passes to its
-                ``usage_hook``.
-        """
-        for key in self._question_usage:
-            self._question_usage[key] += call_usage.get(key, 0)
 
     def create_agents(self):
         """Build the swarm's agents.
@@ -1018,7 +1011,7 @@ class HeavySwarm(SerializableMixin):
             tools_list_dictionary=active_schema,
             max_tokens=max_tokens,
             top_p=None,  # Anthropic rejects temperature and top_p together
-            usage_hook=self._add_question_usage,
+            usage_hook=partial(add_usage, self._question_usage),
         )
 
         # Get raw tool calls from LiteLLM

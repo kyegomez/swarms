@@ -41,7 +41,7 @@ from swarms.telemetry.otel import (
     trace_run,
 )
 from swarms.utils.generate_id import generate_id
-from swarms.utils.litellm_wrapper import empty_usage
+from swarms.utils.litellm_wrapper import add_usage, empty_usage
 from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager
@@ -551,8 +551,7 @@ class SwarmRouter(SerializableMixin):
         """
         total = empty_usage()
         for agent in self._usage_agents():
-            for key, value in agent.usage.items():
-                total[key] += value
+            add_usage(total, agent.usage)
         return total
 
     def _usage_agents(self) -> List[Agent]:

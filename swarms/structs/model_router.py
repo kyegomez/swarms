@@ -1,6 +1,6 @@
 import copy
 import os
-import threading
+from functools import partial
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -15,7 +15,11 @@ from swarms.utils.any_to_str import any_to_str
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
-from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
+from swarms.utils.litellm_wrapper import (
+    LiteLLM,
+    add_usage,
+    empty_usage,
+)
 
 model_recommendations = {
     "gpt-6.3-astra": {
@@ -296,14 +300,13 @@ class ModelRouter:
         self.run_chosen_model = run_chosen_model
 
         self._usage = empty_usage()
-        self._usage_lock = threading.Lock()
 
         self.model_caller = LiteLLM(
             model_name=model_name,
             response_format=ModelOutput,
             temperature=self.temperature,
             system_prompt=self.system_prompt,
-            usage_hook=self._add_usage,
+            usage_hook=partial(add_usage, self._usage),
         )
 
         self.conversation = Conversation()
@@ -377,15 +380,10 @@ class ModelRouter:
             max_tokens=max_tokens,
             temperature=temperature,
             system_prompt=system_prompt,
-            usage_hook=self._add_usage,
+            usage_hook=partial(add_usage, self._usage),
         )
 
         return new_model.run(task)
-
-    def _add_usage(self, call_usage: dict) -> None:
-        with self._usage_lock:
-            for key in self._usage:
-                self._usage[key] += call_usage.get(key, 0)
 
     @property
     def usage(self) -> dict[str, int]:
@@ -398,8 +396,7 @@ class ModelRouter:
             A new dict with input_tokens, output_tokens, cached_tokens,
             reasoning_tokens, and total_tokens.
         """
-        with self._usage_lock:
-            return dict(self._usage)
+        return dict(self._usage)
 
     @trace_run(
         "ModelRouter.run",
@@ -442,7 +439,7 @@ class ModelRouter:
                 return [self.run(task) for task in tasks]
 
             def run_isolated(task: str) -> Any:
-                # One conversation per worker; _usage and _usage_lock stay shared.
+                # One conversation per worker; _usage stays shared.
                 worker = copy.copy(self)
                 worker.conversation = Conversation()
                 return worker.run(task)
