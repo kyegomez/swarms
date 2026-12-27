@@ -5,7 +5,7 @@ from swarms import Agent, PredictionMarket
 load_dotenv()
 
 # Different models make less correlated mistakes than one model sampled often.
-models = ["gpt-5.4", "claude-sonnet-4-6", "gemini/gemini-2.5-pro"]
+models = ["gpt-5.4", "claude-sonnet-4-6", "gemini/gemini-4-neon"]
 
 agents = [
     Agent(

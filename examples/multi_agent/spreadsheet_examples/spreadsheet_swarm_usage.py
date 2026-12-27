@@ -20,7 +20,7 @@ def example_with_agents():
         Agent(
             agent_name="Writer-Agent",
             agent_description="Creative writing specialist",
-            model_name="claude-sonnet-4-20250514",
+            model_name="gpt-6.2-sol",
             max_loops=1,
             streaming_on=False,
             print_on=False,
@@ -28,7 +28,7 @@ def example_with_agents():
         Agent(
             agent_name="Editor-Agent",
             agent_description="Content editing and proofreading expert",
-            model_name="claude-sonnet-4-20250514",
+            model_name="gpt-6.2-sol",
             max_loops=1,
             streaming_on=False,
             print_on=False,
@@ -58,9 +58,9 @@ def example_with_csv():
 
     # Create CSV content
     csv_content = """agent_name,description,system_prompt,task,model_name,max_loops,user_name
-Writer-Agent,Creative writing specialist,You are a creative writer,Write a poem about technology,claude-sonnet-4-20250514,1,user
-Editor-Agent,Content editing expert,You are an editor,Review and improve the poem,claude-sonnet-4-20250514,1,user
-Critic-Agent,Literary critic,You are a literary critic,Provide constructive feedback on the poem,claude-sonnet-4-20250514,1,user"""
+Writer-Agent,Creative writing specialist,You are a creative writer,Write a poem about technology,gpt-6.2-sol,1,user
+Editor-Agent,Content editing expert,You are an editor,Review and improve the poem,gpt-6.2-sol,1,user
+Critic-Agent,Literary critic,You are a literary critic,Provide constructive feedback on the poem,gpt-6.2-sol,1,user"""
 
     # Save CSV file
     with open("agents.csv", "w") as f:
@@ -98,7 +98,7 @@ def example_mixed_usage():
     agent = Agent(
         agent_name="Coordinator-Agent",
         agent_description="Project coordinator",
-        model_name="claude-sonnet-4-20250514",
+        model_name="gpt-6.2-sol",
         max_loops=1,
         streaming_on=False,
         print_on=False,
@@ -106,8 +106,8 @@ def example_mixed_usage():
 
     # Create CSV content
     csv_content = """agent_name,description,system_prompt,task,model_name,max_loops,user_name
-Researcher-Agent,Research specialist,You are a researcher,Research the topic thoroughly,claude-sonnet-4-20250514,1,user
-Analyst-Agent,Data analyst,You are a data analyst,Analyze the research data,claude-sonnet-4-20250514,1,user"""
+Researcher-Agent,Research specialist,You are a researcher,Research the topic thoroughly,gpt-6.2-sol,1,user
+Analyst-Agent,Data analyst,You are a data analyst,Analyze the research data,gpt-6.2-sol,1,user"""
 
     with open("research_agents.csv", "w") as f:
         f.write(csv_content)

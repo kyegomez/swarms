@@ -3,7 +3,7 @@ from swarms.agents.agent_judge import AgentJudge
 # Initialize the agent judge for creative content evaluation
 judge = AgentJudge(
     agent_name="creative-judge",
-    model_name="gpt-4",
+    model_name="claude-sonnet-5-6",
     max_loops=2,
     evaluation_criteria={
         "creativity": 0.4,

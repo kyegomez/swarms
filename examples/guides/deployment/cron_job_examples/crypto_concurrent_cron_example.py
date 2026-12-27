@@ -65,7 +65,7 @@ DELIVERABLES:
 - Risk factors specific to Bitcoin
 
 Extract Bitcoin data from the provided dataset and provide comprehensive Bitcoin-focused analysis.""",
-        model_name="groq/moonshotai/kimi-k2-instruct",
+        model_name="gpt-6.2-sol",
         max_loops=1,
         streaming_on=False,
         tools=[coin_gecko_coin_api],
@@ -104,7 +104,7 @@ DELIVERABLES:
 - Technical and fundamental outlook for ETH
 
 Extract Ethereum data from the provided dataset and provide comprehensive Ethereum-focused analysis.""",
-        model_name="groq/moonshotai/kimi-k2-instruct",
+        model_name="gpt-6.2-sol",
         max_loops=1,
         streaming_on=False,
         tools=[coin_gecko_coin_api],
@@ -143,7 +143,7 @@ DELIVERABLES:
 - Technical and fundamental outlook for SOL
 
 Extract Solana data from the provided dataset and provide comprehensive Solana-focused analysis.""",
-        model_name="groq/moonshotai/kimi-k2-instruct",
+        model_name="gpt-6.2-sol",
         max_loops=1,
         streaming_on=False,
         tools=[coin_gecko_coin_api],
@@ -182,7 +182,7 @@ DELIVERABLES:
 - Technical and fundamental outlook for ADA
 
 Extract Cardano data from the provided dataset and provide comprehensive Cardano-focused analysis.""",
-        model_name="groq/moonshotai/kimi-k2-instruct",
+        model_name="gpt-6.2-sol",
         max_loops=1,
         streaming_on=False,
         tools=[coin_gecko_coin_api],
@@ -221,7 +221,7 @@ DELIVERABLES:
 - Technical and fundamental outlook for BNB
 
 Extract BNB data from the provided dataset and provide comprehensive BNB-focused analysis.""",
-        model_name="groq/moonshotai/kimi-k2-instruct",
+        model_name="gpt-6.2-sol",
         max_loops=1,
         streaming_on=False,
         tools=[coin_gecko_coin_api],
@@ -260,7 +260,7 @@ DELIVERABLES:
 - Technical and fundamental outlook for XRP
 
 Extract XRP data from the provided dataset and provide comprehensive XRP-focused analysis.""",
-        model_name="groq/moonshotai/kimi-k2-instruct",
+        model_name="gpt-6.2-sol",
         max_loops=1,
         streaming_on=False,
         tools=[coin_gecko_coin_api],

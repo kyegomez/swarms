@@ -3,8 +3,7 @@ from swarms import Agent
 # Enable real-time streaming
 agent = Agent(
     agent_name="StoryAgent",
-    # model_name="groq/llama-3.1-8b-instant",
-    model_name="claude-3-5-sonnet-20240620",
+    model_name="claude-sonnet-5-6",
     # system_prompt="",
     streaming_on=True,  # 🔥 This enables real streaming!
     max_loops=1,

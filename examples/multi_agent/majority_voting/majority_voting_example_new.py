@@ -13,7 +13,7 @@ agents = [
         - Presenting a detailed breakdown of how much money should be allocated to each sector and justifying these recommendations with data-driven insights.
         Provide clear, quantitative recommendations in your output, including precise allocation figures for each sector.""",
         max_loops=1,
-        model_name="groq/deepseek-r1-distill-qwen-32b",
+        model_name="gpt-6.2-sol",
         max_tokens=3000,
     ),
     Agent(
@@ -26,7 +26,7 @@ agents = [
         - Integrating risk-adjusted return considerations into your analysis so that capital assignments reflect both opportunity and risk mitigation.
         Provide detailed, quantitative insights and clearly articulate how much risk should be assumed per sector relative to the $50B total.""",
         max_loops=1,
-        model_name="groq/deepseek-r1-distill-qwen-32b",
+        model_name="claude-opus-5-6",
         max_tokens=3000,
     ),
     Agent(
@@ -39,7 +39,7 @@ agents = [
         - Providing clear, data-backed insights that balance aggressive growth targets with measured risk exposures.
         Deliver a detailed breakdown of your recommendations, including both dollar figures and risk metrics, tailored for the tech sector in the overall portfolio.""",
         max_loops=1,
-        model_name="groq/deepseek-r1-distill-qwen-32b",
+        model_name="gemini/gemini-4-neon",
         max_tokens=3000,
     ),
 ]
@@ -60,7 +60,7 @@ majority_voting = MajorityVoting(
     consensus_agent_name="Consensus-Strategist",
     consensus_agent_description="Senior strategist who synthesizes allocation and risk management analyses for a cohesive $50B portfolio strategy at BlackRock.",
     consensus_agent_prompt=CONSENSUS_PROMPT,
-    consensus_agent_model_name="groq/deepseek-r1-distill-qwen-32b",
+    consensus_agent_model_name="gpt-6.3-astra",
     additional_consensus_agent_kwargs={"max_tokens": 3000},
 )
 

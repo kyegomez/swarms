@@ -2,8 +2,8 @@ from swarms import HeavySwarm
 
 # 16-agent mode for maximum research depth
 swarm = HeavySwarm(
-    question_agent_model_name="xai/grok-4-0709",
-    worker_model_name="xai/grok-4-0709",
+    question_agent_model_name="xai/grok-4.7",
+    worker_model_name="xai/grok-4.7",
     variant="heavy",
 )
 result = swarm.run(

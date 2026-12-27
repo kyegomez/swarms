@@ -244,41 +244,37 @@ Goal:
 translate_agent = Agent(
     agent_name="Translate-PyTorch-To-CUDA-Agent",
     system_prompt=translate_pytorch_to_cuda_prompt,
-    model_name="openai/o1",
+    model_name="gpt-6.3-astra",
     max_loops=1,
     max_tokens=10000,
     output_type="str",
-    temperature=0,
 )
 
 super_fast_agent = Agent(
     agent_name="Make-CUDA-Code-Super-Fast-Agent",
     system_prompt=make_cuda_super_reliable_and_fast_prompt,
-    model_name="openai/o1",
+    model_name="gpt-6.3-astra",
     max_loops=1,
     max_tokens=10000,
     output_type="str",
-    temperature=0,
 )
 
 cleanup_agent = Agent(
     agent_name="Cleanup-and-Document-CUDA-Agent",
     system_prompt=cleanup_and_document_cuda_code_prompt,
-    model_name="openai/o1",
+    model_name="gpt-6.3-astra",
     max_loops=1,
     max_tokens=10000,
     output_type="str",
-    temperature=0,
 )
 
 final_cuda_agent = Agent(
     agent_name="Produce-Final-Extensive-CUDA-File-Agent",
     system_prompt=produce_extensive_cuda_file_prompt,
-    model_name="openai/o1",
+    model_name="gpt-6.3-astra",
     max_loops=1,
     max_tokens=10000,
     output_type="str",
-    temperature=0,
 )
 
 

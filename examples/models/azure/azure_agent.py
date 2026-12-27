@@ -34,7 +34,7 @@ agent = Agent(
     
     You communicate in precise, technical terms while maintaining clarity for stakeholders.""",
     # Pin an Azure OpenAI API version with llm_args={"api_version": "..."}.
-    model_name="azure/gpt-4.1",
+    model_name="azure/gpt-5.4",
     output_type="str-all-except-first",
     max_loops="auto",
     interactive=True,

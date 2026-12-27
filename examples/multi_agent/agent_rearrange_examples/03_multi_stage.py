@@ -15,7 +15,7 @@ Five-agent compound flow combining all the basic patterns:
 
 from swarms import Agent, AgentRearrange
 
-MODEL = "gpt-4o-mini"
+MODEL = "gpt-6-luna"
 
 
 def _agent(name: str, prompt: str) -> Agent:

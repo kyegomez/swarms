@@ -2,7 +2,7 @@ from swarms import Agent
 
 Agent(
     agent_name="Stock-Analysis-Agent",
-    model_name="groq/deepseek-r1-distill-llama-70b",
+    model_name="deepseek/deepseek-flash",
     max_loops="auto",
     interactive=True,
     streaming_on=False,

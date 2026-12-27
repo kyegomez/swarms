@@ -15,16 +15,12 @@ wf = GraphWorkflow(name="Demo-Workflow", verbose=True)
 
 agent1 = Agent(
     agent_name="DataCollector",
-    model_name="claude-3-7-sonnet-20250219",
+    model_name="gpt-6.2-sol",
 )
-agent2 = Agent(
-    agent_name="Analyzer", model_name="claude-3-7-sonnet-20250219"
-)
-agent3 = Agent(
-    agent_name="Reporter", model_name="claude-3-7-sonnet-20250219"
-)
+agent2 = Agent(agent_name="Analyzer", model_name="gpt-6.2-sol")
+agent3 = Agent(agent_name="Reporter", model_name="gpt-6.2-sol")
 agent4 = Agent(
-    agent_name="Isolated", model_name="claude-3-7-sonnet-20250219"
+    agent_name="Isolated", model_name="gpt-6.2-sol"
 )  # Isolated node
 
 
@@ -59,15 +55,9 @@ print("\n\nCreating workflow with cycles...")
 wf2 = GraphWorkflow(name="Cyclic-Workflow", verbose=True)
 
 
-wf2.add_node(
-    Agent(agent_name="A", model_name="claude-3-7-sonnet-20250219")
-)
-wf2.add_node(
-    Agent(agent_name="B", model_name="claude-3-7-sonnet-20250219")
-)
-wf2.add_node(
-    Agent(agent_name="C", model_name="claude-3-7-sonnet-20250219")
-)
+wf2.add_node(Agent(agent_name="A", model_name="gpt-6.2-sol"))
+wf2.add_node(Agent(agent_name="B", model_name="gpt-6.2-sol"))
+wf2.add_node(Agent(agent_name="C", model_name="gpt-6.2-sol"))
 
 
 wf2.add_edge("A", "B")

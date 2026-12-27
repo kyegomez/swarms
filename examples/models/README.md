@@ -7,8 +7,8 @@ Set the matching API key as an environment variable before running any example (
 ## Providers
 
 ### Anthropic
-- [claude_4.py](anthropic/claude_4.py) — Claude 4 agent
-- [claude_4_example.py](anthropic/claude_4_example.py) — Claude 4 integration
+- [claude_4.py](anthropic/claude_4.py) — Claude Opus 5.6 agent
+- [claude_4_example.py](anthropic/claude_4_example.py) — Claude Opus 5.6 integration
 - [swarms_claude_example.py](anthropic/swarms_claude_example.py) — Swarms + Claude
 - [fable_agent.py](anthropic/fable_agent.py) — Claude Fable 5 agent
 - [fable_example.py](anthropic/fable_example.py) — Claude Fable 5 example
@@ -21,7 +21,7 @@ Set the matching API key as an environment variable before running any example (
 - [cerebras_example.py](cerebras/cerebras_example.py) — Cerebras model integration
 
 ### DeepSeek
-- [deepseek_r1.py](deepseek/deepseek_r1.py) — DeepSeek R1 (native API)
+- [deepseek_r1.py](deepseek/deepseek_r1.py) — DeepSeek V4 Pro (native API)
 - [groq_deepseek_agent.py](deepseek/groq_deepseek_agent.py) — DeepSeek on Groq agent
 
 ### GPT-OSS
@@ -49,11 +49,11 @@ Set the matching API key as an environment variable before running any example (
 - [simple_example_ollama.py](ollama/simple_example_ollama.py) — Local models via Ollama
 
 ### OpenAI
-- [gpt_5_example.py](openai/gpt_5_example.py) — GPT-5 integration
+- [gpt_5_example.py](openai/gpt_5_example.py) — GPT-6.3 Astra integration
 - [5.4_openai.py](openai/5.4_openai.py) — GPT-5.4 via Swarms client
-- [concurrent_gpt5.py](openai/concurrent_gpt5.py) — Concurrent GPT-5 processing
-- [example_o3.py](openai/example_o3.py) — o3 reasoning example
-- [o3_agent.py](openai/o3_agent.py) — o3 reasoning agent
+- [concurrent_gpt5.py](openai/concurrent_gpt5.py) — Concurrent GPT-6.2 Sol processing
+- [example_o3.py](openai/example_o3.py) — GPT-6.3 Astra reasoning example
+- [o3_agent.py](openai/o3_agent.py) — GPT-6.3 Astra reasoning agent
 - [reasoning_duo_batched.py](openai/reasoning_duo_batched.py) — Batched reasoning duo
 
 ### OpenRouter

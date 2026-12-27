@@ -3,7 +3,7 @@ from swarms import Agent
 agent = Agent(
     agent_name="Research Agent",
     description="A research agent that can answer questions",
-    model_name="claude-sonnet-4-20250514",
+    model_name="gpt-6.2-sol",
     streaming_on=True,
     max_loops=1,
     interactive=True,

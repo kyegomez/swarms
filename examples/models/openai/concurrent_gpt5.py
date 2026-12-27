@@ -15,9 +15,8 @@ market_analyst_solana = Agent(
 
     Always use the CoinGecko API tool to fetch up-to-date Solana market data for your analysis.
     Provide actionable insights based on this data.""",
-    model_name="claude-sonnet-4-20250514",
+    model_name="gpt-6.2-sol",
     max_loops=1,
-    temperature=0.2,
     tools=[coin_gecko_coin_api],
 )
 
@@ -33,9 +32,8 @@ market_analyst_bitcoin = Agent(
 
     Always use the CoinGecko API tool to fetch up-to-date Bitcoin market data for your analysis.
     Provide actionable insights based on this data.""",
-    model_name="claude-sonnet-4-20250514",
+    model_name="gpt-6.2-sol",
     max_loops=1,
-    temperature=0.2,
     tools=[coin_gecko_coin_api],
 )
 
@@ -51,9 +49,8 @@ market_analyst_ethereum = Agent(
 
     Always use the CoinGecko API tool to fetch up-to-date Ethereum market data for your analysis.
     Provide actionable insights based on this data.""",
-    model_name="claude-sonnet-4-20250514",
+    model_name="gpt-6.2-sol",
     max_loops=1,
-    temperature=0.2,
     tools=[coin_gecko_coin_api],
 )
 
@@ -69,9 +66,8 @@ market_analyst_cardano = Agent(
 
     Always use the CoinGecko API tool to fetch up-to-date Cardano market data for your analysis.
     Provide actionable insights based on this data.""",
-    model_name="claude-sonnet-4-20250514",
+    model_name="gpt-6.2-sol",
     max_loops=1,
-    temperature=0.2,
     tools=[coin_gecko_coin_api],
 )
 
@@ -87,9 +83,8 @@ market_analyst_polkadot = Agent(
 
     Always use the CoinGecko API tool to fetch up-to-date Polkadot market data for your analysis.
     Provide actionable insights based on this data.""",
-    model_name="claude-sonnet-4-20250514",
+    model_name="gpt-6.2-sol",
     max_loops=1,
-    temperature=0.2,
     tools=[coin_gecko_coin_api],
 )
 

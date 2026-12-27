@@ -261,7 +261,7 @@ def run_quant_trading_agent(task: str) -> str:
         
         You communicate in precise, technical terms while maintaining clarity for stakeholders.""",
         max_loops=2,
-        model_name="claude-3-5-sonnet-20240620",
+        model_name="claude-opus-5-6",
         tools=[
             create_python_file,
             update_python_file,
