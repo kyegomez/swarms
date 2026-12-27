@@ -120,13 +120,15 @@ def test_ire_agent_steps_read_only_the_latest_reply():
 
 def test_ire_agent_usage_sums_every_call_across_runs(monkeypatch):
     from swarms.structs.agent import Agent
-    from swarms.utils.litellm_wrapper import empty_usage
+    from swarms.utils.litellm_wrapper import add_usage, empty_usage
 
     calls = []
 
     def fake_call_llm(self, task=None, *args, **kwargs):
         calls.append(str(kwargs["messages"]))
-        self._add_usage({"input_tokens": 10, "total_tokens": 12})
+        add_usage(
+            self._usage, {"input_tokens": 10, "total_tokens": 12}
+        )
         return "Approach A\nScore: 0.9"
 
     monkeypatch.setattr(Agent, "call_llm", fake_call_llm)

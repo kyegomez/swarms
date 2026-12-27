@@ -19,7 +19,6 @@ agents = [
         user_name="swarms_corp",
         retry_attempts=3,
         context_length=8192,
-        return_step_meta=False,
         output_type="str",  # "json", "dict", "csv" OR "string" "yaml" and
         auto_generate_prompt=False,  # Auto generate prompt for the agent based on name, description, and system prompt, task
         max_tokens=4000,  # max output tokens

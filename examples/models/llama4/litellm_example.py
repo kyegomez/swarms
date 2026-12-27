@@ -1,7 +1,7 @@
 from swarms.utils.litellm_wrapper import LiteLLM
 
 model = LiteLLM(
-    model_name="groq/meta-llama/llama-4-scout-17b-16e-instruct",
+    model_name="openrouter/meta-llama/llama-4-maverick",
     verbose=True,
 )
 

@@ -4,11 +4,11 @@ from swarms import Agent
 agent = Agent(
     agent_name="Quantitative-Trading-Agent",
     agent_description="Advanced quantitative trading and algorithmic analysis agent",
-    model_name="claude-sonnet-4-2025051eqfewfwmfkmekef",
+    model_name="anthropic/claude-sonnet-5-6",
     max_loops=1,
     dynamic_context_window=True,
     streaming_on=True,
-    fallback_models=["gpt-5.4", "anthropic/claude-sonnet-4-5"],
+    fallback_models=["gpt-5.4", "anthropic/claude-sonnet-5-6"],
 )
 
 out = agent.run(

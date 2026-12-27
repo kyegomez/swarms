@@ -180,7 +180,7 @@ coordinator = Agent(
         "and using tools when needed. Can research topics, generate code, "
         "and create reports by coordinating with specialized agents."
     ),
-    model_name="anthropic/claude-sonnet-4-5",
+    model_name="gpt-6.3-astra",
     max_loops="auto",
     handoffs=[research_agent, code_agent, writing_agent],
     system_prompt=(
@@ -198,7 +198,6 @@ coordinator = Agent(
     output_type="all",
     dynamic_context_window=True,
     tool_call_summary=False,
-    top_p=None,
 )
 
 task = "Call the writing agent and ask it to write a report about the latest developments in AI agent frameworks. Only have 2 steps in your plan"

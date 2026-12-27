@@ -18,9 +18,9 @@ def generate_comprehensive_content(topic, sections):
     Aim for comprehensive coverage that demonstrates deep expertise. This is a professional document that should be thorough and substantive throughout."""
 
     agent = Agent(
-        name="Comprehensive Content Generator",
+        agent_name="Comprehensive Content Generator",
         system_prompt=prompt,
-        model="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-4-6",
         max_loops=1,
         temperature=0.5,
         max_tokens=4000,

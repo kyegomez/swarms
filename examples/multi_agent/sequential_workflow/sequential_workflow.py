@@ -1,7 +1,7 @@
 from swarms import Agent, SequentialWorkflow
 
-# Model — any LiteLLM-compatible string. Set GROQ_API_KEY in your environment.
-MODEL_NAME = "groq/llama-3.3-70b-versatile"
+# Model — any LiteLLM-compatible string. Set DEEPSEEK_API_KEY in your environment.
+MODEL_NAME = "deepseek/deepseek-v4-pro"
 
 
 # Initialize specialized agents

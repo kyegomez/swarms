@@ -41,6 +41,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
+from functools import partial
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 
@@ -117,6 +118,7 @@ from swarms.telemetry.otel import (  # noqa: E402
     telemetry_on,
     trace_run,
 )
+from swarms.utils.litellm_wrapper import add_usage  # noqa: E402
 
 LLM_KEY_VARS = (
     "OPENAI_API_KEY",
@@ -961,7 +963,7 @@ class TestAgentUsageAndModelCalls:
         """A fake agent whose model behaves like LiteLLM: usage, request, response, finish reason."""
         agent = fake_agent(name, raise_exc=raise_exc, **kwargs)
         llm = agent.llm
-        llm.usage_hook = agent._add_usage
+        llm.usage_hook = partial(add_usage, agent._usage)
         llm.last_finish_reason = None
         llm.last_response_model = None
         llm.last_request = None

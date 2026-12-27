@@ -1,8 +1,10 @@
 from swarms import HeavySwarm
 
 swarm = HeavySwarm(
-    model_name="xai/grok-4-0709",
-    question="Analyze the thermodynamic feasibility of fusion at room temperature",
+    question_agent_model_name="xai/grok-4.7",
+    worker_model_name="xai/grok-4.7",
 )
-result = swarm.run()
+result = swarm.run(
+    "Analyze the thermodynamic feasibility of fusion at room temperature"
+)
 print(result)

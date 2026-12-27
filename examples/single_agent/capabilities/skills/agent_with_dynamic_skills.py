@@ -18,7 +18,7 @@ from swarms import Agent
 # Step 2: Create agent with dynamic skills loading enabled
 agent = Agent(
     agent_name="Dynamic Skills Agent",
-    model_name="gpt-4o",
+    model_name="gpt-6.2-sol",
     max_loops=1,
     skills_dir="./agent_skill_examples",  # Directory containing skill folders
 )

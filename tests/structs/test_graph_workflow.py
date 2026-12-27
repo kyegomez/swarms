@@ -10,6 +10,7 @@ from swarms.structs.graph_workflow import (
     Node,
     NodeType,
 )
+from swarms.utils.litellm_wrapper import add_usage
 
 try:
     import rustworkx as rx  # noqa: F401
@@ -1624,12 +1625,13 @@ def _usage_agent(name, input_tokens=0, output_tokens=0):
         )
 
     def _run(task=None, *args, **kwargs):
-        agent._add_usage(
+        add_usage(
+            agent._usage,
             {
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
                 "total_tokens": input_tokens + output_tokens,
-            }
+            },
         )
         return f"output-{name}"
 

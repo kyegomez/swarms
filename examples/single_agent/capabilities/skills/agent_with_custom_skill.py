@@ -55,7 +55,7 @@ with open("./my_custom_skills/customer-support/SKILL.md", "w") as f:
 # Step 3: Create agent with your custom skill
 agent = Agent(
     agent_name="Support Agent",
-    model_name="gpt-4o",
+    model_name="claude-sonnet-5-6",
     max_loops=1,
     skills_dir="./my_custom_skills",
 )

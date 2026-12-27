@@ -1,10 +1,12 @@
-import copy
 from typing import Callable, List, Union
 
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import run_concurrently
-from swarms.structs.multi_agent_exec import get_swarms_info
+from swarms.structs.multi_agent_exec import (
+    copy_for_task,
+    get_swarms_info,
+)
 from swarms.structs.swarm_router import SwarmRouter
 from swarms.structs.usage_utils import total_usage
 from swarms.utils.history_output_formatter import (
@@ -209,17 +211,6 @@ class HybridHierarchicalClusterSwarm:
         else:
             raise ValueError(f"Swarm '{swarm_name}' not found.")
 
-    def _copy_for_task(self) -> "HybridHierarchicalClusterSwarm":
-        """Copy the swarm with its own conversation for one concurrent task.
-
-        Returns:
-            HybridHierarchicalClusterSwarm: The copy.
-        """
-        swarm = copy.copy(self)
-        swarm.conversation = Conversation()
-
-        return swarm
-
     def batched_run(self, tasks: List[str]):
         """
         Runs the routing process for a list of tasks in batches.
@@ -237,7 +228,7 @@ class HybridHierarchicalClusterSwarm:
             raise ValueError("Task list cannot be empty.")
 
         results = run_concurrently(
-            lambda task: self._copy_for_task().run(task),
+            lambda task: copy_for_task(self).run(task),
             tasks,
             return_exceptions=True,
         )

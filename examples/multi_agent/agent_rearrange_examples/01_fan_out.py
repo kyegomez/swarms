@@ -15,7 +15,7 @@ localized version. Results are returned in dict form, one entry per agent.
 import time
 from swarms import Agent, AgentRearrange
 
-MODEL = "gpt-4o-mini"
+MODEL = "gpt-6-luna"
 
 
 def _agent(name: str, prompt: str) -> Agent:

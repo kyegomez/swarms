@@ -7,7 +7,7 @@ def make_agent(name: str) -> Agent:
     return Agent(
         agent_name=name,
         system_prompt=f"You are {name}. Respond in one short sentence.",
-        model_name="gpt-4o-mini",
+        model_name="gpt-6-luna",
         max_loops=1,
         verbose=False,
         persistent_memory=False,

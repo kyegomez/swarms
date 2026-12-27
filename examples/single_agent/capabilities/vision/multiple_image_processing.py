@@ -9,7 +9,7 @@ factory_image = "image.jpg"
 quality_control_agent = Agent(
     agent_name="Quality Control Agent",
     agent_description="A quality control agent that analyzes images and provides a detailed report on the quality of the product in the image.",
-    model_name="claude-3-5-sonnet-20240620",
+    model_name="gemini/gemini-4-neon",
     max_loops=1,
     output_type="str-all-except-first",
 )

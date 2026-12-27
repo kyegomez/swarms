@@ -2,7 +2,7 @@ from swarms.agents.agent_judge import AgentJudge
 
 # Initialize the agent judge
 judge = AgentJudge(
-    agent_name="quality-judge", model_name="gpt-4", max_loops=2
+    agent_name="quality-judge", model_name="gpt-6.2-sol", max_loops=2
 )
 
 # Example agent output to evaluate

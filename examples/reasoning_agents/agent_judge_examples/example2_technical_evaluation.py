@@ -3,7 +3,7 @@ from swarms import AgentJudge
 # Initialize the agent judge with custom evaluation criteria
 judge = AgentJudge(
     agent_name="technical-judge",
-    model_name="gpt-4",
+    model_name="claude-opus-5-6",
     max_loops=1,
     evaluation_criteria={
         "accuracy": 0.4,

@@ -8,7 +8,7 @@ agent.run(task="What were the best performing etfs in 2023")
 # ---
 # name: FinanceAdvisor
 # description: Expert financial advisor for investment and budgeting guidance
-# model_name: gpt-4o
+# model_name: deepseek/deepseek-v4-pro
 # temperature: 0.7
 # max_loops: 1
 # ---

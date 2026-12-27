@@ -23,7 +23,6 @@ This directory contains comprehensive demonstration examples showcasing various 
 
 ## Hackathon Examples
 - [fraud.py](hackathon_feb16/fraud.py) - Fraud detection system
-- [sarasowti.py](hackathon_feb16/sarasowti.py) - Sarasowti project implementation
 
 ## Insurance
 - [insurance_swarm.py](insurance/insurance_swarm.py) - Insurance processing swarm
@@ -66,8 +65,6 @@ This directory contains comprehensive demonstration examples showcasing various 
 
 ## Spike Examples
 - [function_caller_example.py](spike/function_caller_example.py) - Function calling example
-- [memory.py](spike/memory.py) - Memory management
-- [spike.zip](spike/spike.zip) - Spike examples archive
 
 ## Synthetic Data
 - [profession_sim/](synthetic_data/profession_sim/) - Professional persona simulation
@@ -76,6 +73,3 @@ This directory contains comprehensive demonstration examples showcasing various 
   - [format_prompt.py](synthetic_data/profession_sim/format_prompt.py) - Prompt formatting
   - [profession_persona_generator.py](synthetic_data/profession_sim/profession_persona_generator.py) - Persona generation
   - Various CSV and JSON files with generated personas and progress tracking
-
-## Additional Files
-- [agent_with_fluidapi.py](agent_with_fluidapi.py) - FluidAPI integration example
