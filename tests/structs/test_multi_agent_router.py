@@ -1,6 +1,6 @@
 import json
 import os
-
+import threading
 import time
 from types import SimpleNamespace
 
@@ -458,6 +458,9 @@ def _local_router(agents=None, delay=0.0):
             ran.append((self.agent_name, task))
             return f"{self.agent_name}-out"
 
+        def _copy_for_task(self):
+            return self
+
     router = MultiAgentRouter.__new__(MultiAgentRouter)
     router.agents = [LocalAgent(n) for n in (agents or ["A1", "A2"])]
     router.skip_null_tasks = True
@@ -578,6 +581,25 @@ def test_concurrent_batch_run_returns_results_in_input_order():
         "ok:a",
         "ok:c",
     ]
+
+
+def test_concurrent_batch_run_keeps_each_task_to_itself():
+    """All tasks wrote to one conversation, so results held each other."""
+    router, _ = _local_router()
+    barrier = threading.Barrier(3, timeout=5)
+
+    def boss(task):
+        barrier.wait()
+        return '{"handoffs": [{"agent_name": "A1"}]}'
+
+    router.function_caller = SimpleNamespace(run=boss)
+
+    results = router.concurrent_batch_run(["a", "b", "c"])
+
+    assert [
+        [message["content"] for message in result]
+        for result in results
+    ] == [["a", "A1-out"], ["b", "A1-out"], ["c", "A1-out"]]
 
 
 if __name__ == "__main__":

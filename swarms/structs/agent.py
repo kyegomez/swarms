@@ -1,4 +1,5 @@
 import asyncio
+import copy
 import inspect
 import json
 import os
@@ -2036,7 +2037,7 @@ Subtask Breakdown:
 
     def run_concurrent_tasks(self, tasks: List[str], *args, **kwargs):
         """
-        Run multiple tasks concurrently.
+        Run multiple tasks concurrently, each on its own copy of this agent.
 
         Args:
             tasks (List[str]): A list of tasks to run.
@@ -2051,15 +2052,16 @@ Subtask Breakdown:
         """
         try:
             logger.info(f"Running concurrent tasks: {tasks}")
+            copies = [self._copy_for_task() for _ in tasks]
             # Call-scoped pool, as in heavy_swarm: no idle threads per agent.
             with ContextThreadPoolExecutor(
                 max_workers=max(1, len(tasks))
             ) as executor:
                 futures = [
                     executor.submit(
-                        self.run, *args, task=task, **kwargs
+                        clone.run, *args, task=task, **kwargs
                     )
-                    for task in tasks
+                    for clone, task in zip(copies, tasks)
                 ]
                 results = [future.result() for future in futures]
             logger.info(f"Completed tasks: {results}")
@@ -2473,6 +2475,31 @@ Subtask Breakdown:
         self.subtask_status = {}
         self.plan_created = False
         self.think_call_count = 0
+
+    def _copy_for_task(self) -> "Agent":
+        """Copy this agent for one concurrent task, with a fresh conversation.
+
+        Returns:
+            Agent: The copy. Its token usage counts toward this agent.
+        """
+        clone = copy.copy(self)
+        clone.llm_manager = LLMManager(agent=clone)
+        clone.tool_manager = ToolManager(agent=clone)
+        clone.tools_list_dictionary = copy.copy(
+            self.tools_list_dictionary
+        )
+        clone._autonomous_loop = None
+        clone._workspace = None
+        clone._subagent_registry = None
+
+        if isinstance(self.llm, LiteLLM):
+            clone.llm = copy.copy(self.llm)
+
+        if self.tool_loader is not None:
+            clone.tool_manager.setup_dynamic_tools()
+
+        clone.reset()
+        return clone
 
     def send_agent_message(
         self, agent_name: str, message: str, *args, **kwargs
