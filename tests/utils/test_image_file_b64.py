@@ -84,6 +84,28 @@ def test_url_without_extension_uses_image_bytes_for_mime(
     assert uri == f"data:{mime_type};base64,{encoded}"
 
 
+@pytest.mark.parametrize(
+    "name, content, mime_type",
+    [
+        ("shot.jpg", b"\x89PNG\r\n\x1a\nrest", "image/png"),
+        ("shot.png", b"\xff\xd8\xff\xe0rest", "image/jpeg"),
+        ("shot.png", b"\x89PNG\r\n\x1a\nrest", "image/png"),
+        ("shot.bmp", b"BMrest", "image/bmp"),
+    ],
+)
+def test_file_type_comes_from_the_bytes_before_the_extension(
+    tmp_path, name, content, mime_type
+):
+    image = tmp_path / name
+    image.write_bytes(content)
+
+    encoded = base64.b64encode(content).decode()
+    assert (
+        get_image_base64(str(image))
+        == f"data:{mime_type};base64,{encoded}"
+    )
+
+
 class TestSaveBase64AsImage:
     def test_invalid_base64_is_rejected_as_valueerror(self, tmp_path):
         with pytest.raises(ValueError):

@@ -217,8 +217,8 @@ def get_image_base64(image_source: str) -> str:
         ".svg": "image/svg+xml",
     }
     mime_type = (
-        mime_type_mapping.get(extension)
-        or _mime_from_bytes(image_data)
+        _mime_from_bytes(image_data)
+        or mime_type_mapping.get(extension)
         or "image/jpeg"
     )
     encoded_string = base64.b64encode(image_data).decode("utf-8")
