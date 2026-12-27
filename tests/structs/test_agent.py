@@ -19,6 +19,7 @@ from swarms.structs.file_channel import FileChannel
 from swarms import Agent
 from swarms.agents.tool_manager import ToolManager
 from swarms.agents.autonomous_loop import AutonomousAgentLoop
+from swarms.agents.llm_manager import STREAM_RESTART
 from swarms.structs.agent import DEFAULT_AGENT_DESCRIPTION
 from swarms.structs.transforms import (
     MessageTransforms,
@@ -1520,6 +1521,71 @@ def test_run_stream_close_returns_while_the_run_is_silent():
         release.set()
 
     assert waited < 3
+
+
+@pytest.mark.parametrize("entry", ["run_stream", "arun_stream"])
+@pytest.mark.parametrize(
+    "cut_off, expected",
+    [
+        ([""], ["answer"]),
+        (["half"], ["half", STREAM_RESTART, "answer"]),
+        (["half", ""], ["half", STREAM_RESTART, "answer"]),
+        (
+            ["half", "part"],
+            [
+                "half",
+                STREAM_RESTART,
+                "part",
+                STREAM_RESTART,
+                "answer",
+            ],
+        ),
+    ],
+)
+def test_a_stream_marks_a_reply_that_was_cut_off(
+    entry, cut_off, expected
+):
+    """Each text in cut_off is what one model streams before it fails."""
+    replies = iter([*cut_off, "answer"])
+
+    def completion(**params):
+        text = next(replies)
+        yield _stream_chunk(text)
+        if text != "answer":
+            raise RuntimeError("connection reset")
+
+    async def acompletion(**params):
+        async def stream():
+            for chunk in completion(**params):
+                yield chunk
+
+        return stream()
+
+    async def drain(tokens):
+        return [token async for token in tokens]
+
+    with (
+        patch.object(litellm_wrapper, "completion", completion),
+        patch.object(litellm_wrapper, "acompletion", acompletion),
+    ):
+        agent = Agent(
+            agent_name="cut-off",
+            fallback_models=[
+                "gpt-5.4",
+                "claude-sonnet-4-6",
+                "gpt-5.4-mini",
+            ],
+            max_loops=1,
+            print_on=False,
+        )
+        stream = getattr(agent, entry)("hi")
+        if entry == "run_stream":
+            tokens = list(stream)
+        else:
+            tokens = asyncio.run(drain(stream))
+
+    assert tokens == expected
+    assert agent.short_memory.get_final_message_content() == "answer"
 
 
 class TestEmptyTaskGuard:

@@ -11,7 +11,7 @@ from swarms.agents.reasoning_agent_router import (
     ReasoningAgentRouter,
     agent_types,
 )
-from swarms.agents.llm_manager import LLMManager
+from swarms.agents.llm_manager import STREAM_RESTART, LLMManager
 from swarms.agents.reasoning_duo import ReasoningDuo
 from swarms.agents.skills_manager import SkillsManager
 from swarms.agents.tree_of_thoughts import (
@@ -32,6 +32,7 @@ __all__ = [
     "ContextCompressor",
     "SkillsManager",
     "LLMManager",
+    "STREAM_RESTART",
     "AgentMarketplaceHandler",
     "TreeOfThoughts",
     "TreeOfThoughtsResult",
