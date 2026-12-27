@@ -623,9 +623,9 @@ class MCPManager:
     * execute LLM tool calls against the server that owns each tool
 
     Connections to one server are all kept when their credentials, headers
-    or env differ. A tool name that another server also offers, and every
-    tool of a second account on a server, is prefixed with the connection's
-    name, or with server and its position when it has none.
+    or env differ. A tool name that an earlier server already offers, and
+    every tool of a later account on a server, is prefixed with the
+    connection's name, or with server and its position when it has none.
 
     Args:
         mcp_url: A single server URL or MCPConnection.
@@ -642,7 +642,8 @@ class MCPManager:
         oauth: Default OAuth config for the same servers.
         headers: Default extra headers merged into every request. A
             server's own header of the same name wins, and its own
-            credential replaces a default Authorization header.
+            credential replaces a default header named Authorization or
+            like its api_key_header.
         transport: Force a transport for every server ("streamable_http",
             "sse", "stdio", or "auto").
         timeout: Default request timeout in seconds.

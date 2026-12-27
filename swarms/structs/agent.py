@@ -283,7 +283,8 @@ class Agent:
             api_key_header. Any other custom header does not count, because the code cannot
             tell a tenant header such as X-Tenant from a key; for a key in such a header, set
             api_key and api_key_header on the MCPConnection. Sent as
-            "Authorization: Bearer <key>" by default; override the header or prefix per-server with MCPConnection(api_key_header=..., api_key_prefix=...). Supports
+            "Authorization: Bearer <key>" by default; override the header or prefix
+            per-server with MCPConnection(api_key_header=..., api_key_prefix=...). Supports
             "env:MY_VAR" / "${MY_VAR}" indirection so secrets stay out of code.
         mcp_authorization_token (str): Bearer token applied to every MCP server with no
             credential of its own. Equivalent to mcp_api_key with the default header/prefix,
@@ -295,7 +296,7 @@ class Agent:
             and pre-issued access tokens.
         mcp_headers (Dict[str, str]): Extra headers merged into every MCP request. A server's
             own header of the same name wins, and its own credential replaces a default
-            Authorization header.
+            header named Authorization or like its api_key_header.
         mcp_transport (str): Force a transport for every MCP server: "streamable_http", "sse",
             "stdio", or "auto". Defaults to auto-detection from the URL.
         mcp_timeout (int): Request timeout in seconds for every MCP server. Defaults to 30.
