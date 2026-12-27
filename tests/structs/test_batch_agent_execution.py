@@ -10,9 +10,11 @@ these cover both crashes plus the index alignment the fix relies on.
 import os
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
+from swarms import batched_grid_agent_execution
 from swarms.structs.agent import Agent
 from swarms.structs.batch_agent_execution import batch_agent_execution
 
@@ -155,6 +157,22 @@ def test_a_plain_callable_is_run_directly():
 
     assert results == ["ran do the thing"]
     assert calls == [("do the thing", None)]
+
+
+@pytest.mark.parametrize(
+    "execute", [batch_agent_execution, batched_grid_agent_execution]
+)
+def test_both_functions_run_every_kind_of_agent(execute):
+    agents = [
+        SimpleNamespace(run=lambda task, img=None: task),
+        SimpleNamespace(run=lambda task: task),
+        lambda task: task,
+    ]
+    tasks = ["a", "b", "c"]
+
+    assert execute(agents, tasks) == tasks
+    with pytest.raises(ValueError):
+        execute(agents, tasks[:2])
 
 
 def test_default_pool_has_one_thread_per_agent():
