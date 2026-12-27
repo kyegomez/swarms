@@ -333,6 +333,12 @@ class TestConnectionNormalization:
                 1,
             ),
             ({"command": "npx"}, {"command": "npx", "env": {}}, 1),
+            ({"api_key": "env:PATH"}, {"api_key": "${PATH}"}, 1),
+            (
+                {"command": "npx", "env": {"DB": "env:PATH"}},
+                {"command": "npx", "env": {"DB": "${PATH}"}},
+                1,
+            ),
         ],
     )
     def test_only_true_duplicates_are_dropped(
@@ -1203,6 +1209,43 @@ class TestSeveralAccounts:
         shown = [repr(manager), str(manager.to_dict()), str(keys)]
         assert "token-" not in "".join(shown + logs)
 
+    @pytest.mark.parametrize(
+        "default",
+        [
+            {"api_key": "prod"},
+            {"authorization_token": "prod"},
+            {"headers": {"Authorization": "Bearer prod"}},
+            {"oauth": {"access_token": "prod"}},
+        ],
+    )
+    def test_a_default_never_replaces_an_own_credential(
+        self, stub_server, default
+    ):
+        own = {
+            "none": {},
+            "key": {"api_key": "key"},
+            "token": {"authorization_token": "token"},
+            "header": {"headers": {"authorization": "Bearer header"}},
+            "oauth": {"oauth": {"access_token": "oauth"}},
+        }
+        manager = MCPManager(
+            mcp_configs=[
+                {"name": name, "url": f"{stub_server.origin}/mcp"}
+                | credential
+                for name, credential in own.items()
+            ],
+            retry_attempts=1,
+            **default,
+        )
+
+        assert [
+            manager.call_tool(name)["result"]
+            for name in manager.list_tool_names()
+        ] == [
+            f"query as Bearer {account}"
+            for account in ("prod", "key", "token", "header", "oauth")
+        ]
+
     def test_an_unreachable_account_does_not_pass_its_name_on(
         self, stub_server
     ):
@@ -1340,6 +1383,36 @@ class TestSeveralAccounts:
         assert tokens("staging", "prod") == [None, "prod"]
         log_in(storages("staging", "prod")[0], "staging")
         assert tokens("prod", "staging") == ["prod", "staging"]
+
+    @pytest.mark.parametrize("field", ["client_id", "client_secret"])
+    def test_a_token_file_follows_the_value_of_an_env_variable(
+        self, tmp_path, monkeypatch, field
+    ):
+        from mcp.shared.auth import OAuthToken
+
+        def storage_for(value: str) -> MCPFileTokenStorage:
+            monkeypatch.setenv("MCP_ACCOUNT", value)
+            manager = MCPManager(
+                mcp_url="https://x/mcp",
+                oauth={
+                    "client_id": "app",
+                    "token_storage_path": str(tmp_path / "t.json"),
+                    field: "env:MCP_ACCOUNT",
+                },
+            )
+            provider = manager._build_oauth_provider(
+                manager.connections[0]
+            )
+            return provider.context.storage
+
+        run_async(
+            storage_for("prod").set_tokens(
+                OAuthToken(access_token="prod", token_type="Bearer")
+            )
+        )
+
+        assert run_async(storage_for("staging").get_tokens()) is None
+        assert run_async(storage_for("prod").get_tokens()) is not None
 
 
 ########################################################

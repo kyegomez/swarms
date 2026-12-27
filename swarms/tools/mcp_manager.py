@@ -72,6 +72,16 @@ _ENV_PATTERN = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
 # Helpers.
 
 
+def _env_name(value: Optional[str]) -> Optional[str]:
+    """Return NAME for env:NAME or ${NAME}, and None for anything else."""
+    if not isinstance(value, str):
+        return None
+    if value.startswith("env:"):
+        return value[4:].strip()
+    match = _ENV_PATTERN.match(value)
+    return match.group(1) if match else None
+
+
 def _resolve_secret(value: Optional[str]) -> Optional[str]:
     """
     Resolve a possibly indirected secret.
@@ -79,29 +89,22 @@ def _resolve_secret(value: Optional[str]) -> Optional[str]:
     "env:MY_TOKEN" and "${MY_TOKEN}" are read from the environment;
     anything else is returned untouched.
     """
-    if not isinstance(value, str) or not value:
+    name = _env_name(value)
+    if name is None:
         return value
 
-    if value.startswith("env:"):
-        name = value[4:].strip()
-        resolved = os.getenv(name)
-        if resolved is None:
-            logger.warning(
-                f"MCP: environment variable '{name}' is not set."
-            )
-        return resolved
+    resolved = os.getenv(name)
+    if resolved is None:
+        logger.warning(
+            f"MCP: environment variable '{name}' is not set."
+        )
+    return resolved
 
-    match = _ENV_PATTERN.match(value)
-    if match:
-        name = match.group(1)
-        resolved = os.getenv(name)
-        if resolved is None:
-            logger.warning(
-                f"MCP: environment variable '{name}' is not set."
-            )
-        return resolved
 
-    return value
+def _secret_identity(value: Optional[str]) -> Optional[str]:
+    """Resolve a secret without a warning; an unset one stays as written."""
+    name = _env_name(value)
+    return value if name is None else os.getenv(name, value)
 
 
 def _describe_exception(error: Optional[BaseException]) -> str:
@@ -629,10 +632,13 @@ class MCPManager:
         mcp_urls: Several server URLs (or MCPConnection objects).
         mcp_config: A single MCPConnection/dict.
         mcp_configs: Several MCPConnection/dict objects.
-        api_key: Default API key applied to servers that do not define one.
-        authorization_token: Default bearer token for servers without one.
-        oauth: Default OAuth config applied to servers without one.
-        headers: Default extra headers merged into every request.
+        api_key: Default API key for servers with no credential of their
+            own: an API key, a token, OAuth or an Authorization header.
+        authorization_token: Default bearer token for the same servers.
+        oauth: Default OAuth config for the same servers.
+        headers: Default extra headers merged into every request. An
+            Authorization header is left out for a server with its own
+            credential.
         transport: Force a transport for every server ("streamable_http",
             "sse", "stdio", or "auto").
         timeout: Default request timeout in seconds.
@@ -721,27 +727,35 @@ class MCPManager:
             )
 
         # Apply manager-level defaults where the connection is silent.
-        if (
-            connection.oauth is None
-            and self.default_oauth is not None
-        ):
-            connection.oauth = self.default_oauth
-        elif isinstance(connection.oauth, dict):
+        if isinstance(connection.oauth, dict):
             connection.oauth = MCPOAuthConfig(**connection.oauth)
 
-        if connection.api_key is None and self.default_api_key:
-            connection.api_key = self.default_api_key
-
-        if (
-            connection.authorization_token is None
-            and self.default_authorization_token
-        ):
-            connection.authorization_token = (
-                self.default_authorization_token
+        has_own_credential = bool(
+            connection.api_key
+            or connection.authorization_token
+            or connection.oauth
+            or any(
+                name.lower() == "authorization"
+                for name in connection.headers or {}
             )
+        )
+        if not has_own_credential:
+            if connection.oauth is None:
+                connection.oauth = self.default_oauth
+            if connection.api_key is None:
+                connection.api_key = self.default_api_key
+            if connection.authorization_token is None:
+                connection.authorization_token = (
+                    self.default_authorization_token
+                )
 
         if self.default_headers:
-            merged = dict(self.default_headers)
+            merged = {
+                name: value
+                for name, value in self.default_headers.items()
+                if not has_own_credential
+                or name.lower() != "authorization"
+            }
             merged.update(connection.headers or {})
             connection.headers = merged
 
@@ -805,7 +819,10 @@ class MCPManager:
         """
         account: List[Any] = []
         if connection.command:
-            account.append(sorted((connection.env or {}).items()))
+            account += sorted(
+                (name, _secret_identity(value))
+                for name, value in (connection.env or {}).items()
+            )
         else:
             account.append(sorted((connection.headers or {}).items()))
             if self._resolve_auth_type(connection) == "oauth":
@@ -813,19 +830,21 @@ class MCPManager:
                 token_file = oauth.token_storage_path
                 account += [
                     oauth.grant_type,
-                    oauth.client_id,
-                    oauth.client_secret,
+                    _secret_identity(oauth.client_id),
+                    _secret_identity(oauth.client_secret),
                     oauth.scopes,
-                    oauth.token_url,
-                    oauth.access_token,
+                    _secret_identity(oauth.token_url),
+                    _secret_identity(oauth.access_token),
                     token_file
                     and str(Path(token_file).expanduser().resolve()),
                 ]
             else:
-                account.append(connection.authorization_token)
+                account.append(
+                    _secret_identity(connection.authorization_token)
+                )
                 if connection.api_key:
                     account += [
-                        connection.api_key,
+                        _secret_identity(connection.api_key),
                         connection.api_key_header,
                         connection.api_key_prefix,
                     ]
