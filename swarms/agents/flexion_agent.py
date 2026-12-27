@@ -15,6 +15,7 @@ from swarms.prompts.reflexion_prompts import (
     REFLEXION_REFLECT_TEMPLATE,
     REFLEXION_REFINE_TEMPLATE,
 )
+from swarms.tools.dynamic_tool_loader import _tokenize
 
 from loguru import logger
 
@@ -91,16 +92,23 @@ class ReflexionMemory:
             limit (int): Maximum number of memories to retrieve
 
         Returns:
-            List[Dict[str, Any]]: Relevant memories
+            List[Dict[str, Any]]: Relevant memories, best match first. Empty when none share a meaningful word with the task.
         """
         # Keyword scoring stands in for embedding similarity
         scored_memories = []
 
         # Score and combine memories from both short and long-term
-        all_memories = self.short_term_memory + self.long_term_memory
+        all_memories = self.short_term_memory + [
+            memory
+            for memory in self.long_term_memory
+            if not any(
+                memory is recent for recent in self.short_term_memory
+            )
+        ]
         for memory in all_memories:
             relevance = self._calculate_relevance(memory, task)
-            scored_memories.append((memory, relevance))
+            if relevance > 0:
+                scored_memories.append((memory, relevance))
 
         # Sort by relevance score (descending)
         scored_memories.sort(key=lambda x: x[1], reverse=True)
@@ -125,9 +133,9 @@ class ReflexionMemory:
         memory_task = memory.get("task", "")
         memory_reflection = memory.get("reflection", "")
 
-        task_words = set(task.lower().split())
+        task_words = set(_tokenize(task))
         memory_words = set(
-            (memory_task + " " + memory_reflection).lower().split()
+            _tokenize(f"{memory_task} {memory_reflection}")
         )
 
         if not task_words or not memory_words:

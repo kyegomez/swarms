@@ -1,4 +1,7 @@
-from swarms.agents.flexion_agent import ReflexionAgent
+from swarms.agents.flexion_agent import (
+    ReflexionAgent,
+    ReflexionMemory,
+)
 from swarms.structs.agent import Agent
 from swarms.utils.litellm_wrapper import add_usage
 
@@ -108,3 +111,32 @@ def test_usage_sums_every_agent_call_across_runs(monkeypatch):
         "reasoning_tokens": 0,
         "total_tokens": 12 * len(calls),
     }
+
+
+def test_unrelated_memories_are_not_returned():
+    memory = ReflexionMemory()
+    memory.add_short_term_memory(
+        {
+            "task": "Bake the sourdough bread",
+            "reflection": "Let the dough rise for longer.",
+        }
+    )
+    kepler = {
+        "task": "State Kepler's laws",
+        "reflection": "Define the orbit first.",
+    }
+    memory.add_short_term_memory(kepler)
+
+    assert memory.get_relevant_memories("Derive the Kepler law") == [
+        kepler
+    ]
+    assert memory.get_relevant_memories("Plan the budget") == []
+
+
+def test_memory_in_both_stores_is_returned_once():
+    memory = ReflexionMemory()
+    entry = {"task": "Bake bread", "reflection": "Let it rise."}
+    memory.add_short_term_memory(entry)
+    memory.add_long_term_memory(entry)
+
+    assert memory.get_relevant_memories("Bake rye bread") == [entry]
