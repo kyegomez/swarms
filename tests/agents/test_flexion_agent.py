@@ -140,3 +140,35 @@ def test_memory_in_both_stores_is_returned_once():
     memory.add_long_term_memory(entry)
 
     assert memory.get_relevant_memories("Bake rye bread") == [entry]
+
+
+def test_run_recalls_reflections_on_a_related_task_only(monkeypatch):
+    prompts = []
+
+    def fake_call_llm(self, task=None, *args, **kwargs):
+        if self.agent_name.endswith("evaluator"):
+            return "Final score: 10"
+        if self.agent_name.endswith("reflector"):
+            return "Convert the units first."
+        prompts.append(
+            self.short_memory.conversation_history[-1]["content"]
+        )
+        return "answer"
+
+    monkeypatch.setattr(Agent, "call_llm", fake_call_llm)
+    agent = ReflexionAgent(
+        agent_name="rx", model_name="gpt-5.4", max_loops=2
+    )
+
+    agent.run(
+        [
+            "Add the distances 3 km and 200 m",
+            "Add the distances 5 km and 40 m",
+            "Write a haiku for the autumn",
+        ]
+    )
+
+    first, related, unrelated = prompts
+    assert first == "Add the distances 3 km and 200 m"
+    assert related.count("Convert the units first.") == 1
+    assert unrelated == "Write a haiku for the autumn"

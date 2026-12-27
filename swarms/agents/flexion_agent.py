@@ -428,9 +428,8 @@ class ReflexionAgent:
         Returns:
             Dict[str, Any]: Results of this iteration
         """
-        # Retrieve relevant memories if not the first iteration
         relevant_memories = []
-        if iteration > 0:
+        if previous_response is None:
             relevant_memories = self.memory.get_relevant_memories(
                 task
             )
