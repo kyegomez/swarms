@@ -633,12 +633,16 @@ class MCPManager:
         mcp_config: A single MCPConnection/dict.
         mcp_configs: Several MCPConnection/dict objects.
         api_key: Default API key for servers with no credential of their
-            own: an API key, a token, OAuth or an Authorization header.
+            own: an API key, a token, OAuth, or a header named
+            Authorization or like api_key_header. Any other custom header
+            does not count, because it may not be a credential. For a key
+            in such a header, set api_key and api_key_header on the
+            connection.
         authorization_token: Default bearer token for the same servers.
         oauth: Default OAuth config for the same servers.
-        headers: Default extra headers merged into every request. An
-            Authorization header is left out for a server with its own
-            credential.
+        headers: Default extra headers merged into every request. A
+            server's own header of the same name wins, and its own
+            credential replaces a default Authorization header.
         transport: Force a transport for every server ("streamable_http",
             "sse", "stdio", or "auto").
         timeout: Default request timeout in seconds.
@@ -730,14 +734,18 @@ class MCPManager:
         if isinstance(connection.oauth, dict):
             connection.oauth = MCPOAuthConfig(**connection.oauth)
 
+        own_headers = {
+            name.lower() for name in connection.headers or {}
+        }
+        credential_headers = {
+            "authorization",
+            (connection.api_key_header or "Authorization").lower(),
+        }
         has_own_credential = bool(
             connection.api_key
             or connection.authorization_token
             or connection.oauth
-            or any(
-                name.lower() == "authorization"
-                for name in connection.headers or {}
-            )
+            or own_headers & credential_headers
         )
         if not has_own_credential:
             if connection.oauth is None:
@@ -750,11 +758,13 @@ class MCPManager:
                 )
 
         if self.default_headers:
+            replaced = own_headers | (
+                credential_headers if has_own_credential else set()
+            )
             merged = {
                 name: value
                 for name, value in self.default_headers.items()
-                if not has_own_credential
-                or name.lower() != "authorization"
+                if name.lower() not in replaced
             }
             merged.update(connection.headers or {})
             connection.headers = merged

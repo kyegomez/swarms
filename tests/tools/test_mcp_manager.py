@@ -199,11 +199,12 @@ class _StubHandler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         body = self.rfile.read(int(self.headers["Content-Length"]))
-        account = (
-            self.headers.get("Authorization")
-            or self.headers.get("X-Key")
-            or "nobody"
-        )
+        credentials = [
+            value
+            for name, value in self.headers.items()
+            if name.lower() in ("authorization", "x-key")
+        ]
+        account = ", ".join(credentials) or "nobody"
         if self.path == "/token":
             client_id = re.search(r"client_id=(\w+)", body.decode())[
                 1
@@ -1210,29 +1211,57 @@ class TestSeveralAccounts:
         assert "token-" not in "".join(shown + logs)
 
     @pytest.mark.parametrize(
-        "default",
+        "default, sent",
         [
-            {"api_key": "prod"},
-            {"authorization_token": "prod"},
-            {"headers": {"Authorization": "Bearer prod"}},
-            {"oauth": {"access_token": "prod"}},
+            ({"api_key": "prod"}, "Bearer prod"),
+            ({"authorization_token": "prod"}, "Bearer prod"),
+            ({"headers": {"AUTHORIZATION": "prod"}}, "prod"),
+            ({"oauth": {"access_token": "prod"}}, "Bearer prod"),
+            ({"headers": {"x-key": "prod"}}, "prod"),
         ],
     )
     def test_a_default_never_replaces_an_own_credential(
-        self, stub_server, default
+        self, stub_server, default, sent
     ):
         own = {
-            "none": {},
-            "key": {"api_key": "key"},
-            "token": {"authorization_token": "token"},
-            "header": {"headers": {"authorization": "Bearer header"}},
-            "oauth": {"oauth": {"access_token": "oauth"}},
+            "none": ({}, sent),
+            "header": (
+                {
+                    "headers": {"X-KEY": "own"},
+                    "api_key_header": "X-Key",
+                },
+                "own",
+            ),
+            "custom_key": (
+                {
+                    "api_key": "own",
+                    "api_key_header": "X-Key",
+                    "api_key_prefix": None,
+                },
+                "own",
+            ),
         }
+        if "x-key" not in default.get("headers", {}):
+            own |= {
+                "key": ({"api_key": "own"}, "Bearer own"),
+                "token": (
+                    {"authorization_token": "own"},
+                    "Bearer own",
+                ),
+                "authorization": (
+                    {"headers": {"authorization": "own"}},
+                    "own",
+                ),
+                "oauth": (
+                    {"oauth": {"access_token": "own"}},
+                    "Bearer own",
+                ),
+            }
         manager = MCPManager(
             mcp_configs=[
                 {"name": name, "url": f"{stub_server.origin}/mcp"}
                 | credential
-                for name, credential in own.items()
+                for name, (credential, _) in own.items()
             ],
             retry_attempts=1,
             **default,
@@ -1241,10 +1270,7 @@ class TestSeveralAccounts:
         assert [
             manager.call_tool(name)["result"]
             for name in manager.list_tool_names()
-        ] == [
-            f"query as Bearer {account}"
-            for account in ("prod", "key", "token", "header", "oauth")
-        ]
+        ] == [f"query as {expected}" for _, expected in own.values()]
 
     def test_an_unreachable_account_does_not_pass_its_name_on(
         self, stub_server
