@@ -1,11 +1,13 @@
 import asyncio
 import concurrent.futures
+import copy
 import os
 from typing import Any, Callable, List, Optional, Union
 
 from loguru import logger
 
 from swarms.structs.agent import Agent
+from swarms.structs.conversation import Conversation
 from swarms.structs.omni_agent_types import AgentType
 from swarms.telemetry.otel import ContextThreadPoolExecutor
 
@@ -202,6 +204,28 @@ def run_agents_concurrently(
             f"Error running_agents_concurrently: {e} Traceback: {e.__traceback__}"
         )
         raise e
+
+
+def copy_for_task(swarm: Any, /, **overrides: Any) -> Any:
+    """Copy a swarm for one concurrent task, with an empty conversation.
+
+    Args:
+        swarm: The swarm to copy.
+        **overrides: Attributes to replace on the copy; the rest are shared.
+
+    Returns:
+        The copy.
+    """
+    clone = copy.copy(swarm)
+    old = clone.conversation
+    if isinstance(old, Conversation):
+        clone.conversation = Conversation(
+            time_enabled=old.time_enabled,
+            message_id_on=old.message_id_on,
+            channel=old.channel,
+        )
+    vars(clone).update(overrides)
+    return clone
 
 
 def run_agents_concurrently_multiprocess(

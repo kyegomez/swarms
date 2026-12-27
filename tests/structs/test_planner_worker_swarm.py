@@ -5,6 +5,7 @@ import pytest
 
 from swarms import Agent, PlannerWorkerSwarm
 from swarms.structs.planner_worker_swarm import WorkerPool
+from swarms.utils.litellm_wrapper import add_usage
 
 
 def _usage_agent(name, input_tokens, output_tokens, output="ok"):
@@ -12,12 +13,13 @@ def _usage_agent(name, input_tokens, output_tokens, output="ok"):
     agent = Agent(agent_name=name, max_loops=1, print_on=False)
 
     def run(self, task=None, *args, **kwargs):
-        self._add_usage(
+        add_usage(
+            self._usage,
             {
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
                 "total_tokens": input_tokens + output_tokens,
-            }
+            },
         )
         return output
 

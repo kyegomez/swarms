@@ -1,4 +1,4 @@
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 import pytest
 
@@ -36,7 +36,7 @@ def test_run_aggregates_on_configured_model_and_prompt(
         ["sample", "sample"],
         prompt=expected,
         model_name="claude-sonnet-5",
-        on_usage=agent._add_usage,
+        on_usage=ANY,
     )
 
 

@@ -1,24 +1,9 @@
 import os
-import re
 from typing import Any
 
 from swarms.utils.loguru_logger import initialize_logger
 
 logger = initialize_logger(log_folder="file_processing")
-
-
-def sanitize_file_path(file_path: str):
-    """
-    Cleans and sanitizes the file path to be valid for Windows.
-    """
-    try:
-        sanitized_path = file_path.replace("`", "").strip()
-        # Replace any invalid characters here with an underscore or remove them
-        sanitized_path = re.sub(r'[<>:"/\\|?*]', "_", sanitized_path)
-        return sanitized_path
-    except Exception as e:
-        logger.error(f"Failed to sanitize file path: {e}")
-        return None
 
 
 def create_file_in_folder(

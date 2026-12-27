@@ -4,7 +4,7 @@ import pytest
 
 from swarms.agents.reasoning_duo import ReasoningDuo
 from swarms.structs.agent import Agent
-from swarms.utils.litellm_wrapper import empty_usage
+from swarms.utils.litellm_wrapper import add_usage, empty_usage
 
 
 def _duo(monkeypatch, max_loops=1, **kwargs):
@@ -143,7 +143,7 @@ def test_usage_sums_both_agents_across_runs(monkeypatch):
     }
 
     def fake_call_llm(self, task=None, *args, **kwargs):
-        self._add_usage(spend[self.agent_name])
+        add_usage(self._usage, spend[self.agent_name])
         return f"{self.agent_name}-out"
 
     monkeypatch.setattr(Agent, "call_llm", fake_call_llm)

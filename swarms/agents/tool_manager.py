@@ -2,6 +2,7 @@ import asyncio
 import json
 import time
 import traceback
+from functools import partial
 from typing import Any, Dict, List, Optional
 
 from loguru import logger
@@ -28,7 +29,7 @@ from swarms.tools.py_func_to_openai_func_str import (
 )
 from swarms.utils.formatter import formatter
 from swarms.utils.index import exists, format_data_structure
-from swarms.utils.litellm_wrapper import LiteLLM
+from swarms.utils.litellm_wrapper import LiteLLM, add_usage
 
 TOOL_SUMMARY_PROMPT = """
 Please analyze and summarize the following tool execution output in a clear and concise way.
@@ -1248,7 +1249,7 @@ class ToolManager:
             api_key=(
                 agent.llm_api_key if may_send_api_key(agent) else None
             ),
-            usage_hook=agent._add_usage,
+            usage_hook=partial(add_usage, agent._usage),
         )
 
     def visualize_function_call(

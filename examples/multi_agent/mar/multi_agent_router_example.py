@@ -21,9 +21,7 @@ agents = [
 ]
 
 # Initialize routers with different configurations
-router_execute = MultiAgentRouter(
-    agents=agents, temperature=0.5, model="claude-sonnet-4-20250514"
-)
+router_execute = MultiAgentRouter(agents=agents, model="gpt-6.2-sol")
 
 # Example task: Remake the Fibonacci task
 task = "Use all the agents available to you to remake the Fibonacci function in Python, providing both an explanation and code."

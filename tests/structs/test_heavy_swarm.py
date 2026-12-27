@@ -46,6 +46,7 @@ from swarms.structs.heavy_swarm import HeavySwarm
 from swarms.structs.swarm_router import SwarmRouter
 from swarms.utils import litellm_wrapper, llm_backend
 from swarms.utils.get_cpu_cores import max_workers_95_percent
+from swarms.utils.litellm_wrapper import add_usage
 
 load_dotenv()
 
@@ -726,12 +727,13 @@ class TestUsage:
         for agent in swarm.agents.values():
 
             def _run(task=None, *args, _agent=agent, **kwargs):
-                _agent._add_usage(
+                add_usage(
+                    _agent._usage,
                     {
                         "input_tokens": input_tokens,
                         "output_tokens": output_tokens,
                         "total_tokens": input_tokens + output_tokens,
-                    }
+                    },
                 )
                 return f"{_agent.agent_name} output"
 
@@ -829,7 +831,7 @@ class TestUsage:
         self._fake_question_llm(monkeypatch)
         swarm = self._swarm()
         research = swarm.agents["research"]
-        research._add_usage({"input_tokens": 100})
+        add_usage(research._usage, {"input_tokens": 100})
         swarm.agents["alias"] = research
 
         assert swarm.usage["input_tokens"] == 100

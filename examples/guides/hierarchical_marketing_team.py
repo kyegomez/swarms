@@ -315,7 +315,6 @@ marketing_swarm = HierarchicalSwarm(
     agents=marketing_agents,
     max_loops=1,
     verbose=False,
-    director_reasoning_model_name="o3-mini",
     # interactive=True,
 )
 

@@ -26,7 +26,7 @@ class SelfMoASeq(SerializableMixin):
         name: str = "SelfMoASeq",
         description: str = "Self-MoA-Seq: Sequential Self-Mixture of Agents",
         model_name: str = "gpt-5.4",
-        temperature: float = 0.7,
+        temperature: Optional[float] = None,
         window_size: int = 6,
         reserved_slots: int = 3,
         max_loops: int = 10,
@@ -87,7 +87,6 @@ class SelfMoASeq(SerializableMixin):
                 "attention to any highlighted best response, as it provides high-quality guidance."
             ),
             model_name=aggregator_model,
-            temperature=0.0,  # Deterministic aggregation
             max_tokens=self.max_tokens,
             max_loops=1,
             verbose=self.verbose,
@@ -123,7 +122,10 @@ class SelfMoASeq(SerializableMixin):
             raise ValueError(
                 "reserved_slots must be less than window_size"
             )
-        if not 0 <= self.temperature <= 2:
+        if (
+            self.temperature is not None
+            and not 0 <= self.temperature <= 2
+        ):
             raise ValueError("temperature must be between 0 and 2")
         if self.max_loops < 1:
             raise ValueError("max_loops must be at least 1")

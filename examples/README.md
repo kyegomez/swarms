@@ -166,7 +166,6 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [changelog_890/](guides/changelog_890/) | Changelog examples from January 2026 release including dynamic skills loader, autonomous agent loop, agent handoffs, API key validation, max loops parameter, multi-tool agent tutorial, hierarchical voice agent, and agent rearrange patterns |
 | [mem0/](guides/mem0/) | Mem0 integration examples for memory management with Swarms |
 | [demos/](guides/demos/) | Various demonstration examples including apps, crypto, finance, insurance, legal, medical, real estate, science, and synthetic data |
-| [fairy_swarm/](guides/fairy_swarm/) | Fairy swarm examples and implementations |
 | [generation_length_blog/](guides/generation_length_blog/) | Long-form content generation examples |
 | [geo_guesser_agent/](guides/geo_guesser_agent/) | Geographic guessing agent examples |
 | [graphworkflow_guide/](guides/graphworkflow_guide/) | Comprehensive graph workflow guide and examples |
@@ -224,10 +223,8 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [08_llm_council.sh](cli/08_llm_council.sh) | LLM Council collaboration |
 | [09_heavy_swarm.sh](cli/09_heavy_swarm.sh) | HeavySwarm complex analysis |
 | [10_autoswarm.sh](cli/10_autoswarm.sh) | Auto swarm builder examples |
-| [11_features.sh](cli/11_features.sh) | Feature demonstration |
 | [12_help.sh](cli/12_help.sh) | Help and documentation |
 | [13_auto_upgrade.sh](cli/13_auto_upgrade.sh) | Automatic upgrade process |
-| [14_book_call.sh](cli/14_book_call.sh) | Book a call functionality |
 | [run_all_examples.sh](cli/run_all_examples.sh) | Run all CLI examples |
 
 ## Quick Start
@@ -319,10 +316,9 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [OpenAI](models/openai/gpt_5_example.py) | OpenAI models |
 | [Claude](models/anthropic/claude_4_example.py) | Claude models |
 | [DeepSeek](models/deepseek/deepseek_r1.py) | DeepSeek models |
-| [DeepSeek Groq](models/deepseek/groq_deepseek_agent.py) | DeepSeek with Groq integration |
 | [Azure](models/azure/azure_agent.py) | Azure OpenAI |
 | [Mistral](models/mistral/mistral_example.py) | Mistral models |
-| [O3](models/openai/o3_agent.py) | O3 model integration |
+| [OpenAI reasoning](models/openai/o3_agent.py) | OpenAI reasoning model integration |
 | [Qwen](models/qwen/qwen_3_base.py) | Qwen model integration |
 | [Ollama](https://docs.swarms.world) | Local Ollama and other providers via LiteLLM—see docs and [models/](models/) |
 
@@ -347,10 +343,8 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [LLM Council](cli/08_llm_council.sh) | Run LLM Council collaboration |
 | [HeavySwarm](cli/09_heavy_swarm.sh) | Run HeavySwarm for complex tasks |
 | [AutoSwarm](cli/10_autoswarm.sh) | Auto swarm builder examples |
-| [Features](cli/11_features.sh) | Feature demonstration |
 | [Help](cli/12_help.sh) | Help and documentation |
 | [Auto Upgrade](cli/13_auto_upgrade.sh) | Automatic upgrade process |
-| [Book Call](cli/14_book_call.sh) | Book a call functionality |
 | [Research Agent](cli/research_agent_example.sh) | Research agent example |
 | [Run All Examples](cli/run_all_examples.sh) | Run all CLI examples |
 

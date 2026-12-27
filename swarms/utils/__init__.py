@@ -1,6 +1,5 @@
 from swarms.utils.file_processing import (
     create_file_in_folder,
-    sanitize_file_path,
 )
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
@@ -20,7 +19,6 @@ from swarms.utils.output_types import HistoryOutputType
 from swarms.utils.workspace_manager import WorkspaceManager
 
 __all__ = [
-    "sanitize_file_path",
     "create_file_in_folder",
     "count_tokens",
     "HistoryOutputType",

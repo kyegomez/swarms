@@ -451,7 +451,7 @@ def post_everywhere(content: str) -> str:
 #             "Adapt voice and length per platform when appropriate, but "
 #             "never invent facts."
 #         ),
-#         model_name="claude-sonnet-4-5",
+#         model_name="claude-sonnet-5-6",
 #         max_loops=1,
 #         tool_call_summary=True,
 #         output_type="final",

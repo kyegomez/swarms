@@ -16,6 +16,7 @@ from swarms.structs.llm_council import (
     LLMCouncil,
 )
 from swarms.structs.agent import Agent
+from swarms.utils.litellm_wrapper import add_usage
 
 load_dotenv()
 
@@ -322,12 +323,13 @@ def test_llm_council_usage_sums_members_and_chairman():
 
     def stub_run(agent, input_tokens, output_tokens):
         def run(task=None, *args, **kwargs):
-            agent._add_usage(
+            add_usage(
+                agent._usage,
                 {
                     "input_tokens": input_tokens,
                     "output_tokens": output_tokens,
                     "total_tokens": input_tokens + output_tokens,
-                }
+                },
             )
             return "ok"
 

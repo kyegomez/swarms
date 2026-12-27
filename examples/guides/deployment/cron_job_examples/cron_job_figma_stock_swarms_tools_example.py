@@ -80,19 +80,6 @@ def main():
         print("Agent analysis:")
         print(analysis)
 
-        # Method 3: Comparison with custom function
-        print("\n" + "=" * 60)
-        print("METHOD 3: Comparison with custom function")
-        print("=" * 60)
-
-        from cron_job_examples.cron_job_example import (
-            get_figma_stock_data_simple,
-        )
-
-        custom_data = get_figma_stock_data_simple()
-        print("Custom function output:")
-        print(custom_data)
-
         logger.info("All methods completed successfully!")
 
     except Exception as e:

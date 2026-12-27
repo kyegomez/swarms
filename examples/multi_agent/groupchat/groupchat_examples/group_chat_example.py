@@ -13,7 +13,7 @@ if __name__ == "__main__":
     agent1 = Agent(
         agent_name="Financial-Analysis-Agent",
         system_prompt="You are a friendly financial analyst specializing in investment strategies. Be approachable and conversational.",
-        model_name="groq/llama-3.1-70b-versatile",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         persistent_memory=False,
         user_name="swarms_corp",
@@ -23,7 +23,7 @@ if __name__ == "__main__":
     agent2 = Agent(
         agent_name="Tax-Adviser-Agent",
         system_prompt="You are a tax adviser who provides clear, concise, and approachable guidance on tax-related queries.",
-        model_name="groq/llama-3.1-70b-versatile",
+        model_name="gemini/gemini-4-neon",
         max_loops=1,
         persistent_memory=False,
         user_name="swarms_corp",

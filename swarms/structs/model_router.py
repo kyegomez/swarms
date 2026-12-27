@@ -1,57 +1,74 @@
-import asyncio
 import os
-from typing import Optional
+from functools import partial
+from typing import Any
+
 from pydantic import BaseModel, Field
 
-from swarms.utils.any_to_str import any_to_str
-from swarms.utils.formatter import formatter
-from swarms.utils.litellm_wrapper import LiteLLM
+from swarms.structs.conversation import Conversation
+from swarms.structs.multi_agent_exec import copy_for_task
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
     trace_run,
 )
+from swarms.utils.any_to_str import any_to_str
+from swarms.utils.history_output_formatter import (
+    history_output_formatter,
+)
+from swarms.utils.litellm_wrapper import (
+    LiteLLM,
+    add_usage,
+    empty_usage,
+)
 
 model_recommendations = {
-    "gpt-5.4": {
-        "description": "OpenAI's flagship model and the strongest OpenAI option here, for hard reasoning, coding and agentic work",
+    "gpt-6.3-astra": {
+        "description": "OpenAI's flagship model (1.05M context) for the hardest reasoning, complex coding, visual design, and multi-step research",
         "best_for": [
             "Complex reasoning",
-            "Coding and debugging",
-            "Multi-step agentic tasks",
+            "Complex coding and architecture",
+            "Multi-step research and agentic work",
         ],
         "provider": "openai",
     },
-    "openai/gpt-oss-120b": {
-        "description": "OpenAI's open-weight model served by Groq for very fast, low-cost inference",
+    "gpt-6.2-sol": {
+        "description": "OpenAI's recommended everyday workhorse model (1.05M context) for coding, analysis, and agent workflows",
         "best_for": [
-            "Low-latency responses",
-            "Simple classification",
-            "Cost-sensitive workloads",
+            "Everyday coding and debugging",
+            "General reasoning and analysis",
+            "Agentic workflows",
         ],
-        "provider": "groq",
+        "provider": "openai",
     },
-    "deepseek-v4-pro": {
-        "description": "DeepSeek's flagship model with a reasoning mode, strong at analysis for a low price",
+    "gpt-6.1-terra": {
+        "description": "OpenAI's fast, efficient model (1.05M context) built for visual reasoning and computer-use tasks",
         "best_for": [
-            "Complex problem solving",
-            "Logical reasoning",
-            "Mathematical analysis",
-            "High IQ tasks",
+            "Computer use and UI automation",
+            "Visual reasoning",
+            "Fast multimodal workflows",
         ],
-        "provider": "deepseek",
+        "provider": "openai",
     },
-    "claude-sonnet-5-5": {
-        "description": "Balanced Claude model with strong coding and agent skills at half the price of Opus",
+    "gpt-6-luna": {
+        "description": "OpenAI's fastest, lowest-cost GPT-6 model (1.05M context) for everyday tasks and high-volume workloads",
         "best_for": [
-            "Everyday coding",
-            "Detailed analysis",
-            "Agentic tool use",
+            "Quick responses",
+            "High-volume workloads",
+            "Cost-sensitive everyday tasks",
+        ],
+        "provider": "openai",
+    },
+    "claude-fable-5-2": {
+        "description": "Anthropic's flagship model (1M context) for the hardest reasoning, long-horizon agentic coding, and large refactors",
+        "best_for": [
+            "Hardest reasoning tasks",
+            "Long-horizon agentic coding",
+            "Large refactors",
         ],
         "provider": "anthropic",
     },
-    "claude-opus-5-5": {
-        "description": "Anthropic's current Opus model for deep analysis, long tasks and code, at 40 percent of Fable's price",
+    "claude-opus-5-6": {
+        "description": "Anthropic's recommended default frontier model (1M context) for deep analysis, research, technical writing, and complex code",
         "best_for": [
             "Research",
             "Complex analysis",
@@ -60,71 +77,17 @@ model_recommendations = {
         ],
         "provider": "anthropic",
     },
-    "gemini-3.8-flash": {
-        "description": "Google's most capable Flash model, with a 1M-token context window and text, image, video, audio and PDF input, at Flash speed and cost",
+    "claude-sonnet-5-6": {
+        "description": "Balanced Claude model (1M context) with strong everyday coding and agent tool-use skills at half the price of Opus",
         "best_for": [
-            "Multimodal tasks",
-            "Code generation",
-            "Very long documents",
-        ],
-        "provider": "gemini",
-    },
-    "minimax/minimax-m3": {
-        "description": "MiniMax's flagship model served through OpenRouter, with a 1M-token context window, built for long agentic work and coding at a low price",
-        "best_for": [
-            "Long-horizon agentic tasks",
-            "Coding",
-            "Very long documents",
-        ],
-        "provider": "openrouter",
-    },
-    "z-ai/glm-5.3": {
-        "description": "Z.ai's flagship GLM reasoning model served through OpenRouter, with a 1M-token context window, built for software engineering and agent tasks",
-        "best_for": [
-            "Complex software engineering",
-            "Long-horizon agent tasks",
-            "Step-by-step reasoning",
-        ],
-        "provider": "openrouter",
-    },
-    "z-ai/glm-5.3-flash": {
-        "description": "Z.ai's fast, low-cost GLM 5.3 model served through OpenRouter, with a 1M-token context window, for coding and agent tasks at high volume",
-        "best_for": [
-            "Low-cost coding",
-            "High-volume agent tasks",
-            "Long documents on a budget",
-        ],
-        "provider": "openrouter",
-    },
-    "mistral-large-latest": {
-        "description": "Mistral's flagship model with strong general performance at low cost",
-        "best_for": [
-            "General purpose tasks",
-            "Code assistance",
-            "Content generation",
-        ],
-        "provider": "mistral",
-    },
-    "claude-fable-5-1": {
-        "description": "Anthropic's newest and most capable Claude model, for the hardest reasoning, long agentic coding and knowledge work, at 2.5 times the price of Opus",
-        "best_for": [
-            "Hardest reasoning tasks",
-            "Long agentic coding",
-            "Large refactors",
+            "Everyday coding",
+            "Detailed analysis",
+            "Agentic tool use",
         ],
         "provider": "anthropic",
     },
-    "gpt-5.4-mini": {
-        "description": "Smaller, cheaper GPT-5.4 for fast everyday tasks",
-        "best_for": [
-            "Everyday tasks",
-            "Quick responses",
-            "High-volume workloads",
-        ],
-        "provider": "openai",
-    },
     "claude-haiku-5-5": {
-        "description": "Fastest and cheapest Claude model for simple, high-volume tasks",
+        "description": "Fastest and cheapest Claude model (1M context) for simple, high-volume tasks",
         "best_for": [
             "Classification",
             "Summarization",
@@ -132,34 +95,141 @@ model_recommendations = {
         ],
         "provider": "anthropic",
     },
+    "gemini-4-carbon": {
+        "description": "Google's flagship Gemini 4 reasoning model for the heaviest reasoning, research, and long asynchronous tasks",
+        "best_for": [
+            "Deep reasoning",
+            "Complex research",
+            "Long asynchronous tasks",
+        ],
+        "provider": "gemini",
+    },
+    "gemini-4-neon": {
+        "description": "Google's balanced Gemini 4 model for interactive software engineering, dense knowledge work, and multimodal analysis",
+        "best_for": [
+            "Interactive software engineering",
+            "Dense knowledge work",
+            "Multimodal analysis",
+        ],
+        "provider": "gemini",
+    },
+    "gemini-helium": {
+        "description": "Google's fast everyday Gemini model (1M context) for multimodal work, parallel subagents, and computer use at low cost",
+        "best_for": [
+            "Multimodal tasks",
+            "Parallel subagents and computer use",
+            "Very long documents",
+        ],
+        "provider": "gemini",
+    },
+    "gemini-3.5-flash-lite": {
+        "description": "Google's fastest and cheapest general model for high-volume, latency-sensitive workloads",
+        "best_for": [
+            "High-volume classification",
+            "Fast extraction and summarization",
+            "Ultra-low-cost workloads",
+        ],
+        "provider": "gemini",
+    },
+    "grok-4.7": {
+        "description": "xAI's flagship multimodal reasoning model (500K context) for complex analysis, coding, and research",
+        "best_for": [
+            "Complex analysis and reasoning",
+            "Coding",
+            "Research and synthesis",
+        ],
+        "provider": "xai",
+    },
+    "deepseek-v4-pro": {
+        "description": "DeepSeek's flagship reasoning model (1M context) for complex problem solving, mathematics, and deep analysis at low cost",
+        "best_for": [
+            "Complex problem solving",
+            "Logical reasoning",
+            "Mathematical analysis",
+        ],
+        "provider": "deepseek",
+    },
+    "deepseek-flash": {
+        "description": "DeepSeek's fast multimodal V4.1 Flash model (1M context) with parallel tool calling for coding agents and computer use at ultra-low cost",
+        "best_for": [
+            "Coding agents and terminal tasks",
+            "Parallel tool use",
+            "Ultra-low-cost high-volume work",
+        ],
+        "provider": "deepseek",
+    },
+    "openai/gpt-oss-120b": {
+        "description": "OpenAI's open-weight model served by Groq for ultra-fast, low-cost inference",
+        "best_for": [
+            "Low-latency responses",
+            "Simple classification",
+            "Cost-sensitive workloads",
+        ],
+        "provider": "groq",
+    },
+    "minimax/minimax-m4": {
+        "description": "MiniMax's flagship multimodal reasoning model (1M context) served through OpenRouter, built for complex software engineering and long-horizon agentic tasks",
+        "best_for": [
+            "Long-horizon agentic tasks",
+            "Complex software engineering",
+            "Very long documents",
+        ],
+        "provider": "openrouter",
+    },
+    "z-ai/glm-5.4": {
+        "description": "Z.ai's flagship native-vision GLM model (1M context) served through OpenRouter, built for software engineering, multimodal reasoning, and agent tasks",
+        "best_for": [
+            "Complex software engineering",
+            "Long-horizon agent tasks",
+            "Multimodal step-by-step reasoning",
+        ],
+        "provider": "openrouter",
+    },
+    "moonshotai/kimi-k3.2-flash": {
+        "description": "Moonshot AI's fast multimodal reasoning model (1M context) served through OpenRouter, built for high-volume coding, research, and agentic workflows",
+        "best_for": [
+            "High-volume coding assistance",
+            "Multimodal research and browser automation",
+            "Latency-sensitive agentic tasks",
+        ],
+        "provider": "openrouter",
+    },
+    "qwen/qwen4-max": {
+        "description": "Alibaba's flagship multimodal Qwen 4 model (1M context) served through OpenRouter, strong at reasoning, coding, and multilingual tasks",
+        "best_for": [
+            "Multilingual reasoning and writing",
+            "Multimodal understanding",
+            "General coding and analysis",
+        ],
+        "provider": "openrouter",
+    },
 }
 
 providers = {
-    "openai": "Primary provider for GPT models",
-    "groq": "High-performance inference provider",
-    "anthropic": "Provider of Claude models",
-    "gemini": "Provider of Gemini models",
-    "deepseek": "Provider of specialized reasoning models",
-    "mistral": "Provider of open source and commercial language models",
-    "openrouter": "Gateway to many providers' models, including MiniMax and Z.ai GLM",
+    "openai": "Primary provider for GPT-6 models",
+    "anthropic": "Provider of Claude 5 models",
+    "gemini": "Provider of Gemini 4 and Flash models",
+    "xai": "Provider of Grok models",
+    "deepseek": "Provider of DeepSeek V4 reasoning and Flash models",
+    "groq": "High-performance low-latency inference provider",
+    "openrouter": "Gateway to many providers' models, including MiniMax, Z.ai GLM, Moonshot Kimi, and Qwen",
 }
 
 
 class ModelOutput(BaseModel):
-    rationale: Optional[str]
-    model: str
-    provider: str
+    model: str = Field(
+        description="The model to be used for the task. It should be a key of Model Recommendations and provider to that entry's provider, exactly as written."
+    )
+    rationale: str = Field(
+        description="The rationale for the model selection. It should be a clear, concise, and detailed rationale for the model selection."
+    )
+
+    provider: str = Field(
+        description="The provider of the model. It should be a key of Providers, exactly as written."
+    )
+
     task: str = Field(
         description="The task to be executed for the model. It should be a clear, concise, and detailed task that the model can execute. It should only include details of the task, not the reasoning or the rationale, model, provider, or anything else. Do not include any other information in the task."
-    )
-    max_tokens: Optional[int] = Field(
-        description="The maximum number of tokens to use for the model"
-    )
-    temperature: Optional[float] = Field(
-        description="The temperature to use for the model"
-    )
-    system_prompt: Optional[str] = Field(
-        description="The system prompt to use for the model. Leverge the best techniques to make the model perform the best. Make sure the prompt is clear, extensive, and detailed."
     )
 
 
@@ -169,11 +239,13 @@ model_router_system_prompt = f"""
 You are an expect model router responsible for recommending the optimal AI model for specific tasks.
 
 Provider Considerations:
-- OpenAI: Industry standard with consistent performance
-- Anthropic: Known for safety and detailed analysis
-- Google: Strong technical capabilities and multimodal support
-- Groq: Optimized for high-speed inference
-- Mistral: Balance of open source and commercial offerings
+- OpenAI: Industry standard with consistent performance across GPT-6 tiers
+- Anthropic: Known for safety, deep analysis, and strong agentic coding
+- Google: Strong reasoning, long-context, and native multimodal support
+- xAI: Strong reasoning and multimodal analysis with Grok
+- DeepSeek: High reasoning and coding performance at low cost
+- Groq: Optimized for ultra-fast, low-latency inference
+- OpenRouter: Unified access to leading open-weight and third-party models
 
 Data:
 {data}
@@ -199,56 +271,45 @@ class ModelRouter:
     model and provider combination, then executes the task using the selected model.
 
     Attributes:
-        system_prompt (str): Prompt that guides model selection behavior
-        max_tokens (int): Maximum tokens for model outputs
-        temperature (float): Temperature parameter for model randomness
-        max_workers (int): Maximum concurrent workers for batch processing
-        model_caller (LiteLLM): Function calling interface
+        system_prompt: str = The system prompt for the model router
+        max_tokens: int = The maximum tokens for the model outputs
+        temperature: float | None = The temperature for the model randomness
+        model_name: str = The name of the model to be used for the task
+        verbose: bool = Whether to print verbose output
+        output_type: str = The type of output to be returned
+        run_chosen_model: bool = Whether to run the chosen model
     """
 
     def __init__(
         self,
         system_prompt: str = model_router_system_prompt,
         max_tokens: int = 4000,
-        temperature: Optional[float] = None,
-        max_workers: int = 10,
-        max_loops: int = 1,
-        model_name: str = "gpt-5.4",
+        temperature: float | None = None,
+        model_name: str = "gpt-6.2-sol",
+        verbose: bool = False,
+        output_type: str = "final",
+        run_chosen_model: bool = True,
         *args,
         **kwargs,
     ):
-        """
-        Initialize the ModelRouter.
+        self.system_prompt = system_prompt
+        self.max_tokens = max_tokens
+        self.temperature = temperature
+        self.verbose = verbose
+        self.output_type = output_type
+        self.run_chosen_model = run_chosen_model
 
-        Args:
-            system_prompt (str): Prompt for model selection guidance
-            max_tokens (int): Maximum output tokens
-            temperature (float): Model temperature parameter
-            max_workers (int): Max concurrent workers
-            model_name (str): Model that picks the route for each task
-            *args: Additional positional arguments
-            **kwargs: Additional keyword arguments
-        """
-        try:
-            self.system_prompt = system_prompt
-            self.max_tokens = max_tokens
-            self.temperature = temperature
-            self.max_workers = max_workers
-            self.max_loops = max_loops
+        self._usage = empty_usage()
 
-            if self.max_workers == "auto":
-                self.max_workers = os.cpu_count()
+        self.model_caller = LiteLLM(
+            model_name=model_name,
+            response_format=ModelOutput,
+            temperature=self.temperature,
+            system_prompt=self.system_prompt,
+            usage_hook=partial(add_usage, self._usage),
+        )
 
-            self.model_caller = LiteLLM(
-                model_name=model_name,
-                response_format=ModelOutput,
-                temperature=self.temperature,
-                system_prompt=self.system_prompt,
-            )
-        except Exception as e:
-            raise RuntimeError(
-                f"Failed to initialize ModelRouter: {str(e)}"
-            )
+        self.conversation = Conversation()
 
         capture_init(self)
 
@@ -265,85 +326,129 @@ class ModelRouter:
         Raises:
             RuntimeError: If model selection or execution fails
         """
+        # Add the user's task to the conversation
+        self.conversation.add(role="user", content=task)
+
         model_router_output = ModelOutput.model_validate_json(
             self.model_caller.run(task)
         )
 
-        selected_model = model_router_output.model
-        selected_provider = model_router_output.provider
-        routed_task = model_router_output.task
-        rationale = model_router_output.rationale
-        max_tokens = model_router_output.max_tokens or self.max_tokens
-        if self.max_tokens:
-            max_tokens = min(max_tokens, self.max_tokens)
-        temperature = model_router_output.temperature
-        system_prompt = model_router_output.system_prompt
-
-        if selected_provider == "anthropic":
-            temperature = None
-
-        formatter.print_panel(
-            f"Model: {selected_model}\n\n"
-            f"Provider: {selected_provider}\n\n"
-            f"Task: {routed_task}\n\n"
-            f"Rationale: {rationale}\n\n"
-            f"Max Tokens: {max_tokens}\n\n"
-            f"Temperature: {temperature}\n\n"
-            f"System Prompt: {system_prompt}",
-            title="Model Router Output",
+        # Add the model router output to the conversation
+        self.conversation.add(
+            role="assistant",
+            content=model_router_output.model_dump_json(),
         )
 
-        litellm_wrapper = LiteLLM(
-            model_name=f"{selected_provider}/{selected_model}",
+        # Parse the model router output
+        selected_model = model_router_output.model
+        selected_provider = model_router_output.provider
+        selected_task = model_router_output.task
+
+        if self.run_chosen_model:
+            chosen_model_output = self.call_model(
+                provider=selected_provider,
+                model=selected_model,
+                task=selected_task,
+                system_prompt=self.system_prompt,
+                max_tokens=self.max_tokens,
+                temperature=self.temperature,
+            )
+
+            self.conversation.add(
+                role="assistant", content=chosen_model_output
+            )
+
+            output = history_output_formatter(
+                self.conversation, self.output_type
+            )
+        else:
+            output = selected_model
+
+        return output
+
+    def call_model(
+        self,
+        provider: str,
+        model: str,
+        task: str,
+        system_prompt: str,
+        max_tokens: int,
+        temperature: float | None = None,
+    ):
+        new_model = LiteLLM(
+            model_name=f"{provider}/{model}",
             max_tokens=max_tokens,
             temperature=temperature,
             system_prompt=system_prompt,
+            usage_hook=partial(add_usage, self._usage),
         )
 
-        final_output = litellm_wrapper.run(task=routed_task)
+        return new_model.run(task)
 
-        formatter.print_panel(
-            f"Output: {final_output} from {selected_provider}/{selected_model}",
-            title=f"Model: {selected_model} Provider: {selected_provider}",
-        )
+    @property
+    def usage(self) -> dict[str, int]:
+        """Provider token usage summed over every routed call.
 
-        return final_output
-
-    @trace_run("ModelRouter.run")
-    def run(self, task: str):
-        """
-        Run a task through the model router with memory.
-        """
-        task_output = task
-        previous_output = None
-        for _ in range(self.max_loops):
-            if task_output == previous_output:
-                break  # Exit if no change in output
-            previous_output = task_output
-            task_output = self.step(task_output)
-        return task_output
-
-    def batch_run(self, tasks: list):
-        """
-        Run multiple tasks in sequence.
-
-        Args:
-            tasks (list): List of tasks to execute
+        Includes both the routing model calls and any chosen model
+        executions made by this router.
 
         Returns:
-            list: List of outputs for each task
+            A new dict with input_tokens, output_tokens, cached_tokens,
+            reasoning_tokens, and total_tokens.
+        """
+        return dict(self._usage)
 
-        Raises:
-            RuntimeError: If batch execution fails
+    @trace_run(
+        "ModelRouter.run",
+        usage=lambda router: router.usage,
+    )
+    def run(self, task: str):
+        """Route a task to the selected model and return its output.
+
+        Args:
+            task: The task to execute.
+
+        Returns:
+            The selected model's output for the task.
         """
         try:
-            outputs = []
-            for task in tasks:
-                output = self.run(task)
-                outputs.append(output)
-            return outputs
+            return self.step(task)
         except Exception as e:
-            raise RuntimeError(f"Batch execution failed: {str(e)}")
+            raise RuntimeError(f"Failed to run task: {e!s}") from e
+
+    def batch_run(
+        self,
+        tasks: list[str],
+        concurrent: bool = True,
+    ) -> list[Any]:
+        """Run multiple tasks sequentially or concurrently.
+
+        Args:
+            tasks: List of tasks to execute.
+            concurrent: Whether to execute tasks concurrently using a
+                thread pool. Defaults to True.
+
+        Returns:
+            List of outputs for each task, in input order.
+        """
+        if not tasks:
+            return []
+
+        try:
+            if not concurrent:
+                return [self.run(task) for task in tasks]
+
+            with ContextThreadPoolExecutor(
+                max_workers=os.cpu_count() or 1,
+            ) as executor:
+                return list(
+                    executor.map(
+                        lambda task: copy_for_task(self).run(task),
+                        tasks,
+                    )
+                )
+        except Exception as e:
+            raise RuntimeError(f"Batch execution failed: {e}") from e
 
     def __call__(self, task: str):
         """
@@ -356,57 +461,3 @@ class ModelRouter:
             str: Model output
         """
         return self.run(task)
-
-    def __batch_call__(self, tasks: list):
-        """
-        Make the class callable for batch execution.
-
-        Args:
-            tasks (list): List of tasks
-
-        Returns:
-            list: List of outputs
-        """
-        return self.batch_run(tasks)
-
-    def __str__(self):
-        return f"ModelRouter(max_tokens={self.max_tokens}, temperature={self.temperature})"
-
-    def __repr__(self):
-        return f"ModelRouter(max_tokens={self.max_tokens}, temperature={self.temperature})"
-
-    def concurrent_run(self, tasks: list):
-        """
-        Run multiple tasks concurrently using a thread pool.
-
-        Args:
-            tasks (list): List of tasks to execute concurrently
-
-        Returns:
-            list: List of outputs from all tasks
-
-        Raises:
-            RuntimeError: If concurrent execution fails
-        """
-        try:
-            with ContextThreadPoolExecutor(
-                max_workers=self.max_workers
-            ) as executor:
-                outputs = list(executor.map(self.run, tasks))
-            return outputs
-        except Exception as e:
-            raise RuntimeError(
-                f"Concurrent execution failed: {str(e)}"
-            )
-
-    async def async_run(self, task: str):
-        """
-        Run a task in a worker thread without blocking the event loop.
-
-        Args:
-            task (str): Task to execute asynchronously
-
-        Returns:
-            str: Model output
-        """
-        return await asyncio.to_thread(self.run, task)

@@ -70,7 +70,6 @@ matchmaker_agent = Agent(
     streaming_on=True,
     verbose=True,
     stopping_token="<DONE>",
-    state_save_file_type="json",
     saved_state_path="matchmaker_agent.json",
 )
 
@@ -136,7 +135,6 @@ profile_analyzer = Agent(
     streaming_on=True,
     verbose=True,
     stopping_token="<DONE>",
-    state_save_file_type="json",
     saved_state_path="profile_analyzer.json",
 )
 
@@ -206,7 +204,6 @@ connection_facilitator = Agent(
     streaming_on=True,
     verbose=True,
     stopping_token="<DONE>",
-    state_save_file_type="json",
     saved_state_path="connection_facilitator.json",
 )
 

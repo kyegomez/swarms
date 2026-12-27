@@ -6,7 +6,7 @@ import threading
 import time
 import uuid
 from contextlib import nullcontext
-from functools import cached_property, lru_cache
+from functools import cached_property, lru_cache, partial
 from typing import (
     Any,
     Callable,
@@ -37,7 +37,6 @@ from swarms.agents.tool_manager import ToolManager
 from swarms.prompts.autonomous_agent_prompt import (
     get_autonomous_agent_prompt,
 )
-from swarms.prompts.max_loop_prompt import generate_reasoning_prompt
 from swarms.prompts.prompt_generator_optimizer import (
     OPENAI_PROMPT_GENERATOR_SYS_PROMPT,
 )
@@ -99,7 +98,11 @@ from swarms.utils.index import (
     format_data_structure,
 )
 from swarms.utils.litellm_tokenizer import count_tokens
-from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
+from swarms.utils.litellm_wrapper import (
+    LiteLLM,
+    add_usage,
+    empty_usage,
+)
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager
 from swarms.utils.workspace_utils import get_workspace_dir
@@ -427,7 +430,6 @@ class Agent:
         tool_call_summary: bool = False,
         tool_retry_attempts: int = 3,
         channel: Optional[CommsChannel] = None,
-        reasoning_prompt_on: bool = True,
         dynamic_context_window: bool = True,
         show_tool_execution_output: bool = True,
         reasoning_effort: Optional[ReasoningEffort] = None,
@@ -556,7 +558,6 @@ class Agent:
         self.tool_call_summary = tool_call_summary
         self.tool_retry_attempts = tool_retry_attempts
         self.channel = channel
-        self.reasoning_prompt_on = reasoning_prompt_on
         self.dynamic_context_window = dynamic_context_window
         self.show_tool_execution_output = show_tool_execution_output
         self.reasoning_effort = reasoning_effort
@@ -704,18 +705,6 @@ class Agent:
         ):
             self.tool_manager.setup_tools()
 
-        if self.interactive is True:
-            self.reasoning_prompt_on = False
-
-        if (
-            self.reasoning_prompt_on is True
-            and isinstance(self.max_loops, int)
-            and self.max_loops >= 2
-        ):
-            self.system_prompt += generate_reasoning_prompt(
-                self.max_loops
-            )
-
         if self.react_on is True:
             self.system_prompt += REACT_SYS_PROMPT
 
@@ -727,7 +716,7 @@ class Agent:
             self.llm, "usage_hook", None
         ) is None and hasattr(self.llm, "usage_hook"):
             # A caller-supplied LiteLLM reports into this agent too.
-            self.llm.usage_hook = self._add_usage
+            self.llm.usage_hook = partial(add_usage, self._usage)
 
         self.reliability_check()
 
@@ -3430,11 +3419,6 @@ Subtask Breakdown:
         provider reports usage in the final chunk.
         """
         return dict(self._usage)
-
-    def _add_usage(self, call_usage: dict) -> None:
-        """Fold one completion's usage into the running total."""
-        for key in self._usage:
-            self._usage[key] += call_usage.get(key, 0)
 
     def list_output_types(self):
         return OutputType
