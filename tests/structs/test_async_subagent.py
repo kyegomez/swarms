@@ -21,7 +21,6 @@ from swarms.structs.autonomous_loop_utils import (
     cancel_sub_agent_tasks_tool,
 )
 
-
 load_dotenv()
 
 MODEL = "gpt-5.4"
@@ -231,6 +230,38 @@ class TestSubagentRegistry:
         assert task_id in tasks
         assert isinstance(tasks[task_id], SubagentTask)
         reg.shutdown()
+
+    @pytest.mark.parametrize("read", ["get_results", "gather"])
+    def test_spawn_during_a_read_does_not_break_it(self, read):
+        """A task added while a reader walks the tasks must not raise."""
+        reg = SubagentRegistry(max_depth=3)
+
+        class SpawnsWhenRead(SubagentTask):
+            """Finished task whose status, once read, adds another task."""
+
+            @property
+            def status(self):
+                name = f"added-{len(reg._tasks)}"
+                reg._tasks[name] = SubagentTask(
+                    id=name, agent=None, task_str=""
+                )
+                return TaskStatus.COMPLETED
+
+            @status.setter
+            def status(self, value):
+                pass
+
+        for i in range(2):
+            reg._tasks[f"task-{i}"] = SpawnsWhenRead(
+                id=f"task-{i}", agent=None, task_str="", result=i
+            )
+
+        results = getattr(reg, read)()
+        reg.shutdown()
+
+        if isinstance(results, dict):
+            results = list(results.values())
+        assert results == [0, 1]
 
     def test_concurrent_spawns(self):
         reg = SubagentRegistry()
