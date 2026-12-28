@@ -4,15 +4,15 @@ from typing import Any, Dict, List, Optional
 from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.prompts.ag_prompt import AGGREGATOR_SYSTEM_PROMPT_MAIN
 from swarms.structs.agent import Agent, reset_agents
+from swarms.structs.comms_channel import (
+    CommsChannel,
+    claim_agents,
+)
 from swarms.structs.context_utils import (
     agent_answer,
     get_final_agent_answer,
     messages_for,
     split_last_turn,
-)
-from swarms.structs.comms_channel import (
-    CommsChannel,
-    claim_agents,
 )
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import batched_run
@@ -21,6 +21,7 @@ from swarms.structs.ma_utils import (
     list_all_agents,
 )
 from swarms.structs.multi_agent_exec import run_agents_concurrently
+from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     capture_init,
     trace_run,
@@ -31,7 +32,6 @@ from swarms.utils.history_output_formatter import (
 )
 from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.output_types import OutputType
-from swarms.structs.usage_utils import total_usage
 
 logger = initialize_logger(log_folder="mixture_of_agents")
 

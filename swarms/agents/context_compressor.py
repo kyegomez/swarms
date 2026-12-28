@@ -9,14 +9,14 @@ budget for an unbounded run.
 
 from typing import Any, Optional
 
-from swarms.utils.llm_backend import completion
+from loguru import logger
+
+from swarms.agents.llm_manager import may_send_api_key
 from swarms.utils.litellm_wrapper import (
     add_usage,
     usage_from_response,
 )
-from swarms.agents.llm_manager import may_send_api_key
-from loguru import logger
-
+from swarms.utils.llm_backend import completion
 
 COMPRESSION_SYSTEM_PROMPT = """
 You are a conversation compression expert. Your job is to produce a faithful, dense summary of an ongoing agent conversation so that the agent can continue its work without losing critical context.

@@ -62,7 +62,7 @@ class AgentSpec(BaseModel):
         description="The maximum number of tokens that the agent is allowed to generate in its responses, limiting output length.",
     )
     temperature: Optional[float] = Field(
-        0.5,
+        None,
         description="A parameter that controls the randomness of the agent's output; lower values result in more deterministic responses.",
     )
     role: Optional[str] = Field(

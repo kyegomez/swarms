@@ -12,10 +12,10 @@ from swarms.agents.autonomous_loop import _format_tool_error
 from swarms.agents.llm_manager import may_send_api_key
 from swarms.prompts.handoffs_prompt import get_handoffs_prompt
 from swarms.schemas.agent_errors import AgentToolExecutionError
-from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.autonomous_loop_utils import (
     get_autonomous_loop_tool_names,
 )
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.tools.base_tool import BaseTool
 from swarms.tools.dynamic_tool_loader import (
     DYNAMIC_TOOLS_NOTICE,

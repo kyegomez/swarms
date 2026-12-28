@@ -3,6 +3,7 @@ import os
 from datetime import datetime
 from typing import Any, Callable, Dict, List
 
+import pytest
 from dotenv import load_dotenv
 from loguru import logger
 
@@ -557,14 +558,19 @@ def test_agent_memory_persistence():
 
 
 def test_error_handling():
-    """Test agent error handling with various inputs"""
+    """Test that an agent answers a one-word task"""
     agent = create_test_agent("ErrorTestAgent")
-
-    response = agent.run("")
-    assert response is not None or response == ""
 
     response = agent.run("Hi")
     assert response is not None
+
+
+def test_empty_task_raises() -> None:
+    """Test that an empty task raises ValueError"""
+    agent = create_test_agent("EmptyTaskAgent")
+
+    with pytest.raises(ValueError, match="No task provided"):
+        agent.run("")
 
 
 # --- Integration Tests ---
