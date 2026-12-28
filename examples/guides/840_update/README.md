@@ -6,7 +6,6 @@ This directory contains examples from the 840 update, demonstrating new features
 
 - [agent_rearrange_concurrent_example.py](agent_rearrange_concurrent_example.py) - Agent rearrangement with concurrency
 - [fallback_example.py](fallback_example.py) - Fallback mechanism example
-- [server.py](server.py) - Server implementation
 
 ## Overview
 

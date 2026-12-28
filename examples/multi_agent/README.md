@@ -5,7 +5,6 @@ This directory contains comprehensive examples demonstrating various multi-agent
 ## Agent Rearrangement
 
 ## Auto Swarm Builder (ASB)
-- [agents_builder.py](asb/agents_builder.py) - Core agent builder functionality
 - [asb_research.py](asb/asb_research.py) - Research-focused ASB implementation
 - [auto_agent.py](asb/auto_agent.py) - Automated agent creation
 - [auto_swarm_builder_example.py](asb/auto_swarm_builder_example.py) - Complete ASB example
@@ -32,17 +31,16 @@ This directory contains comprehensive examples demonstrating various multi-agent
 - [example_concurrent.py](concurrent_examples/example_concurrent.py) - Concurrent execution example
 - [streaming_concurrent_workflow.py](concurrent_examples/streaming_concurrent_workflow.py) - Streaming with concurrency
 - [streaming_callback/](concurrent_examples/streaming_callback/) - Streaming callback examples
-- [uvloop/](concurrent_examples/uvloop/) - UVLoop integration examples
 
 ## Council
-- [council_judge_evaluation.py](council/council_judge_evaluation.py) - Judge evaluation system
-- [council_judge_example.py](council/council_judge_example.py) - Basic council example
+- [council_judge_evaluation.py](council/judges/council_judge_evaluation.py) - Judge evaluation system
+- [council_judge_example.py](council/judges/council_judge_example.py) - Basic council example
 - [council_of_judges_eval.py](council/judges/council_of_judges_eval.py) - Evaluation framework
 
 ## Council of Judges
-- [council_judge_example.py](council_of_judges/council_judge_example.py) - Basic council of judges
-- [council_judge_complex_example.py](council_of_judges/council_judge_complex_example.py) - Complex council setup
-- [council_judge_custom_example.py](council_of_judges/council_judge_custom_example.py) - Custom council configuration
+- [council_judge_example.py](council/judges/council_judge_example.py) - Basic council of judges
+- [council_judge_complex_example.py](council/judges/council_judge_complex_example.py) - Complex council setup
+- [council_judge_custom_example.py](council/judges/council_judge_custom_example.py) - Custom council configuration
 
 ## Debate Examples
 - [debate_examples/](debate_examples/) - Various debate simulation patterns
@@ -115,9 +113,6 @@ This directory contains comprehensive examples demonstrating various multi-agent
 ## Sequential Workflow
 - [sequential_workflow/](sequential_workflow/) - Sequential processing examples
 
-## Simulations
-- [simulations/](simulations/) - Various simulation scenarios
-
 ## Swarm Router
 - [swarm_router/](swarm_router/) - Routing and load balancing
 
@@ -125,5 +120,5 @@ This directory contains comprehensive examples demonstrating various multi-agent
 - [utils/](utils/) - Utility functions and helpers
 
 ## Additional Files
-- [duo_agent.py](duo_agent.py) - Two-agent collaboration
-- [enhanced_collaboration_example.py](enhanced_collaboration_example.py) - Enhanced collaboration patterns
+- [duo_agent.py](../single_agent/capabilities/autonomy/handoffs/duo_agent.py) - Two-agent collaboration
+- [enhanced_collaboration_example.py](groupchat/enhanced_collaboration_example.py) - Enhanced collaboration patterns

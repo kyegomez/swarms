@@ -1,6 +1,6 @@
 # Swarms v14 "Zena" — Blog Examples
 
-Runnable versions of every code example from [Swarms v14 "Zena"](../../content/blog/swarms-v14-zena-release.mdx).
+Runnable versions of every code example from the Swarms v14 "Zena" release post.
 
 Each file is self-contained and maps to one section of the post.
 

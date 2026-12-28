@@ -14,7 +14,6 @@ This directory contains examples demonstrating concurrent execution patterns for
 ## Subdirectories
 
 - [streaming_callback/](streaming_callback/) - Streaming callback examples
-- [uvloop/](uvloop/) - UVLoop integration examples for high-performance async execution
 
 ## Overview
 

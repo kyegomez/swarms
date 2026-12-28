@@ -68,14 +68,6 @@ Run the test script to verify your setup:
 python test_fastapi_example.py
 ```
 
-## Documentation
-
-For detailed guides and documentation, see:
-
-- [Deployment Solutions Overview](../../docs/deployment_solutions/overview.md)
-
-- [FastAPI Agent API Guide](../../docs/deployment_solutions/fastapi_agent_api.md)
-
 ## Requirements
 
 - Python 3.8+
