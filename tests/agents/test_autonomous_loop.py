@@ -49,7 +49,6 @@ from swarms.structs.autonomous_loop_utils import (
 )
 from swarms.utils.litellm_tokenizer import count_tokens
 
-
 # --------------------------------------------------------------------------
 # helpers
 # --------------------------------------------------------------------------
@@ -495,6 +494,91 @@ class TestToolErrorFeedback:
         # The handler never recorded anything, so the subtask must not be
         # reported as completed on the strength of the call alone.
         assert status_of(agent, "step1") != "completed"
+
+
+def test_empty_and_unreadable_arguments_in_the_loop(monkeypatch):
+    """An empty string runs the tool; a cut-off call is not replayed."""
+    pings = []
+
+    def ping() -> str:
+        """Check the connection."""
+        pings.append("ping")
+        return "pong"
+
+    agent = build_agent(tools=[ping])
+    empty, cut = tool_call("ping"), tool_call("ping")
+    empty["function"]["arguments"] = ""
+    cut["function"]["arguments"] = '{"a": "b'
+    script_llm(
+        agent,
+        monkeypatch,
+        [
+            plan(("s1", [])),
+            [empty, cut],
+            [
+                tool_call(
+                    "subtask_done",
+                    task_id="s1",
+                    summary="d",
+                    success=True,
+                )
+            ],
+        ],
+    )
+
+    agent.run("go")
+
+    assert pings == ["ping"]
+    for message in agent.autonomous_loop._transcript.to_messages():
+        for call in message.get("tool_calls") or []:
+            json.loads(call["function"]["arguments"])
+
+
+@pytest.mark.parametrize("arguments", ["null", "", " "])
+def test_a_single_mcp_call_without_arguments_runs(
+    monkeypatch, arguments
+):
+    """With MCP the client returns one call as a bare dict without an id."""
+    ran = []
+    schema = {
+        "type": "function",
+        "function": {"name": "ping", "description": "Ping"},
+    }
+
+    def execute(manager, response, **kwargs):
+        ran.extend(manager._normalize_tool_calls(response))
+        return [{"result": "pong"}]
+
+    manager = "swarms.tools.mcp_manager.MCPManager"
+    monkeypatch.setattr(
+        f"{manager}.get_tools", lambda manager: [schema]
+    )
+    monkeypatch.setattr(f"{manager}.execute_tool_calls", execute)
+    agent = build_agent(mcp_url="http://mcp.invalid/mcp")
+    monkeypatch.setattr(
+        agent.llm_manager, "run_side_call", lambda *a, **k: "s"
+    )
+    script_llm(
+        agent,
+        monkeypatch,
+        [
+            plan(("s1", [])),
+            {"function": {"name": "ping", "arguments": arguments}},
+            [
+                tool_call(
+                    "subtask_done",
+                    task_id="s1",
+                    summary="d",
+                    success=True,
+                )
+            ],
+        ],
+    )
+
+    agent.run("go")
+
+    assert ran == [{"name": "ping", "arguments": {}}]
+    assert "ping failed" not in history(agent)
 
 
 # --------------------------------------------------------------------------

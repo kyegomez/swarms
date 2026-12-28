@@ -40,6 +40,25 @@ def generate_conversation_name() -> str:
 _MEMORY_HEADER = "[Persistent Memory — MEMORY.md]"
 
 
+def _replayable_arguments(arguments: Any) -> Any:
+    """Return tool-call arguments every provider accepts in a history.
+
+    Args:
+        arguments: The arguments the model sent, normally a JSON string.
+
+    Returns:
+        Any: The arguments unchanged, or "{}" for a string that is not a
+        JSON object.
+    """
+    if not isinstance(arguments, str):
+        return arguments
+    try:
+        parsed = json.loads(arguments)
+    except ValueError:
+        return "{}"
+    return arguments if isinstance(parsed, dict) else "{}"
+
+
 class Conversation:
     """
     A class to manage a conversation history, allowing for the addition, deletion,
@@ -770,7 +789,9 @@ class Conversation:
                     "type": "function",
                     "function": {
                         "name": call["name"],
-                        "arguments": call["arguments"],
+                        "arguments": _replayable_arguments(
+                            call["arguments"]
+                        ),
                     },
                 }
                 for call in calls
