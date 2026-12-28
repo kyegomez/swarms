@@ -20,19 +20,18 @@ _STRING_FORMATS = {
     "uuid",
 }
 
-_UNSUPPORTED = {
-    "minimum",
-    "maximum",
-    "exclusiveMinimum",
-    "exclusiveMaximum",
-    "multipleOf",
-    "minLength",
-    "maxLength",
-    "maxItems",
-    "uniqueItems",
-    "minProperties",
-    "maxProperties",
+_PLAIN_KEYWORDS = {
+    "type",
+    "title",
+    "description",
+    "default",
+    "required",
+    "enum",
+    "const",
+    "$ref",
 }
+
+_UNSUPPORTED_REGEX = re.compile(r"\(\?|\\[bB1-9]")
 
 
 def rejects_forced_tool(model: str) -> bool:
@@ -53,17 +52,39 @@ def rejects_forced_tool(model: str) -> bool:
     )
 
 
+def _is_supported(keyword: str, value: Any) -> bool:
+    """Return whether Claude accepts a keyword that holds no other schema.
+
+    Args:
+        keyword: The JSON schema keyword.
+        value: Its value.
+
+    Returns:
+        True if it can be sent as it is.
+    """
+    if keyword == "format":
+        return value in _STRING_FORMATS
+    if keyword == "minItems":
+        return value <= 1
+    if keyword == "pattern":
+        return _UNSUPPORTED_REGEX.search(value) is None
+    return keyword in _PLAIN_KEYWORDS
+
+
 def _supported_schema(schema: Any) -> Any:
     """Rewrite a JSON schema into the subset Claude accepts.
 
-    A constraint Claude rejects moves into the description, as in Anthropic's
-    own SDKs.
+    A keyword Claude rejects moves into the description, as in Anthropic's own
+    SDKs.
 
     Args:
         schema: The schema, or a boolean schema, which is returned as it is.
 
     Returns:
         A new schema.
+
+    Raises:
+        ValueError: If an object has no fixed fields, such as a dict field.
     """
     if not isinstance(schema, dict):
         return schema
@@ -75,24 +96,32 @@ def _supported_schema(schema: Any) -> Any:
                 name: _supported_schema(part)
                 for name, part in value.items()
             }
-        elif key in ("anyOf", "oneOf", "allOf", "prefixItems"):
-            target = "anyOf" if key == "oneOf" else key
-            result[target] = [
+        elif key in ("anyOf", "oneOf", "allOf"):
+            result["anyOf" if key == "oneOf" else key] = [
                 _supported_schema(part) for part in value
             ]
         elif key == "items":
             result[key] = _supported_schema(value)
-        elif (
-            key in _UNSUPPORTED
-            or (key == "minItems" and value > 1)
-            or (key == "format" and value not in _STRING_FORMATS)
-        ):
-            moved.append(f"{key}: {value}")
-        elif key != "discriminator":
+        elif _is_supported(key, value):
             result[key] = value
+        elif key not in ("additionalProperties", "discriminator"):
+            moved.append(f"{key}: {value}")
 
-    if result.get("type") == "object":
+    kind = schema.get("type")
+    if kind == "object" or (
+        isinstance(kind, list) and "object" in kind
+    ):
+        is_open = schema.get(
+            "additionalProperties", "properties" not in schema
+        )
+        if is_open is not False and not schema.get("properties"):
+            raise ValueError(
+                "Claude cannot return an object without fixed fields, "
+                "such as a dict. Use a list of key and value pairs. "
+                f"Schema: {schema}"
+            )
         result["additionalProperties"] = False
+
     if moved:
         note = "{" + ", ".join(moved) + "}"
         result["description"] = (
@@ -109,6 +138,9 @@ def use_native_output_format(params: dict) -> None:
 
     Args:
         params: Completion parameters, changed in place.
+
+    Raises:
+        ValueError: If the schema holds an object without fixed fields.
     """
     response_format = params.get("response_format")
     if isinstance(response_format, type) and issubclass(

@@ -1,5 +1,5 @@
 import json
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import httpx
 import pytest
@@ -114,11 +114,48 @@ def test_only_models_that_reject_a_forced_tool_change(
     assert ("response_format" in params) is not native
 
 
+def _sent_schema(model):
+    params = {"model": "claude-opus-5-6", "response_format": model}
+    use_native_output_format(params)
+    return params["output_config"]["format"]["schema"]
+
+
+def test_a_keyword_claude_rejects_moves_to_the_description():
+    class Invoice(BaseModel):
+        model_config = {"json_schema_extra": {"x-owner": "billing"}}
+
+        code: str = Field(pattern="^[A-Z]+$")
+        size: Tuple[int, int]
+
+    schema = _sent_schema(Invoice)
+
+    assert schema["description"] == "{x-owner: billing}"
+    _, text = schema["properties"]["total"]["anyOf"]
+    assert (
+        "pattern" not in text and "pattern: " in text["description"]
+    )
+    assert schema["properties"]["code"]["pattern"] == "^[A-Z]+$"
+    assert set(schema["properties"]["size"]) == {
+        "title",
+        "type",
+        "description",
+    }
+
+
+def test_a_dict_field_raises_instead_of_coming_back_empty():
+    class Scores(BaseModel):
+        by_name: Dict[str, float]
+
+    with pytest.raises(ValueError, match="without fixed fields"):
+        _sent_schema(Scores)
+
+
 def test_a_schema_dict_keeps_its_field_names_and_the_effort():
     schema = {
         "type": "object",
         "properties": {
             "minimum": {"type": "number", "maximum": 10},
+            "price": {"type": "string", "pattern": "^(?!0)[0-9]+$"},
             "tags": {
                 "type": "array",
                 "items": {"oneOf": [{"type": "string"}]},
@@ -143,6 +180,10 @@ def test_a_schema_dict_keeps_its_field_names_and_the_effort():
         "minimum": {
             "type": "number",
             "description": "{maximum: 10}",
+        },
+        "price": {
+            "type": "string",
+            "description": "{pattern: ^(?!0)[0-9]+$}",
         },
         "tags": {
             "type": "array",
