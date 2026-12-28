@@ -1011,6 +1011,9 @@ class SwarmRouter(SerializableMixin):
 
         self.list_agents_to_eachother()
 
+        if not self.swarm_workspace_dir:
+            return result
+
         # Config is written at init; overwriting it here would lose it.
         self.workspace.save_state()
         self.workspace.save_metadata(
