@@ -1,4 +1,5 @@
 from swarms.agents.i_agent import IterativeReflectiveExpansion
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 
 
 def test_ire_agent_initialization():
@@ -9,7 +10,7 @@ def test_ire_agent_initialization():
     assert agent.agent_name == "General-Reasoning-Agent"
     assert agent.max_loops == 5
     assert agent.output_type == "dict"
-    assert agent.agent is not None
+    assert agent.agent.model_name == DEFAULT_MODEL_NAME
 
 
 def test_ire_agent_custom_initialization():
