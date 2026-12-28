@@ -1,6 +1,8 @@
 import json
+import tracemalloc
 from collections import Counter
 from operator import attrgetter
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -1443,8 +1445,6 @@ def test_usage_sums_the_configured_agents():
 def test_usage_includes_agents_a_swarm_holds_on_its_own():
     """A HierarchicalSwarm director or an MoA aggregator is not in
     ``router.agents`` but its spend is part of the run."""
-    from types import SimpleNamespace
-
     worker = _agent_with_usage("Worker", 100, 10)
     director = _agent_with_usage("Director", 30, 3)
     router = _usage_router([worker])
@@ -1462,6 +1462,27 @@ def test_usage_counts_a_shared_agent_once():
     router._swarm_cache["fake"] = type("S", (), {"agents": [agent]})()
 
     assert router.usage["input_tokens"] == 100
+
+
+def test_usage_agents_keeps_the_order_without_copying_the_history():
+    configured, direct, in_dict, in_tuple = [
+        _agent_with_usage(name, 1, 1) for name in "ABCD"
+    ]
+    router = _usage_router([configured])
+    router._swarm_cache["fake"] = SimpleNamespace(
+        history=["message"] * 200_000,
+        director=direct,
+        by_name={"C": in_dict, "A": configured},
+        judges=(in_tuple,),
+    )
+
+    tracemalloc.start()
+    agents = router._usage_agents()
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+
+    assert agents == [configured, direct, in_dict, in_tuple]
+    assert peak < 100_000
 
 
 @pytest.mark.parametrize(
