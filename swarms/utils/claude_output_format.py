@@ -75,7 +75,8 @@ def _supported_schema(schema: Any) -> Any:
     """Rewrite a JSON schema into the subset Claude accepts.
 
     A keyword Claude rejects moves into the description, as in Anthropic's own
-    SDKs.
+    SDKs. An object with fixed fields takes no others, because Claude allows
+    none.
 
     Args:
         schema: The schema, or a boolean schema, which is returned as it is.
@@ -107,14 +108,23 @@ def _supported_schema(schema: Any) -> Any:
         elif key not in ("additionalProperties", "discriminator"):
             moved.append(f"{key}: {value}")
 
-    kind = schema.get("type")
+    if "anyOf" in result and "properties" in result:
+        moved.append(f"anyOf: {result.pop('anyOf')}")
+    elif "anyOf" in result:
+        result.pop("type", None)
+
+    kind = result.get("type")
     if kind == "object" or (
         isinstance(kind, list) and "object" in kind
     ):
         is_open = schema.get(
             "additionalProperties", "properties" not in schema
         )
-        if is_open is not False and not schema.get("properties"):
+        if (
+            is_open is not False
+            and not schema.get("properties")
+            and "allOf" not in schema
+        ):
             raise ValueError(
                 "Claude cannot return an object without fixed fields, "
                 "such as a dict. Use a list of key and value pairs. "
@@ -142,6 +152,9 @@ def use_native_output_format(params: dict) -> None:
     Raises:
         ValueError: If the schema holds an object without fixed fields.
     """
+    if not rejects_forced_tool(params.get("model") or ""):
+        return
+
     response_format = params.get("response_format")
     if isinstance(response_format, type) and issubclass(
         response_format, BaseModel
@@ -154,9 +167,7 @@ def use_native_output_format(params: dict) -> None:
     else:
         schema = None
 
-    if schema is None or not rejects_forced_tool(
-        params.get("model") or ""
-    ):
+    if schema is None:
         return
 
     del params["response_format"]

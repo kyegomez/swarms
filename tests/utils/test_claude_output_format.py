@@ -187,3 +187,51 @@ def test_a_schema_dict_keeps_its_field_names_and_the_effort():
             "description": "{minItems: 2}",
         },
     }
+
+
+@pytest.mark.parametrize(
+    "schema, expected",
+    [
+        (
+            {
+                "type": "object",
+                "oneOf": [
+                    {
+                        "type": "object",
+                        "properties": {"a": {"type": "string"}},
+                    }
+                ],
+            },
+            {
+                "anyOf": [
+                    {
+                        "type": "object",
+                        "properties": {"a": {"type": "string"}},
+                        "additionalProperties": False,
+                    }
+                ],
+            },
+        ),
+        (
+            {
+                "type": "object",
+                "properties": {"a": {"type": "string"}},
+                "anyOf": [{"required": ["a"]}],
+            },
+            {
+                "type": "object",
+                "properties": {"a": {"type": "string"}},
+                "additionalProperties": False,
+                "description": "{anyOf: [{'required': ['a']}]}",
+            },
+        ),
+    ],
+)
+def test_any_of_is_never_sent_beside_type_or_properties(
+    schema, expected
+):
+    sent = _sent_schema(
+        {"type": "json_schema", "json_schema": {"schema": schema}}
+    )
+
+    assert sent == expected
