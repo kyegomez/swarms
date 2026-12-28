@@ -33,14 +33,12 @@ agent = Agent(
     - Performance attribution
     
     You communicate in precise, technical terms while maintaining clarity for stakeholders.""",
-    model_name="azure/gpt-4.1",
-    dynamic_temperature_enabled=True,
+    # Pin an Azure OpenAI API version with llm_args={"api_version": "..."}.
+    model_name="azure/gpt-5.4",
     output_type="str-all-except-first",
     max_loops="auto",
     interactive=True,
-    no_reasoning_prompt=True,
     streaming_on=True,
-    # dashboard=True
 )
 
 out = agent.run(

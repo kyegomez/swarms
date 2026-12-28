@@ -19,10 +19,9 @@ if __name__ == "__main__":
         - High-frequency trading tax implications
         - Cost basis calculation methods for token swaps
         Provide practical tax strategies for active token traders in Florida.""",
-        model_name="groq/llama-3.1-70b-versatile",
+        model_name="gemini/gemini-4-neon",
         max_loops=1,
         persistent_memory=False,
-        dynamic_temperature_enabled=True,
         user_name="swarms_corp",
         tools_list_dictionary=[RESPOND_TOOL],
     )
@@ -38,10 +37,9 @@ if __name__ == "__main__":
         - Multi-exchange transaction reporting
         - Wash sale considerations for tokens
         Focus on compliance strategies for active memecoin and token traders.""",
-        model_name="groq/llama-3.1-70b-versatile",
+        model_name="gpt-6.2-sol",
         max_loops=1,
         persistent_memory=False,
-        dynamic_temperature_enabled=True,
         user_name="swarms_corp",
         tools_list_dictionary=[RESPOND_TOOL],
     )
@@ -58,10 +56,9 @@ if __name__ == "__main__":
         - Impermanent loss tax treatment
         - Flash loan tax implications
         Specialize in DeFi platform tax optimization for Florida traders.""",
-        model_name="groq/llama-3.1-70b-versatile",
+        model_name="gemini/gemini-4-neon",
         max_loops=1,
         persistent_memory=False,
-        dynamic_temperature_enabled=True,
         user_name="swarms_corp",
         tools_list_dictionary=[RESPOND_TOOL],
     )
@@ -78,10 +75,9 @@ if __name__ == "__main__":
         - Worthless token write-offs
         - Pre-sale and fair launch tax strategies
         Provide expert guidance on memecoin and new token tax scenarios.""",
-        model_name="groq/llama-3.1-70b-versatile",
+        model_name="gpt-6.2-sol",
         max_loops=1,
         persistent_memory=False,
-        dynamic_temperature_enabled=True,
         user_name="swarms_corp",
         tools_list_dictionary=[RESPOND_TOOL],
     )

@@ -6,7 +6,7 @@ import threading
 import time
 import uuid
 from contextlib import nullcontext
-from functools import cached_property, lru_cache
+from functools import cached_property, lru_cache, partial
 from typing import (
     Any,
     Callable,
@@ -37,7 +37,6 @@ from swarms.agents.tool_manager import ToolManager
 from swarms.prompts.autonomous_agent_prompt import (
     get_autonomous_agent_prompt,
 )
-from swarms.prompts.max_loop_prompt import generate_reasoning_prompt
 from swarms.prompts.prompt_generator_optimizer import (
     OPENAI_PROMPT_GENERATOR_SYS_PROMPT,
 )
@@ -47,18 +46,17 @@ from swarms.schemas.agent_errors import (
     AgentInitializationError,
     AgentLLMError,
     AgentOutputSchemaError,
-    AgentRunError,  # noqa: F401  re-exported from this module
     AgentToolExecutionError,
 )
 from swarms.schemas.mcp_schemas import (
     MCPConnection,
     MCPOAuthConfig,
 )
-from swarms.structs.agent_roles import agent_roles
 from swarms.structs.autonomous_loop_utils import (
     MAX_PLANNING_ATTEMPTS,
     MAX_SUBTASK_ITERATIONS,
     MAX_SUBTASK_LOOPS,
+    get_autonomous_loop_tool_names,
     get_summary_prompt,
 )
 from swarms.structs.comms_channel import CommsChannel
@@ -82,9 +80,11 @@ from swarms.telemetry.otel import (
 )
 from swarms.tools.base_tool import BaseTool
 from swarms.tools.dynamic_tool_loader import (
+    SEARCH_TOOL_NAME,
     DynamicToolLoader,
 )
 from swarms.tools.mcp_manager import MCPManager
+from swarms.utils import llm_backend
 from swarms.utils.file_processing import create_file_in_folder
 from swarms.utils.formatter import formatter
 from swarms.utils.generate_id import generate_id
@@ -96,9 +96,12 @@ from swarms.utils.index import (
     exists,
     format_data_structure,
 )
-from swarms.utils import llm_backend
 from swarms.utils.litellm_tokenizer import count_tokens
-from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
+from swarms.utils.litellm_wrapper import (
+    LiteLLM,
+    add_usage,
+    empty_usage,
+)
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager
 from swarms.utils.workspace_utils import get_workspace_dir
@@ -189,13 +192,11 @@ class Agent:
         stopping_token (str): A stop sequence sent to the provider, which ends generation when the model produces it.
         dynamic_loops (bool): Enable dynamic loops
         interactive (bool): Enable interactive mode
-        dashboard (bool): Enable dashboard
         agent_name (str): The name of the agent
         agent_description (str): The description of the agent
         description (Optional[str]): Another name for agent_description, used when agent_description is left unset. If both are set, agent_description wins.
         system_prompt (Optional[str]): The system prompt. Defaults to None, which sends no system prompt. With max_loops="auto" the autonomous loop prompt is used, and a custom prompt has it appended.
         tools (List[BaseTool]): The tools to use
-        dynamic_temperature_enabled (bool): Enable dynamic temperature
         saved_state_path (str): The path to the saved state
         autosave (bool): Autosave the state
         context_length (Optional[int]): The model's input window in tokens. Defaults to 128000. None looks it up from the model.
@@ -219,7 +220,7 @@ class Agent:
         rules (str): The rules
         planning_prompt (str): The planning prompt
         max_tokens (Optional[int]): The most tokens per response. Defaults to 16384. None looks up the model's own output limit.
-        temperature (float): The temperature
+        temperature (Optional[float]): Sampling temperature. Defaults to None, which sends none and leaves the provider's default.
         workspace_dir (str, optional): Ignored - workspace directory is always read from
             the 'workspace_dir' environment variable. Defaults to 'agent_workspace' if
             the environment variable is not set.
@@ -249,8 +250,9 @@ class Agent:
             Available tools: "create_plan", "think", "subtask_done", "complete_task", "respond_to_user",
             "create_file", "update_file", "read_file", "list_directory", "delete_file", "run_bash",
             "create_sub_agent", "assign_task".
-            Defaults to "all" (all tools enabled). Pass a list of tool names to restrict tools, or "all"
-            for unrestricted access. Use this to control which tools the agent can use during autonomous execution.
+            Defaults to None, which enables every tool except run_bash. Pass "all" to enable every tool,
+            run_bash included, or a list of tool names to enable only those. run_bash executes shell
+            commands with the process's permissions, so it is offered only when asked for.
         prompt_caching (bool): Enable provider-side prompt caching. When True, ephemeral
             cache_control breakpoints are added to the stable prefix of each request (system
             prompt, tools, and the last message) so it is cached and re-billed at a discount.
@@ -310,7 +312,6 @@ class Agent:
         save_state: Save the state
         truncate_history: Truncate the history
         add_task_to_memory: Add the task to the memory
-        print_dashboard: Print the dashboard
         loop_count_print: Print the loop count
         streaming: Stream the content
         _history: Generate the history
@@ -366,9 +367,7 @@ class Agent:
         stopping_token: Optional[str] = None,
         dynamic_loops: Optional[bool] = False,
         interactive: Optional[bool] = False,
-        dashboard: Optional[bool] = False,
         tools: List[Callable] = None,
-        dynamic_temperature_enabled: Optional[bool] = False,
         saved_state_path: Optional[str] = None,
         autosave: Optional[bool] = False,
         context_length: Optional[int] = 128000,
@@ -402,7 +401,7 @@ class Agent:
         prompt_caching: bool = False,
         cache_config: dict = None,
         load_state_path: str = None,
-        role: agent_roles = "worker",
+        role: str = "worker",
         print_on: bool = True,
         tools_list_dictionary: Optional[List[Dict[str, Any]]] = None,
         mcp_url: Optional[Union[str, MCPConnection, Dict]] = None,
@@ -430,7 +429,6 @@ class Agent:
         tool_call_summary: bool = False,
         tool_retry_attempts: int = 3,
         channel: Optional[CommsChannel] = None,
-        reasoning_prompt_on: bool = True,
         dynamic_context_window: bool = True,
         show_tool_execution_output: bool = True,
         reasoning_effort: Optional[ReasoningEffort] = None,
@@ -448,7 +446,7 @@ class Agent:
         use_cases: Optional[List[Dict[str, Any]]] = None,
         marketplace_prompt_id: Optional[str] = None,
         skills_dir: Optional[str] = None,
-        selected_tools: Optional[Union[str, List[str]]] = "all",
+        selected_tools: Optional[Union[str, List[str]]] = None,
         context_compression: Optional[bool] = None,
         persistent_memory: bool = False,
         messages: Optional[List[Dict[str, Any]]] = None,
@@ -461,16 +459,24 @@ class Agent:
         if skills_dir is not None:
             self.skills = SkillsManager(skills_dir=skills_dir)
         self._skills_prompt = ""
+        if selected_tools is None:
+            # run_bash executes shell commands, so it runs only when named or with "all".
+            selected_tools = [
+                name
+                for name in get_autonomous_loop_tool_names()
+                if name != "run_bash"
+            ] + [SEARCH_TOOL_NAME]
         self.selected_tools = selected_tools
         self.llm = llm
+        if dynamic_loops is True:
+            logger.info("Dynamic loops enabled")
+            max_loops = "auto"
         self.max_loops = max_loops
         self.stopping_condition = stopping_condition
         self.loop_interval = loop_interval
         self.retry_attempts = retry_attempts
         self.stopping_token = stopping_token
         self.interactive = interactive
-        self.dashboard = dashboard
-        self.dynamic_temperature_enabled = dynamic_temperature_enabled
         self.dynamic_loops = dynamic_loops
         self.user_name = user_name
         self.context_length = context_length
@@ -551,7 +557,6 @@ class Agent:
         self.tool_call_summary = tool_call_summary
         self.tool_retry_attempts = tool_retry_attempts
         self.channel = channel
-        self.reasoning_prompt_on = reasoning_prompt_on
         self.dynamic_context_window = dynamic_context_window
         self.show_tool_execution_output = show_tool_execution_output
         self.reasoning_effort = reasoning_effort
@@ -677,7 +682,6 @@ class Agent:
 
         self.setup_config()
 
-        # Resolved after setup_config, which can switch max_loops to "auto"
         if self.context_compression is None:
             self.context_compression = self.max_loops == "auto"
         self._context_compressor = (
@@ -700,18 +704,6 @@ class Agent:
         ):
             self.tool_manager.setup_tools()
 
-        if self.interactive is True:
-            self.reasoning_prompt_on = False
-
-        if (
-            self.reasoning_prompt_on is True
-            and isinstance(self.max_loops, int)
-            and self.max_loops >= 2
-        ):
-            self.system_prompt += generate_reasoning_prompt(
-                self.max_loops
-            )
-
         if self.react_on is True:
             self.system_prompt += REACT_SYS_PROMPT
 
@@ -723,10 +715,7 @@ class Agent:
             self.llm, "usage_hook", None
         ) is None and hasattr(self.llm, "usage_hook"):
             # A caller-supplied LiteLLM reports into this agent too.
-            self.llm.usage_hook = self._add_usage
-
-        if self.dashboard is True:
-            self.print_dashboard()
+            self.llm.usage_hook = partial(add_usage, self._usage)
 
         self.reliability_check()
 
@@ -944,11 +933,6 @@ class Agent:
         self.marketplace.load_prompt()
 
     def setup_config(self):
-        # The max_loops will be set dynamically if the dynamic_loop
-        if self.dynamic_loops is True:
-            logger.info("Dynamic loops enabled")
-            self.max_loops = "auto"
-
         # The default is False, so an "is not None" check gave every agent the preset.
         if self.preset_stopping_token:
             self.stopping_token = "<DONE>"
@@ -1005,50 +989,6 @@ class Agent:
                 f"Error checking stopping condition: {error}"
             )
 
-    def dynamic_temperature(self):
-        """
-        Randomly reset the LLM's temperature on a 0.0-1.0 scale between loops.
-        Falls back to 0.5 when the LLM exposes no temperature attribute.
-        """
-        self.llm_manager.randomize_temperature()
-
-    def print_dashboard(self):
-        """
-        Print a dashboard displaying the agent's current status and configuration.
-        Uses square brackets instead of emojis for section headers and bullet points.
-        """
-        tools_activated = True if self.tools is not None else False
-        mcp_activated = self.mcp_enabled
-        formatter.print_panel(
-            f"""
-            
-            [Agent {self.agent_name} Dashboard]
-            ===========================================================
-            
-            [Agent {self.agent_name} Status]: ONLINE & OPERATIONAL
-            -----------------------------------------------------------
-            
-            [Agent Identity]
-            - [Name]: {self.agent_name}
-            - [Description]: {self.agent_description}
-            
-            [Technical Specifications]
-            - [Model]: {self.model_name}
-            - [Internal Loops]: {self.max_loops}
-            - [Max Tokens]: {self.max_tokens}
-            - [Dynamic Temperature]: {self.dynamic_temperature_enabled}
-            
-            [System Modules]
-            - [Tools Activated]: {tools_activated}
-            - [MCP Activated]: {mcp_activated}
-            
-            ===========================================================
-            [Ready for Tasks]
-                              
-            """,
-            title=f"Agent {self.agent_name} Dashboard",
-        )
-
     # Main function
     def _run(
         self,
@@ -1081,7 +1021,6 @@ class Agent:
         3. **Main Loop:**
            - Runs for max_loops iterations (or until stopping condition)
            - Each iteration:
-             * Applies dynamic temperature if enabled
              * Applies message transforms if configured
              * Calls LLM with task prompt
              * Parses and validates LLM response
@@ -1209,14 +1148,6 @@ class Agent:
                 ):
                     # The history is now the compressed summary, so the request starts over.
                     request_start = 0
-
-                # Autosave config at the start of each loop step
-                if self.autosave:
-                    self._autosave_config_step(loop_count=loop_count)
-
-                # Dynamic temperature
-                if self.dynamic_temperature_enabled is True:
-                    self.dynamic_temperature()
 
                 # Task prompt with optional transforms.
                 task_prompt = None
@@ -1805,12 +1736,6 @@ Subtask Breakdown:
                 ):
                     # The history is now the compressed summary, so the request starts over.
                     request_start = 0
-
-                if self.autosave:
-                    self._autosave_config_step(loop_count=loop_count)
-
-                if self.dynamic_temperature_enabled is True:
-                    self.dynamic_temperature()
 
                 task_prompt = None
                 if self.transforms is not None:
@@ -3493,11 +3418,6 @@ Subtask Breakdown:
         provider reports usage in the final chunk.
         """
         return dict(self._usage)
-
-    def _add_usage(self, call_usage: dict) -> None:
-        """Fold one completion's usage into the running total."""
-        for key in self._usage:
-            self._usage[key] += call_usage.get(key, 0)
 
     def list_output_types(self):
         return OutputType

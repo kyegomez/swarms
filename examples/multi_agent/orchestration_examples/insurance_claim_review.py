@@ -20,7 +20,7 @@ claims_adjuster = Agent(
     - Regulatory compliance
     
     Review claims thoroughly and provide detailed assessments based on policy terms and medical necessity.""",
-    model_name="claude-3-sonnet-20240229",
+    model_name="deepseek/deepseek-v4-pro",
 )
 
 medical_director = Agent(
@@ -33,7 +33,7 @@ medical_director = Agent(
     - Quality of care review
     
     Evaluate medical aspects of claims and ensure appropriate healthcare delivery.""",
-    model_name="claude-3-sonnet-20240229",
+    model_name="deepseek/deepseek-v4-pro",
 )
 
 legal_specialist = Agent(
@@ -46,7 +46,7 @@ legal_specialist = Agent(
     - Documentation requirements
     
     Review claims for legal compliance and policy adherence.""",
-    model_name="claude-3-sonnet-20240229",
+    model_name="deepseek/deepseek-v4-pro",
 )
 
 claims_processor = Agent(
@@ -59,7 +59,7 @@ claims_processor = Agent(
     - Benefit calculation
     
     Present claims clearly and respond to reviewer feedback.""",
-    model_name="claude-3-sonnet-20240229",
+    model_name="deepseek/deepseek-v4-pro",
 )
 
 # Initialize the peer review process

@@ -43,6 +43,7 @@ from swarms.structs.agent import Agent
 from swarms.structs.context_utils import agent_answer
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import batched_run
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.prediction_market_utils import (
     LMSRMarketMaker,
     clamp_trades,
@@ -196,13 +197,7 @@ class PredictionMarket:
         if self.trading_rounds not in (1, 2):
             raise ValueError("trading_rounds must be 1 or 2")
 
-        names = [agent.agent_name for agent in self.agents]
-
-        if len(set(names)) != len(names):
-            raise ValueError(
-                "Every agent needs a unique name: positions and "
-                "solutions are keyed by agent name."
-            )
+        check_duplicate_agent_names(self.agents)
 
         if self.use_structured_outputs:
             for agent in self.agents:
@@ -258,7 +253,7 @@ class PredictionMarket:
 
         candidates = self._validate_candidates(possible_answers)
         rng = random.Random(self.seed)
-        self.conversation = Conversation(time_enabled=False)
+        self.conversation.clear()
         self.conversation.add(role="user", content=task)
         saved = {
             id(agent): getattr(agent, "output_schema", None)

@@ -175,7 +175,6 @@ agent = Agent(
     system_prompt="You are a personal finance advisor agent with access to real-time cryptocurrency data from CoinGecko. You can help users analyze market trends, check coin prices, find trending cryptocurrencies, and search for specific coins. Always provide accurate, up-to-date information and explain market data in an easy-to-understand way.",
     max_loops=1,
     model_name="gpt-5.4",
-    dynamic_temperature_enabled=True,
     output_type="final",
     tool_call_summary=True,
     tools=[

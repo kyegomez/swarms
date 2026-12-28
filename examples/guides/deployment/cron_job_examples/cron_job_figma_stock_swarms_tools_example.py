@@ -41,7 +41,6 @@ def analyze_figma_with_agent():
             max_loops=1,
             model_name="gpt-5.4",
             tools=[yahoo_finance_api],
-            dynamic_temperature_enabled=True,
         )
 
         # Ask the agent to analyze Figma
@@ -80,19 +79,6 @@ def main():
         analysis = analyze_figma_with_agent()
         print("Agent analysis:")
         print(analysis)
-
-        # Method 3: Comparison with custom function
-        print("\n" + "=" * 60)
-        print("METHOD 3: Comparison with custom function")
-        print("=" * 60)
-
-        from cron_job_examples.cron_job_example import (
-            get_figma_stock_data_simple,
-        )
-
-        custom_data = get_figma_stock_data_simple()
-        print("Custom function output:")
-        print(custom_data)
 
         logger.info("All methods completed successfully!")
 

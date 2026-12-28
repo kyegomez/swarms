@@ -1,18 +1,19 @@
-import copy
-from typing import List
-from swarms.structs.execution_utils import run_concurrently
+from typing import Callable, List, Union
+
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
-from swarms.structs.multi_agent_exec import get_swarms_info
+from swarms.structs.execution_utils import run_concurrently
+from swarms.structs.multi_agent_exec import (
+    copy_for_task,
+    get_swarms_info,
+)
 from swarms.structs.swarm_router import SwarmRouter
+from swarms.structs.usage_utils import total_usage
 from swarms.utils.history_output_formatter import (
+    HistoryOutputType,
     history_output_formatter,
 )
-from typing import Union, Callable
-from swarms.utils.history_output_formatter import HistoryOutputType
 from swarms.utils.str_to_dict import str_to_dict
-from swarms.structs.usage_utils import total_usage
-from swarms.tools.tool_choice import forced_tool_choice
 
 tools = [
     {
@@ -127,7 +128,6 @@ class HybridHierarchicalClusterSwarm:
             agent_description="A router agent that routes tasks to the appropriate swarms.",
             system_prompt=f"{router_system_prompt}\n\n{get_swarms_info(swarms=self.swarms)}",
             tools_list_dictionary=tools,
-            llm_args={"tool_choice": forced_tool_choice(tools[0])},
             model_name=router_agent_model_name,
             max_loops=1,
             output_type="final",
@@ -149,7 +149,7 @@ class HybridHierarchicalClusterSwarm:
         if not task:
             raise ValueError("Task cannot be empty.")
 
-        self.conversation = Conversation()
+        self.conversation.clear()
         self.conversation.add(role="User", content=task)
 
         response = self.router_agent.run(task=task)
@@ -228,7 +228,7 @@ class HybridHierarchicalClusterSwarm:
             raise ValueError("Task list cannot be empty.")
 
         results = run_concurrently(
-            lambda task: copy.copy(self).run(task),
+            lambda task: copy_for_task(self).run(task),
             tasks,
             return_exceptions=True,
         )

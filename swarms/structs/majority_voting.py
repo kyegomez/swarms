@@ -14,6 +14,7 @@ from swarms.structs.context_utils import (
 )
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import batched_run
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
@@ -163,7 +164,10 @@ class MajorityVoting:
             system_prompt=consensus_agent_prompt,
             description=consensus_agent_description,
             model_name=consensus_agent_model_name,
-            **additional_consensus_agent_kwargs,
+            **{
+                "print_on": verbose,
+                **additional_consensus_agent_kwargs,
+            },
         )
 
         self.reliability_check()
@@ -185,6 +189,9 @@ class MajorityVoting:
             raise ValueError("max_loops must be greater than 0")
 
         self._require_unique_voter_names()
+
+        if not self.verbose:
+            return
 
         # Log the agents in a more formatted, readable way
         agent_list = "\n".join(
@@ -209,17 +216,7 @@ class MajorityVoting:
         Raises:
             ValueError: Two or more voters have the same agent name.
         """
-        names = set()
-
-        for agent in self.agents:
-            if agent.agent_name in names:
-                raise ValueError(
-                    f"More than one voter is named '{agent.agent_name}'. "
-                    "MajorityVoting keys each vote by name, so one of "
-                    "their answers would be counted for all of them. Give "
-                    "each voter its own Agent instance and a unique name."
-                )
-            names.add(agent.agent_name)
+        check_duplicate_agent_names(self.agents)
 
     def _run_voters(
         self, img: Optional[str] = None
@@ -295,9 +292,7 @@ class MajorityVoting:
         """
 
         # A reused instance would otherwise carry the previous task's votes
-        self.conversation = Conversation(
-            time_enabled=False, channel=self.channel
-        )
+        self.conversation.reset()
 
         self.conversation.add(
             role="user",
@@ -409,9 +404,7 @@ class MajorityVoting:
                 result = await agent.arun(task=turn, messages=prior)
             return agent_answer(agent, fallback=result)
 
-        self.conversation = Conversation(
-            time_enabled=False, channel=self.channel
-        )
+        self.conversation.reset()
         self.conversation.add(role="user", content=task)
 
         for _ in range(self.max_loops):

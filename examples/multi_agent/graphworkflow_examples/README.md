@@ -12,7 +12,6 @@ This directory contains examples demonstrating graph-based workflow patterns for
 ## Subdirectories
 
 - [graph/](graph/) - Core graph utilities
-- [example_images/](example_images/) - Visualization images
 
 ## Overview
 

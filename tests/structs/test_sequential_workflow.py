@@ -236,15 +236,20 @@ def test_sequential_workflow_error_handling():
     ):
         SequentialWorkflow(agents=[])
 
-    # Test with zero max_loops
-    with pytest.raises(ValueError, match="max_loops cannot be 0"):
-        agent1 = Agent(
-            agent_name="Test-Agent",
-            agent_description="Test agent",
-            model_name="gpt-5.4",
-            max_loops=1,
-        )
-        SequentialWorkflow(agents=[agent1], max_loops=0)
+    # Test with non-positive max_loops
+    agent1 = Agent(
+        agent_name="Test-Agent",
+        agent_description="Test agent",
+        model_name="gpt-5.4",
+        max_loops=1,
+    )
+    for bad_max_loops in (0, -1, None):
+        with pytest.raises(
+            ValueError, match="max_loops must be greater than 0"
+        ):
+            SequentialWorkflow(
+                agents=[agent1], max_loops=bad_max_loops
+            )
 
 
 def test_sequential_workflow_agent_names_extraction():

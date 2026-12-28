@@ -18,7 +18,7 @@ prior_turns = [
 # Constructor messages: seeded into short_memory, re-sent on every run.
 agent = Agent(
     agent_name="Messages-Example-Agent",
-    model_name="gpt-4.1-mini",
+    model_name="gpt-6-luna",
     max_loops=1,
     messages=prior_turns,
     persistent_memory=False,
@@ -35,7 +35,7 @@ print(out)
 # Per-call messages: added to the conversation, then sent as this turn's context.
 fresh = Agent(
     agent_name="Messages-Per-Call-Agent",
-    model_name="gpt-4.1-mini",
+    model_name="gpt-6-luna",
     max_loops=1,
     persistent_memory=False,
 )

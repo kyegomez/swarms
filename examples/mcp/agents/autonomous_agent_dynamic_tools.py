@@ -28,7 +28,7 @@ MCP_SERVER = "https://mcp.deepwiki.com/mcp"
 
 agent = Agent(
     agent_name="RepoResearcher",
-    model_name="gpt-4o-mini",
+    model_name="gpt-6.2-sol",
     max_loops="auto",
     mcp_url=MCP_SERVER,
     mcp_timeout=120,  # read_wiki_contents returns a lot; 30s is not enough

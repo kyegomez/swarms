@@ -19,7 +19,7 @@ skills_path = repo_root / "example_skills"
 # - data-visualization
 agent = Agent(
     agent_name="Multi-Skilled Agent",
-    model_name="gpt-4o",
+    model_name="claude-opus-5-6",
     max_loops=1,
     skills_dir=str(skills_path),
 )

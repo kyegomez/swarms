@@ -41,6 +41,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
+from functools import partial
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 
@@ -117,6 +118,7 @@ from swarms.telemetry.otel import (  # noqa: E402
     telemetry_on,
     trace_run,
 )
+from swarms.utils.litellm_wrapper import add_usage  # noqa: E402
 
 LLM_KEY_VARS = (
     "OPENAI_API_KEY",
@@ -566,6 +568,22 @@ class TestHelpers:
             "note": "see https://x.io/?token=<redacted> in the docs, Authorization: <redacted> <redacted>",
         }
 
+    def test_scrub_redacts_every_secret_name_a_dict_key_would(self):
+        config = {
+            "api_token": "r8_Zq4Lm9Tx2W",
+            "github_token": "Zq4Lm9Tx2Wv7",
+            "openai_key": "Zq4Lm9Tx2Wv7",
+            "max_tokens": 4000,
+        }
+        assert otel._scrub(json.dumps(config)) == json.dumps(
+            otel._sanitize(config)
+        )
+        assert otel._scrub(
+            'REPLICATE_API_TOKEN=r8_Zq4Lm9Tx2W "query": "token=Zq4Lm9Tx2Wv7"'
+        ) == (
+            'REPLICATE_API_TOKEN=<redacted> "query": "token=<redacted>"'
+        )
+
 
 # ===========================================================================
 # _SpanHandle
@@ -945,7 +963,7 @@ class TestAgentUsageAndModelCalls:
         """A fake agent whose model behaves like LiteLLM: usage, request, response, finish reason."""
         agent = fake_agent(name, raise_exc=raise_exc, **kwargs)
         llm = agent.llm
-        llm.usage_hook = agent._add_usage
+        llm.usage_hook = partial(add_usage, agent._usage)
         llm.last_finish_reason = None
         llm.last_response_model = None
         llm.last_request = None
@@ -1675,6 +1693,103 @@ class TestSpanParentageInvariant:
                 and ar.parent.span_id
                 == parent.get_span_context().span_id
             ), "Agent.run in a worker thread is not a child of the workflow run"
+
+    def test_parallel_handoffs_nest_under_the_caller(self, spans):
+        from swarms.tools.handoffs_tool import handoff_task
+
+        names = ["Hand-1", "Hand-2"]
+        registry = {name: fake_agent(name) for name in names}
+        handoffs = [
+            {"agent_name": name, "task": "hi", "reasoning": "r"}
+            for name in names
+        ]
+        tracer = swarm_telemetry()._provider.get_tracer("test")
+        with tracer.start_as_current_span("caller") as caller:
+            handoff_task(handoffs, registry)
+
+        agent_runs = _by_name_all(spans, "Agent.run")
+        assert len(agent_runs) == 2
+        caller_id = caller.get_span_context().span_id
+        for ar in agent_runs:
+            assert ar.parent is not None
+            assert ar.parent.span_id == caller_id
+
+    def test_batch_agent_execution_nests_under_the_caller(
+        self, spans
+    ):
+        from swarms import batch_agent_execution
+
+        agents = [fake_agent("Batch-1"), fake_agent("Batch-2")]
+        tracer = swarm_telemetry()._provider.get_tracer("test")
+        with tracer.start_as_current_span("caller") as caller:
+            batch_agent_execution(agents, ["hi", "hi"])
+
+        agent_runs = _by_name_all(spans, "Agent.run")
+        assert len(agent_runs) == 2
+        caller_id = caller.get_span_context().span_id
+        for ar in agent_runs:
+            assert ar.parent is not None
+            assert ar.parent.span_id == caller_id
+
+    def test_self_consistency_samples_nest_under_the_caller(
+        self, spans
+    ):
+        from swarms import SelfConsistencyAgent
+
+        agent = SelfConsistencyAgent(
+            num_samples=2,
+            preset_agents=False,
+            aggregator_agent=fake_agent("Vote"),
+        )
+        agent._create_reasoning_agent = lambda: fake_agent("Sample")
+        tracer = swarm_telemetry()._provider.get_tracer("test")
+        with tracer.start_as_current_span("caller") as caller:
+            agent.run("hi")
+
+        agent_runs = _by_name_all(spans, "Agent.run")
+        assert len(agent_runs) == 3
+        caller_id = caller.get_span_context().span_id
+        for ar in agent_runs:
+            assert ar.parent is not None
+            assert ar.parent.span_id == caller_id
+
+    def test_self_organizing_members_nest_under_the_caller(
+        self, spans
+    ):
+        from swarms import SelfOrganizingSwarm
+
+        swarm = SelfOrganizingSwarm(
+            num_agents=2, agent_kwargs={"llm": FakeLLM("done")}
+        )
+        tracer = swarm_telemetry()._provider.get_tracer("test")
+        with tracer.start_as_current_span("caller") as caller:
+            swarm.run("hi")
+
+        # Each member runs once in the work pool and once in the final pool.
+        agent_runs = _by_name_all(spans, "Agent.run")
+        assert len(agent_runs) == 4
+        caller_id = caller.get_span_context().span_id
+        for ar in agent_runs:
+            assert ar.parent is not None
+            assert ar.parent.span_id == caller_id
+
+    def test_spawned_subagents_nest_under_the_spawner(self, spans):
+        from swarms.structs.async_subagent import SubagentRegistry
+
+        registry = SubagentRegistry()
+        tracer = swarm_telemetry()._provider.get_tracer("test")
+        spawner_ids = []
+        for name in ["Sub-1", "Sub-2"]:
+            with tracer.start_as_current_span(name) as spawner:
+                registry.spawn(fake_agent(name), "hi")
+                registry.gather()
+            spawner_ids.append(spawner.get_span_context().span_id)
+
+        agent_runs = _by_name_all(spans, "Agent.run")
+        parent_ids = [
+            getattr(ar.parent, "span_id", None) for ar in agent_runs
+        ]
+        assert parent_ids == spawner_ids
 
 
 # ===========================================================================

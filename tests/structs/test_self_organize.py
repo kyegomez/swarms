@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import json
-import threading
 from types import SimpleNamespace
 
 import pytest
 
 from swarms.structs.self_organize import (
-    MessageBoard,
     SelfOrganizingSwarm,
     _Episode,
     _final_answer,
@@ -105,7 +103,7 @@ def test_output_tokens_missing_usage_returns_zero():
 
 @pytest.fixture
 def board():
-    return MessageBoard(["a", "b", "c"], threading.Condition())
+    return _Episode(["a", "b", "c"], None, True, 30.0, False)
 
 
 def test_message_board_direct_delivery(board):
@@ -150,8 +148,7 @@ def test_message_board_unread_counts_and_notification(board):
 def test_message_board_log_records_every_post(board):
     board.post("a", "b", "x")
     board.post("b", "all", "y")
-    assert len(board.log) == 2
-    assert board.log[1]["to"] == "all"
+    assert [m["to"] for m in board.messages()] == ["b", "all"]
 
 
 def test_episode_submit_with_verifier_stops_on_success():
@@ -201,7 +198,7 @@ def test_episode_quiet_when_everyone_idle():
     ep.status["b"] = "idle"
     assert ep.quiet() is True
 
-    ep.board.pending["a"] = True
+    ep.pending["a"] = True
     assert ep.quiet() is False
 
 

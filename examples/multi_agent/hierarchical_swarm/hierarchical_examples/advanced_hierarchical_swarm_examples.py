@@ -28,9 +28,8 @@ def create_medical_diagnosis_swarm():
         5. Communicating findings clearly to referring physicians
         
         You provide detailed, accurate radiological interpretations with confidence levels.""",
-        model_name="claude-3-sonnet-20240229",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
-        temperature=0.3,
     )
 
     clinical_pathologist = Agent(
@@ -51,9 +50,8 @@ def create_medical_diagnosis_swarm():
         5. Advising on test selection and interpretation
         
         You provide precise, evidence-based pathological assessments.""",
-        model_name="claude-3-sonnet-20240229",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
-        temperature=0.3,
     )
 
     internal_medicine_specialist = Agent(
@@ -74,9 +72,8 @@ def create_medical_diagnosis_swarm():
         5. Monitoring patient progress and outcomes
         
         You provide holistic, patient-centered medical care with evidence-based recommendations.""",
-        model_name="claude-3-sonnet-20240229",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
-        temperature=0.3,
     )
 
     # Director agent
@@ -116,7 +113,6 @@ def create_medical_diagnosis_swarm():
         agents=medical_agents,
         max_loops=2,
         output_type="dict-all-except-first",
-        reasoning_enabled=True,
     )
 
 
@@ -146,9 +142,8 @@ def create_legal_research_swarm():
         5. Ensuring regulatory compliance
         
         You provide precise legal analysis with citations to relevant statutes and case law.""",
-        model_name="claude-3-sonnet-20240229",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
-        temperature=0.2,
     )
 
     litigation_attorney = Agent(
@@ -169,9 +164,8 @@ def create_legal_research_swarm():
         5. Recommending dispute resolution approaches
         
         You provide strategic legal analysis with case law support and risk assessment.""",
-        model_name="claude-3-sonnet-20240229",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
-        temperature=0.2,
     )
 
     regulatory_counsel = Agent(
@@ -192,9 +186,8 @@ def create_legal_research_swarm():
         5. Developing compliance programs and policies
         
         You provide comprehensive regulatory analysis with specific compliance recommendations.""",
-        model_name="claude-3-sonnet-20240229",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
-        temperature=0.2,
     )
 
     # Director agent
@@ -234,7 +227,6 @@ def create_legal_research_swarm():
         agents=legal_agents,
         max_loops=2,
         output_type="dict-all-except-first",
-        reasoning_enabled=True,
     )
 
 
@@ -264,9 +256,8 @@ def create_software_development_swarm():
         5. Implementing scalable architecture patterns
         
         You provide technical solutions with code examples and architectural recommendations.""",
-        model_name="claude-3-sonnet-20240229",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
-        temperature=0.4,
     )
 
     frontend_developer = Agent(
@@ -287,9 +278,8 @@ def create_software_development_swarm():
         5. Following accessibility best practices
         
         You provide frontend solutions with code examples and UX considerations.""",
-        model_name="claude-3-sonnet-20240229",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
-        temperature=0.4,
     )
 
     devops_engineer = Agent(
@@ -310,9 +300,8 @@ def create_software_development_swarm():
         5. Optimizing deployment and operational processes
         
         You provide DevOps solutions with infrastructure code and deployment strategies.""",
-        model_name="claude-3-sonnet-20240229",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
-        temperature=0.4,
     )
 
     # Director agent
@@ -352,7 +341,6 @@ def create_software_development_swarm():
         agents=development_agents,
         max_loops=2,
         output_type="dict-all-except-first",
-        reasoning_enabled=True,
     )
 
 

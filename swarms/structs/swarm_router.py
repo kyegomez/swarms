@@ -1,4 +1,3 @@
-import copy
 import traceback
 from typing import (
     Any,
@@ -31,17 +30,18 @@ from swarms.structs.llm_council import LLMCouncil
 from swarms.structs.ma_utils import list_all_agents
 from swarms.structs.majority_voting import MajorityVoting
 from swarms.structs.mixture_of_agents import MixtureOfAgents
+from swarms.structs.multi_agent_exec import copy_for_task
 from swarms.structs.multi_agent_router import MultiAgentRouter
 from swarms.structs.planner_worker_swarm import PlannerWorkerSwarm
 from swarms.structs.round_robin import RoundRobinSwarm
 from swarms.structs.sequential_workflow import SequentialWorkflow
 from swarms.structs.serialization import SerializableMixin
+from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     capture_init,
     trace_run,
 )
 from swarms.utils.generate_id import generate_id
-from swarms.utils.litellm_wrapper import empty_usage
 from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager
@@ -271,6 +271,13 @@ class SwarmRouter(SerializableMixin):
         https://docs.swarms.world/api/swarm-router
     """
 
+    _to_dict_exclude = (
+        "_swarm_factory",
+        "_swarm_cache",
+        "workspace",
+        "swarm",
+    )
+
     def __init__(
         self,
         id: Optional[str] = None,
@@ -438,9 +445,9 @@ class SwarmRouter(SerializableMixin):
                 )
 
             # Validate max_loops
-            if self.max_loops == 0:
+            if self.max_loops is None or self.max_loops < 1:
                 raise SwarmRouterConfigError(
-                    "SwarmRouter: max_loops cannot be 0. "
+                    "SwarmRouter: max_loops must be greater than 0. "
                     f"Check the docs for all the max_loops available. {_DOCS_URL}"
                 )
 
@@ -473,6 +480,15 @@ class SwarmRouter(SerializableMixin):
                 raise SwarmRouterConfigError(
                     "SwarmRouter: DebateWithJudge needs exactly 3 agents, "
                     f"[pro, con, judge], got {agent_count}."
+                )
+
+            if (
+                "MixtureOfAgents" in self._swarm_type_chain()
+                and agent_count == 0
+            ):
+                raise SwarmRouterConfigError(
+                    "SwarmRouter: MixtureOfAgents needs at least 1 agent, "
+                    "the last of which aggregates the rest, got 0."
                 )
 
             self.setup()
@@ -533,11 +549,7 @@ class SwarmRouter(SerializableMixin):
         shared with another router contributes what it spent there too.
         Streaming calls are not counted.
         """
-        total = empty_usage()
-        for agent in self._usage_agents():
-            for key, value in agent.usage.items():
-                total[key] += value
-        return total
+        return total_usage(self._usage_agents())
 
     def _usage_agents(self) -> List[Agent]:
         """Every distinct Agent the router or its built swarms hold."""
@@ -1140,13 +1152,18 @@ class SwarmRouter(SerializableMixin):
         if max_workers is None and not self.fallback_swarms:
             swarm = self._create_swarm()
             if callable(getattr(swarm, "batch_run", None)):
+                if (
+                    self.swarm_type == "MultiAgentRouter"
+                    and kwargs.pop("imgs", None)
+                ):
+                    logger.warning(
+                        "MultiAgentRouter takes no images; ignoring them."
+                    )
                 return swarm.batch_run(tasks, *args, **kwargs)
 
         def run_on_copy(task: str, *run_args, **run_kwargs) -> Any:
             # One swarm, and so one conversation, per concurrent task.
-            router = copy.copy(self)
-            router._swarm_cache = {}
-            router.swarm = None
+            router = copy_for_task(self, _swarm_cache={}, swarm=None)
             return router.run(task, *run_args, **run_kwargs)
 
         return run_concurrently(

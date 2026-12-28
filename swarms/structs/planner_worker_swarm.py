@@ -20,26 +20,25 @@ from swarms.schemas.planner_worker_schemas import (
     TaskPriority,
 )
 from swarms.structs.agent import Agent
-from swarms.structs.context_utils import messages_for
 from swarms.structs.comms_channel import (
     CommsChannel,
     claim_agents,
 )
+from swarms.structs.context_utils import messages_for
 from swarms.structs.conversation import Conversation
-from swarms.tools.base_tool import BaseTool
-from swarms.tools.tool_choice import forced_tool_choice
-from swarms.utils.workspace_manager import WorkspaceManager
-from swarms.utils.history_output_formatter import (
-    history_output_formatter,
-)
-from swarms.utils.output_types import OutputType
-from swarms.utils.litellm_wrapper import empty_usage
+from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
     trace_run,
 )
-from swarms.structs.usage_utils import total_usage
+from swarms.tools.base_tool import BaseTool
+from swarms.utils.history_output_formatter import (
+    history_output_formatter,
+)
+from swarms.utils.litellm_wrapper import add_usage, empty_usage
+from swarms.utils.output_types import OutputType
+from swarms.utils.workspace_manager import WorkspaceManager
 
 
 class TaskQueue:
@@ -646,7 +645,6 @@ class PlannerWorkerSwarm:
             max_loops=1,
             base_model=PlannerTaskSpec,
             tools_list_dictionary=[schema],
-            llm_args={"tool_choice": forced_tool_choice(schema)},
             output_type="dict-all-except-first",
         )
 
@@ -758,7 +756,7 @@ class PlannerWorkerSwarm:
         try:
             raw_output = planner.run(task=task, img=img)
         finally:
-            self._keep_usage(planner)
+            add_usage(self._single_use_usage, planner.usage)
 
         spec = self._parse_structured_output(
             raw_output, PlannerTaskSpec
@@ -812,19 +810,6 @@ class PlannerWorkerSwarm:
 
         return added_tasks
 
-    def _keep_usage(self, agent: Agent) -> None:
-        """
-        Add a single-use agent's usage to the swarm total.
-
-        Args:
-            agent: The planner or judge that just ran.
-        """
-        for key, value in (
-            getattr(agent, "usage", None) or {}
-        ).items():
-            if key in self._single_use_usage:
-                self._single_use_usage[key] += value
-
     def _run_judge(self, img: Optional[str] = None) -> CycleVerdict:
         """Run the judge agent to evaluate cycle results."""
         schema = BaseTool().base_model_to_dict(CycleVerdict)
@@ -837,7 +822,6 @@ class PlannerWorkerSwarm:
             max_loops=1,
             base_model=CycleVerdict,
             tools_list_dictionary=[schema],
-            llm_args={"tool_choice": forced_tool_choice(schema)},
             output_type="dict-all-except-first",
         )
 
@@ -867,7 +851,7 @@ class PlannerWorkerSwarm:
                 ),
             )
         finally:
-            self._keep_usage(judge)
+            add_usage(self._single_use_usage, judge.usage)
 
         try:
             verdict = self._parse_structured_output(
@@ -938,9 +922,7 @@ class PlannerWorkerSwarm:
 
         self._original_task = task
         self.task_queue.clear()
-        self.conversation = Conversation(
-            time_enabled=False, channel=self.channel
-        )
+        self.conversation.reset()
         self.conversation.add(role="User", content=task)
 
         verdict = None

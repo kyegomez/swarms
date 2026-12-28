@@ -40,13 +40,15 @@ def test_default_initialization():
         == "Self-MoA-Seq: Sequential Self-Mixture of Agents"
     )
     assert seq.model_name == "gpt-5.4"
-    assert seq.temperature == 0.7
+    assert seq.temperature is None
     assert seq.window_size == 6
     assert seq.reserved_slots == 3
     assert seq.max_loops == 10
     assert seq.max_tokens == 2000
     assert seq.num_samples == 30
     assert seq.verbose is True
+    aggregator = seq.to_dict()["aggregator"]
+    assert aggregator["agent_name"] == seq.aggregator.agent_name
 
 
 def test_custom_initialization():
@@ -103,6 +105,13 @@ def test_reserved_slots_validation():
         match="reserved_slots must be less than window_size",
     ):
         SelfMoASeq(window_size=6, reserved_slots=6)
+
+    seq = SelfMoASeq(window_size=6, reserved_slots=0)
+    assert seq.reserved_slots == 0
+    with pytest.raises(
+        ValueError, match="reserved_slots must be at least 0"
+    ):
+        SelfMoASeq(window_size=6, reserved_slots=-1)
 
 
 def test_temperature_validation():
@@ -222,7 +231,7 @@ def test_run_method_success(basic_seq, mock_agents):
     proposer, aggregator = mock_agents
 
     # Configure mocks
-    proposer.run.return_value = "Generated sample"
+    proposer.run.side_effect = ["Sample A", "Sample B", "Sample C"]
     aggregator.run.return_value = "Aggregated result"
 
     with patch.object(basic_seq, "proposer", proposer), patch.object(
@@ -242,6 +251,8 @@ def test_run_method_success(basic_seq, mock_agents):
         assert result["task"] == "Test task"
         assert len(result["all_samples"]) == 3
         assert result["final_output"] == "Aggregated result"
+        prompt = aggregator.run.call_args.args[0]
+        assert prompt.count("Sample A") == 1
 
 
 # ============================================================================
@@ -474,13 +485,14 @@ def test_model_name_overrides():
 
 
 def test_temperature_settings():
-    """Test that temperature settings are applied correctly."""
+    """Only a temperature the caller sets is sent, by the proposer."""
+    default = SelfMoASeq(verbose=False)
     seq = SelfMoASeq(temperature=0.5, verbose=False)
 
+    assert default.proposer.temperature is None
+    assert default.aggregator.temperature is None
     assert seq.proposer.temperature == 0.5
-    assert (
-        seq.aggregator.temperature == 0.0
-    )  # Deterministic aggregation
+    assert seq.aggregator.temperature is None
 
 
 # ============================================================================

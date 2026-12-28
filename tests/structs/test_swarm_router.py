@@ -14,6 +14,7 @@ from swarms.structs.swarm_router import (
     SwarmType,
 )
 from swarms.structs.agent import Agent
+from swarms.utils.litellm_wrapper import add_usage
 
 
 def create_sample_agents():
@@ -447,6 +448,28 @@ def test_mixture_of_agents_keeps_the_aggregator_out_of_the_workers():
         "ResearchAgent"
     ]
     assert router.swarm.aggregator_agent.agent_name == "CodeAgent"
+
+
+def test_mixture_of_agents_without_agents_is_rejected_at_construction():
+    """MixtureOfAgents has no aggregator without agents."""
+    with pytest.raises(SwarmRouterConfigError) as exc_info:
+        SwarmRouter(
+            agents=[],
+            swarm_type="MixtureOfAgents",
+            max_loops=1,
+            verbose=False,
+        )
+
+    assert "at least 1 agent" in str(exc_info.value)
+
+    with pytest.raises(SwarmRouterConfigError):
+        SwarmRouter(
+            agents=[],
+            swarm_type="SequentialWorkflow",
+            fallback_swarms=["MixtureOfAgents"],
+            max_loops=1,
+            verbose=False,
+        )
 
 
 def test_run_with_sequential_workflow_type():
@@ -1460,7 +1483,9 @@ def test_usage_includes_agents_a_swarm_holds_in_a_dict(
         )
     assert held
     for agent in held:
-        agent._add_usage({"input_tokens": 10, "total_tokens": 10})
+        add_usage(
+            agent._usage, {"input_tokens": 10, "total_tokens": 10}
+        )
 
     assert router.usage["input_tokens"] == 10 * len(held)
 
@@ -1552,6 +1577,14 @@ def test_batch_run_uses_the_swarm_batch_run_by_default():
     router.fallback_swarms = ["GroupChat"]
 
     assert router.batch_run(["a"]) == ran
+
+
+def test_batch_run_drops_images_for_multi_agent_router():
+    router, _ = _fallback_router()
+    router.swarm_type = "MultiAgentRouter"
+    router._create_swarm().batch_run = lambda tasks: tasks
+
+    assert router.batch_run(["a"], img="x.png") == ["a"]
 
 
 def test_run_kwargs_reach_swarm_run_not_its_constructor(monkeypatch):
@@ -1816,6 +1849,39 @@ def test_model_name_reaches_every_internal_agent():
         models = [attrgetter(a)(swarm) for a in attrs.split()]
 
         assert models == ["m"] * len(models), swarm_type
+
+
+def test_to_dict_excludes_internal_runtime_state():
+    router = SwarmRouter(
+        agents=create_sample_agents(),
+        swarm_type="SequentialWorkflow",
+    )
+
+    dumped = router.to_dict()
+
+    for name in (
+        "_swarm_factory",
+        "_swarm_cache",
+        "workspace",
+        "swarm",
+    ):
+        assert name not in dumped
+    assert "name" in dumped
+
+
+@pytest.mark.parametrize("max_loops", [0, -1, None])
+def test_swarm_router_rejects_non_positive_max_loops(max_loops):
+    from swarms.structs.swarm_router import SwarmRouterConfigError
+
+    with pytest.raises(
+        SwarmRouterConfigError,
+        match="max_loops must be greater than 0",
+    ):
+        SwarmRouter(
+            agents=create_sample_agents(),
+            swarm_type="SequentialWorkflow",
+            max_loops=max_loops,
+        )
 
 
 if __name__ == "__main__":

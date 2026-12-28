@@ -2,6 +2,7 @@ import asyncio
 import json
 import time
 import traceback
+from functools import partial
 from typing import Any, Dict, List, Optional
 
 from loguru import logger
@@ -13,6 +14,7 @@ from swarms.schemas.agent_errors import AgentToolExecutionError
 from swarms.structs.autonomous_loop_utils import (
     get_autonomous_loop_tool_names,
 )
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.tools.base_tool import BaseTool
 from swarms.tools.dynamic_tool_loader import (
     DYNAMIC_TOOLS_NOTICE,
@@ -26,7 +28,7 @@ from swarms.tools.py_func_to_openai_func_str import (
 )
 from swarms.utils.formatter import formatter
 from swarms.utils.index import exists, format_data_structure
-from swarms.utils.litellm_wrapper import LiteLLM
+from swarms.utils.litellm_wrapper import LiteLLM, add_usage
 
 TOOL_SUMMARY_PROMPT = """
 Please analyze and summarize the following tool execution output in a clear and concise way.
@@ -204,18 +206,15 @@ class ToolManager:
         handoffs = self.agent.handoffs
         if isinstance(handoffs, dict):
             return handoffs
-        registry = {}
-        if isinstance(handoffs, (list, tuple)):
-            for target in handoffs:
-                name = getattr(target, "agent_name", str(target))
-                if registry.get(name, target) is not target:
-                    raise ValueError(
-                        f"Two handoff agents are named {name!r}. "
-                        "Handoffs are matched by name, so give each "
-                        "agent a unique agent_name."
-                    )
-                registry[name] = target
-        return registry
+        if not isinstance(handoffs, (list, tuple)):
+            return {}
+
+        check_duplicate_agent_names(handoffs, allow_repeats=True)
+
+        return {
+            getattr(target, "agent_name", str(target)): target
+            for target in handoffs
+        }
 
     def handoff_task_tool(
         self, handoffs: List[Dict[str, str]]
@@ -1247,7 +1246,7 @@ class ToolManager:
             parallel_tool_calls=False,
             base_url=agent.llm_base_url,
             api_key=agent.llm_api_key,
-            usage_hook=agent._add_usage,
+            usage_hook=partial(add_usage, agent._usage),
         )
 
     def visualize_function_call(

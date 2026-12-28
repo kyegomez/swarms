@@ -1,4 +1,3 @@
-import copy
 import inspect
 import json
 import traceback
@@ -7,6 +6,7 @@ from typing import Any, Callable, Dict, List, Optional, Union
 
 from loguru import logger
 
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.prompts.hierarchical_swarm_prompts import (
     AGENT_TASK_TEMPLATE,
     DIRECTOR_FEEDBACK_PROMPT,
@@ -43,8 +43,14 @@ from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import batched_run, copy_member
 from swarms.structs.hierarchical_order_parser import parse_orders
 from swarms.structs.ma_blocks import find_agent_by_name
-from swarms.structs.ma_utils import list_all_agents
-from swarms.structs.multi_agent_exec import run_single_agent
+from swarms.structs.ma_utils import (
+    check_duplicate_agent_names,
+    list_all_agents,
+)
+from swarms.structs.multi_agent_exec import (
+    copy_for_task,
+    run_single_agent,
+)
 from swarms.structs.omni_agent_types import AgentListType
 from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
@@ -53,13 +59,12 @@ from swarms.telemetry.otel import (
     trace_run,
 )
 from swarms.tools.base_tool import BaseTool
-from swarms.tools.tool_choice import forced_tool_choice
 from swarms.utils.any_to_str import any_to_str
 from swarms.utils.formatter import formatter
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
-from swarms.utils.litellm_wrapper import LiteLLM
+from swarms.utils.litellm_wrapper import LiteLLM, add_usage
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager
 
@@ -125,9 +130,9 @@ class HierarchicalSwarm:
         agents: AgentListType = None,
         max_loops: int = 1,
         output_type: OutputType = "dict-all-except-first",
-        feedback_director_model_name: str = "gpt-5.4",
+        feedback_director_model_name: str = DEFAULT_MODEL_NAME,
         director_name: str = "Director",
-        director_model_name: str = "gpt-5.4",
+        director_model_name: str = DEFAULT_MODEL_NAME,
         add_collaboration_prompt: bool = False,
         director_feedback_on: bool = False,
         interactive: bool = False,
@@ -141,7 +146,7 @@ class HierarchicalSwarm:
         parallel_execution: bool = True,
         max_workers: Optional[int] = None,
         agent_as_judge: bool = False,
-        judge_agent_model_name: str = "gpt-5.4",
+        judge_agent_model_name: str = DEFAULT_MODEL_NAME,
         director_settings: Optional[Dict[str, Any]] = None,
         max_agent_retries: int = 1,
         max_reassignment_attempts: int = 1,
@@ -275,17 +280,6 @@ class HierarchicalSwarm:
             },
             "output_type": "final",
         }
-        llm_args = settings.get("llm_args") or {}
-        sent = {**settings, **llm_args}
-        settings["llm_args"] = {
-            "tool_choice": forced_tool_choice(
-                _ORDER_BATCH_SCHEMA,
-                sent.get("reasoning_effort"),
-                sent.get("reasoning_enabled"),
-            ),
-            **llm_args,
-        }
-
         return Agent(**settings)
 
     def _helper(self, kind: str) -> Agent:
@@ -326,11 +320,6 @@ class HierarchicalSwarm:
                 "max_loops": 1,
                 "base_model": JudgeReport,
                 "tools_list_dictionary": [_JUDGE_REPORT_SCHEMA],
-                "llm_args": {
-                    "tool_choice": forced_tool_choice(
-                        _JUDGE_REPORT_SCHEMA
-                    )
-                },
                 "output_type": "final",
             }
 
@@ -344,11 +333,7 @@ class HierarchicalSwarm:
                 "No agents found in the swarm. At least one agent must be provided to create a hierarchical swarm."
             )
 
-        owners, get = {}, getattr
-        for a in self.agents:
-            name = get(a, "agent_name", None) or get(a, "name", None)
-            if owners.setdefault(name, a) is not a:
-                raise ValueError(f"Two agents are named {name!r}")
+        check_duplicate_agent_names(self.agents, allow_repeats=True)
 
         if self.max_loops <= 0:
             raise ValueError(
@@ -615,9 +600,7 @@ class HierarchicalSwarm:
                 print("\nEnter your task for the hierarchical swarm:")
                 task = input("> ").strip()
 
-            self.conversation = Conversation(
-                time_enabled=False, channel=self.channel
-            )
+            self.conversation.reset()
             self._delivered = {}
             reset_agents((self.director, *self._helpers.values()))
             list_all_agents(
@@ -1085,26 +1068,6 @@ class HierarchicalSwarm:
             )
             return []
 
-    def _copy_for_task(self) -> "HierarchicalSwarm":
-        """Build a copy of this swarm that runs one task on its own agents.
-
-        Returns:
-            The copy, with its own conversation, cursors and agents.
-        """
-        swarm = copy.copy(self)
-        swarm._delivered = {}
-        swarm.conversation = Conversation(
-            time_enabled=False, channel=self.channel
-        )
-        swarm.director = copy_member(self.director)
-        swarm.agents = [copy_member(agent) for agent in self.agents]
-        swarm._helpers = {
-            kind: copy_member(helper)
-            for kind, helper in self._helpers.items()
-        }
-
-        return swarm
-
     def _return_usage(self, swarm: "HierarchicalSwarm") -> None:
         """Add the usage of a copy's agents to this swarm's agents.
 
@@ -1122,7 +1085,9 @@ class HierarchicalSwarm:
 
         for original, member in pairs:
             if member is not original and isinstance(original, Agent):
-                original._add_usage(getattr(member, "usage", {}))
+                add_usage(
+                    original._usage, getattr(member, "usage", {})
+                )
 
     def batched_run(
         self,
@@ -1159,7 +1124,16 @@ class HierarchicalSwarm:
 
         def run_on_copy(task: str, *run_args, **run_kwargs) -> Any:
             # Concurrent tasks each need their own conversation and agents.
-            swarm = self._copy_for_task()
+            swarm = copy_for_task(
+                self,
+                _delivered={},
+                director=copy_member(self.director),
+                agents=[copy_member(agent) for agent in self.agents],
+                _helpers={
+                    kind: copy_member(helper)
+                    for kind, helper in self._helpers.items()
+                },
+            )
             copies.append(swarm)
             return swarm.run(task, *run_args, **run_kwargs)
 

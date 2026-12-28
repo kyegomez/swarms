@@ -165,13 +165,18 @@ def run_concurrently(
 
     Returns:
         Union[List[Any], Dict[Any, Any]]: Results in task order.
+
+    Raises:
+        ValueError: If max_workers is less than 1.
     """
     tasks = list(tasks)
+    if max_workers is None:
+        max_workers = len(tasks) or 1
 
     return batched_run(
         func,
         tasks,
         *args,
-        max_workers=max_workers or len(tasks) or 1,
+        max_workers=max_workers,
         **kwargs,
     )

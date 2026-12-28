@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from swarms import Agent, PlannerGeneratorEvaluator
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.prompts.hierarchical_swarm_prompts import (
     DIRECTOR_LOOP_REPORT_PROMPT,
     DIRECTOR_SYNTHESIS_PROMPT,
@@ -484,6 +485,7 @@ class StubAgent:
         self.outputs = iter(outputs)
         self.calls = 0
         self.output_type = "dict"
+        self.usage = {}
 
     def run(self, *args, **kwargs):
         self.calls += 1
@@ -1572,6 +1574,39 @@ def test_harness_result_reflects_conversation_state(tmp_path):
     assert after["id"] == before["id"]
 
 
+@pytest.mark.parametrize(
+    "max_retries, verdicts, expected_retries",
+    [
+        (0, ["FAIL"], 0),
+        (2, ["FAIL", "FAIL", "FAIL"], 2),
+        (2, ["FAIL", "PASS"], 1),
+    ],
+)
+def test_pge_counts_only_the_retries_that_ran(
+    tmp_path, max_retries, verdicts, expected_retries
+):
+    harness = PlannerGeneratorEvaluator(
+        max_retries_per_step=max_retries,
+        working_directory=str(tmp_path),
+        planner_agent=StubAgent("Planner", ["Step 1: build it"]),
+        generator_agent=StubAgent(
+            "Generator", ["contract"] + ["output"] * len(verdicts)
+        ),
+        evaluator_agent=StubAgent(
+            "Evaluator",
+            ["APPROVED"]
+            + [f"Overall Status: {verdict}" for verdict in verdicts],
+        ),
+    )
+
+    harness.run("Build a thing")
+
+    step_log = harness.last_result.step_logs[0]
+    assert len(step_log["evaluations"]) == len(verdicts)
+    assert step_log["retries"] == expected_retries
+    assert harness.last_result.total_retries == expected_retries
+
+
 def test_director_sends_temperature_and_top_p_only_when_set(
     monkeypatch,
 ):
@@ -1604,24 +1639,6 @@ def test_director_sends_temperature_and_top_p_only_when_set(
     assert sampling(director_settings={"temperature": 0.3}) == [
         {"temperature": 0.3}
     ]
-
-    sampling()
-    assert sent[0]["tool_choice"] == {
-        "type": "function",
-        "function": {"name": "OrderBatch"},
-    }
-    reasoning = {"reasoning_effort": "low"}
-    for settings in (reasoning, {"llm_args": reasoning}):
-        sampling(director_settings=settings)
-        assert sent[0]["tool_choice"] == "auto"
-
-    swarm = HierarchicalSwarm(
-        agents=[StubAgent("Worker", [])], autosave=False
-    )
-    sent.clear()
-    with pytest.raises(RuntimeError):
-        swarm._helper("judge").llm.run(task="score")
-    assert sent[0]["tool_choice"]["function"]["name"] == "JudgeReport"
 
 
 def test_parallel_order_naming_another_agent_runs_after_it():
@@ -1847,7 +1864,7 @@ def test_director_memory_records_its_earlier_orders_as_dispatched():
 
 
 def test_two_workers_with_one_name_are_rejected():
-    with pytest.raises(ValueError, match="named 'Worker'"):
+    with pytest.raises(ValueError, match="name 'Worker'"):
         make_recovery_swarm(
             StubAgent("Director", []),
             [StubAgent("Worker", []), StubAgent("Worker", [])],
@@ -1939,6 +1956,17 @@ def test_a_worker_is_told_to_do_only_its_order():
     swarm.run("task")
 
     assert seen == ["go" + WORKER_ORDER_PROMPT]
+
+
+def test_director_feedback_and_judge_use_the_default_model():
+    swarm = HierarchicalSwarm(agents=[StubAgent("Worker", ["ok"])])
+
+    assert (
+        swarm.director_model_name
+        == swarm.feedback_director_model_name
+        == swarm.judge_agent_model_name
+        == DEFAULT_MODEL_NAME
+    )
 
 
 if __name__ == "__main__":

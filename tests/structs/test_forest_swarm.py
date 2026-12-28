@@ -14,7 +14,6 @@ from swarms.structs.tree_swarm import (
     cosine_similarity,
 )
 
-
 # Test Results Tracking
 test_results = {"passed": 0, "failed": 0, "total": 0}
 
@@ -610,9 +609,10 @@ def test_common_words_do_not_route_every_task_to_the_first_agent(
         agent_name="chef",
         system_prompt="You are a chef who writes pasta recipes.",
     )
-    tree = Tree("Experts", [tax, chef])
+    blank = TreeAgent(agent_name="blank")
+    tree = Tree("Experts", [blank, tax, chef])
 
-    assert tree.agents == [tax, chef]
+    assert tree.agents == [blank, tax, chef]
     assert (
         tree.find_relevant_agent("Who has a good pasta recipe?")
         is chef
@@ -673,7 +673,9 @@ def test_each_batched_task_starts_the_agent_on_a_fresh_conversation(
     assert "answer 2" in results[1]
 
 
-def test_a_failing_agent_raises_instead_of_returning_none(monkeypatch):
+def test_a_failing_agent_raises_instead_of_returning_none(
+    monkeypatch,
+):
     def offline(**kwargs):
         raise ConnectionError("offline")
 
@@ -692,6 +694,27 @@ def test_a_failing_agent_raises_instead_of_returning_none(monkeypatch):
 
     with pytest.raises(RuntimeError, match="model 401"):
         forest.run("File my corporate taxes")
+
+
+def test_each_text_is_embedded_once_per_model(monkeypatch):
+    sent = []
+
+    def flaky(model=None, input=None, **kwargs):
+        sent.append(model)
+        if len(sent) == 1:
+            raise ConnectionError("offline")
+        return type("R", (), {"data": [{"embedding": [1.0]}]})()
+
+    monkeypatch.setattr(tree_swarm, "embedding", flaky)
+    agent = TreeAgent(agent_name="a", embedding_model_name="m1")
+    text = "embed-once cache check"
+
+    assert agent._get_embedding(text) == [0.0] * 1536
+    assert agent._get_embedding(text) == [1.0]
+    assert agent._get_embedding(text) == [1.0]
+    agent.embedding_model_name = "m2"
+    assert agent._get_embedding(text) == [1.0]
+    assert sent == ["m1", "m1", "m2"]
 
 
 def run_all_tests():

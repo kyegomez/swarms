@@ -2,14 +2,6 @@ from typing import List, Optional, Union
 
 from loguru import logger
 
-from swarms.structs.execution_utils import batched_run
-from swarms.structs.agent import Agent, reset_agents
-from swarms.structs.context_utils import agent_answer
-from swarms.structs.conversation import Conversation
-from swarms.utils.history_output_formatter import (
-    history_output_formatter,
-)
-from swarms.telemetry.otel import capture_init, trace_run
 from swarms.prompts.debate_with_judge_prompts import (
     CON_AGENT_INTRO_PROMPT,
     CON_AGENT_SYSTEM_PROMPT,
@@ -25,7 +17,15 @@ from swarms.prompts.debate_with_judge_prompts import (
     PRO_FIRST_ROUND_PROMPT,
     PRO_REFINEMENT_ROUND_PROMPT,
 )
+from swarms.structs.agent import Agent, reset_agents
+from swarms.structs.context_utils import agent_answer
+from swarms.structs.conversation import Conversation
+from swarms.structs.execution_utils import batched_run
 from swarms.structs.usage_utils import total_usage
+from swarms.telemetry.otel import capture_init, trace_run
+from swarms.utils.history_output_formatter import (
+    history_output_formatter,
+)
 
 
 class DebateWithJudge:

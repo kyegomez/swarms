@@ -5,8 +5,6 @@ from swarms import (
     Edge,
     FileChannel,
     GraphWorkflow,
-    Node,
-    NodeType,
 )
 
 analyst = Agent(
@@ -21,10 +19,7 @@ editor = Agent(agent_name="Editor", model_name="gpt-5.4", max_loops=1)
 channel = FileChannel("runs/graph.md")
 
 wf = GraphWorkflow(channel=channel)
-for agent in [analyst, writer, researcher, editor]:
-    wf.add_node(
-        Node(id=agent.agent_name, type=NodeType.AGENT, agent=agent)
-    )
+wf.add_nodes([analyst, writer, researcher, editor])
 
 wf.add_edge(Edge(source="Analyst", target="Writer"))
 wf.add_edge(Edge(source="Analyst", target="Researcher"))

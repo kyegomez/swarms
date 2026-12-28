@@ -1,9 +1,12 @@
 import json
-from typing import Optional
+import runpy
+import sys
+from typing import Annotated, ForwardRef, Optional
 
 import pytest
 from pydantic import BaseModel
 
+from swarms.tools import py_func_to_openai_func_str
 from swarms.tools.base_tool import (
     BaseTool,
     ToolDocumentationError,
@@ -115,6 +118,24 @@ def test_func_to_dict_resolves_nested_model_refs():
     assert items["items"] == {"$ref": "#/$defs/LineItem"}
     assert "$defs" not in items
     assert params["$defs"]["LineItem"]["required"] == ["sku", "qty"]
+
+
+def test_string_annotations_without_private_pydantic(monkeypatch):
+    private = "pydantic._internal._typing_extra"
+    monkeypatch.setitem(sys.modules, private, None)
+    module = runpy.run_path(py_func_to_openai_func_str.__file__)
+    resolve = module["get_typed_annotation"]
+    bad_import = "__import__('missing_module')"
+    expected = {
+        "Optional['LineItem']": LineItem | None,
+        "Annotated[int, 'count']": Annotated[int, "count"],
+        "None": type(None),
+        "Missing": ForwardRef("Missing"),
+        bad_import: ForwardRef(bad_import),
+        LineItem: LineItem,
+    }
+
+    assert {a: resolve(a, globals()) for a in expected} == expected
 
 
 def search(query: str, *terms, **options) -> str:

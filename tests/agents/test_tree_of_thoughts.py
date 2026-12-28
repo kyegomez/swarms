@@ -13,6 +13,7 @@ from swarms.agents.tree_of_thoughts import (
     parse_tool_call,
 )
 from swarms.structs.agent import Agent
+from swarms.utils.litellm_wrapper import add_usage
 
 # root -> A, B, C; A dead-ends; B -> B1 -> the right answer.
 TREE = {
@@ -70,12 +71,13 @@ class ScriptedModel:
     def __call__(self, agent, prompt):
         role = agent.agent_name.rsplit("-", 1)[-1]
         self.prompts[role].append(prompt)
-        agent._add_usage(
+        add_usage(
+            agent._usage,
             {
                 "input_tokens": 10,
                 "output_tokens": 5,
                 "total_tokens": 15,
-            }
+            },
         )
         if role == "generator":
             steps = _steps(prompt, "STEPS SO FAR:\n")
@@ -449,18 +451,10 @@ def test_agent_kwargs_cannot_replace_the_tool(model, monkeypatch):
             "llm_args": {"top_k": 5},
         }
     ).run("task")
-    forced = list(built)
-    _agent(agent_kwargs={"reasoning_effort": "low"}).run("task")
 
-    assert all(k["max_tokens"] == 321 for k in forced)
+    assert all(k["max_tokens"] == 321 for k in built)
     assert all(len(k["tools_list_dictionary"]) == 1 for k in built)
-    assert all(
-        k["llm_args"]["tool_choice"]["function"]["name"]
-        == k["tools_list_dictionary"][0]["function"]["name"]
-        and k["llm_args"]["top_k"] == 5
-        for k in forced
-    )
-    assert built[-1]["llm_args"]["tool_choice"] == "auto"
+    assert all(k["llm_args"] == {"top_k": 5} for k in built)
 
 
 def test_no_temperature_is_sent_unless_set(model, monkeypatch):

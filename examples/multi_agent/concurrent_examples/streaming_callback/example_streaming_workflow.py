@@ -21,14 +21,14 @@ def main():
         Agent(
             agent_name="Financial",
             system_prompt="Financial analysis.",
-            model_name="groq/moonshotai/kimi-k2-instruct",
+            model_name="claude-sonnet-5-6",
             max_loops=1,
             print_on=False,
         ),
         Agent(
             agent_name="Legal",
             system_prompt="Legal analysis.",
-            model_name="groq/moonshotai/kimi-k2-instruct",
+            model_name="claude-sonnet-5-6",
             max_loops=1,
             print_on=False,
         ),

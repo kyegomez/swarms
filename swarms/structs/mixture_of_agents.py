@@ -1,22 +1,27 @@
 import asyncio
 from typing import Any, Dict, List, Optional
 
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.prompts.ag_prompt import AGGREGATOR_SYSTEM_PROMPT_MAIN
 from swarms.structs.agent import Agent, reset_agents
+from swarms.structs.comms_channel import (
+    CommsChannel,
+    claim_agents,
+)
 from swarms.structs.context_utils import (
     agent_answer,
     get_final_agent_answer,
     messages_for,
     split_last_turn,
 )
-from swarms.structs.comms_channel import (
-    CommsChannel,
-    claim_agents,
-)
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import batched_run
-from swarms.structs.ma_utils import list_all_agents
+from swarms.structs.ma_utils import (
+    check_duplicate_agent_names,
+    list_all_agents,
+)
 from swarms.structs.multi_agent_exec import run_agents_concurrently
+from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     capture_init,
     trace_run,
@@ -27,7 +32,6 @@ from swarms.utils.history_output_formatter import (
 )
 from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.output_types import OutputType
-from swarms.structs.usage_utils import total_usage
 
 logger = initialize_logger(log_folder="mixture_of_agents")
 
@@ -85,7 +89,7 @@ class MixtureOfAgents:
         layers: int = 3,
         max_loops: int = 1,
         output_type: OutputType = "final",
-        aggregator_model_name: str = "claude-sonnet-5-5",
+        aggregator_model_name: str = DEFAULT_MODEL_NAME,
         max_workers: Optional[int] = None,
         aggegrator_args: Dict[str, Any] = None,
         channel: Optional[CommsChannel] = None,
@@ -131,7 +135,8 @@ class MixtureOfAgents:
         self.reliability_check()
 
         self.channel = channel
-        self._reset_conversation()
+        self.conversation = Conversation(channel=channel)
+        self._add_team_roster()
 
         if self.aggregator_agent is None:
             self.aggregator_agent = self.aggregator_agent_setup()
@@ -145,13 +150,16 @@ class MixtureOfAgents:
         capture_init(self)
 
     def _reset_conversation(self) -> None:
-        """Start a fresh shared conversation, re-seeding the team roster.
+        """Empty the shared conversation and add the team roster again.
 
         A reused instance would otherwise carry the previous task's layers
         into the next one's aggregation.
         """
-        self.conversation = Conversation(channel=self.channel)
+        self.conversation.reset()
+        self._add_team_roster()
 
+    def _add_team_roster(self) -> None:
+        """Add the team roster to the shared conversation."""
         list_all_agents(
             agents=self.agents,
             conversation=self.conversation,
@@ -164,21 +172,24 @@ class MixtureOfAgents:
         """Validate required configuration before the workflow starts.
 
         Raises:
-            ValueError: If the worker-agent list is empty, the aggregator
-                prompt is missing, or ``layers`` is falsy.
+            ValueError: If the worker-agent list is None or empty, two
+                workers share a name, the aggregator prompt is missing,
+                or layers is None or less than 1.
         """
         logger.info(
             "Checking the reliability of the Mixture of Agents class."
         )
 
-        if len(self.agents) == 0:
+        if not self.agents:
             raise ValueError("No agents provided.")
+
+        check_duplicate_agent_names(self.agents)
 
         if not self.aggregator_system_prompt:
             raise ValueError("No aggregator system prompt provided.")
 
-        if not self.layers:
-            raise ValueError("No layers provided.")
+        if self.layers is None or self.layers < 1:
+            raise ValueError("layers must be greater than 0.")
 
         logger.info("Reliability check passed.")
         logger.info("Mixture of Agents class is ready for use.")

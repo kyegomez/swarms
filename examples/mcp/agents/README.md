@@ -35,7 +35,6 @@ See [`FREE_MCP_SERVERS.md`](FREE_MCP_SERVERS.md) for the full catalog of public 
 | [`multi_mcp_urls.py`](multi_mcp_urls.py) | `mcp_urls=[...]` for several servers at once |
 | [`multi_mcp_walkthrough.py`](multi_mcp_walkthrough.py) | Longer multi-server walkthrough with commentary |
 | [`mcp_with_local_tools.py`](mcp_with_local_tools.py) | MCP tools *plus* your own tool schemas on one agent |
-| [`tools_list_dictionary.py`](tools_list_dictionary.py) | The raw `tools_list_dictionary` schema format MCP tools are converted into |
 | [`finance_agent_mcp.py`](finance_agent_mcp.py) | A realistic finance agent backed by an MCP server |
 
 ## Run one

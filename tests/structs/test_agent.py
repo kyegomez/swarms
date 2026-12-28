@@ -409,16 +409,6 @@ class TestAgentFeatures:
 
         assert agent.run("Generate a positive message") is not None
 
-    def test_agent_with_dynamic_temperature(self):
-        agent = Agent(
-            agent_name="Dynamic-Temp-Agent",
-            model_name="gpt-5.4",
-            max_loops=2,
-            dynamic_temperature_enabled=True,
-        )
-
-        assert agent.run("Generate a creative story.") is not None
-
 
 def _file_tool(filename: str, content: str) -> str:
     """Write content to a file."""
@@ -1092,14 +1082,11 @@ def test_system_prompt_defaults_follow_max_loops():
     from swarms.prompts.autonomous_agent_prompt import (
         get_autonomous_agent_prompt,
     )
-    from swarms.prompts.max_loop_prompt import (
-        generate_reasoning_prompt,
-    )
 
     auto = get_autonomous_agent_prompt(include_think_tool=False)
     for options, expected in (
         ({"max_loops": 1}, ""),
-        ({"max_loops": 3}, generate_reasoning_prompt(3)),
+        ({"max_loops": 3}, ""),
         ({"max_loops": "auto"}, auto),
         (
             {"system_prompt": "Be terse.", "max_loops": "auto"},
@@ -2065,7 +2052,7 @@ class TestListTools:
         loop_tools = [
             name
             for name in get_autonomous_loop_tool_names()
-            if name != "think"
+            if name not in ("think", "run_bash")
         ]
         assert agent.list_tools() == ["_weather", *loop_tools]
 
@@ -3146,6 +3133,25 @@ class TestIntegerLoopRequest:
             assert (
                 agent._context_compressor is not None
             ) is expected, kwargs
+
+    def test_dynamic_loops_matches_an_explicit_auto_agent(self):
+        class Answer(BaseModel):
+            answer: str
+
+        dynamic = self._agent(max_loops=1, dynamic_loops=True)
+        explicit = self._agent(max_loops="auto")
+
+        assert dynamic.max_loops == "auto"
+        assert dynamic.system_prompt == explicit.system_prompt
+
+        with pytest.raises(
+            ValueError, match="output_schema is not supported"
+        ):
+            self._agent(
+                max_loops=1,
+                dynamic_loops=True,
+                output_schema=Answer,
+            )
 
 
 class TestAgentOutputCleanerRemoval:

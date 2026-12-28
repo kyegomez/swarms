@@ -16,6 +16,7 @@ from swarms.prompts.phased_fan_out_workflow_prompts import (
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
 from swarms.structs.ma_blocks import find_agent_by_name
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
@@ -24,7 +25,11 @@ from swarms.telemetry.otel import (
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
-from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
+from swarms.utils.litellm_wrapper import (
+    LiteLLM,
+    add_usage,
+    empty_usage,
+)
 from swarms.utils.output_types import OutputType
 
 PLACEHOLDER = re.compile(r"\{([A-Za-z_][\w\-]*)\}")
@@ -247,6 +252,7 @@ class PhasedFanOutWorkflow:
         self.output_type = output_type
         self.last_plan: Optional[WorkflowPlan] = None
         self.last_run: Optional[Dict[str, Any]] = None
+        self.conversation = Conversation(name=self.name)
 
         self.reliability_check()
         capture_init(self)
@@ -271,9 +277,7 @@ class PhasedFanOutWorkflow:
             raise ValueError("max_retries must be 0 or more")
         if self.max_plan_attempts < 1:
             raise ValueError("max_plan_attempts must be at least 1")
-        names = [agent.agent_name for agent in self.agents]
-        if len(names) != len(set(names)):
-            raise ValueError("Predefined agents need unique names")
+        check_duplicate_agent_names(self.agents)
         if not self.agents and not self.allow_inline_agents:
             raise ValueError(
                 "Give predefined agents or allow inline agents"
@@ -738,11 +742,7 @@ class PhasedFanOutWorkflow:
         """
         total = empty_usage()
         for agent in (self.last_run or {}).get("agents", []):
-            for key, value in (
-                getattr(agent, "usage", None) or {}
-            ).items():
-                if key in total:
-                    total[key] += value
+            add_usage(total, getattr(agent, "usage", None) or {})
         return total
 
     @trace_run(
@@ -773,7 +773,8 @@ class PhasedFanOutWorkflow:
         }
         self.last_plan = None
         self.last_run = state
-        conversation = Conversation(name=self.name)
+        self.conversation.clear()
+        conversation = self.conversation
         conversation.add("user", task)
 
         plan = self.plan(task, img)

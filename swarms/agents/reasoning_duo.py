@@ -2,21 +2,21 @@ from typing import Any, List, Optional
 
 from loguru import logger
 
-from swarms.structs.execution_utils import batched_run
 from swarms.prompts.reasoning_prompt import REASONING_PROMPT
 from swarms.structs.agent import Agent
-from swarms.utils.output_types import OutputType
 from swarms.structs.context_utils import (
     agent_answer,
     messages_for,
     split_last_turn,
 )
 from swarms.structs.conversation import Conversation
+from swarms.structs.execution_utils import batched_run
 from swarms.structs.usage_utils import total_usage
+from swarms.utils.generate_id import generate_id
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
-from swarms.utils.generate_id import generate_id
+from swarms.utils.output_types import OutputType
 
 
 class ReasoningDuo:
@@ -139,7 +139,7 @@ class ReasoningDuo:
         Returns:
             str: The output from the main agent after processing the task.
         """
-        self.conversation = Conversation()
+        self.conversation.clear()
 
         logger.info(
             f"Running task: {task} with max_loops: {self.max_loops}"

@@ -35,6 +35,31 @@ def test_client_run_raises_on_error_or_failed_task(reply):
         _remote(reply).run(task="6x7")
 
 
+def test_client_close_and_context_manager_release_the_pool():
+    client = _remote({"result": {"message": TEXT}})
+    client.close()
+    assert client.client.is_closed
+
+    with _remote({"result": {"message": TEXT}}) as agent:
+        assert agent.run(task="6x7") == "42"
+    assert agent.client.is_closed
+
+
+def test_client_init_failure_closes_the_client(monkeypatch):
+    made = []
+
+    def boom(self, url, card_path):
+        made.append(self.client)
+        raise RuntimeError("card unreachable")
+
+    monkeypatch.setattr(A2AClient, "_fetch_card", boom)
+
+    with raises(RuntimeError, match="card unreachable"):
+        A2AClient("http://r", "k")
+
+    assert made[0].is_closed
+
+
 def test_client_init_options_override_the_defaults():
     seen = []
 

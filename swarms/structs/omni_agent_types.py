@@ -4,6 +4,7 @@ from typing import (
     Sequence,
     Union,
 )
+
 from swarms.structs.agent import Agent
 
 # Unified type for agent

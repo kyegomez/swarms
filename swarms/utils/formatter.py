@@ -4,18 +4,17 @@ from typing import Any, Callable, Dict, List, Optional
 
 from rich.console import Console, Group
 from rich.live import Live
+from rich.markdown import Markdown
 from rich.panel import Panel
 from rich.progress import (
     Progress,
     SpinnerColumn,
     TextColumn,
 )
+from rich.spinner import Spinner
 from rich.table import Table
 from rich.text import Text
-from rich.spinner import Spinner
 from rich.tree import Tree
-
-from rich.markdown import Markdown
 
 DEFAULT_CONTENT_STYLE = "grey85"
 
@@ -762,7 +761,7 @@ class Formatter:
         for step in steps:
             step_id = step.get("step_id", "")
             description = step.get("description", "")
-            priority = step.get("priority", "medium").lower()
+            priority = (step.get("priority") or "medium").lower()
             dependencies = step.get("dependencies", [])
 
             priority_color = priority_colors.get(priority, "white")
@@ -853,16 +852,18 @@ class Formatter:
             # Get agent description if available
             description = ""
             if hasattr(agent, "agent_description"):
-                description = f" - {agent.agent_description[:500]}"
+                description = agent.agent_description or ""
             elif hasattr(agent, "description"):
-                description = f" - {agent.description[:500]}"
+                description = agent.description or ""
 
             agent_label.append("🤖 ", style="bold cyan")
             agent_label.append(agent_name, style="bold cyan")
             if model_info:
                 agent_label.append(model_info, style="dim cyan")
             if description:
-                agent_label.append(description, style="dim white")
+                agent_label.append(
+                    f" - {description[:500]}", style="dim white"
+                )
 
             # Add agent as a branch
             tree.add(agent_label)

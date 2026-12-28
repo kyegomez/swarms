@@ -1,15 +1,17 @@
-from typing import List, Union, Dict, Any
+from typing import Any, Dict, List, Union
 
-
+from swarms.structs.context_utils import (
+    agent_answer,
+)
 from swarms.structs.context_utils import (
     run_on_conversation as _run_on_conversation,
 )
-from swarms.structs.omni_agent_types import AgentListType
-from swarms.utils.loguru_logger import initialize_logger
 from swarms.structs.conversation import Conversation
+from swarms.structs.omni_agent_types import AgentListType
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
+from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.output_types import OutputType
 
 logger = initialize_logger(log_folder="swarming_architectures")
@@ -40,7 +42,7 @@ def circular_swarm(
     # Ensure agents is a flat list of Agent objects
     flat_agents = (
         [agent for sublist in agents for agent in sublist]
-        if isinstance(agents[0], list)
+        if agents and isinstance(agents[0], list)
         else agents
     )
 
@@ -88,17 +90,13 @@ def grid_swarm(
 
     conversation = Conversation()
 
-    conversation.add(
-        role="User",
-        content=tasks,
-    )
-
     for index, task in enumerate(tasks):
         agent = agents[index % len(agents)]
+        conversation.add(role="User", content=task)
         response = agent.run(task)
         conversation.add(
             role=agent.agent_name,
-            content=response,
+            content=agent_answer(agent, fallback=response),
         )
 
     return history_output_formatter(conversation, output_type)

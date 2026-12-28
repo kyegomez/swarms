@@ -10,9 +10,8 @@ market_researcher = Agent(
     3. Evaluating competitor strategies
     4. Assessing customer needs and preferences
     5. Providing actionable market insights""",
-    model_name="claude-3-sonnet-20240229",
+    model_name="gpt-6.2-sol",
     max_loops=1,
-    dynamic_temperature_enabled=True,
     # streaming_on=True,
 )
 
@@ -27,7 +26,6 @@ financial_analyst = Agent(
     5. Recommending financial strategies""",
     model_name="gpt-5.4",
     max_loops=1,
-    dynamic_temperature_enabled=True,
 )
 
 # Initialize technical analyst agent
@@ -39,9 +37,8 @@ technical_analyst = Agent(
     3. Identifying support and resistance levels
     4. Assessing market momentum
     5. Providing trading recommendations""",
-    model_name="claude-3-sonnet-20240229",
+    model_name="claude-sonnet-5-6",
     max_loops=1,
-    temperature=0.7,
     # streaming_on=True,
 )
 

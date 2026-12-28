@@ -46,7 +46,7 @@ response2 = agent2.run(f"{task}\n\nPrevious argument: {response1}")
 conversation.add(role="Simone", content=response2)
 
 result = history_output_formatter(
-    conversation.get_history(), "str-all-except-first"
+    conversation, "str-all-except-first"
 )
 
 print("Multi-Agent Voice Debate Result:")

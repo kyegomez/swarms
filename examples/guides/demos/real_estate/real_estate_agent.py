@@ -173,8 +173,7 @@ class CommercialRealEstateAgent:
         self,
         openai_api_key: str,
         propertyradar_api_key: str,
-        model_name: str = "gpt-4",
-        temperature: float = 0.1,
+        model_name: str = "gpt-6.2-sol",
         saved_state_path: Optional[str] = None,
     ):
         """Initialize the real estate agent
@@ -183,7 +182,6 @@ class CommercialRealEstateAgent:
             openai_api_key (str): OpenAI API key
             propertyradar_api_key (str): PropertyRadar API key
             model_name (str): Name of the LLM model to use
-            temperature (float): Temperature setting for the LLM
             saved_state_path (Optional[str]): Path to save agent state
         """
         self.property_api = PropertyRadarAPI(propertyradar_api_key)
@@ -193,11 +191,9 @@ class CommercialRealEstateAgent:
             agent_name="Commercial-Real-Estate-Agent",
             system_prompt=self._get_system_prompt(),
             model_name=model_name,
-            temperature=temperature,
             llm_api_key=openai_api_key,
             max_loops=1,
             autosave=True,
-            dashboard=False,
             verbose=True,
             saved_state_path=saved_state_path,
             context_length=200000,

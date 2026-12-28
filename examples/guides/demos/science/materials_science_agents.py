@@ -49,9 +49,8 @@ chief_metallurgist = Agent(
     
     Your output should include detailed scientific rationale for all decisions and recommendations.
     """,
-    model_name="openai/gpt-4o",
+    model_name="gemini/gemini-4-neon",
     max_loops=1,
-    dynamic_temperature_enabled=True,
 )
 
 # Materials Scientist
@@ -111,9 +110,8 @@ materials_scientist = Agent(
     
     Provide quantitative predictions where possible and identify key uncertainties.
     """,
-    model_name="openai/gpt-4o",
+    model_name="gemini/gemini-4-neon",
     max_loops=1,
-    dynamic_temperature_enabled=True,
 )
 
 # Process Engineer
@@ -175,9 +173,8 @@ process_engineer = Agent(
     
     Provide comprehensive process documentation and control specifications.
     """,
-    model_name="openai/gpt-4o",
+    model_name="gemini/gemini-4-neon",
     max_loops=1,
-    dynamic_temperature_enabled=True,
 )
 
 # Quality Assurance Specialist
@@ -239,9 +236,8 @@ qa_specialist = Agent(
     
     Provide comprehensive quality assurance plans and specifications.
     """,
-    model_name="openai/gpt-4o",
+    model_name="gemini/gemini-4-neon",
     max_loops=1,
-    dynamic_temperature_enabled=True,
 )
 
 # Applications Engineer
@@ -303,9 +299,8 @@ applications_engineer = Agent(
     
     Provide detailed application assessments and implementation recommendations.
     """,
-    model_name="openai/gpt-4o",
+    model_name="gemini/gemini-4-neon",
     max_loops=1,
-    dynamic_temperature_enabled=True,
 )
 
 # Cost Analyst
@@ -367,9 +362,8 @@ cost_analyst = Agent(
     
     Provide comprehensive cost analysis and economic feasibility assessments.
     """,
-    model_name="openai/gpt-4o",
+    model_name="gemini/gemini-4-neon",
     max_loops=1,
-    dynamic_temperature_enabled=True,
 )
 
 # Create the agent list

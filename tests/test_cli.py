@@ -8,9 +8,12 @@ Run with: pytest tests/test_cli.py -v
 
 import argparse
 import re
+import sys
 from unittest.mock import MagicMock, patch
 
 import pytest
+
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -33,7 +36,6 @@ def make_args(**kwargs) -> argparse.Namespace:
         temperature=0.5,
         max_loops="1",
         auto_generate_prompt=False,
-        dynamic_temperature_enabled=False,
         dynamic_context_window=False,
         output_type="str",
         verbose=False,
@@ -43,12 +45,9 @@ def make_args(**kwargs) -> argparse.Namespace:
         autosave=False,
         saved_state_path=None,
         return_step_meta=False,
-        dashboard=False,
         marketplace_prompt_id=None,
-        loops_per_agent=1,
         question_agent_model_name="gpt-4o",
         worker_model_name="gpt-4o",
-        random_loops_per_agent=False,
         model="gpt-4o",
         output=None,
         output_dir=None,
@@ -156,12 +155,16 @@ class TestSetupArgumentParser:
         args = parser.parse_args(["init", "--dir", "/tmp/myproject"])
         assert args.dir == "/tmp/myproject"
 
-    def test_loops_per_agent_argument(self):
+    def test_concurrent_can_be_turned_off(self):
         parser = self.setup_argument_parser()
-        args = parser.parse_args(
-            ["heavy-swarm", "--loops-per-agent", "3"]
+        path = ["load-markdown", "--markdown-path", "agents"]
+
+        assert parser.parse_args(path).concurrent is True
+        assert parser.parse_args(path + ["--concurrent"]).concurrent
+        assert (
+            parser.parse_args(path + ["--no-concurrent"]).concurrent
+            is False
         )
-        assert args.loops_per_agent == 3
 
     def test_heavy_swarm_model_help_states_the_real_default(self):
         from swarms.cli.parser import DEFAULT_HEAVY_SWARM_MODEL
@@ -280,7 +283,15 @@ class TestRouteCommand:
         args = make_args(command="upgrade")
         self.route_command(args)
         mock_run.assert_called_once_with(
-            ["pip", "install", "--upgrade", "swarms"], check=True
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "install",
+                "--upgrade",
+                "swarms",
+            ],
+            check=True,
         )
 
 
@@ -445,6 +456,55 @@ class TestHandleAgent:
         # model_name is passed either positionally or as keyword
         assert call_kwargs is not None
 
+    @pytest.mark.parametrize(
+        "flags, expected",
+        [
+            ([], {"model_name": DEFAULT_MODEL_NAME}),
+            (
+                ["--dynamic-context-window", "--verbose"],
+                {
+                    "model_name": DEFAULT_MODEL_NAME,
+                    "dynamic_context_window": True,
+                    "verbose": True,
+                },
+            ),
+            (
+                ["--no-dynamic-context-window", "--no-interactive"]
+                + ["--model-name", "gpt-4o"],
+                {
+                    "model_name": "gpt-4o",
+                    "dynamic_context_window": False,
+                    "interactive": False,
+                },
+            ),
+        ],
+    )
+    def test_only_given_flags_reach_the_agent(self, flags, expected):
+        from swarms.cli.parser import setup_argument_parser
+
+        args = setup_argument_parser().parse_args(
+            ["agent", "--name", "A", "--description", "d"]
+            + ["--system-prompt", "s", "--task", "t", *flags]
+        )
+        with patch("swarms.cli.commands.Agent") as mock_agent, patch(
+            "swarms.cli.commands.console"
+        ) as mock_console:
+            mock_agent.return_value.run.return_value = "hi"
+            self.handle_agent(args)
+
+        mock_agent.assert_called_once_with(
+            agent_name="A",
+            agent_description="d",
+            system_prompt="s",
+            **expected,
+        )
+        panels = [
+            call.args[0].renderable
+            for call in mock_console.print.call_args_list
+            if hasattr(call.args[0], "renderable")
+        ]
+        assert expected["model_name"] in panels[0]
+
     def test_missing_task_exits_before_building_the_agent(self):
         from swarms.cli.parser import setup_argument_parser
 
@@ -492,6 +552,20 @@ class TestHandleAutoswarm:
         )
         self.handle_autoswarm(args)
         mock_run.assert_called_once()
+
+    @pytest.mark.parametrize(
+        "flags, model",
+        [([], "gpt-6.2-sol"), (["--model", "o3"], "o3")],
+    )
+    @patch("swarms.cli.commands.run_autoswarm")
+    def test_model_flag_is_optional(self, mock_run, flags, model):
+        from swarms.cli.parser import setup_argument_parser
+
+        args = setup_argument_parser().parse_args(
+            ["autoswarm", "--task", "analyze data", *flags]
+        )
+        self.handle_autoswarm(args)
+        assert mock_run.call_args.kwargs["model"] == model
 
 
 # ===========================================================================
@@ -655,15 +729,15 @@ class TestHandleHeavySwarm:
                 self.handle_heavy_swarm(args)
             mock_err.assert_called_once()
 
-    @patch("swarms.cli.commands.run_heavy_swarm")
+    @patch("swarms.cli.commands.HeavySwarm.run", return_value="done")
     def test_calls_run_heavy_swarm(self, mock_run):
-        args = make_args(
-            command="heavy-swarm",
-            task="complex analysis",
-            loops_per_agent=2,
+        from swarms.cli.parser import setup_argument_parser
+
+        args = setup_argument_parser().parse_args(
+            ["heavy-swarm", "--task", "complex analysis"]
         )
         self.handle_heavy_swarm(args)
-        mock_run.assert_called_once()
+        mock_run.assert_called_once_with(task="complex analysis")
 
 
 # ===========================================================================
@@ -889,3 +963,14 @@ class TestMain:
         assert mock_art.called is banner
         if argv:
             assert out == f"swarms {check_swarms_version()}\n"
+
+
+@patch("swarms.cli.commands.auto_chat_agent")
+def test_chat_uses_the_default_model(mock_chat):
+    from swarms.cli.commands import handle_chat
+
+    handle_chat(argparse.Namespace())
+
+    assert (
+        mock_chat.call_args.kwargs["model_name"] == DEFAULT_MODEL_NAME
+    )

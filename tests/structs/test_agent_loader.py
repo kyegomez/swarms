@@ -84,9 +84,9 @@ def create_test_yaml_file(file_path: str) -> str:
 
 def create_test_csv_file(file_path: str) -> str:
     """Create a test CSV file with agent definitions."""
-    content = """agent_name,system_prompt,model_name,max_loops,autosave,dashboard,verbose,dynamic_temperature,saved_state_path,user_name,retry_attempts,context_length,return_step_meta,output_type,streaming
-Test-CSV-Agent-1,"You are a test agent loaded from CSV.",gpt-5.4-mini,1,true,false,false,false,,default_user,3,100000,false,str,true
-Test-CSV-Agent-2,"You are another test agent loaded from CSV.",gpt-5.4-mini,1,true,false,false,false,,default_user,3,100000,false,str,true
+    content = """agent_name,system_prompt,model_name,max_loops,autosave,verbose,saved_state_path,user_name,retry_attempts,context_length,return_step_meta,output_type,streaming
+Test-CSV-Agent-1,"You are a test agent loaded from CSV.",gpt-5.4-mini,1,true,false,,default_user,3,100000,false,str,true
+Test-CSV-Agent-2,"You are another test agent loaded from CSV.",gpt-5.4-mini,1,true,false,,default_user,3,100000,false,str,true
 """
     with open(file_path, "w", encoding="utf-8", newline="") as f:
         f.write(content)
@@ -734,6 +734,8 @@ def test_parse_markdown_file_reads_claude_code_subagents():
             "<example>\\nContext: a catch block\\n</example>\n"
             "model: haiku\n---\nHunt.\n"
         ),
+        "lead.md": "---\nname: lead\nmodel: opus\n---\nPlan.\n",
+        "author.md": "---\nname: author\nmodel: fable\n---\nWrite.\n",
     }
     loader = AgentLoader()
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -746,8 +748,10 @@ def test_parse_markdown_file_reads_claude_code_subagents():
 
     assert [(c.agent_name, c.model_name) for c in configs] == [
         ("reviewer", None),
-        ("tester", "claude-sonnet-5-5"),
+        ("tester", "claude-sonnet-5-6"),
         ("hunter", "claude-haiku-5-5"),
+        ("lead", "claude-opus-5-6"),
+        ("author", "claude-fable-5-2"),
     ]
     assert configs[2].agent_description.startswith(
         "Use it. Examples:"

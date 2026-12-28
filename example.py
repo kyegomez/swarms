@@ -1,6 +1,6 @@
 from dotenv import load_dotenv
 
-from swarms.structs.agent import Agent
+from swarms import Agent
 
 load_dotenv()
 

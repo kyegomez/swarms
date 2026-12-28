@@ -8,9 +8,9 @@ request, and a single MCP server can add 40 more. Selection accuracy also
 falls as the list grows - a model choosing among 80 tools chooses worse than
 one choosing among 8.
 
-:class:`DynamicToolLoader` keeps tools *deferred*: registered and executable,
+DynamicToolLoader keeps tools *deferred*: registered and executable,
 but absent from the schema list sent to the model. Only one extra tool is
-always present, ``tool_search``, which matches the catalog by name and
+always present, tool_search, which matches the catalog by name and
 description and loads what it finds. Loaded tools stay loaded for the rest of
 the run and become callable on the next request.
 
@@ -23,8 +23,8 @@ Example:
     >>> len(loader.schemas())          # now tool_search + get_weather
     2
 
-Wiring it to an agent takes two steps: pass ``loader.schemas()`` as the tool
-list, and re-read it after each ``tool_search`` call so the newly loaded tools
+Wiring it to an agent takes two steps: pass loader.schemas() as the tool
+list, and re-read it after each tool_search call so the newly loaded tools
 are sent with the next request.
 """
 
@@ -156,7 +156,7 @@ def _tokenize(text: str) -> List[str]:
 
 class DynamicToolLoader:
     """
-    A catalog of deferred tools plus the ``tool_search`` tool that loads them.
+    A catalog of deferred tools plus the tool_search tool that loads them.
 
     Args:
         tools: Callables to defer. Each is converted to an OpenAI function
@@ -165,7 +165,7 @@ class DynamicToolLoader:
             callable (MCP tools, for instance).
         always_loaded: Schemas that are never deferred. Control-flow tools
             belong here - an agent that has to search for its own
-            ``complete_task`` cannot finish.
+            complete_task cannot finish.
 
     Note:
         Loading changes the tool list, which invalidates the provider's cached
@@ -250,7 +250,7 @@ class DynamicToolLoader:
         fails.
 
         Args:
-            query: Keywords, or ``select:name1,name2`` for exact names.
+            query: Keywords, or select:name1,name2 for exact names.
             limit: Maximum results.
             min_score_ratio: Drop results scoring below this fraction of the
                 best score. 0.0 keeps every match, which suits an explicit
@@ -315,7 +315,7 @@ class DynamicToolLoader:
         **kwargs,
     ) -> str:
         """
-        The ``tool_search`` handler: search, load, and report.
+        The tool_search handler: search, load, and report.
 
         The result is a compact listing rather than the full schemas, because
         the schemas themselves are already going out in the request's tool
@@ -363,7 +363,7 @@ class DynamicToolLoader:
         """
         The tool list to send with the next request.
 
-        ``always_loaded`` first, then ``tool_search``, then whatever has been
+        always_loaded first, then tool_search, then whatever has been
         loaded, name-sorted so the prefix is stable across runs.
         """
         loaded = sorted(
