@@ -7,6 +7,7 @@ from typing import Any, Callable, Dict, List, Optional, Union
 
 from loguru import logger
 
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.prompts.planner_worker_prompts import (
     JUDGE_SYSTEM_PROMPT,
     PLANNER_SYSTEM_PROMPT,
@@ -572,8 +573,8 @@ class PlannerWorkerSwarm:
         description: str = "A planner-worker execution swarm",
         agents: Optional[List[Union[Agent, Callable]]] = None,
         max_loops: int = 1,
-        planner_model_name: str = "gpt-5.4",
-        judge_model_name: str = "gpt-5.4",
+        planner_model_name: str = DEFAULT_MODEL_NAME,
+        judge_model_name: str = DEFAULT_MODEL_NAME,
         max_planner_depth: int = 1,
         worker_timeout: Optional[float] = None,
         task_timeout: Optional[float] = None,
