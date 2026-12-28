@@ -256,17 +256,18 @@ class Agent:
         prompt_caching (bool): Enable provider-side prompt caching. When True, ephemeral
             cache_control breakpoints are added to the stable prefix of each request (system
             prompt, tools, and the last message) so it is cached and re-billed at a discount.
-            Applies to the Anthropic model family (Claude on Anthropic / Bedrock / Vertex);
-            providers that cache automatically (e.g. OpenAI) are left untouched. Defaults to False.
+            Applies to the Anthropic model family (Claude on Anthropic / Bedrock / Vertex) and
+            to every OpenRouter model; other providers are left untouched. Defaults to False.
         cache_config (dict): Fine-grained prompt-caching options; only consulted when
             prompt_caching=True. All keys optional:
                 "ttl" (str): "5m" (default) or "1h" for Anthropic's extended cache.
                 "cache_system_prompt" (bool): cache the system prefix (default True).
                 "cache_messages" (bool): cache through the last message (default True).
+                    Ignored for Gemini on OpenRouter.
                 "cache_tools" (bool): cache the tool-definitions block (default True).
                 "override" (bool): force cache_control injection on/off regardless of the
                     detected provider (e.g. opt Gemini/Vertex in, or a custom alias out).
-                    Default None (auto-detect: Anthropic only).
+                    Default None (auto-detect: Anthropic and OpenRouter).
                 "prompt_cache_key" (str): OpenAI routing hint for higher cache hit rates.
                 "prompt_cache_retention" (str): OpenAI cache TTL ("in_memory" | "24h").
             Defaults to None.

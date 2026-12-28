@@ -153,13 +153,23 @@ def usage_from_response(response: any) -> Optional[dict]:
     )
     input_tokens = _field(usage, "prompt_tokens", 0) or 0
     output_tokens = _field(usage, "completion_tokens", 0) or 0
+    total_tokens = (
+        _field(usage, "total_tokens", 0)
+        or input_tokens + output_tokens
+    )
+    if llm_backend.BACKEND == "litellm":
+        # litellm leaves tokens written to the cache out of prompt_tokens
+        cache_writes = (
+            _field(usage, "cache_creation_input_tokens", 0) or 0
+        )
+        input_tokens += cache_writes
+        total_tokens += cache_writes
     return {
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
         "cached_tokens": cached or 0,
         "reasoning_tokens": reasoning or 0,
-        "total_tokens": _field(usage, "total_tokens", 0)
-        or input_tokens + output_tokens,
+        "total_tokens": total_tokens,
     }
 
 
@@ -579,8 +589,8 @@ class LiteLLM:
     def _supports_prompt_caching(self) -> bool:
         """Return whether to inject cache_control breakpoints.
 
-        True for Anthropic Claude models unless cache_config override
-        forces the result.
+        True for Claude models and every OpenRouter model unless
+        cache_config override forces the result.
 
         Returns:
             True when prompt-cache markers should be added.
@@ -588,7 +598,9 @@ class LiteLLM:
         override = self._cache_opt("override", None)
         if override is not None:
             return bool(override)
-        return self._is_anthropic_model()
+        return (
+            self._is_anthropic_model() or self._is_openrouter_model()
+        )
 
     # OpenAI families that reject max_tokens and require max_completion_tokens
     _COMPLETION_TOKEN_FAMILIES = ("o1", "o3", "o4", "gpt-5", "gpt-6")
@@ -646,6 +658,16 @@ class LiteLLM:
         """
         name = (self.model_name or "").lower()
         return "claude" in name or "anthropic" in name
+
+    def _is_openrouter_model(self) -> bool:
+        """Return whether the model is called through OpenRouter.
+
+        Returns:
+            True for a model name on the openrouter route.
+        """
+        return (
+            (self.model_name or "").lower().startswith("openrouter/")
+        )
 
     def _is_gemini_model(self) -> bool:
         """Return whether the model is a Google Gemini model.
@@ -738,6 +760,10 @@ class LiteLLM:
                     self._add_cache_control(messages[i])
                     break
 
+        # Gemini on OpenRouter counts the prompt twice when a message is marked
+        if self._is_openrouter_model() and self._is_gemini_model():
+            return
+
         # Cache through the images, so a later request with new text after them reuses them.
         if self._cache_opt("cache_messages", True):
             for i, m in enumerate(messages):
@@ -808,6 +834,29 @@ class LiteLLM:
                 "anthropic-beta", "extended-cache-ttl-2025-04-11"
             )
             completion_params["extra_headers"] = headers
+
+    def _keep_openrouter_cache_markers(
+        self, completion_params: dict
+    ) -> None:
+        """Send the marked messages past litellm, which strips the markers.
+
+        Args:
+            completion_params: Parameters to update in place.
+        """
+        if (
+            llm_backend.BACKEND != "litellm"
+            or not self.prompt_caching
+            or not self._supports_prompt_caching()
+            or not self._is_openrouter_model()
+            or self._is_anthropic_model()
+        ):
+            return
+
+        # A copy, because litellm strips the markers from messages in place
+        completion_params["extra_body"] = {
+            **(completion_params.get("extra_body") or {}),
+            "messages": copy.deepcopy(completion_params["messages"]),
+        }
 
     # Anthropic accepts only these image formats; others fall back to JPEG.
     ANTHROPIC_IMAGE_FORMATS = frozenset(
@@ -1150,6 +1199,8 @@ class LiteLLM:
 
         # Merge init/runtime positional-dict args (highest priority)
         self._process_additional_args(completion_params, runtime_args)
+
+        self._keep_openrouter_cache_markers(completion_params)
 
         return completion_params
 

@@ -72,6 +72,22 @@ class TestUsageFromResponse:
     def test_no_cache_details_means_zero_cached(self):
         assert usage_from_response(_response())["cached_tokens"] == 0
 
+    @pytest.mark.parametrize(
+        "backend, prompt_tokens", [("litellm", 4), ("routehub", 2004)]
+    )
+    def test_cache_writes_count_as_input(
+        self, monkeypatch, backend, prompt_tokens
+    ):
+        """Only litellm leaves cache writes out of prompt_tokens."""
+        monkeypatch.setattr(llm_backend, "BACKEND", backend)
+        response = _response(prompt_tokens, 5)
+        response.usage.cache_creation_input_tokens = 2000
+
+        usage = usage_from_response(response)
+
+        assert usage["input_tokens"] == 2004
+        assert usage["total_tokens"] == 2009
+
     def test_missing_usage_block_is_none(self):
         assert (
             usage_from_response(SimpleNamespace(choices=[])) is None
