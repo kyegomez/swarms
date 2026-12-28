@@ -216,13 +216,25 @@ def test_a_schema_dict_keeps_its_field_names_and_the_effort():
             {
                 "type": "object",
                 "properties": {"a": {"type": "string"}},
-                "anyOf": [{"required": ["a"]}],
+                "anyOf": [{"type": "object", "required": ["a"]}],
             },
             {
                 "type": "object",
                 "properties": {"a": {"type": "string"}},
                 "additionalProperties": False,
-                "description": "{anyOf: [{'required': ['a']}]}",
+                "description": "{anyOf: [{'type': 'object', 'required': ['a']}]}",
+            },
+        ),
+        (
+            {
+                "type": "string",
+                "anyOf": [{"format": "date"}, {"format": "time"}],
+            },
+            {
+                "anyOf": [
+                    {"type": "string", "format": "date"},
+                    {"type": "string", "format": "time"},
+                ],
             },
         ),
     ],

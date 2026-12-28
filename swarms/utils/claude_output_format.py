@@ -97,9 +97,16 @@ def _supported_schema(schema: Any) -> Any:
                 name: _supported_schema(part)
                 for name, part in value.items()
             }
-        elif key in ("anyOf", "oneOf", "allOf"):
-            result["anyOf" if key == "oneOf" else key] = [
-                _supported_schema(part) for part in value
+        elif key == "allOf":
+            result[key] = [_supported_schema(part) for part in value]
+        elif key in ("anyOf", "oneOf") and "properties" not in schema:
+            result["anyOf"] = [
+                _supported_schema(
+                    part
+                    if "type" not in schema or "$ref" in part
+                    else {"type": schema["type"], **part}
+                )
+                for part in value
             ]
         elif key == "items":
             result[key] = _supported_schema(value)
@@ -108,9 +115,7 @@ def _supported_schema(schema: Any) -> Any:
         elif key not in ("additionalProperties", "discriminator"):
             moved.append(f"{key}: {value}")
 
-    if "anyOf" in result and "properties" in result:
-        moved.append(f"anyOf: {result.pop('anyOf')}")
-    elif "anyOf" in result:
+    if "anyOf" in result:
         result.pop("type", None)
 
     kind = result.get("type")
