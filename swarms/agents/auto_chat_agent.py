@@ -1,7 +1,9 @@
 from typing import Optional
 
 from swarms.structs.agent import Agent
+from swarms.structs.context_utils import agent_answer
 from swarms.utils.formatter import formatter
+from swarms.utils.litellm_tokenizer import count_tokens
 
 EXIT_COMMANDS = {"exit", "quit", "bye", "q"}
 
@@ -17,7 +19,10 @@ def auto_chat_agent(
     Create an auto chat agent.
 
     Runs the autonomous loop on each task, then prompts for the next task
-    when done. Continues until the user types an exit command.
+    when done. Continues until the user types an exit command. Each task is
+    sent with the earlier questions and answers of the session, because the
+    loop starts every run without them. The oldest are left out once they
+    take more than half of the context window.
     """
     agent = Agent(
         agent_name=name,
@@ -29,6 +34,7 @@ def auto_chat_agent(
     )
 
     current_task = task
+    history = []
 
     while True:
         if not current_task:
@@ -43,7 +49,20 @@ def auto_chat_agent(
             )
             break
 
-        agent.run(task=current_task)
+        agent.reset()
+        output = agent.run(task=current_task, messages=history)
+        history += [
+            {"role": "user", "content": current_task},
+            {
+                "role": "assistant",
+                "content": agent_answer(agent, fallback=output),
+            },
+        ]
+        while (
+            count_tokens(str(history), model_name)
+            > agent.context_length // 2
+        ):
+            del history[:2]
         current_task = None  # reset so next iteration prompts again
 
     return agent
