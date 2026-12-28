@@ -1,7 +1,9 @@
 import json
 import runpy
 import sys
-from typing import Annotated, ForwardRef, Optional
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated, Any, ForwardRef, Optional
 
 import pytest
 from pydantic import BaseModel
@@ -394,6 +396,83 @@ def test_tool_call_objects_return_results_in_call_order(sequential):
 
     assert raw == [5, {"location": "Paris", "unit": "celsius"}]
     assert text[0] == "Function 'add_numbers' result:\n5"
+
+
+class Order(BaseModel):
+    order_id: int
+    placed_at: datetime
+
+
+NINE_AM = datetime(2026, 12, 28, 9, 0)
+
+
+@pytest.mark.parametrize(
+    "result, expected",
+    [
+        (
+            {"sku": "A1", "placed_at": NINE_AM},
+            {"sku": "A1", "placed_at": "2026-12-28 09:00:00"},
+        ),
+        (
+            [{"day": NINE_AM.date(), "revenue": Decimal("12.50")}],
+            [{"day": "2026-12-28", "revenue": "12.50"}],
+        ),
+        (
+            [Order(order_id=1, placed_at=NINE_AM)],
+            [{"order_id": 1, "placed_at": "2026-12-28T09:00:00"}],
+        ),
+        (
+            {"name": "Zoë", "items": (1, None)},
+            {"name": "Zoë", "items": [1, None]},
+        ),
+    ],
+)
+def test_a_result_json_has_no_type_for_still_reaches_the_model(
+    result, expected
+):
+    """An error here made the model repeat a call that had already run."""
+
+    def lookup() -> Any:
+        """Look something up."""
+        return result
+
+    [text] = BaseTool(
+        tools=[lookup]
+    ).execute_function_calls_from_api_response(
+        [
+            {
+                "type": "function",
+                "function": {"name": "lookup", "arguments": "{}"},
+            }
+        ]
+    )
+
+    header, body = text.split("\n", 1)
+    assert header == "Function 'lookup' result:"
+    assert json.loads(body) == expected
+
+
+def test_a_result_with_date_keys_reaches_the_model_as_text():
+    def revenue_by_day() -> dict:
+        """Revenue per day."""
+        return {NINE_AM.date(): 12.5}
+
+    [text] = BaseTool(
+        tools=[revenue_by_day]
+    ).execute_function_calls_from_api_response(
+        [
+            {
+                "type": "function",
+                "function": {
+                    "name": "revenue_by_day",
+                    "arguments": "{}",
+                },
+            }
+        ]
+    )
+
+    assert "Error" not in text
+    assert "12.5" in text
 
 
 def run_all_tests():

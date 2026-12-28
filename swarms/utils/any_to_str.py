@@ -1,5 +1,14 @@
 from typing import Any, Dict, List, Tuple, Union
 
+from pydantic import BaseModel
+
+
+def jsonable(value: Any) -> Any:
+    """Turn a Pydantic model into JSON data and anything else into its string form."""
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json")
+    return str(value)
+
 
 def any_to_str(data: Union[str, Dict, List, Tuple, Any]) -> str:
     """Convert any input data type to a nicely formatted string.
