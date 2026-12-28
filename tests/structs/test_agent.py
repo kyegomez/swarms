@@ -227,11 +227,16 @@ class TestBasicAgent:
         )
 
         handler = basic_flow._handle_run_error
-        with patch.object(
-            basic_flow.llm, "run", side_effect=RuntimeError("boom")
-        ), patch.object(
-            basic_flow, "_handle_run_error", wraps=handler
-        ) as handled:
+        with (
+            patch.object(
+                basic_flow.llm,
+                "run",
+                side_effect=RuntimeError("boom"),
+            ),
+            patch.object(
+                basic_flow, "_handle_run_error", wraps=handler
+            ) as handled,
+        ):
             with pytest.raises(AgentLLMError, match="boom"):
                 basic_flow("Test call")
         handled.assert_called_once()
@@ -893,9 +898,12 @@ class TestConstructorWindows:
     def test_non_positive_windows_raise_without_a_lookup(
         self, kwargs
     ):
-        with patch(
-            "swarms.utils.llm_backend.get_model_info"
-        ) as lookup, pytest.raises(AgentInitializationError):
+        with (
+            patch(
+                "swarms.utils.llm_backend.get_model_info"
+            ) as lookup,
+            pytest.raises(AgentInitializationError),
+        ):
             self._agent(model_name="non-positive-probe", **kwargs)
 
         assert lookup.call_count == 0
@@ -957,15 +965,17 @@ class TestFunctionCallingWarning:
         agent = _patched_agent(
             "warn_agent", model_name="gpt-5.4", **kwargs
         )
-        with patch(
-            "swarms.agents.llm_manager._model_supports_function_calling",
-            return_value=False,
-        ), patch(
-            "swarms.agents.llm_manager._logged_capability_messages",
-            set(),
-        ), patch(
-            "swarms.agents.llm_manager.logger"
-        ) as log:
+        with (
+            patch(
+                "swarms.agents.llm_manager._model_supports_function_calling",
+                return_value=False,
+            ),
+            patch(
+                "swarms.agents.llm_manager._logged_capability_messages",
+                set(),
+            ),
+            patch("swarms.agents.llm_manager.logger") as log,
+        ):
             agent.check_model_supports_utilities()
         return " ".join(str(c) for c in log.log.call_args_list)
 
@@ -1187,10 +1197,11 @@ class TestAutonomousAgentLoop:
         loop_run.assert_called_once()
 
         fixed = self._agent(max_loops=1)
-        with patch.object(
-            fixed.autonomous_loop, "_run_autonomous_loop"
-        ) as loop_run, patch.object(
-            fixed, "_run", return_value="fixed-path"
+        with (
+            patch.object(
+                fixed.autonomous_loop, "_run_autonomous_loop"
+            ) as loop_run,
+            patch.object(fixed, "_run", return_value="fixed-path"),
         ):
             assert fixed.run("go") == "fixed-path"
         loop_run.assert_not_called()
@@ -2799,11 +2810,14 @@ class TestLLMFailureRaises:
         agent = self._agent(**kwargs)
         calls = []
 
-        with patch.object(
-            litellm_wrapper,
-            "completion",
-            side_effect=self._completion(calls, set(expected)),
-        ), pytest.raises(AgentLLMError):
+        with (
+            patch.object(
+                litellm_wrapper,
+                "completion",
+                side_effect=self._completion(calls, set(expected)),
+            ),
+            pytest.raises(AgentLLMError),
+        ):
             agent.run(self.TASK)
 
         assert calls == expected

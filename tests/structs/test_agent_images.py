@@ -104,11 +104,15 @@ def _requests(run: Any) -> List[List[Dict[str, Any]]]:
         "OPENAI_API_KEY": "test",
         "ANTHROPIC_API_KEY": "test",
     }
-    with patch.dict(os.environ, fake_keys), patch.object(
-        litellm_wrapper, "completion", side_effect=_reply
-    ) as completion, patch.object(
-        litellm_wrapper, "acompletion", side_effect=_async_reply
-    ) as acompletion:
+    with (
+        patch.dict(os.environ, fake_keys),
+        patch.object(
+            litellm_wrapper, "completion", side_effect=_reply
+        ) as completion,
+        patch.object(
+            litellm_wrapper, "acompletion", side_effect=_async_reply
+        ) as acompletion,
+    ):
         run()
 
     calls = completion.call_args_list + acompletion.call_args_list
@@ -235,10 +239,15 @@ def test_local_endpoints_get_image_urls_as_base64(
     model, base_url, sent
 ):
     llm = litellm_wrapper.LiteLLM(model_name=model, base_url=base_url)
-    with patch.object(
-        litellm_wrapper, "_model_supports_vision", return_value=True
-    ), patch.object(
-        litellm_wrapper, "get_image_base64", return_value=DATA_URI
+    with (
+        patch.object(
+            litellm_wrapper,
+            "_model_supports_vision",
+            return_value=True,
+        ),
+        patch.object(
+            litellm_wrapper, "get_image_base64", return_value=DATA_URI
+        ),
     ):
         block = llm._build_image_block(URL)
 

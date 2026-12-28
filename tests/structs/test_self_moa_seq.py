@@ -234,8 +234,9 @@ def test_run_method_success(basic_seq, mock_agents):
     proposer.run.side_effect = ["Sample A", "Sample B", "Sample C"]
     aggregator.run.return_value = "Aggregated result"
 
-    with patch.object(basic_seq, "proposer", proposer), patch.object(
-        basic_seq, "aggregator", aggregator
+    with (
+        patch.object(basic_seq, "proposer", proposer),
+        patch.object(basic_seq, "aggregator", aggregator),
     ):
 
         result = basic_seq.run("Test task")
@@ -284,8 +285,9 @@ def test_run_max_loops_reached(basic_seq, mock_agents):
     # Set max_loops to 1 to trigger the warning
     basic_seq.max_loops = 1
 
-    with patch.object(basic_seq, "proposer", proposer), patch.object(
-        basic_seq, "aggregator", aggregator
+    with (
+        patch.object(basic_seq, "proposer", proposer),
+        patch.object(basic_seq, "aggregator", aggregator),
     ):
 
         result = basic_seq.run("Test task")
@@ -312,8 +314,9 @@ def test_run_generates_only_samples_max_loops_can_aggregate(
     basic_seq.num_samples = 10
     basic_seq.max_loops = 1
 
-    with patch.object(basic_seq, "proposer", proposer), patch.object(
-        basic_seq, "aggregator", aggregator
+    with (
+        patch.object(basic_seq, "proposer", proposer),
+        patch.object(basic_seq, "aggregator", aggregator),
     ):
         result = basic_seq.run("Test task")
 
@@ -390,8 +393,9 @@ def test_run_reports_metrics_for_that_run_only(
     proposer.run.return_value = "Sample"
     aggregator.run.return_value = "Aggregated"
 
-    with patch.object(basic_seq, "proposer", proposer), patch.object(
-        basic_seq, "aggregator", aggregator
+    with (
+        patch.object(basic_seq, "proposer", proposer),
+        patch.object(basic_seq, "aggregator", aggregator),
     ):
         first = basic_seq.run("First task")
         second = basic_seq.run("Second task")
@@ -414,8 +418,9 @@ def test_metrics_tracking(basic_seq, mock_agents):
     proposer.run.return_value = "Generated sample"
     aggregator.run.return_value = "Aggregated result"
 
-    with patch.object(basic_seq, "proposer", proposer), patch.object(
-        basic_seq, "aggregator", aggregator
+    with (
+        patch.object(basic_seq, "proposer", proposer),
+        patch.object(basic_seq, "aggregator", aggregator),
     ):
 
         result = basic_seq.run("Test task")
@@ -457,8 +462,9 @@ def test_full_integration_small_samples():
     proposer.run.return_value = "Generated sample"
     aggregator.run.return_value = "Aggregated result"
 
-    with patch.object(seq, "proposer", proposer), patch.object(
-        seq, "aggregator", aggregator
+    with (
+        patch.object(seq, "proposer", proposer),
+        patch.object(seq, "aggregator", aggregator),
     ):
 
         result = seq.run("Integration test task")

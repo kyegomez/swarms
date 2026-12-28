@@ -1146,10 +1146,13 @@ class TestBatchRunConcurrency:
         pipeline = _make_pipeline("AgentA", "AgentB")
         tasks = [f"t{i}" for i in range(6)]
 
-        with patch("os.cpu_count", return_value=1), patch(
-            "swarms.structs.execution_utils.ContextThreadPoolExecutor",
-            wraps=ContextThreadPoolExecutor,
-        ) as mock_tpe:
+        with (
+            patch("os.cpu_count", return_value=1),
+            patch(
+                "swarms.structs.execution_utils.ContextThreadPoolExecutor",
+                wraps=ContextThreadPoolExecutor,
+            ) as mock_tpe,
+        ):
             pipeline.batch_run(tasks=tasks, batch_size=2)
             assert mock_tpe.call_count == 1
             # batch_size, not the CPU count, sizes the pool.
