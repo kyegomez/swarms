@@ -7,7 +7,7 @@ and descriptions from Python docstrings in Google/NumPy style format.
 
 import inspect
 import re
-from typing import List, Optional, NamedTuple
+from typing import List, NamedTuple, Optional
 
 # Headers that end the description and, inside Args, end the parameter list.
 _SECTION_HEADERS = (

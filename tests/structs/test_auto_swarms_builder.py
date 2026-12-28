@@ -336,6 +336,7 @@ def test_create_agents_from_specs_mixed_input():
     # Verify both agents were created
     assert len(agents) == 2
     assert all(isinstance(agent, Agent) for agent in agents)
+    assert [agent.temperature for agent in agents] == [None, None]
 
     # Verify both have correct descriptions
     dict_agent = next(

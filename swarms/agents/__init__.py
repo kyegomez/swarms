@@ -7,17 +7,17 @@ from swarms.agents.context_compressor import ContextCompressor
 from swarms.agents.flexion_agent import ReflexionAgent
 from swarms.agents.gkp_agent import GKPAgent
 from swarms.agents.i_agent import IterativeReflectiveExpansion
+from swarms.agents.llm_manager import STREAM_RESTART, LLMManager
 from swarms.agents.reasoning_agent_router import (
     ReasoningAgentRouter,
     agent_types,
 )
-from swarms.agents.llm_manager import STREAM_RESTART, LLMManager
 from swarms.agents.reasoning_duo import ReasoningDuo
 from swarms.agents.skills_manager import SkillsManager
 from swarms.agents.tree_of_thoughts import (
+    ThoughtNode,
     TreeOfThoughts,
     TreeOfThoughtsResult,
-    ThoughtNode,
 )
 
 __all__ = [
