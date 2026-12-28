@@ -1,22 +1,22 @@
-from typing import List, Dict, Any, Tuple
 import time
 from datetime import datetime
+from typing import Any, Dict, List, Tuple
+
+from loguru import logger
 
 from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
+from swarms.prompts.reflexion_prompts import (
+    REFLEXION_ACT_WITH_MEMORIES_TEMPLATE,
+    REFLEXION_EVALUATE_TEMPLATE,
+    REFLEXION_EVALUATOR_PROMPT,
+    REFLEXION_PROMPT,
+    REFLEXION_REFINE_TEMPLATE,
+    REFLEXION_REFLECT_TEMPLATE,
+    REFLEXION_REFLECTOR_PROMPT,
+)
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
 from swarms.structs.usage_utils import total_usage
-from swarms.prompts.reflexion_prompts import (
-    REFLEXION_PROMPT,
-    REFLEXION_EVALUATOR_PROMPT,
-    REFLEXION_REFLECTOR_PROMPT,
-    REFLEXION_ACT_WITH_MEMORIES_TEMPLATE,
-    REFLEXION_EVALUATE_TEMPLATE,
-    REFLEXION_REFLECT_TEMPLATE,
-    REFLEXION_REFINE_TEMPLATE,
-)
-
-from loguru import logger
 
 
 class ReflexionMemory:

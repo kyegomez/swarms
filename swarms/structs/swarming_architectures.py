@@ -1,16 +1,17 @@
-from typing import List, Union, Dict, Any
-
+from typing import Any, Dict, List, Union
 
 from swarms.structs.context_utils import (
     agent_answer,
+)
+from swarms.structs.context_utils import (
     run_on_conversation as _run_on_conversation,
 )
-from swarms.structs.omni_agent_types import AgentListType
-from swarms.utils.loguru_logger import initialize_logger
 from swarms.structs.conversation import Conversation
+from swarms.structs.omni_agent_types import AgentListType
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
+from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.output_types import OutputType
 
 logger = initialize_logger(log_folder="swarming_architectures")

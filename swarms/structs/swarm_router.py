@@ -36,12 +36,12 @@ from swarms.structs.planner_worker_swarm import PlannerWorkerSwarm
 from swarms.structs.round_robin import RoundRobinSwarm
 from swarms.structs.sequential_workflow import SequentialWorkflow
 from swarms.structs.serialization import SerializableMixin
+from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     capture_init,
     trace_run,
 )
 from swarms.utils.generate_id import generate_id
-from swarms.structs.usage_utils import total_usage
 from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager

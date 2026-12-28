@@ -19,14 +19,16 @@ Workflow:
 """
 
 from typing import List, Tuple
+
 from loguru import logger
+
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
 from swarms.structs.usage_utils import total_usage
-from swarms.utils.output_types import OutputType
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
+from swarms.utils.output_types import OutputType
 
 # Define a new system prompt for general problem solving
 GENERAL_REASONING_AGENT_SYS_PROMPT = """

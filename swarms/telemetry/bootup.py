@@ -1,8 +1,10 @@
 import os
 import warnings
+
+from loguru import logger
+
 from swarms.utils.disable_logging import disable_logging
 from swarms.utils.workspace_manager import ensure_workspace_env
-from loguru import logger
 
 
 def bootup():

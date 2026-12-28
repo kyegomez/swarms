@@ -14,17 +14,16 @@ from swarms.structs.context_utils import (
 )
 from swarms.structs.conversation import Conversation
 from swarms.structs.ma_utils import set_random_models_for_agents
-from swarms.utils.history_output_formatter import (
-    history_output_formatter,
-)
-
+from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
     trace_run,
 )
 from swarms.utils.generate_id import generate_id
-from swarms.structs.usage_utils import total_usage
+from swarms.utils.history_output_formatter import (
+    history_output_formatter,
+)
 
 
 class EvaluationError(Exception):

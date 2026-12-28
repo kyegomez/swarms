@@ -19,7 +19,6 @@ from typing import Dict, Iterable, List, Optional
 
 from rich.text import Text
 
-
 # Tip pools, CLI-focused only.
 
 COMMAND_TIPS: List[str] = [

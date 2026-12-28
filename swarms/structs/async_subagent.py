@@ -3,14 +3,14 @@ Async subagent execution with background task registry,
 recursive subagent trees, result aggregation, and fault tolerance.
 """
 
-import uuid
-import time
 import threading
+import time
+import uuid
 from concurrent.futures import (
-    Future,
-    wait,
     ALL_COMPLETED,
     FIRST_COMPLETED,
+    Future,
+    wait,
 )
 from dataclasses import dataclass, field
 from enum import Enum
