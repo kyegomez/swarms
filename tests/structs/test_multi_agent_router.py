@@ -563,21 +563,27 @@ def test_an_unknown_agent_raises_before_any_agent_runs():
     assert ran == [], f"an agent ran before validation failed: {ran}"
 
 
-def test_concurrent_batch_run_returns_results_in_input_order():
-    """Results used to come back in completion order, unlike batch_run."""
+@pytest.mark.parametrize(
+    "method", ["batch_run", "concurrent_batch_run"]
+)
+def test_batches_return_one_entry_per_task(method):
+    """A failed task keeps its slot, so results[i] is for tasks[i]."""
     router, _ = _local_router()
+    error = RuntimeError("boom")
 
     def flaky(task):
         if task == "bad":
-            raise RuntimeError("boom")
+            raise error
         return f"ok:{task}"
 
     router.route_task = flaky
 
-    assert router.concurrent_batch_run(["a", "bad", "c"]) == [
+    assert getattr(router, method)(["a", "bad", "c"]) == [
         "ok:a",
+        error,
         "ok:c",
     ]
+    assert getattr(router, method)([]) == []
 
 
 if __name__ == "__main__":
