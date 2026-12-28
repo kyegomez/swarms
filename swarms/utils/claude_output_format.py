@@ -31,21 +31,6 @@ _PLAIN_KEYWORDS = {
     "$ref",
 }
 
-_NOT_BESIDE_ANY_OF = {
-    "properties",
-    "required",
-    "items",
-    "allOf",
-    "enum",
-    "const",
-    "format",
-    "pattern",
-    "minItems",
-    "$ref",
-}
-
-_UNSUPPORTED_REGEX = re.compile(r"\(\?|\\[bB1-9]")
-
 
 def rejects_forced_tool(model: str) -> bool:
     """Return whether the model answers a forced tool choice with a 400.
@@ -79,8 +64,6 @@ def _is_supported(keyword: str, value: Any) -> bool:
         return value in _STRING_FORMATS
     if keyword == "minItems":
         return value <= 1
-    if keyword == "pattern":
-        return _UNSUPPORTED_REGEX.search(value) is None
     return keyword in _PLAIN_KEYWORDS
 
 
@@ -103,11 +86,6 @@ def _supported_schema(schema: Any) -> Any:
     if not isinstance(schema, dict):
         return schema
 
-    if "type" not in schema and (
-        "properties" in schema or "additionalProperties" in schema
-    ):
-        schema = {"type": "object", **schema}
-
     result, moved = {}, []
     for key, value in schema.items():
         if key in ("properties", "$defs", "definitions"):
@@ -115,19 +93,9 @@ def _supported_schema(schema: Any) -> Any:
                 name: _supported_schema(part)
                 for name, part in value.items()
             }
-        elif key == "allOf":
-            result[key] = [_supported_schema(part) for part in value]
-        elif key in (
-            "anyOf",
-            "oneOf",
-        ) and _NOT_BESIDE_ANY_OF.isdisjoint(schema):
-            result["anyOf"] = [
-                _supported_schema(
-                    part
-                    if "type" not in schema or "$ref" in part
-                    else {"type": schema["type"], **part}
-                )
-                for part in value
+        elif key in ("anyOf", "oneOf", "allOf"):
+            result["anyOf" if key == "oneOf" else key] = [
+                _supported_schema(part) for part in value
             ]
         elif key == "items":
             result[key] = _supported_schema(value)
@@ -136,21 +104,11 @@ def _supported_schema(schema: Any) -> Any:
         elif key not in ("additionalProperties", "discriminator"):
             moved.append(f"{key}: {value}")
 
-    if "anyOf" in result:
-        result.pop("type", None)
-
-    kind = result.get("type")
-    if kind == "object" or (
-        isinstance(kind, list) and "object" in kind
-    ):
+    if schema.get("type") == "object":
         is_open = schema.get(
             "additionalProperties", "properties" not in schema
         )
-        if (
-            is_open is not False
-            and not schema.get("properties")
-            and "allOf" not in schema
-        ):
+        if is_open is not False and not schema.get("properties"):
             raise ValueError(
                 "Claude cannot return an object without fixed fields, "
                 "such as a dict. Use a list of key and value pairs. "

@@ -130,7 +130,11 @@ def test_a_keyword_claude_rejects_moves_to_the_description():
     schema = _sent_schema(Invoice)
 
     assert schema["description"] == "{x-owner: billing}"
-    assert schema["properties"]["code"]["pattern"] == "^[A-Z]+$"
+    assert schema["properties"]["code"] == {
+        "title": "Code",
+        "type": "string",
+        "description": "{pattern: ^[A-Z]+$}",
+    }
     assert set(schema["properties"]["size"]) == {
         "title",
         "type",
@@ -151,7 +155,6 @@ def test_a_schema_dict_keeps_its_field_names_and_the_effort():
         "type": "object",
         "properties": {
             "minimum": {"type": "number", "maximum": 10},
-            "price": {"type": "string", "pattern": "^(?!0)[0-9]+$"},
             "tags": {
                 "type": "array",
                 "items": {"oneOf": [{"type": "string"}]},
@@ -177,89 +180,9 @@ def test_a_schema_dict_keeps_its_field_names_and_the_effort():
             "type": "number",
             "description": "{maximum: 10}",
         },
-        "price": {
-            "type": "string",
-            "description": "{pattern: ^(?!0)[0-9]+$}",
-        },
         "tags": {
             "type": "array",
             "items": {"anyOf": [{"type": "string"}]},
             "description": "{minItems: 2}",
         },
     }
-
-
-@pytest.mark.parametrize(
-    "schema, expected",
-    [
-        (
-            {
-                "type": "object",
-                "oneOf": [
-                    {
-                        "type": "object",
-                        "properties": {"a": {"type": "string"}},
-                    }
-                ],
-            },
-            {
-                "anyOf": [
-                    {
-                        "type": "object",
-                        "properties": {"a": {"type": "string"}},
-                        "additionalProperties": False,
-                    }
-                ],
-            },
-        ),
-        (
-            {
-                "type": "object",
-                "properties": {"a": {"type": "string"}},
-                "anyOf": [{"type": "object", "required": ["a"]}],
-            },
-            {
-                "type": "object",
-                "properties": {"a": {"type": "string"}},
-                "additionalProperties": False,
-                "description": "{anyOf: [{'type': 'object', 'required': ['a']}]}",
-            },
-        ),
-        (
-            {
-                "type": "array",
-                "items": {"properties": {"a": {"type": "string"}}},
-                "oneOf": [{"minItems": 1}],
-            },
-            {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {"a": {"type": "string"}},
-                    "additionalProperties": False,
-                },
-                "description": "{oneOf: [{'minItems': 1}]}",
-            },
-        ),
-        (
-            {
-                "type": "string",
-                "anyOf": [{"format": "date"}, {"format": "time"}],
-            },
-            {
-                "anyOf": [
-                    {"type": "string", "format": "date"},
-                    {"type": "string", "format": "time"},
-                ],
-            },
-        ),
-    ],
-)
-def test_hand_written_schemas_fit_the_documented_rules(
-    schema, expected
-):
-    sent = _sent_schema(
-        {"type": "json_schema", "json_schema": {"schema": schema}}
-    )
-
-    assert sent == expected
