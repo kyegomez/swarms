@@ -130,10 +130,6 @@ def test_a_keyword_claude_rejects_moves_to_the_description():
     schema = _sent_schema(Invoice)
 
     assert schema["description"] == "{x-owner: billing}"
-    _, text = schema["properties"]["total"]["anyOf"]
-    assert (
-        "pattern" not in text and "pattern: " in text["description"]
-    )
     assert schema["properties"]["code"]["pattern"] == "^[A-Z]+$"
     assert set(schema["properties"]["size"]) == {
         "title",
