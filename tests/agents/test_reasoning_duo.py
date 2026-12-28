@@ -45,6 +45,25 @@ def test_both_agents_carry_the_duo_description(monkeypatch):
     assert duo.main_agent.agent_description == "Checks tax math."
 
 
+@pytest.mark.parametrize(
+    "model_names, override, expected",
+    [
+        (["gpt-5.4"], None, ["gpt-5.4", "gpt-5.4"]),
+        (["gpt-5.4"], "o3", ["o3", "gpt-5.4"]),
+        (["gpt-5.4", "o3", "o4-mini"], None, ["gpt-5.4", "o3"]),
+    ],
+)
+def test_model_names_set_each_agents_model(
+    model_names, override, expected
+):
+    duo = ReasoningDuo(
+        model_names=model_names, reasoning_model_name=override
+    )
+
+    agents = [duo.reasoning_agent, duo.main_agent]
+    assert [agent.model_name for agent in agents] == expected
+
+
 def test_the_main_agent_sees_the_reasoner_as_a_labelled_turn(
     monkeypatch,
 ):
