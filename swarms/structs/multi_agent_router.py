@@ -5,9 +5,11 @@ from typing import Callable, List, Optional
 from loguru import logger
 from pydantic import BaseModel, Field
 
+from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
 from swarms.structs.ma_blocks import find_agent_by_name
 from swarms.structs.ma_utils import check_duplicate_agent_names
+from swarms.structs.multi_agent_exec import copy_for_task
 from swarms.utils.formatter import formatter
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
@@ -465,10 +467,7 @@ class MultiAgentRouter:
         Tasks are dispatched to a ``ThreadPoolExecutor``. Failures are logged
         with the task that caused them and omitted from the result list.
 
-        Note:
-            All tasks share this router's ``Conversation``, so their histories
-            interleave. Prefer :meth:`batch_run` when the per-task history
-            matters.
+        Each task runs on its own copy of this router and its agents.
 
         Args:
             tasks (List[str]): Tasks to route concurrently.
@@ -478,10 +477,24 @@ class MultiAgentRouter:
             order.
         """
         results = []
+        routers = [
+            copy_for_task(
+                self,
+                agents=[
+                    (
+                        agent._copy_for_task()
+                        if isinstance(agent, Agent)
+                        else agent
+                    )
+                    for agent in self.agents
+                ],
+            )
+            for _ in tasks
+        ]
         with ContextThreadPoolExecutor() as executor:
             futures = [
-                executor.submit(self.route_task, task)
-                for task in tasks
+                executor.submit(router.route_task, task)
+                for router, task in zip(routers, tasks)
             ]
             # Read in submission order so element i belongs to tasks[i]
             for task, future in zip(tasks, futures):

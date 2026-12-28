@@ -2087,10 +2087,8 @@ class TestConcurrentExecutionPool:
 
     @staticmethod
     def _agent(name="A"):
-        """A bare Agent — no __init__, so no client or provider calls."""
-        agent = Agent.__new__(Agent)
-        agent.agent_name = name
-        return agent
+        """An agent whose client is stubbed, so nothing calls a provider."""
+        return _patched_agent(name)
 
     def test_no_executor_attribute_is_required(self):
         """The concurrent paths must not depend on an attribute __init__
@@ -2140,6 +2138,29 @@ class TestConcurrentExecutionPool:
                     Agent.talk_to_multiple_agents(agent, others, "hi")
                     == ["ok"] * 4
                 )
+
+    def test_run_concurrent_tasks_keeps_each_task_to_itself(self):
+        """Every task ran on one agent, so requests carried other tasks'
+        turns and one failure deleted the turns of the rest."""
+        barrier = threading.Barrier(3, timeout=5)
+        sent = []
+
+        class EchoLLM:
+            def run(self, *args, **kwargs):
+                barrier.wait()
+                sent.append(str((args, kwargs)))
+                return "answer"
+
+        agent = _patched_agent("A", llm=EchoLLM(), output_type="str")
+        agent.short_memory.add("user", "task-old")
+        tasks = ["task-1", "task-2", "task-3"]
+
+        results = agent.run_concurrent_tasks(tasks)
+
+        for texts in (results, sorted(sent)):
+            found = [set(re.findall(r"task-\w+", t)) for t in texts]
+            assert sorted(found, key=str) == [{t} for t in tasks]
+        assert "task-1" not in agent.short_memory.get_str()
 
     def test_run_concurrent_tasks_propagates_failure(self):
         """The except branch logged and fell through, so a failed batch
