@@ -14,6 +14,7 @@ from swarms.structs.swarm_router import (
     SwarmType,
 )
 from swarms.structs.agent import Agent
+from swarms.structs.sequential_workflow import SequentialWorkflow
 from swarms.utils.litellm_wrapper import add_usage
 
 
@@ -1443,13 +1444,11 @@ def test_usage_sums_the_configured_agents():
 def test_usage_includes_agents_a_swarm_holds_on_its_own():
     """A HierarchicalSwarm director or an MoA aggregator is not in
     ``router.agents`` but its spend is part of the run."""
-    from types import SimpleNamespace
-
     worker = _agent_with_usage("Worker", 100, 10)
     director = _agent_with_usage("Director", 30, 3)
     router = _usage_router([worker])
-    router._swarm_cache["fake"] = SimpleNamespace(
-        director=director, agents=[worker], conversation=None
+    router._swarm_cache["fake"] = SequentialWorkflow(
+        agents=[worker, director], autosave=False
     )
 
     assert router.usage["input_tokens"] == 130
@@ -1459,7 +1458,9 @@ def test_usage_includes_agents_a_swarm_holds_on_its_own():
 def test_usage_counts_a_shared_agent_once():
     agent = _agent_with_usage("A", 100, 10)
     router = _usage_router([agent])
-    router._swarm_cache["fake"] = type("S", (), {"agents": [agent]})()
+    router._swarm_cache["fake"] = SequentialWorkflow(
+        agents=[agent], autosave=False
+    )
 
     assert router.usage["input_tokens"] == 100
 
@@ -1488,6 +1489,23 @@ def test_usage_includes_agents_a_swarm_holds_in_a_dict(
         )
 
     assert router.usage["input_tokens"] == 10 * len(held)
+
+
+def test_usage_counts_the_call_that_picks_the_agent():
+    """MultiAgentRouter routes with a plain LiteLLM client, not an Agent."""
+    router = SwarmRouter(
+        agents=[_agent_with_usage("A", 100, 10)],
+        swarm_type="MultiAgentRouter",
+        autosave=False,
+    )
+    swarm = router._create_swarm()
+    add_usage(
+        swarm.function_caller.usage,
+        {"input_tokens": 30, "output_tokens": 3, "total_tokens": 33},
+    )
+
+    assert router.usage["total_tokens"] == 143
+    assert router.usage == swarm.usage
 
 
 def _stub_council_run(agent, reply, calls):
