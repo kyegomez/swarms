@@ -105,7 +105,7 @@ def test_a_long_chat_leaves_out_its_oldest_turns(
     monkeypatch.setattr(
         chat.Agent, "_default_context_length", lambda self: 16_000
     )
-    typed = iter(["second " + "word " * 5_000, "third", "exit"])
+    typed = iter(["second " + "word " * 9_000, "third", "exit"])
     monkeypatch.setattr(
         chat.formatter.console, "input", lambda *args: next(typed)
     )

@@ -42,7 +42,8 @@ def auto_chat_agent(
     when done. Continues until the user types an exit command. Each task is
     sent with the earlier questions and answers of the session, because the
     loop starts every run without them. The oldest are left out once they
-    take more than half of the model's context window.
+    take more than half of the model's context window, but the last question
+    and answer are always sent.
     """
     agent = Agent(
         agent_name=name,
@@ -81,7 +82,10 @@ def auto_chat_agent(
                 "content": _reply(agent, output),
             },
         ]
-        while count_tokens(str(history), model_name) > window // 2:
+        while (
+            len(history) > 2
+            and count_tokens(str(history), model_name) > window // 2
+        ):
             del history[:2]
         current_task = None  # reset so next iteration prompts again
 
