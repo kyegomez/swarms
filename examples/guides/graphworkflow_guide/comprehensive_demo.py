@@ -78,8 +78,8 @@ def create_basic_workflow_demo():
     )
 
     # Demonstrate compilation
-    compilation_status = workflow.get_compilation_status()
-    print(f"📊 Compilation Status: {compilation_status}")
+    workflow.compile()
+    print("📊 Workflow compiled")
 
     # Demonstrate simple visualization
     try:
@@ -246,14 +246,8 @@ def create_parallel_processing_demo():
     )
 
     # Analyze parallel patterns
-    compilation_status = workflow.get_compilation_status()
-    print(f"📊 Compilation Status: {compilation_status}")
-    print(
-        f"🔧 Execution layers: {len(compilation_status.get('layers', []))}"
-    )
-    print(
-        f"⚡ Max parallel workers: {compilation_status.get('max_workers', 'N/A')}"
-    )
+    workflow.compile()
+    print("📊 Workflow compiled")
 
     # Run parallel workflow
     task = "Research and analyze the impact of quantum computing on cybersecurity, examining technical developments, market trends, and security implications."
@@ -614,8 +608,9 @@ def demonstrate_serialization_features():
     # Test file persistence
     print("\n💾 Testing file persistence...")
     try:
-        filepath = workflow.save_to_file(
+        filepath = workflow.save(
             "test_workflow.json",
+            shallow=False,
             include_conversation=True,
             include_runtime_state=True,
             overwrite=True,
@@ -623,7 +618,7 @@ def demonstrate_serialization_features():
         print(f"✅ File save successful: {filepath}")
 
         # Test file loading
-        loaded_workflow = GraphWorkflow.load_from_file(
+        loaded_workflow = GraphWorkflow.load(
             filepath, restore_runtime_state=True
         )
         print("✅ File load successful")
@@ -735,10 +730,12 @@ def demonstrate_visualization_features():
     # Export workflow summary
     print("\n📊 Generating workflow summary...")
     try:
-        summary = workflow.export_summary()
+        summary = workflow.to_dict(shallow=True)
         print("✅ Workflow summary generated")
-        print(f"   Structure: {summary['structure']}")
-        print(f"   Configuration: {summary['configuration']}")
+        print(
+            f"   Nodes: {[node['id'] for node in summary['nodes']]}"
+        )
+        print(f"   Edges: {len(summary['edges'])}")
     except Exception as e:
         print(f"❌ Summary generation failed: {e}")
 

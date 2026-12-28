@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Union
 from swarms.structs.agent import Agent
 from swarms.structs.context_utils import run_on_conversation
 from swarms.structs.conversation import Conversation
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.omni_agent_types import AgentListType
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
@@ -13,9 +14,13 @@ from swarms.utils.output_types import OutputType
 logger = initialize_logger(log_folder="one_to_three")
 
 
-def _check_receivers(receivers: AgentListType) -> None:
-    if receivers is None or len(receivers) != 3:
+def _check_receivers(sender: Agent, receivers: AgentListType) -> None:
+    if not receivers or len(receivers) != 3:
         raise ValueError("The number of receivers must be exactly 3.")
+
+    check_duplicate_agent_names(
+        [sender, *receivers], allow_repeats=True
+    )
 
 
 def one_to_three(
@@ -42,10 +47,10 @@ def one_to_three(
             the requested format.
 
     Raises:
-        ValueError: If sender or task is empty, or there are not exactly
-            three receivers.
+        ValueError: If sender or task is empty, there are not exactly
+            three receivers, or two different agents share an agent_name.
     """
-    _check_receivers(receivers)
+    _check_receivers(sender, receivers)
     if not sender or not task:
         raise ValueError("Sender and task cannot be empty.")
 
@@ -68,7 +73,7 @@ class OneToThree:
     """
     Facilitates one-to-three communication from one agent to exactly three agents.
 
-    A reusable wrapper around :func:`one_to_three` that holds the sender,
+    A reusable wrapper around one_to_three that holds the sender,
     the three receivers and the output format.
     """
 
@@ -91,9 +96,10 @@ class OneToThree:
             output_type: Type of output format, one of 'dict', 'list', 'string', 'json', 'yaml', etc.
 
         Raises:
-            ValueError: If there are not exactly three receivers.
+            ValueError: If there are not exactly three receivers, or two
+                different agents share an agent_name.
         """
-        _check_receivers(receivers)
+        _check_receivers(sender, receivers)
 
         self.sender = sender
         self.receivers = receivers

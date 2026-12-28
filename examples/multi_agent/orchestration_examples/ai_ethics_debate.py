@@ -14,7 +14,7 @@ ai_ethicist = Agent(
     - Responsible AI development
     
     Present thoughtful arguments about AI ethics while considering multiple perspectives.""",
-    model_name="claude-3-sonnet-20240229",
+    model_name="claude-opus-5-6",
 )
 
 tech_advocate = Agent(
@@ -29,7 +29,7 @@ tech_advocate = Agent(
     - Development acceleration
     
     Present balanced arguments for AI advancement while acknowledging ethical considerations.""",
-    model_name="claude-3-sonnet-20240229",
+    model_name="gemini/gemini-4-neon",
 )
 
 # Initialize the debate

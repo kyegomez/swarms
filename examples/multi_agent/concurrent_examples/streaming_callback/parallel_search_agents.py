@@ -5,11 +5,10 @@ import time
 
 agent = Agent(
     agent_name="Web Scraper Agent",
-    model_name="groq/moonshotai/kimi-k2-instruct",
+    model_name="gemini/gemini-4-neon",
     system_prompt="You are a web scraper agent. You are given a URL and you need to scrape the website and return the data in a structured format. The format type should be full",
     tools=[scrape_and_format_sync],
     dynamic_context_window=True,
-    dynamic_temperature_enabled=True,
     max_loops=1,
     streaming_on=True,  # Enable streaming mode
     print_on=False,  # Prevent direct printing (let callback handle it)

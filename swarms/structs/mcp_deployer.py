@@ -35,6 +35,7 @@ import time
 from dataclasses import dataclass, field
 from functools import partial
 from typing import (
+    TYPE_CHECKING,
     Any,
     Awaitable,
     Callable,
@@ -45,19 +46,15 @@ from typing import (
     Union,
 )
 
-import anyio
 from loguru import logger
-from rich.console import Console, Group
-from rich.panel import Panel
-from rich.rule import Rule
-from rich.table import Table
-from rich.text import Text
-from starlette.datastructures import Headers
-from starlette.requests import Request
-from starlette.responses import JSONResponse
+from pydantic import BaseModel
+
+if TYPE_CHECKING:
+    from rich.console import Console
+    from starlette.datastructures import Headers
 
 AuthCallable = Callable[
-    [Optional[str], Headers],
+    [Optional[str], "Headers"],
     Union[bool, Dict[str, Any], None, Awaitable[Any]],
 ]
 
@@ -127,13 +124,20 @@ def _to_text(result: Any) -> str:
     if isinstance(result, str):
         return result
     try:
-        return json.dumps(result, indent=2, default=str)
+        return json.dumps(result, indent=2, default=_jsonable)
     except Exception:
         return str(result)
 
 
+def _jsonable(value: Any) -> Any:
+    """Turn a Pydantic model into JSON data and anything else into its string form."""
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json")
+    return str(value)
+
+
 def credential_from_headers(
-    headers: Headers, api_key_header: str = "x-api-key"
+    headers: "Headers", api_key_header: str = "x-api-key"
 ) -> Optional[str]:
     """
     Pull the credential a client sent, from either supported header.
@@ -171,11 +175,16 @@ class _AuthMiddleware:
         self.deployer = deployer
 
     async def __call__(self, scope, receive, send):
+        from starlette.datastructures import Headers
+        from starlette.responses import JSONResponse
+
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
 
-        path = scope.get("path", "")
+        path = scope.get("path", "").removeprefix(
+            scope.get("root_path", "")
+        )
         if path in self.deployer.public_paths:
             await self.app(scope, receive, send)
             return
@@ -329,10 +338,6 @@ class MCPDeployer:
         self._uvicorn = None
         self._thread: Optional[threading.Thread] = None
 
-    # ------------------------------------------------------------------
-    # Targets
-    # ------------------------------------------------------------------
-
     def _register_targets(
         self,
         targets: Any,
@@ -347,9 +352,7 @@ class MCPDeployer:
                 )
             for key, target in targets.items():
                 self._add(target, key, None)
-            return
-
-        if isinstance(targets, (list, tuple)):
+        elif isinstance(targets, (list, tuple)):
             if tool_name or description:
                 raise ValueError(
                     "tool_name and description apply to a single target; "
@@ -357,9 +360,8 @@ class MCPDeployer:
                 )
             for target in targets:
                 self._add(target, None, None)
-            return
-
-        self._add(targets, tool_name, description)
+        else:
+            self._add(targets, tool_name, description)
 
         if not self.tools:
             raise ValueError("MCPDeployer needs at least one target.")
@@ -434,10 +436,6 @@ class MCPDeployer:
         """The first registered tool's description."""
         return self.tools[self.tool_name].description
 
-    # ------------------------------------------------------------------
-    # Auth
-    # ------------------------------------------------------------------
-
     @staticmethod
     def _collect_api_keys(
         api_keys: Optional[Iterable[str]], api_key_env: Optional[str]
@@ -457,7 +455,7 @@ class MCPDeployer:
         )
 
     async def authenticate(
-        self, headers: Headers
+        self, headers: "Headers"
     ) -> Optional[AuthResult]:
         """
         Decide whether a request may proceed.
@@ -518,10 +516,6 @@ class MCPDeployer:
             return AuthResult(method="api_key")
         return None
 
-    # ------------------------------------------------------------------
-    # Tool
-    # ------------------------------------------------------------------
-
     def _invoke(
         self, name: str, task: str, img: Optional[str] = None
     ) -> str:
@@ -540,6 +534,8 @@ class MCPDeployer:
     async def _call(
         self, name: str, task: str, img: Optional[str] = None
     ) -> str:
+        import anyio
+
         if self.verbose:
             logger.info(
                 f"MCPDeployer[{self.name}] {name}: {task[:80]!r}"
@@ -554,6 +550,8 @@ class MCPDeployer:
 
     def _build_server(self):
         from mcp.server.mcpserver import MCPServer
+        from starlette.requests import Request
+        from starlette.responses import JSONResponse
 
         instructions = "\n".join(
             f"{t.name}: {t.description}" for t in self.tools.values()
@@ -582,18 +580,13 @@ class MCPDeployer:
     def _register_on_server(self, tool: ServedTool) -> None:
         name = tool.name
 
-        # The closure carries no `self` in its signature so the schema is
-        # just (task, img).
+        # Leave self out so the tool schema is just (task, img).
         async def run(task: str, img: Optional[str] = None) -> str:
             return await self._call(name, task, img)
 
         run.__name__ = name
         run.__doc__ = tool.description
         self.server.tool(name=name, description=tool.description)(run)
-
-    # ------------------------------------------------------------------
-    # App and lifecycle
-    # ------------------------------------------------------------------
 
     @property
     def url(self) -> str:
@@ -606,8 +599,7 @@ class MCPDeployer:
 
         if self.host in ("127.0.0.1", "localhost"):
             return None
-        # The default rebinding guard only admits localhost Host headers,
-        # which would reject every request to a server bound elsewhere.
+        # The default guard only admits localhost Host headers.
         return TransportSecuritySettings(
             enable_dns_rebinding_protection=False
         )
@@ -650,8 +642,16 @@ class MCPDeployer:
         n = len(self.api_keys)
         return f"{n} api key{'s' if n != 1 else ''} · {self.api_key_header} or Bearer"
 
-    def print_banner(self, console: Optional[Console] = None) -> None:
+    def print_banner(
+        self, console: Optional["Console"] = None
+    ) -> None:
         """Print the startup banner: the swarms alien in purple."""
+        from rich.console import Console, Group
+        from rich.panel import Panel
+        from rich.rule import Rule
+        from rich.table import Table
+        from rich.text import Text
+
         console = console or Console()
 
         icon = Text()
@@ -741,7 +741,7 @@ class MCPDeployer:
         import uvicorn
 
         uvicorn.run(
-            self.app,
+            self.build_app(),
             host=self.host,
             port=self.port,
             log_level=log_level,
@@ -764,7 +764,7 @@ class MCPDeployer:
         import uvicorn
 
         config = uvicorn.Config(
-            self.app,
+            self.build_app(),
             host=self.host,
             port=self.port,
             log_level="warning",

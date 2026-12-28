@@ -19,13 +19,16 @@ Workflow:
 """
 
 from typing import List, Tuple
+
 from loguru import logger
+
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
-from swarms.utils.output_types import OutputType
+from swarms.structs.usage_utils import total_usage
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
+from swarms.utils.output_types import OutputType
 
 # Define a new system prompt for general problem solving
 GENERAL_REASONING_AGENT_SYS_PROMPT = """
@@ -58,23 +61,31 @@ class IterativeReflectiveExpansion:
         """
         Initialize the Iterative Reflective Expansion engine.
 
-        :param agent: The Swarms agent instance used to perform reasoning tasks.
+        :param agent: The Swarms agent that runs every step; when None, one is built from agent_name, system_prompt and model_name.
         :param max_loops: Maximum number of loops for the reasoning process.
         """
         self.agent_name = agent_name
         self.description = description
-        self.agent = agent
         self.max_loops = max_loops
         self.output_type = output_type
         self.system_prompt = system_prompt
         self.conversation = Conversation()
 
-        self.agent = Agent(
-            agent_name=self.agent_name,
-            system_prompt=self.system_prompt,
-            model_name=model_name,
-            max_loops=1,
-        )
+        if agent is None:
+            agent = Agent(
+                agent_name=self.agent_name,
+                system_prompt=self.system_prompt,
+                model_name=model_name,
+                max_loops=1,
+                output_type="final",
+            )
+
+        self.agent = agent
+
+    @property
+    def usage(self) -> dict:
+        """Provider token usage summed over every call the agent has made."""
+        return total_usage(self)
 
     def generate_initial_hypotheses(self, task: str) -> List[str]:
         """
@@ -248,6 +259,10 @@ class IterativeReflectiveExpansion:
         :param task: The problem statement.
         :return: The final solution generated after iterative reasoning.
         """
+        self.conversation.clear()
+        self.conversation.add(role="User", content=task)
+        self.agent.reset()
+
         logger.info(
             f"Starting iterative reflective expansion for problem: {task}"
         )

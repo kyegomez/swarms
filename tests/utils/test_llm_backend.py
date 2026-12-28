@@ -7,6 +7,7 @@ in the module's namespace so nothing is fetched.
 
 import importlib
 import importlib.util
+import socket
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -88,10 +89,10 @@ class TestSelectBackend:
             llm_backend.select_backend()
 
 
-def test_import_swarms_loads_neither_library():
+def test_import_swarms_skips_the_backends_and_requests():
     code = (
         "import sys, swarms; from swarms import Agent; "
-        "print('litellm' in sys.modules, 'routehub' in sys.modules)"
+        "print(*(m in sys.modules for m in ('litellm', 'routehub', 'requests')))"
     )
     out = subprocess.run(
         [sys.executable, "-c", code],
@@ -99,7 +100,16 @@ def test_import_swarms_loads_neither_library():
         text=True,
         check=True,
     )
-    assert out.stdout.split()[-2:] == ["False", "False"]
+    assert out.stdout.split()[-3:] == ["False"] * 3
+
+
+def test_litellm_telemetry_is_off_once_loaded(monkeypatch):
+    litellm = importlib.import_module("litellm")
+    monkeypatch.setattr(litellm, "telemetry", True)
+    monkeypatch.setattr(llm_backend, "BACKEND", "litellm")
+    monkeypatch.setattr(llm_backend, "_module", None)
+
+    assert llm_backend.backend_module().telemetry is False
 
 
 class TestOptionsPerCall:
@@ -151,30 +161,25 @@ class TestVisionCheck:
         )
         return LiteLLM(model_name=model)
 
-    def test_routehub_sends_images_to_a_model_it_cannot_find(
-        self, monkeypatch
+    @pytest.mark.parametrize(
+        "backend, known_models, model",
+        [
+            ("routehub", [], "lab/unlisted"),
+            ("routehub", ["lab/text-only"], "lab/text-only"),
+            ("litellm", [], "openrouter/openai/gpt-5.4-mini"),
+        ],
+    )
+    def test_an_unconfirmed_model_warns_and_still_gets_the_image(
+        self, monkeypatch, backend, known_models, model
     ):
-        llm = self._llm(monkeypatch, "routehub", [], "lab/unlisted")
-        llm.check_if_model_supports_vision(img="photo.png")
+        llm = self._llm(monkeypatch, backend, known_models, model)
 
-    def test_a_listed_text_only_model_is_still_refused(
-        self, monkeypatch
-    ):
-        llm = self._llm(
-            monkeypatch,
-            "routehub",
-            ["lab/text-only"],
-            "lab/text-only",
+        with patch("swarms.utils.litellm_wrapper.logger") as log:
+            llm.check_if_model_supports_vision(img="photo.png")
+
+        assert (
+            "sending the image anyway" in log.warning.call_args[0][0]
         )
-        with pytest.raises(ValueError, match="does not support"):
-            llm.check_if_model_supports_vision(img="photo.png")
-
-    def test_litellm_refuses_an_unlisted_model_as_before(
-        self, monkeypatch
-    ):
-        llm = self._llm(monkeypatch, "litellm", [], "lab/unlisted-2")
-        with pytest.raises(ValueError, match="does not support"):
-            llm.check_if_model_supports_vision(img="photo.png")
 
     def test_a_no_is_asked_again(self, monkeypatch):
         answers = iter([False, True])
@@ -185,13 +190,16 @@ class TestVisionCheck:
         )
         llm = LiteLLM(model_name="lab/catalog-was-down")
 
-        with pytest.raises(ValueError):
+        with patch("swarms.utils.litellm_wrapper.logger") as log:
             llm.check_if_model_supports_vision(img="photo.png")
-        llm.check_if_model_supports_vision(img="photo.png")
+            llm.check_if_model_supports_vision(img="photo.png")
+
+        assert log.warning.call_count == 1
 
 
 class TestUnknownModelWarning:
     def _warnings(self, monkeypatch, known_models):
+        monkeypatch.setenv("SWARMS_STRICT_MODEL_CHECK", "true")
         _use_backend(
             monkeypatch,
             "routehub",
@@ -223,6 +231,28 @@ class TestUnknownModelWarning:
     ):
         warnings = self._warnings(monkeypatch, ["lab/other"])
         assert "may not be supported" in warnings
+
+    def test_building_an_agent_opens_no_connection(self, monkeypatch):
+        routehub = pytest.importorskip("routehub")
+        monkeypatch.delenv("SWARMS_STRICT_MODEL_CHECK", raising=False)
+        _use_backend(monkeypatch, "routehub", _module=routehub)
+        routehub.clear_model_cache()
+        opened = []
+
+        def guard(address, *args, **kwargs):
+            opened.append(address)
+            raise OSError("network is off in this test")
+
+        monkeypatch.setattr(socket, "create_connection", guard)
+        Agent(
+            agent_name="Offline",
+            model_name="gpt-5.4-mini",
+            max_tokens=4096,
+            context_length=128000,
+            print_on=False,
+            persistent_memory=False,
+        )
+        assert opened == []
 
 
 if __name__ == "__main__":

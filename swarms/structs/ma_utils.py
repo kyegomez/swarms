@@ -1,10 +1,22 @@
 import random
 from typing import Any, Callable, Dict, List, Optional, Union
 
-
 from swarms.prompts.collaborative_prompts import (
     get_multi_agent_collaboration_prompt_one,
 )
+from swarms.utils.litellm_wrapper import LiteLLM
+
+models = [
+    "anthropic/claude-sonnet-5-5",
+    "openai/gpt-6-luna",
+    "groq/openai/gpt-oss-120b",
+    "openai/gpt-5.6-sol",
+    "openai/gpt-5.6-terra",
+    "openai/gpt-6.1-sol",
+    "openai/gpt-5.4",
+    "groq/openai/gpt-oss-20b",
+    "openai/gpt-5.6-luna",
+]
 
 
 def list_all_agents(
@@ -66,7 +78,7 @@ def list_all_agents(
         # Try to get a meaningful description or fallback to system prompt
         agent_desc = getattr(agent, "description", None)
         if not agent_desc:
-            agent_desc = getattr(agent, "system_prompt", "")
+            agent_desc = getattr(agent, "system_prompt", None) or ""
             if len(agent_desc) > 50:
                 agent_desc = agent_desc[:50] + "..."
         all_agents += f"| {agent_name} | {agent_desc} |\n"
@@ -94,22 +106,6 @@ def list_all_agents(
     return all_agents
 
 
-models = [
-    "anthropic/claude-3-sonnet-20240229",
-    "openai/gpt-4o-mini",
-    "openai/gpt-4o",
-    "groq/deepseek-r1-distill-qwen-32b",
-    "groq/moonshotai/kimi-k2-instruct",
-    "openai/o3-mini",
-    "o4-mini",
-    "claude-sonnet-4-20250514",
-    "o3",
-    "gpt-5.4",
-    "groq/llama-3.1-8b-instant",
-    "gpt-4.1-nano",
-]
-
-
 def set_random_models_for_agents(
     agents: Optional[Union[List[Callable], Callable]] = None,
     model_names: List[str] = models,
@@ -126,68 +122,51 @@ def set_random_models_for_agents(
     if agents is None:
         return random.choice(model_names)
 
-    if isinstance(agents, list):
-        for agent in agents:
-            setattr(agent, "model_name", random.choice(model_names))
-        return agents
-    else:
-        setattr(agents, "model_name", random.choice(model_names))
-        return agents
+    for agent in agents if isinstance(agents, list) else [agents]:
+        agent.model_name = random.choice(model_names)
+
+        # A client the caller passed in is theirs to keep
+        if isinstance(getattr(agent, "llm", None), LiteLLM):
+            agent.llm_handling()
+
+    return agents
 
 
-def create_agent_map(
-    agents: List[Union[Callable, Any]],
-) -> Dict[str, Union[Callable, Any]]:
-    """Creates a map of agent names to agents for fast lookup.
+def check_duplicate_agent_names(
+    agents: List[Any], allow_repeats: bool = False
+) -> None:
+    """Raise ValueError when two agents in a list share a name.
+
+    An agent's name is its agent_name, or its name when it has no
+    agent_name, as a nested swarm does. A string is taken as the name
+    itself.
 
     Args:
-        agents (List[Union[Callable, Any]]): List of agents to create a map of. Each agent should either be:
-            - A callable with a __name__ attribute
-            - An object with an agent_name or name attribute
+        agents: The agents, or agent names, given to a multi-agent structure.
+        allow_repeats: Allow the same agent to be listed more than once.
 
     Returns:
-        Dict[str, Union[Callable, Any]]: Map of agent names to agents
-
-    Examples:
-        >>> def agent1(): pass
-        >>> def agent2(): pass
-        >>> agents = [agent1, agent2]
-        >>> agent_map = create_agent_map(agents)
-        >>> print(agent_map.keys())
-        dict_keys(['agent1', 'agent2'])
-
-        >>> class Agent:
-        ...     def __init__(self, name):
-        ...         self.agent_name = name
-        >>> agents = [Agent("bot1"), Agent("bot2")]
-        >>> agent_map = create_agent_map(agents)
-        >>> print(agent_map.keys())
-        dict_keys(['bot1', 'bot2'])
+        None.
 
     Raises:
-        ValueError: If agents list is empty or contains duplicate agent names
-        TypeError: If any agent lacks required name attributes
+        ValueError: Two agents in the list share a name.
     """
-    if not agents:
-        raise ValueError("Agents list cannot be empty")
+    owners: Dict[str, Any] = {}
 
-    agent_map: Dict[str, Union[Callable, Any]] = {}
     for agent in agents:
         name = (
-            getattr(agent, "agent_name", None)
+            agent
+            if isinstance(agent, str)
+            else getattr(agent, "agent_name", None)
             or getattr(agent, "name", None)
-            or getattr(agent, "__name__", None)
         )
-        if not name or not isinstance(name, str):
-            raise TypeError(
-                f"Agent {agent!r} lacks required name attribute (agent_name, name, or __name__)"
-            )
 
-        if name in agent_map:
+        if name in owners and not (
+            allow_repeats and owners[name] is agent
+        ):
             raise ValueError(
-                f"Duplicate agent name {name!r}: agent map requires unique "
-                f"agent_name values, but at least two agents share this name."
+                f"Duplicate agent name {name!r}: give each agent "
+                "its own agent_name."
             )
-        agent_map[name] = agent
 
-    return agent_map
+        owners[name] = agent

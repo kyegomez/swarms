@@ -138,23 +138,29 @@ def _clear_image_url_cache():
     image_file_b64._fetch_image_url.cache_clear()
 
 
-def _stub_fetch(monkeypatch, gets, safe=True):
+JPEG = b"\xff\xd8\xff\xe0fake-jpeg-bytes"
+
+
+def _stub_fetch(monkeypatch, gets, safe=True, body=(JPEG,)):
     """Patch the guard and requests.get, recording every GET."""
 
     class _Resp:
-        content = b"\xff\xd8\xff\xe0fake-jpeg-bytes"
+        is_redirect = False
+
+        def iter_content(self, size):
+            return body
 
         def raise_for_status(self):
             return None
 
-    def _get(url, timeout=None):
+    def _get(url, timeout=None, allow_redirects=True, stream=False):
         gets.append(url)
         return _Resp()
 
     monkeypatch.setattr(
         image_file_b64, "_is_safe_url", lambda url: safe
     )
-    monkeypatch.setattr(image_file_b64.requests, "get", _get)
+    monkeypatch.setattr("requests.get", _get)
 
 
 def test_repeated_url_fetches_hit_the_network_once(monkeypatch):
@@ -221,3 +227,56 @@ def test_cache_hit_skips_the_guard_but_new_urls_are_still_checked(
             "https://example.com/other.jpg"
         )
     assert len(gets) == 1
+
+
+@pytest.mark.parametrize(
+    "location, followed",
+    [
+        ("http://169.254.169.254/latest/meta-data/", None),
+        ("/real.jpg", "http://93.184.215.14/real.jpg"),
+    ],
+)
+def test_redirect_targets_pass_the_guard(
+    monkeypatch, location, followed
+):
+    """Each redirect hop is checked, so a public URL cannot bounce inward."""
+    start = "http://93.184.215.14/cat.jpg"
+    gets = []
+
+    class _Resp:
+        def iter_content(self, size):
+            return [JPEG]
+
+        def __init__(self, url):
+            self.is_redirect = url == start
+            self.headers = {"location": location}
+
+        def raise_for_status(self):
+            return None
+
+    def _get(url, timeout=None, allow_redirects=True, stream=False):
+        assert allow_redirects is False
+        gets.append(url)
+        return _Resp(url)
+
+    monkeypatch.setattr("requests.get", _get)
+
+    if followed is None:
+        with pytest.raises(ValueError, match="Blocked URL"):
+            image_file_b64.get_image_base64(start)
+        assert gets == [start]
+    else:
+        uri = image_file_b64.get_image_base64(start)
+        assert uri.startswith("data:image/jpeg;base64,")
+        assert gets == [start, followed]
+
+
+def test_an_oversized_image_stops_the_download(monkeypatch):
+    chunks = iter([b"1234"] * 5)
+    _stub_fetch(monkeypatch, [], body=chunks)
+    monkeypatch.setattr(image_file_b64, "_MAX_IMAGE_BYTES", 10)
+
+    with pytest.raises(ValueError, match="larger than 10 bytes"):
+        image_file_b64.get_image_base64("https://example.com/a.jpg")
+
+    assert len(list(chunks)) == 2

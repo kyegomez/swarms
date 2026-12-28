@@ -10,6 +10,7 @@ from swarms.structs.graph_workflow import (
     Node,
     NodeType,
 )
+from swarms.utils.litellm_wrapper import add_usage
 
 try:
     import rustworkx as rx  # noqa: F401
@@ -719,7 +720,7 @@ def test_graph_workflow_to_spec_round_trip():
     wf.add_edge("Beta", "Gamma", weight=2)
     wf.compile()
 
-    spec = wf.to_spec()
+    spec = wf.to_dict(shallow=True)
 
     # Top-level fields
     assert spec["name"] == "RoundTrip"
@@ -778,8 +779,14 @@ def test_graph_workflow_to_spec_deterministic_order():
     wf2.add_edge("Apple", "Mango")
     wf2.compile()
 
-    assert wf1.to_spec()["nodes"] == wf2.to_spec()["nodes"]
-    assert wf1.to_spec()["edges"] == wf2.to_spec()["edges"]
+    assert (
+        wf1.to_dict(shallow=True)["nodes"]
+        == wf2.to_dict(shallow=True)["nodes"]
+    )
+    assert (
+        wf1.to_dict(shallow=True)["edges"]
+        == wf2.to_dict(shallow=True)["edges"]
+    )
 
 
 def test_graph_workflow_to_spec_node_metadata():
@@ -799,7 +806,7 @@ def test_graph_workflow_to_spec_node_metadata():
     wf.add_edge("Alpha", "Beta")
     wf.compile()
 
-    spec = wf.to_spec()
+    spec = wf.to_dict(shallow=True)
     alpha_spec = next(n for n in spec["nodes"] if n["id"] == "Alpha")
     assert alpha_spec["metadata"] == {"role": "lead", "priority": 1}
 
@@ -822,7 +829,7 @@ def test_graph_workflow_from_topology_spec_missing_agent():
     wf.add_edge("Alpha", "Beta")
     wf.compile()
 
-    spec = wf.to_spec()
+    spec = wf.to_dict(shallow=True)
 
     # Registry is missing "Beta"
     with pytest.raises(ValueError, match="Beta"):
@@ -1131,7 +1138,7 @@ def test_to_spec_embeds_subgraph_spec():
     outer.add_node(inner)
     outer.compile()
 
-    spec = outer.to_spec()
+    spec = outer.to_dict(shallow=True)
 
     subgraph_node = next(
         (n for n in spec["nodes"] if n.get("type") == "subgraph"),
@@ -1157,7 +1164,7 @@ def test_from_topology_spec_round_trip_with_subgraph():
     outer.add_edge("InnerWF", "OA")
     outer.compile()
 
-    spec = outer.to_spec()
+    spec = outer.to_dict(shallow=True)
     registry = {"IA": inner_agent, "OA": outer_agent}
     rebuilt = GraphWorkflow.from_topology_spec(spec, registry)
 
@@ -1360,9 +1367,7 @@ def test_visualize_sanitizes_the_workflow_name_into_the_output_path():
 # ---------------------------------------------------------------------------
 # Persistence round-trips
 #
-# to_json / from_json / save_to_file / load_from_file / save_spec had no
-# coverage. These pin the observable contract of each so the shared
-# to_dict / _write_json core cannot change it silently.
+# Pin the observable contract of to_dict / to_json / from_json / save / load.
 # ---------------------------------------------------------------------------
 
 
@@ -1428,64 +1433,61 @@ def test_from_json_rejects_malformed_json():
         GraphWorkflow.from_json("{not json")
 
 
-def test_save_to_file_and_load_from_file_round_trip(tmp_path):
+def test_save_and_load_round_trip(tmp_path):
     wf = _two_node_workflow()
     target = tmp_path / "wf.json"
 
-    returned = wf.save_to_file(str(target))
+    returned = wf.save(str(target), shallow=False)
     assert returned == str(target)
     assert target.exists()
 
-    rebuilt = GraphWorkflow.load_from_file(str(target))
+    rebuilt = GraphWorkflow.load(str(target))
     assert set(rebuilt.nodes) == set(wf.nodes)
     assert rebuilt.name == wf.name
 
 
-def test_save_to_file_appends_the_json_extension(tmp_path):
-    wf = _two_node_workflow()
-    returned = wf.save_to_file(str(tmp_path / "noext"))
-    assert returned.endswith(".json")
-    assert (tmp_path / "noext.json").exists()
-
-
-def test_save_to_file_refuses_to_clobber_without_overwrite(tmp_path):
+def test_save_refuses_to_clobber_without_overwrite(tmp_path):
     wf = _two_node_workflow()
     target = tmp_path / "wf.json"
-    wf.save_to_file(str(target))
+    wf.save(str(target), shallow=False)
 
     with pytest.raises(FileExistsError):
-        wf.save_to_file(str(target))
+        wf.save(str(target), shallow=False, overwrite=False)
 
     # Explicit opt-in succeeds.
-    assert wf.save_to_file(str(target), overwrite=True) == str(target)
+    assert wf.save(str(target), shallow=False, overwrite=True) == str(
+        target
+    )
 
 
-def test_load_from_file_missing_path_raises_filenotfound(tmp_path):
+def test_load_missing_path_raises_filenotfound(tmp_path):
     with pytest.raises(FileNotFoundError):
-        GraphWorkflow.load_from_file(str(tmp_path / "nope.json"))
+        GraphWorkflow.load(str(tmp_path / "nope.json"))
 
 
-def test_save_spec_writes_the_shallow_topology(tmp_path):
+def test_save_shallow_writes_the_shallow_topology(tmp_path):
     import json
 
     wf = _two_node_workflow()
     target = tmp_path / "nested" / "spec.json"
-    wf.save_spec(str(target))
+    wf.save(str(target), shallow=True)
 
     assert target.exists()
     spec = json.loads(target.read_text())
     # Shallow: agent identified by name, no serialized agent body.
-    assert spec == wf.to_spec()
+    assert spec == wf.to_dict(shallow=True)
     assert all("agent_name" in n for n in spec["nodes"])
     assert all("agent" not in n for n in spec["nodes"])
 
 
-def test_save_spec_round_trips_through_from_topology_spec(tmp_path):
+def test_save_shallow_round_trips_through_from_topology_spec(
+    tmp_path,
+):
     import json
 
     wf = _two_node_workflow()
     target = tmp_path / "spec.json"
-    wf.save_spec(str(target))
+    wf.save(str(target), shallow=True)
 
     registry = {
         node.agent.agent_name: node.agent
@@ -1568,6 +1570,47 @@ def test_predecessor_outputs_are_typed_turns_not_one_user_blob():
     assert "OUT_A" not in prompt and "OUT_B" not in prompt
 
 
+def test_each_node_passes_on_only_its_answer_on_every_run():
+    """A node hands on its answer, not its history, however many runs."""
+
+    class CountingModel:
+        def __init__(self, name):
+            self.name = name
+            self.requests = []
+
+        def run(self, task=None, *args, messages=None, **kwargs):
+            self.requests.append(messages or [])
+            return f"{self.name}-answer-{len(self.requests)}"
+
+    models = {name: CountingModel(name) for name in ("A", "B")}
+    wf = GraphWorkflow.from_spec(
+        agents=[
+            Agent(
+                agent_name=name,
+                llm=model,
+                max_loops=1,
+                print_on=False,
+                persistent_memory=False,
+            )
+            for name, model in models.items()
+        ],
+        edges=[("A", "B")],
+    )
+
+    for run in (1, 2):
+        results = wf.run(f"task {run}")
+
+        assert results == {
+            "A": f"A-answer-{run}",
+            "B": f"B-answer-{run}",
+        }
+        sent_to_b = models["B"].requests[-1][:-1]
+        assert [m["content"] for m in sent_to_b] == [
+            f"task {run}",
+            f"A: A-answer-{run}",
+        ]
+
+
 def _usage_agent(name, input_tokens=0, output_tokens=0):
     """An offline Agent whose run() reports a fixed usage per call through the real hook."""
     from unittest.mock import patch
@@ -1582,12 +1625,13 @@ def _usage_agent(name, input_tokens=0, output_tokens=0):
         )
 
     def _run(task=None, *args, **kwargs):
-        agent._add_usage(
+        add_usage(
+            agent._usage,
             {
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
                 "total_tokens": input_tokens + output_tokens,
-            }
+            },
         )
         return f"output-{name}"
 
@@ -1743,6 +1787,113 @@ def test_usage_returns_a_copy():
     wf.usage["input_tokens"] = 999
 
     assert wf.usage["input_tokens"] == 5
+
+
+def _barrier_agent(name: str, barrier):
+    """Return a mock agent whose run blocks until the whole barrier arrives."""
+    a = _mock_agent(name)
+
+    def run(*args, **kwargs):
+        barrier.wait()
+        return f"output-{name}"
+
+    a.run.side_effect = run
+    return a
+
+
+def test_graph_workflow_runs_a_wide_layer_at_once_by_default():
+    import threading
+
+    width = 64
+    barrier = threading.Barrier(width, timeout=5)
+    wf = GraphWorkflow(name="wide")
+    for i in range(width):
+        wf.add_node(_barrier_agent(f"n{i}", barrier))
+
+    wf.run("task")
+
+    assert not barrier.broken
+    assert wf._max_workers is None
+
+
+def test_graph_workflow_max_parallel_nodes_still_caps_the_pool():
+    import threading
+    import time
+
+    lock = threading.Lock()
+    running = peak = 0
+
+    def run(*args, **kwargs):
+        nonlocal running, peak
+        with lock:
+            running += 1
+            peak = max(peak, running)
+        time.sleep(0.02)
+        with lock:
+            running -= 1
+        return "ok"
+
+    wf = GraphWorkflow(name="capped", max_parallel_nodes=3)
+    for i in range(12):
+        a = _mock_agent(f"n{i}")
+        a.run.side_effect = run
+        wf.add_node(a)
+
+    wf.run("task")
+
+    assert peak <= 3
+
+
+@pytest.mark.parametrize(
+    "on_error, b_output, saved",
+    [
+        ("continue", "output-B", 2),
+        ("skip_descendants", None, 0),
+        ("raise", None, 0),
+    ],
+)
+def test_graph_workflow_on_error(tmp_path, on_error, b_output, saved):
+    agents = [_mock_agent(name) for name in "ABC"]
+    agents[0].run.side_effect = RuntimeError("boom")
+    wf = GraphWorkflow(
+        checkpoint_dir=str(tmp_path), on_error=on_error
+    )
+    for agent in agents:
+        wf.add_node(agent)
+    wf.add_edge("A", "B")
+
+    if on_error == "raise":
+        with pytest.raises(RuntimeError, match="boom"):
+            wf.run("task")
+    else:
+        results = wf.run("task")
+        assert (results["B"], results["C"]) == (b_output, "output-C")
+    assert agents[1].run.called == (b_output is not None)
+    # A failed layer is saved only under "continue", so a rerun retries it.
+    assert len(list(tmp_path.glob("*.json"))) == saved
+
+
+@pytest.mark.parametrize("backend", ["networkx", "rustworkx"])
+def test_overlapping_edges_send_predecessor_output_once(backend):
+    """An edge declared twice reaches the target once on every backend."""
+    if backend == "rustworkx" and not RUSTWORKX_AVAILABLE:
+        pytest.skip("rustworkx not available")
+
+    agents = [_mock_agent(name) for name in ("A", "B", "C")]
+    wf = GraphWorkflow.from_spec(
+        agents,
+        [("A", ["B", "C"]), (["A", "C"], "B")],
+        backend=backend,
+    )
+    wf.run("task")
+
+    contents = [
+        message["content"]
+        for message in agents[1].run.call_args.kwargs["messages"]
+    ]
+    assert contents.count("A: output-A") == 1
+    assert "C: output-C" in contents
+    assert wf.graph_backend.in_degree("B") == 2
 
 
 if __name__ == "__main__":

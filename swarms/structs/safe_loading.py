@@ -4,6 +4,7 @@ import os
 from datetime import datetime
 from typing import Any, Dict, Set
 from uuid import UUID
+
 from swarms.utils.loguru_logger import initialize_logger
 
 logger = initialize_logger()
@@ -41,13 +42,13 @@ class SafeLoaderUtils:
 
     @staticmethod
     def is_settable(obj: Any, key: str) -> bool:
-        """Can ``key`` actually be assigned on ``obj``?
+        """Can key actually be assigned on obj?
 
-        A read-only ``property`` on the class raises AttributeError on
-        assignment. ``create_state_dict`` reads instance state and happily
+        A read-only property on the class raises AttributeError on
+        assignment. create_state_dict reads instance state and happily
         serialises such values, so a state file can carry a key that cannot
-        be written back — Agent has two, ``workspace`` and ``mcp_enabled``,
-        which made ``Agent.load()`` raise for every agent.
+        be written back — Agent has two, workspace and mcp_enabled,
+        which made Agent.load() raise for every agent.
 
         These are derived values in any case: whatever they should be is
         recomputed from the state that *is* restorable, so skipping them
@@ -217,13 +218,16 @@ class SafeStateManager:
             raise
 
     @staticmethod
-    def load_state(obj: Any, file_path: str) -> None:
+    def load_state(obj: Any, file_path: str) -> Dict[str, Any]:
         """
         Load state into an object while preserving class instances.
 
         Args:
             obj: Object to load state into
             file_path: Path to load state from
+
+        Returns:
+            Dict[str, Any]: The state read from the file
         """
         try:
             # Verify file exists
@@ -257,6 +261,8 @@ class SafeStateManager:
             logger.info(
                 f"Successfully loaded state from: {file_path}"
             )
+
+            return state_dict
 
         except Exception as e:
             logger.error(f"Error loading state: {e}")

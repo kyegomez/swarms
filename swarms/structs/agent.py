@@ -1,60 +1,66 @@
 import asyncio
+import inspect
 import json
 import os
 import threading
 import time
+import uuid
 from contextlib import nullcontext
+from functools import cached_property, lru_cache, partial
 from typing import (
     Any,
     Callable,
     Dict,
+    Iterable,
     List,
     Literal,
     Optional,
     Sequence,
+    Type,
     Union,
 )
 
-import toml
-import yaml
 from loguru import logger
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from swarms.agents.agent_marketplace_handler import (
     AgentMarketplaceHandler,
 )
-from swarms.agents.ape_agent import auto_generate_prompt
 from swarms.agents.autonomous_loop import AutonomousAgentLoop
 from swarms.agents.context_compressor import ContextCompressor
-from swarms.agents.llm_manager import LLMManager
+from swarms.agents.llm_manager import (
+    DEFAULT_MODEL_NAME,
+    LLMManager,
+)
 from swarms.agents.skills_manager import SkillsManager
 from swarms.agents.tool_manager import ToolManager
-from swarms.prompts.agent_system_prompts import (
-    build_agent_system_prompt,
-)
 from swarms.prompts.autonomous_agent_prompt import (
     get_autonomous_agent_prompt,
 )
-from swarms.prompts.max_loop_prompt import generate_reasoning_prompt
+from swarms.prompts.prompt_generator_optimizer import (
+    OPENAI_PROMPT_GENERATOR_SYS_PROMPT,
+)
 from swarms.prompts.react_base_prompt import REACT_SYS_PROMPT
 from swarms.prompts.safety_prompt import SAFETY_PROMPT
 from swarms.schemas.agent_errors import (
     AgentInitializationError,
     AgentLLMError,
-    AgentRunError,  # noqa: F401  re-exported from this module
+    AgentOutputSchemaError,
     AgentToolExecutionError,
 )
 from swarms.schemas.mcp_schemas import (
     MCPConnection,
     MCPOAuthConfig,
 )
-from swarms.structs.agent_roles import agent_roles
 from swarms.structs.autonomous_loop_utils import (
     MAX_PLANNING_ATTEMPTS,
     MAX_SUBTASK_ITERATIONS,
     MAX_SUBTASK_LOOPS,
+    get_autonomous_loop_tool_names,
     get_summary_prompt,
 )
+from swarms.structs.comms_channel import CommsChannel
+from swarms.structs.context_utils import agent_answer
 from swarms.structs.conversation import Conversation
 from swarms.structs.ma_utils import set_random_models_for_agents
 from swarms.structs.safe_loading import (
@@ -72,14 +78,16 @@ from swarms.telemetry.otel import (
     capture_init,
     trace_run,
 )
+from swarms.tools.base_tool import BaseTool
 from swarms.tools.dynamic_tool_loader import (
+    SEARCH_TOOL_NAME,
     DynamicToolLoader,
 )
 from swarms.tools.mcp_manager import MCPManager
+from swarms.utils import llm_backend
 from swarms.utils.file_processing import create_file_in_folder
 from swarms.utils.formatter import formatter
 from swarms.utils.generate_id import generate_id
-from swarms.utils.generate_keys import generate_api_key
 from swarms.utils.get_reasoning_efforts import ReasoningEffort
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
@@ -88,25 +96,86 @@ from swarms.utils.index import (
     exists,
     format_data_structure,
 )
-from swarms.utils import llm_backend
 from swarms.utils.litellm_tokenizer import count_tokens
-from swarms.utils.litellm_wrapper import empty_usage
+from swarms.utils.litellm_wrapper import (
+    LiteLLM,
+    add_usage,
+    empty_usage,
+)
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager
 from swarms.utils.workspace_utils import get_workspace_dir
 
 
-def stop_when_repeats(response: str) -> bool:
-    # Stop if the word stop appears in the response
-    return "stop" in response.lower()
+@lru_cache(maxsize=None)
+def _model_info(model_name: str) -> Dict[str, Any]:
+    try:
+        return llm_backend.get_model_info(model_name)
+    except Exception:
+        return {}
 
 
 # Agent output types
 ToolUsageType = Union[BaseModel, Dict[str, Any]]
 
+DEFAULT_AGENT_DESCRIPTION = "An autonomous agent that can perform tasks and learn from experience powered by Swarms"
 
-# Identity marks "not passed": None means no system prompt, any other string is the caller's own.
-DEFAULT_SYSTEM_PROMPT = build_agent_system_prompt()
+
+def reset_agents(agents: Iterable[Any]) -> None:
+    """
+    Start each agent over on a fresh conversation.
+
+    Args:
+        agents (Iterable[Any]): Agents to reset. Anything that is not an Agent is skipped.
+    """
+    for agent in agents:
+        if isinstance(agent, Agent):
+            agent.reset()
+
+
+def _threadsafe_callback(
+    callback: Optional[Callable[[str], Any]],
+) -> Optional[Callable[[str], None]]:
+    """Wrap a callback so a worker thread can drive an async one on the running loop.
+
+    Args:
+        callback: A sync or async function taking a token, or None.
+
+    Returns:
+        Optional[Callable[[str], None]]: A blocking function for the thread to call.
+    """
+    if callback is None:
+        return None
+    loop = asyncio.get_running_loop()
+
+    async def _wait(awaitable):
+        return await awaitable
+
+    def call(token):
+        result = callback(token)
+        if inspect.isawaitable(result):
+            asyncio.run_coroutine_threadsafe(
+                _wait(result), loop
+            ).result()
+
+    return call
+
+
+class _StreamClosed(BaseException):
+    """Stops a run_stream run once its reader has closed the stream.
+
+    A BaseException, so the run's error handling and fallback models let it pass.
+    """
+
+
+# Credentials the agent keeps in memory but never saves or returns from to_dict.
+CREDENTIAL_ATTRIBUTES = (
+    "llm_api_key",
+    "mcp_api_key",
+    "mcp_authorization_token",
+    "mcp_headers",
+    "mcp_oauth",
+)
 
 
 class Agent:
@@ -123,20 +192,20 @@ class Agent:
         stopping_token (str): A stop sequence sent to the provider, which ends generation when the model produces it.
         dynamic_loops (bool): Enable dynamic loops
         interactive (bool): Enable interactive mode
-        dashboard (bool): Enable dashboard
         agent_name (str): The name of the agent
         agent_description (str): The description of the agent
-        system_prompt (Optional[str]): The system prompt. Defaults to the built-in agent prompt; None sends no system prompt. With max_loops="auto" the default is replaced by the autonomous loop prompt, and a custom prompt has it appended.
+        description (Optional[str]): Another name for agent_description, used when agent_description is left unset. If both are set, agent_description wins.
+        system_prompt (Optional[str]): The system prompt. Defaults to None, which sends no system prompt. With max_loops="auto" the autonomous loop prompt is used, and a custom prompt has it appended.
         tools (List[BaseTool]): The tools to use
-        dynamic_temperature_enabled (bool): Enable dynamic temperature
         saved_state_path (str): The path to the saved state
         autosave (bool): Autosave the state
-        context_length (int): The context length
-        transforms (Optional[Union[TransformConfig, dict]]): Message transformation configuration for handling context limits
+        context_length (Optional[int]): The model's input window in tokens. Defaults to 128000. None looks it up from the model.
+        context_compression (Optional[bool]): Summarise the history once it reaches 90 percent of context_length. Defaults to None, which turns it on only when max_loops is "auto".
+        transforms (Optional[Union[TransformConfig, dict, MessageTransforms]]): Message transformation configuration for handling context limits
         user_name (str): The user name
         long_term_memory (BaseVectorDatabase): The long term memory
         fallback_model_name (str): A single fallback model, folded into fallback_models
-        fallback_models (List[str]): Models to try in order. The first is the primary; every run starts there and moves down the list when a model fails
+        fallback_models (List[str]): Models to try, in order, when a model fails. An explicit model_name runs first; without one, the first entry is the primary. Every run starts at the primary
         preset_stopping_token (bool): Use "<DONE>" as the stopping token.
         streaming_on (bool): Enable basic streaming with formatted panels
         stream (bool): Enable detailed token-by-token streaming with metadata (citations, tokens used, etc.)
@@ -146,11 +215,12 @@ class Agent:
         custom_exit_command (str): The custom exit command
         tool_schema (ToolUsageType): The tool schema
         output_type (agent_output_type): The output type. Supported: 'str', 'string', 'list', 'json', 'dict', 'yaml'.
+        output_schema (Optional[Type[BaseModel]]): A Pydantic model sent to the provider as response_format. run and arun then return a validated instance of it instead of output_type's format, or raise AgentOutputSchemaError. Not supported with max_loops="auto". Defaults to None.
         list_base_models (List[BaseModel]): The list of base models
         rules (str): The rules
         planning_prompt (str): The planning prompt
-        max_tokens (int): The maximum number of tokens
-        temperature (float): The temperature
+        max_tokens (Optional[int]): The most tokens per response. Defaults to 16384. None looks up the model's own output limit.
+        temperature (Optional[float]): Sampling temperature. Defaults to None, which sends none and leaves the provider's default.
         workspace_dir (str, optional): Ignored - workspace directory is always read from
             the 'workspace_dir' environment variable. Defaults to 'agent_workspace' if
             the environment variable is not set.
@@ -180,8 +250,9 @@ class Agent:
             Available tools: "create_plan", "think", "subtask_done", "complete_task", "respond_to_user",
             "create_file", "update_file", "read_file", "list_directory", "delete_file", "run_bash",
             "create_sub_agent", "assign_task".
-            Defaults to "all" (all tools enabled). Pass a list of tool names to restrict tools, or "all"
-            for unrestricted access. Use this to control which tools the agent can use during autonomous execution.
+            Defaults to None, which enables every tool except run_bash. Pass "all" to enable every tool,
+            run_bash included, or a list of tool names to enable only those. run_bash executes shell
+            commands with the process's permissions, so it is offered only when asked for.
         prompt_caching (bool): Enable provider-side prompt caching. When True, ephemeral
             cache_control breakpoints are added to the stable prefix of each request (system
             prompt, tools, and the last message) so it is cached and re-billed at a discount.
@@ -220,11 +291,13 @@ class Agent:
         mcp_transport (str): Force a transport for every MCP server: "streamable_http", "sse",
             "stdio", or "auto". Defaults to auto-detection from the URL.
         mcp_timeout (int): Request timeout in seconds for every MCP server. Defaults to 30.
+        channel (CommsChannel): A shared channel such as FileChannel. When no messages are
+            passed, the agent reads the channel as prior turns and posts the task once; after a
+            successful run it posts its final answer. Defaults to None.
 
     Methods:
         run: Run the agent
         run_concurrent: Run the agent concurrently
-        bulk_run: Run the agent in bulk
         save: Save the agent
         load: Load the agent
         validate_response: Validate the response
@@ -239,7 +312,6 @@ class Agent:
         save_state: Save the state
         truncate_history: Truncate the history
         add_task_to_memory: Add the task to the memory
-        print_dashboard: Print the dashboard
         loop_count_print: Print the loop count
         streaming: Stream the content
         _history: Generate the history
@@ -264,11 +336,11 @@ class Agent:
 
     >>> # Fallback model example
     >>> agent = Agent(
-    ...     fallback_models=["gpt-5.4", "gpt-5.4", "gpt-3.5-turbo"],
+    ...     model_name="gpt-5.4",
+    ...     fallback_models=["claude-sonnet-4-6", "gpt-5.4-mini"],
     ...     max_loops=1
     ... )
     >>> response = agent.run("Generate a report on the financials.")
-    >>> # Will try gpt-4o first, then gpt-4o-mini, then gpt-3.5-turbo if each fails
 
     >>> # Marketplace prompt example - load a prompt in one line
     >>> agent = Agent(
@@ -285,10 +357,8 @@ class Agent:
         self,
         id: Optional[str] = None,
         agent_name: Optional[str] = "swarm-worker-01",
-        agent_description: Optional[
-            str
-        ] = "An autonomous agent that can perform tasks and learn from experience powered by Swarms",
-        system_prompt: Optional[str] = DEFAULT_SYSTEM_PROMPT,
+        agent_description: Optional[str] = DEFAULT_AGENT_DESCRIPTION,
+        system_prompt: Optional[str] = None,
         llm: Optional[Any] = None,
         max_loops: Optional[Union[int, str]] = 1,
         stopping_condition: Optional[Callable[[str], bool]] = None,
@@ -297,13 +367,13 @@ class Agent:
         stopping_token: Optional[str] = None,
         dynamic_loops: Optional[bool] = False,
         interactive: Optional[bool] = False,
-        dashboard: Optional[bool] = False,
         tools: List[Callable] = None,
-        dynamic_temperature_enabled: Optional[bool] = False,
         saved_state_path: Optional[str] = None,
         autosave: Optional[bool] = False,
-        context_length: Optional[int] = None,
-        transforms: Optional[Union[TransformConfig, dict]] = None,
+        context_length: Optional[int] = 128000,
+        transforms: Optional[
+            Union[TransformConfig, dict, MessageTransforms]
+        ] = None,
         user_name: Optional[str] = "Human",
         long_term_memory: Optional[Union[Callable, Any]] = None,
         fallback_model_name: Optional[str] = None,
@@ -317,20 +387,21 @@ class Agent:
         custom_exit_command: Optional[str] = "exit",
         tool_schema: ToolUsageType = None,
         output_type: OutputType = "str-all-except-first",
+        output_schema: Optional[Type[BaseModel]] = None,
         list_base_models: Optional[List[BaseModel]] = None,
         rules: str = None,  # type: ignore
         planning_prompt: Optional[str] = None,
-        max_tokens: Optional[int] = None,
+        max_tokens: Optional[int] = 16384,
         temperature: Optional[float] = None,
         tags: Optional[List[str]] = None,
         auto_generate_prompt: bool = False,
         plan_enabled: bool = False,
-        model_name: str = "gpt-5.4",
+        model_name: Optional[str] = None,
         llm_args: dict = None,
         prompt_caching: bool = False,
         cache_config: dict = None,
         load_state_path: str = None,
-        role: agent_roles = "worker",
+        role: str = "worker",
         print_on: bool = True,
         tools_list_dictionary: Optional[List[Dict[str, Any]]] = None,
         mcp_url: Optional[Union[str, MCPConnection, Dict]] = None,
@@ -357,7 +428,7 @@ class Agent:
         llm_api_key: Optional[str] = None,
         tool_call_summary: bool = False,
         tool_retry_attempts: int = 3,
-        reasoning_prompt_on: bool = True,
+        channel: Optional[CommsChannel] = None,
         dynamic_context_window: bool = True,
         show_tool_execution_output: bool = True,
         reasoning_effort: Optional[ReasoningEffort] = None,
@@ -375,45 +446,52 @@ class Agent:
         use_cases: Optional[List[Dict[str, Any]]] = None,
         marketplace_prompt_id: Optional[str] = None,
         skills_dir: Optional[str] = None,
-        selected_tools: Optional[Union[str, List[str]]] = "all",
-        context_compression: bool = True,
+        selected_tools: Optional[Union[str, List[str]]] = None,
+        context_compression: Optional[bool] = None,
         persistent_memory: bool = False,
         messages: Optional[List[Dict[str, Any]]] = None,
+        description: Optional[str] = None,
         *args,
         **kwargs,
     ):
         # super().__init__(*args, **kwargs)
         self.id = id or generate_id("agent")
-        self.skills = SkillsManager(skills_dir=skills_dir)
+        if skills_dir is not None:
+            self.skills = SkillsManager(skills_dir=skills_dir)
         self._skills_prompt = ""
+        if selected_tools is None:
+            # run_bash executes shell commands, so it runs only when named or with "all".
+            selected_tools = [
+                name
+                for name in get_autonomous_loop_tool_names()
+                if name != "run_bash"
+            ] + [SEARCH_TOOL_NAME]
         self.selected_tools = selected_tools
         self.llm = llm
+        if dynamic_loops is True:
+            logger.info("Dynamic loops enabled")
+            max_loops = "auto"
         self.max_loops = max_loops
         self.stopping_condition = stopping_condition
         self.loop_interval = loop_interval
         self.retry_attempts = retry_attempts
-        self.task = None
         self.stopping_token = stopping_token
         self.interactive = interactive
-        self.dashboard = dashboard
-        self.dynamic_temperature_enabled = dynamic_temperature_enabled
         self.dynamic_loops = dynamic_loops
         self.user_name = user_name
         self.context_length = context_length
         self.tools = tools
-        if system_prompt is DEFAULT_SYSTEM_PROMPT:
-            # The constant is rendered once at import; re-render so its Time line is current.
-            system_prompt = (
-                None
-                if max_loops == "auto"
-                else build_agent_system_prompt()
-            )
         self.system_prompt = system_prompt or ""
         self.agent_name = agent_name
+        if description is not None and agent_description in (
+            None,
+            DEFAULT_AGENT_DESCRIPTION,
+        ):
+            agent_description = description
         self.agent_description = agent_description
         # Fallback: this once overwrote the caller's own path.
-        self.saved_state_path = saved_state_path or (
-            f"{generate_api_key(prefix='agent-')}_state.json"
+        self.saved_state_path = (
+            saved_state_path or f"{generate_id('agent')}_state.json"
         )
         self.autosave = autosave
         self.long_term_memory = long_term_memory
@@ -426,6 +504,12 @@ class Agent:
         self.custom_exit_command = custom_exit_command
         self.tool_schema = tool_schema
         self.output_type = output_type
+        # The autonomous loop's final answer is a summary, not the model's reply.
+        if output_schema is not None and max_loops == "auto":
+            raise ValueError(
+                'output_schema is not supported with max_loops="auto"'
+            )
+        self.output_schema = output_schema
         self.list_base_models = list_base_models
         self.planning_prompt = planning_prompt
         self.rules = rules
@@ -441,7 +525,7 @@ class Agent:
         self.description = agent_description
         self.auto_generate_prompt = auto_generate_prompt
         self.plan_enabled = plan_enabled
-        self.model_name = model_name
+        self.model_name = model_name or DEFAULT_MODEL_NAME
         self.llm_args = llm_args
         self.prompt_caching = prompt_caching
         self.cache_config = cache_config
@@ -472,7 +556,7 @@ class Agent:
         self.llm_api_key = llm_api_key
         self.tool_call_summary = tool_call_summary
         self.tool_retry_attempts = tool_retry_attempts
-        self.reasoning_prompt_on = reasoning_prompt_on
+        self.channel = channel
         self.dynamic_context_window = dynamic_context_window
         self.show_tool_execution_output = show_tool_execution_output
         self.reasoning_effort = reasoning_effort
@@ -480,7 +564,6 @@ class Agent:
 
         self.dynamic_tools = dynamic_tools
         self.tool_loader: Optional[DynamicToolLoader] = None
-        self._mcp_tools_deferred = False
         self._usage = empty_usage()
         self._mcp_schemas_cache: Optional[List[dict]] = None
 
@@ -499,28 +582,22 @@ class Agent:
         self.max_subtask_iterations = max_subtask_iterations
         self.max_subtask_loops = max_subtask_loops
         self.reasoning_enabled = reasoning_enabled
-        self.fallback_model_name = fallback_model_name
         self.handoffs = handoffs
         self.capabilities = capabilities
         self.mode = mode
         self.publish_to_marketplace = publish_to_marketplace
         self.marketplace_prompt_id = marketplace_prompt_id
 
-        self.mcp_manager = MCPManager(
-            mcp_url=self.mcp_url,
-            mcp_urls=self.mcp_urls,
-            mcp_config=self.mcp_config,
-            mcp_configs=self.mcp_configs,
-            api_key=self.mcp_api_key,
-            authorization_token=self.mcp_authorization_token,
-            oauth=self.mcp_oauth,
-            headers=self.mcp_headers,
-            transport=self.mcp_transport,
-            timeout=self.mcp_timeout,
-            agent_name=self.agent_name,
-            verbose=self.verbose,
-            retry_attempts=self.tool_retry_attempts,
+        mcp_settings = (
+            self.mcp_url,
+            self.mcp_urls,
+            self.mcp_config,
+            self.mcp_configs,
+            self.mcp_oauth,
         )
+        if any(setting is not None for setting in mcp_settings):
+            # Invalid MCP settings raise here, not on first use.
+            self.mcp_manager = self._build_mcp_manager()
 
         if self.random_models_on is True:
             self.model_name = set_random_models_for_agents()
@@ -528,8 +605,8 @@ class Agent:
         if self.context_length is None:
             self.context_length = self._default_context_length()
 
-        if self.max_tokens is None or self.max_tokens <= 0:
-            self.max_tokens = self._default_max_tokens() or 16000
+        if self.max_tokens is None:
+            self.max_tokens = self._default_max_tokens()
 
         if self.max_loops == "auto":
             # Without this the prompt tells the model to call a think tool it lacks
@@ -548,20 +625,10 @@ class Agent:
         # Prior turns, seeded into short_memory and re-sent as context on every run.
         self.messages = messages
 
-        # Applies to auto and integer max_loops alike
         self.context_compression = context_compression
-        if self.context_compression:
-            self._context_compressor = ContextCompressor(
-                threshold=0.9
-            )
-        else:
-            self._context_compressor = None
 
         # Initialize autonomous loop tracking structures
         self.autonomous_subtasks = []  # List of subtasks from plan
-        self.current_subtask_index = (
-            0  # Current subtask being executed
-        )
         self.subtask_status = {}  # Track status of each subtask
         self.plan_created = False  # Whether a plan has been created
         self.think_call_count = (
@@ -573,9 +640,6 @@ class Agent:
 
         # Async subagent support
         self._subagent_registry = None
-
-        # Owns fetching prompts from, and publishing prompts to, the Swarms Marketplace
-        self.marketplace = AgentMarketplaceHandler(agent=self)
 
         # Load prompt from marketplace if marketplace_prompt_id is provided
         if self.marketplace_prompt_id:
@@ -589,46 +653,56 @@ class Agent:
         elif isinstance(transforms, dict):
             config = TransformConfig(**transforms)
             self.transforms = MessageTransforms(config)
+        elif isinstance(transforms, MessageTransforms):
+            self.transforms = transforms
         else:
-            pass
+            raise TypeError(
+                "transforms must be a TransformConfig, dict or "
+                f"MessageTransforms, not {type(transforms).__name__}"
+            )
 
         self.fallback_models = list(fallback_models or [])
         if not self.fallback_models and fallback_model_name:
-            # The single-fallback form, folded into the list once.
-            self.fallback_models = list(
-                dict.fromkeys(
-                    m
-                    for m in (self.model_name, fallback_model_name)
-                    if m
-                )
-            )
-        # The list names the primary model, so model_name follows it.
+            self.fallback_models = [
+                self.model_name,
+                fallback_model_name,
+            ]
+        elif self.fallback_models and model_name:
+            self.fallback_models.insert(0, self.model_name)
+        self.fallback_models = list(
+            dict.fromkeys(self.fallback_models)
+        )
         if self.fallback_models:
             self.model_name = self.fallback_models[0]
 
         # Reads config off this agent, so it must come after the config is set
         self.llm_manager = LLMManager(agent=self)
         self.tool_manager = ToolManager(agent=self)
-        self.autonomous_loop = AutonomousAgentLoop(agent=self)
+        self._autonomous_loop: Optional[AutonomousAgentLoop] = None
 
         self.setup_config()
+
+        if self.context_compression is None:
+            self.context_compression = self.max_loops == "auto"
+        self._context_compressor = (
+            ContextCompressor(threshold=0.9)
+            if self.context_compression
+            else None
+        )
+
+        if self.safety_prompt_on is True:
+            self.system_prompt += f"\n\n{SAFETY_PROMPT}"
 
         # Conversation owns MEMORY.md under $WORKSPACE_DIR/agents/{agent_name}-{id}/.
         self.short_memory = self.short_memory_init()
 
-        # Initialize the tools
-        self.tool_manager.setup_tools()
-
-        if self.interactive is True:
-            self.reasoning_prompt_on = False
-
-        if self.reasoning_prompt_on is True and (
-            (isinstance(self.max_loops, int) and self.max_loops >= 2)
-            or self.max_loops == "auto"
+        # Tools are validated now; an agent without any builds the executor on first use.
+        if (
+            self.tools is not None
+            or exists(self.tool_schema)
+            or exists(self.list_base_models)
         ):
-            self.system_prompt += generate_reasoning_prompt(
-                self.max_loops
-            )
+            self.tool_manager.setup_tools()
 
         if self.react_on is True:
             self.system_prompt += REACT_SYS_PROMPT
@@ -641,10 +715,7 @@ class Agent:
             self.llm, "usage_hook", None
         ) is None and hasattr(self.llm, "usage_hook"):
             # A caller-supplied LiteLLM reports into this agent too.
-            self.llm.usage_hook = self._add_usage
-
-        if self.dashboard is True:
-            self.print_dashboard()
+            self.llm.usage_hook = partial(add_usage, self._usage)
 
         self.reliability_check()
 
@@ -666,10 +737,53 @@ class Agent:
         """
         return self.marketplace.publish()
 
+    @cached_property
+    def skills(self) -> SkillsManager:
+        """The agent's skills manager, built on first access."""
+        return SkillsManager()
+
+    @cached_property
+    def marketplace(self) -> AgentMarketplaceHandler:
+        """The agent's Swarms Marketplace handler, built on first access."""
+        return AgentMarketplaceHandler(agent=self)
+
+    @cached_property
+    def tool_struct(self) -> BaseTool:
+        """The agent's tool executor, built on first access."""
+        return BaseTool(tools=self.tools, verbose=self.verbose)
+
+    @cached_property
+    def mcp_manager(self) -> MCPManager:
+        """The agent's MCP manager, built on first access."""
+        return self._build_mcp_manager()
+
+    def _build_mcp_manager(self) -> MCPManager:
+        """Build the MCP manager from the agent's MCP settings.
+
+        Returns:
+            MCPManager: A manager holding the configured connections.
+        """
+        return MCPManager(
+            mcp_url=self.mcp_url,
+            mcp_urls=self.mcp_urls,
+            mcp_config=self.mcp_config,
+            mcp_configs=self.mcp_configs,
+            api_key=self.mcp_api_key,
+            authorization_token=self.mcp_authorization_token,
+            oauth=self.mcp_oauth,
+            headers=self.mcp_headers,
+            transport=self.mcp_transport,
+            timeout=self.mcp_timeout,
+            agent_name=self.agent_name,
+            verbose=self.verbose,
+            retry_attempts=self.tool_retry_attempts,
+        )
+
     @property
     def skills_dir(self) -> Optional[str]:
         """Directory the agent loads Agent Skills from."""
-        return self.skills.skills_dir
+        skills = self.__dict__.get("skills")
+        return skills.skills_dir if skills is not None else None
 
     @skills_dir.setter
     def skills_dir(self, skills_dir: Optional[str]) -> None:
@@ -713,6 +827,18 @@ class Agent:
             )
         return self._workspace
 
+    @property
+    def autonomous_loop(self) -> AutonomousAgentLoop:
+        """
+        This agent's max_loops="auto" loop, created on first access.
+
+        Returns:
+            AutonomousAgentLoop: The loop that runs this agent autonomously.
+        """
+        if self._autonomous_loop is None:
+            self._autonomous_loop = AutonomousAgentLoop(agent=self)
+        return self._autonomous_loop
+
     def _get_agent_workspace_dir(self) -> str:
         """
         Get the agent-specific workspace directory path.
@@ -726,13 +852,6 @@ class Agent:
         return self.workspace.dir
 
     def short_memory_init(self):
-        # Compactly assemble initial prompt as a string with available fields
-        prompt = self.system_prompt
-
-        if self.safety_prompt_on is True:
-            prompt += "\n\n"
-            prompt += SAFETY_PROMPT
-
         # Keyed on agent_name, not self.id, which is a fresh uuid per run and would orphan MEMORY.md.
         memory_md_path = None
         if self.persistent_memory:
@@ -749,7 +868,7 @@ class Agent:
         # Initialize the short term memory
         memory = Conversation(
             name=f"{self.agent_name}_id_{self.id}_conversation",
-            system_prompt=prompt,
+            system_prompt=self.system_prompt,
             user=self.user_name,
             rules=self.rules,
             token_count=False,
@@ -792,7 +911,7 @@ class Agent:
         ``mcp_url``, ``mcp_urls``, ``mcp_config`` and ``mcp_configs`` into a
         single list of connections.
         """
-        manager = getattr(self, "mcp_manager", None)
+        manager = self.__dict__.get("mcp_manager")
         return manager is not None and manager.enabled
 
     def _load_prompt_from_marketplace(self) -> None:
@@ -814,11 +933,6 @@ class Agent:
         self.marketplace.load_prompt()
 
     def setup_config(self):
-        # The max_loops will be set dynamically if the dynamic_loop
-        if self.dynamic_loops is True:
-            logger.info("Dynamic loops enabled")
-            self.max_loops = "auto"
-
         # The default is False, so an "is not None" check gave every agent the preset.
         if self.preset_stopping_token:
             self.stopping_token = "<DONE>"
@@ -839,49 +953,30 @@ class Agent:
             img=img
         )
 
-    def check_if_no_prompt_then_autogenerate(self, task: str = None):
-        """
-        Checks if auto_generate_prompt is enabled and generates a prompt by combining agent name, description and system prompt if available.
-        Falls back to task if all other fields are missing.
+    def check_if_no_prompt_then_autogenerate(
+        self, task: Optional[str] = None
+    ) -> None:
+        """Auto-generate a system prompt when auto_generate_prompt is enabled.
 
         Args:
-            task (str, optional): The task to use as a fallback if name, description and system prompt are missing. Defaults to None.
+            task: Fallback text used when agent details are missing.
         """
-        if self.auto_generate_prompt is True:
-            # Collect all available prompt components
-            components = []
+        if not self.auto_generate_prompt:
+            return
 
-            if self.agent_name:
-                components.append(self.agent_name)
+        parts = (
+            self.agent_name,
+            self.agent_description,
+            self.system_prompt,
+        )
+        prompt_source = " ".join(p for p in parts if p) or task or ""
 
-            if self.agent_description:
-                components.append(self.agent_description)
-
-            if self.system_prompt:
-                components.append(self.system_prompt)
-
-            # If no components available, fall back to task
-            if not components and task:
-                logger.warning(
-                    "No agent details found. Using task as fallback for prompt generation."
-                )
-                self.system_prompt = auto_generate_prompt(
-                    task=task, model=self.llm
-                )
-            else:
-                # Combine all available components
-                combined_prompt = " ".join(components)
-                logger.info(
-                    f"Auto-generating prompt from: {', '.join(components)}"
-                )
-                self.system_prompt = auto_generate_prompt(
-                    combined_prompt, self.llm
-                )
-                self.short_memory.add(
-                    role="System", content=self.system_prompt
-                )
-
-            logger.info("Auto-generated prompt successfully.")
+        self.system_prompt = self.llm.run(
+            task=f"{OPENAI_PROMPT_GENERATOR_SYS_PROMPT} \n\n Task: {prompt_source}"
+        )
+        self.short_memory.add(
+            role="System", content=self.system_prompt
+        )
 
     def _check_stopping_condition(self, response: str) -> bool:
         """Check if the stopping condition is met."""
@@ -894,50 +989,6 @@ class Agent:
                 f"Error checking stopping condition: {error}"
             )
 
-    def dynamic_temperature(self):
-        """
-        Randomly reset the LLM's temperature on a 0.0-1.0 scale between loops.
-        Falls back to 0.5 when the LLM exposes no temperature attribute.
-        """
-        self.llm_manager.randomize_temperature()
-
-    def print_dashboard(self):
-        """
-        Print a dashboard displaying the agent's current status and configuration.
-        Uses square brackets instead of emojis for section headers and bullet points.
-        """
-        tools_activated = True if self.tools is not None else False
-        mcp_activated = self.mcp_enabled
-        formatter.print_panel(
-            f"""
-            
-            [Agent {self.agent_name} Dashboard]
-            ===========================================================
-            
-            [Agent {self.agent_name} Status]: ONLINE & OPERATIONAL
-            -----------------------------------------------------------
-            
-            [Agent Identity]
-            - [Name]: {self.agent_name}
-            - [Description]: {self.agent_description}
-            
-            [Technical Specifications]
-            - [Model]: {self.model_name}
-            - [Internal Loops]: {self.max_loops}
-            - [Max Tokens]: {self.max_tokens}
-            - [Dynamic Temperature]: {self.dynamic_temperature_enabled}
-            
-            [System Modules]
-            - [Tools Activated]: {tools_activated}
-            - [MCP Activated]: {mcp_activated}
-            
-            ===========================================================
-            [Ready for Tasks]
-                              
-            """,
-            title=f"Agent {self.agent_name} Dashboard",
-        )
-
     # Main function
     def _run(
         self,
@@ -947,7 +998,6 @@ class Agent:
         streaming_callback: Optional[Callable[[str], None]] = None,
         messages: Optional[List[Dict[str, Any]]] = None,
         *args,
-        stored_messages: Optional[List[Dict[str, Any]]] = None,
         **kwargs,
     ) -> Any:
         """
@@ -971,7 +1021,6 @@ class Agent:
         3. **Main Loop:**
            - Runs for max_loops iterations (or until stopping condition)
            - Each iteration:
-             * Applies dynamic temperature if enabled
              * Applies message transforms if configured
              * Calls LLM with task prompt
              * Parses and validates LLM response
@@ -1014,10 +1063,6 @@ class Agent:
             streaming_callback (Optional[Callable[[str], None]]): Optional callback function
                 to receive streaming tokens in real-time. Useful for dashboard integration
                 or real-time UI updates. Defaults to None.
-            stored_messages (Optional[List[Dict[str, Any]]]): Shared by the n samples
-                of one run. The first sample stores messages and fills it with the
-                stored rows, and later samples send those rows instead of storing
-                messages again.
             *args: Additional positional arguments passed to LLM calls. Used for extensibility.
             **kwargs: Additional keyword arguments passed to LLM calls. Used for extensibility.
 
@@ -1064,12 +1109,8 @@ class Agent:
         """
         history_start = len(self.short_memory.conversation_history)
         try:
-            # A later sample sends the copy the first one stored instead of storing another.
-            prefix = stored_messages or ()
-            if messages and not prefix:
-                added = self.short_memory.add_messages(messages)
-                if stored_messages is not None:
-                    stored_messages.extend(added)
+            if messages:
+                self.short_memory.add_messages(messages)
 
             self.check_if_no_prompt_then_autogenerate(task)
 
@@ -1107,15 +1148,6 @@ class Agent:
                 ):
                     # The history is now the compressed summary, so the request starts over.
                     request_start = 0
-                    prefix = ()
-
-                # Autosave config at the start of each loop step
-                if self.autosave:
-                    self._autosave_config_step(loop_count=loop_count)
-
-                # Dynamic temperature
-                if self.dynamic_temperature_enabled is True:
-                    self.dynamic_temperature()
 
                 # Task prompt with optional transforms.
                 task_prompt = None
@@ -1151,7 +1183,10 @@ class Agent:
                                 self.short_memory.to_messages(
                                     self.agent_name,
                                     request_start,
-                                    prefix,
+                                    # Only this run's rows, so an earlier run's task never takes the images.
+                                    task_turn=request_start
+                                    == history_start
+                                    and isinstance(self.llm, LiteLLM),
                                 )
                             )
 
@@ -1332,8 +1367,9 @@ class Agent:
             # Also save config step on error
             self._autosave_config_step(loop_count=None)
 
-        logger.error(
-            f"{self.agent_name} error: {error}", exc_info=True
+        # Lazy args: an f-string with exc_info makes loguru str.format provider JSON and raise KeyError.
+        logger.opt(exception=True).error(
+            "{} error: {}", self.agent_name, error
         )
         raise error
 
@@ -1378,6 +1414,7 @@ class Agent:
         self,
         streaming_callback: Optional[Callable[[str], None]] = None,
         messages: Optional[List[dict]] = None,
+        task: Optional[Union[str, Any]] = None,
     ) -> Any:
         """
         Generate a comprehensive final summary of the autonomous task execution.
@@ -1388,9 +1425,14 @@ class Agent:
                 the summary is requested against the real conversation - with
                 its tool calls and tool results intact - rather than against a
                 flattened string rendering of it.
+            task: The task this run was given, shown as the original task
+                in the fallback summary.
 
         Returns:
-            Any: The conversation shaped by ``output_type``, on every path.
+            Any: The conversation shaped by output_type.
+
+        Raises:
+            AgentLLMError: If the summary call fails, so run() can try the next fallback model.
         """
         summary_prompt = get_summary_prompt()
         self.short_memory.add(
@@ -1433,7 +1475,7 @@ class Agent:
             # If complete_task wasn't called, generate summary manually
             comprehensive_summary = f"""Task Execution Summary
 
-Original Task: {self.short_memory.conversation_history[0].get('content', 'N/A') if self.short_memory.conversation_history else 'N/A'}
+Original Task: {task if task is not None else 'N/A'}
 
 Subtask Breakdown:
 """
@@ -1465,6 +1507,9 @@ Subtask Breakdown:
                 self.short_memory, type=self.output_type
             )
 
+        except AgentLLMError:
+            raise
+
         except Exception as e:
             if self.verbose:
                 logger.error(f"Error generating final summary: {e}")
@@ -1473,40 +1518,391 @@ Subtask Breakdown:
                 self.short_memory, type=self.output_type
             )
 
+    @trace_run(
+        "Agent.run",
+        input_params=("task", "img", "imgs"),
+        usage=lambda agent: agent.usage,
+    )
     async def arun(
         self,
-        task: Optional[str] = None,
+        task: Optional[Union[str, Any]] = None,
         img: Optional[str] = None,
+        imgs: Optional[List[str]] = None,
+        streaming_callback: Optional[Callable[[str], Any]] = None,
+        messages: Optional[List[Dict[str, Any]]] = None,
         *args,
         **kwargs,
     ) -> Any:
         """
-        Asynchronously runs the agent with the specified parameters.
+        Run the agent on the event loop, with everything run does.
+
+        Model calls, streaming and MCP tools are awaited. Callable tools and
+        handoffs are blocking, so they run on worker threads, as does the
+        autonomous loop used when max_loops is "auto".
 
         Args:
-            task (Optional[str]): The task to be performed. Defaults to None.
-            img (Optional[str]): The image to be processed. Defaults to None.
-            is_last (bool): Indicates if this is the last task. Defaults to False.
-            *args: Additional positional arguments.
-            **kwargs: Additional keyword arguments.
+            task (Optional[str|Any]): Task for the agent to process.
+            img (Optional[str]): Path, URL, data URI or base64 string of one image.
+            imgs (Optional[List[str]]): Several images.
+            streaming_callback (Optional[Callable[[str], Any]]): A sync or async
+                function that receives each token as the provider sends it.
+                Defaults to the agent's own streaming_callback.
+            messages (Optional[List[Dict[str, Any]]]): Prior turns in chat format
+                that this task continues from.
+            *args: Passed through to the model call.
+            **kwargs: Passed through to the model call.
 
         Returns:
-            Any: The result of the asynchronous operation.
+            Any: The agent's output, shaped by output_type.
 
         Raises:
-            Exception: If an error occurs during the asynchronous operation.
+            ValueError: If no task is given outside interactive mode.
+            AgentLLMError: If the model call fails on every fallback model.
         """
+        if self._task_missing(task):
+            task = await asyncio.to_thread(self._prompt_for_task)
+            if task is None:
+                return None
+
+        # Channels read and write files or sockets, so they stay off the loop.
+        if self.channel is not None:
+            task, streaming_callback, messages = (
+                await asyncio.to_thread(
+                    self._prepare_run,
+                    task,
+                    streaming_callback,
+                    messages,
+                )
+            )
+        else:
+            task, streaming_callback, messages = self._prepare_run(
+                task, streaming_callback, messages
+            )
+
+        if self.max_loops == "auto":
+            streaming_callback = _threadsafe_callback(
+                streaming_callback
+            )
+            self._run_streaming_callback = streaming_callback
+
+        models = self.fallback_models or [self.model_name]
         try:
-            # Positional, in run()'s order: keywords plus *args made every extra positional collide with task.
+            for i, model in enumerate(models):
+                if model != self.model_name:
+                    self.model_name = model
+                    self.llm_handling()
+                try:
+                    output = await self._adispatch(
+                        task,
+                        img,
+                        imgs,
+                        streaming_callback,
+                        messages,
+                        *args,
+                        **kwargs,
+                    )
+                    if self.channel is not None:
+                        await asyncio.to_thread(
+                            self.channel.post,
+                            self.agent_name,
+                            agent_answer(self, output),
+                        )
+                    return output
+                except AgentLLMError as error:
+                    if i + 1 == len(models):
+                        raise
+                    logger.warning(
+                        f"Agent '{self.agent_name}': '{model}' failed, "
+                        f"trying '{models[i + 1]}': {error}"
+                    )
+        finally:
+            self._run_streaming_callback = None
+
+    async def _adispatch(
+        self,
+        task,
+        img,
+        imgs,
+        streaming_callback,
+        messages,
+        *args,
+        **kwargs,
+    ):
+        """Await the task on the current model: the autonomous loop or a single pass.
+
+        Args:
+            task: The task to run.
+            img: A single image input.
+            imgs: Several image inputs.
+            streaming_callback: Receives streamed tokens.
+            messages: Prior turns the task continues from.
+
+        Returns:
+            Any: The run's output.
+        """
+        if self.max_loops == "auto":
+            if messages:
+                self.short_memory.add_messages(messages)
+            # The autonomous loop is blocking code, so it runs on a worker thread.
             return await asyncio.to_thread(
-                self.run,
+                self._run_autonomous_loop,
                 task,
                 img,
+                streaming_callback,
+                messages,
                 *args,
                 **kwargs,
             )
+        output = await self._arun(
+            task=task,
+            img=img,
+            imgs=imgs,
+            streaming_callback=streaming_callback,
+            messages=messages,
+            *args,
+            **kwargs,
+        )
+        return self._validated_output(output)
+
+    async def _arun(
+        self,
+        task: Optional[Union[str, Any]] = None,
+        img: Optional[str] = None,
+        imgs: Optional[List[str]] = None,
+        streaming_callback: Optional[Callable[[str], Any]] = None,
+        messages: Optional[List[Dict[str, Any]]] = None,
+        *args,
+        **kwargs,
+    ) -> Any:
+        """
+        Await the agent's main loop for a task, step for step what _run does.
+
+        Args:
+            task (Optional[Union[str, Any]]): The task for the agent to process.
+            img (Optional[str]): One image for vision models.
+            imgs (Optional[List[str]]): Several images.
+            streaming_callback (Optional[Callable[[str], Any]]): A sync or async
+                function receiving streamed tokens.
+            messages (Optional[List[Dict[str, Any]]]): Prior turns in chat format.
+            *args: Passed through to the model call.
+            **kwargs: Passed through to the model call.
+
+        Returns:
+            Any: The conversation shaped by output_type.
+
+        Raises:
+            AgentLLMError: If the model call fails. arun then tries the next fallback model.
+        """
+        history_start = len(self.short_memory.conversation_history)
+        try:
+            if messages:
+                self.short_memory.add_messages(messages)
+
+            if self.auto_generate_prompt is True:
+                await asyncio.to_thread(
+                    self.check_if_no_prompt_then_autogenerate, task
+                )
+
+            self.check_model_supports_utilities(img=img)
+
+            self.short_memory.add(role=self.user_name, content=task)
+
+            if self.plan_enabled is True:
+                await self.aplan(task)
+
+            loop_count = 0
+            # A caller's messages stand in for the earlier history.
+            request_start = 0 if messages is None else history_start
+            response = None
+
+            if self.autosave:
+                self.save()
+                self._autosave_config_step(loop_count=0)
+
+            while (
+                self.max_loops == "auto"
+                or loop_count < self.max_loops
+            ):
+                loop_count += 1
+
+                compressor = self._context_compressor
+                if (
+                    compressor is not None
+                    and compressor.should_compress(self)
+                    and await asyncio.to_thread(
+                        compressor.maybe_compress, self
+                    )
+                    is not None
+                ):
+                    # The history is now the compressed summary, so the request starts over.
+                    request_start = 0
+
+                task_prompt = None
+                if self.transforms is not None:
+                    task_prompt = handle_transforms(
+                        transforms=self.transforms,
+                        short_memory=self.short_memory,
+                        model_name=self.model_name,
+                    )
+
+                # Outside the try: except must answer tool calls.
+                turn_calls = []
+                turn_results = {}
+                try:
+                    show_loading = (
+                        self.interactive
+                        and not self.streaming_on
+                        and not self.stream
+                    )
+                    loading_ctx = (
+                        formatter.loading_status(
+                            f"👾 Agent: {self.agent_name} is thinking..."
+                        )
+                        if show_loading
+                        else nullcontext()
+                    )
+
+                    with loading_ctx:
+                        llm_kwargs = dict(kwargs)
+                        if self.transforms is None:
+                            llm_kwargs["messages"] = (
+                                self.short_memory.to_messages(
+                                    self.agent_name,
+                                    request_start,
+                                    # Only this run's rows, so an earlier run's task never takes the images.
+                                    task_turn=request_start
+                                    == history_start
+                                    and isinstance(self.llm, LiteLLM),
+                                )
+                            )
+
+                        response = await self.acall_llm(
+                            task=task_prompt,
+                            img=img,
+                            imgs=imgs,
+                            current_loop=loop_count,
+                            streaming_callback=streaming_callback,
+                            *args,
+                            **llm_kwargs,
+                        )
+
+                    response = self.tool_manager.parse_response(
+                        response
+                    )
+
+                    # Every tool call in this turn needs a matching result before the next request.
+                    turn_calls = self.short_memory.record_assistant(
+                        response, self.agent_name
+                    )
+
+                    # Tool calls print in execute_tools and streams print as they arrive.
+                    if self.print_on and not (
+                        isinstance(response, list)
+                        or self.streaming_on
+                        or self.stream
+                    ):
+                        self.pretty_print(response, loop_count)
+
+                    await self.tool_manager.ahandle_tool_calls(
+                        response,
+                        loop_count,
+                        turn_calls=turn_calls,
+                        turn_results=turn_results,
+                    )
+
+                except AgentToolExecutionError as e:
+                    # A tool failure is not a provider failure, re-running the model cannot fix it
+                    self.short_memory.flush_tool_results(
+                        turn_calls, turn_results
+                    )
+
+                    capture_error(
+                        e,
+                        self,
+                        name="Agent.tool_error",
+                        loop=loop_count,
+                    )
+
+                    self.short_memory.add(
+                        role="Tool Executor",
+                        content=(
+                            f"Tool execution failed after "
+                            f"{self.tool_retry_attempts} attempts: {e}"
+                        ),
+                    )
+
+                if self.autosave:
+                    self._autosave_config_step(loop_count=loop_count)
+
+                if (
+                    self.stopping_condition is not None
+                    and self._check_stopping_condition(response)
+                ):
+                    logger.info(
+                        f"Agent '{self.agent_name}' stopping condition met. "
+                        f"Loop: {loop_count}, Response length: {len(str(response)) if response else 0}"
+                    )
+                    break
+                elif (
+                    self.stopping_func is not None
+                    and self.stopping_func(response)
+                ):
+                    logger.info(
+                        f"Agent '{self.agent_name}' stopping function condition met. "
+                        f"Loop: {loop_count}, Response length: {len(str(response)) if response else 0}"
+                    )
+                    break
+
+                if self.interactive:
+                    formatter.console.print()
+                    try:
+                        user_input = await asyncio.to_thread(
+                            formatter.console.input,
+                            "[bold cyan]You[/bold cyan] [bold green]❯[/bold green] ",
+                        )
+                    except (KeyboardInterrupt, EOFError):
+                        formatter.console.print()
+                        self.pretty_print(
+                            "Session ended by user. Goodbye.",
+                            loop_count=loop_count,
+                        )
+                        break
+
+                    if (
+                        user_input.lower()
+                        == self.custom_exit_command.lower()
+                    ):
+                        self.pretty_print(
+                            "Exiting as per user request.",
+                            loop_count=loop_count,
+                        )
+                        break
+
+                    self.short_memory.add(
+                        role=self.user_name, content=user_input
+                    )
+
+                if self.loop_interval:
+                    logger.info(
+                        f"Sleeping for {self.loop_interval} seconds"
+                    )
+                    await asyncio.sleep(self.loop_interval)
+
+            if self.autosave is True:
+                self.save()
+                self._autosave_config_step(loop_count=loop_count)
+
+            return history_output_formatter(
+                self.short_memory, type=self.output_type
+            )
+
         except Exception as error:
-            # Not awaited: _handle_run_error is sync and always raises, as the other seven call sites assume.
+            # Drop this run's turns so a fallback model starts from clean history.
+            while (
+                len(self.short_memory.conversation_history)
+                > history_start
+            ):
+                self.short_memory.delete(-1)
             self._handle_run_error(error)
 
     def __call__(
@@ -1522,15 +1918,12 @@ Subtask Breakdown:
             task (Optional[str]): The task to be performed. Defaults to None.
             img (Optional[str]): The image to be processed. Defaults to None.
         """
-        try:
-            return self.run(
-                task=task,
-                img=img,
-                *args,
-                **kwargs,
-            )
-        except Exception as error:
-            self._handle_run_error(error)
+        return self.run(
+            task=task,
+            img=img,
+            *args,
+            **kwargs,
+        )
 
     def receive_message(
         self, agent_name: str, task: str, *args, **kwargs
@@ -1604,6 +1997,42 @@ Subtask Breakdown:
             )
             raise error
 
+    async def aplan(self, task: str, *args, **kwargs) -> None:
+        """
+        Await a step-by-step plan for the task and add it to short-term memory.
+
+        Args:
+            task (str): The task to create a plan for.
+            *args: Passed through to the model call.
+            **kwargs: Passed through to the model call.
+
+        Raises:
+            Exception: If planning fails, the original exception is re-raised.
+        """
+        try:
+            history = self.short_memory.get_str()
+            prompt = (
+                self.planning_prompt
+                if exists(self.planning_prompt)
+                else f"Create a comprehensive step-by-step plan to complete the following task: \n\n {task}"
+            )
+            planning_prompt = f"{history}\n\n{prompt}\n\nTask: {task}"
+
+            if hasattr(self.llm, "arun"):
+                plan = await self.llm.arun(
+                    planning_prompt, *args, **kwargs
+                )
+            else:
+                plan = await asyncio.to_thread(
+                    self.llm.run, planning_prompt, *args, **kwargs
+                )
+            self.short_memory.add(role=self.agent_name, content=plan)
+        except Exception as error:
+            logger.error(
+                f"Failed to create plan for task '{task}': {error}"
+            )
+            raise error
+
     def run_concurrent_tasks(self, tasks: List[str], *args, **kwargs):
         """
         Run multiple tasks concurrently.
@@ -1623,7 +2052,7 @@ Subtask Breakdown:
             logger.info(f"Running concurrent tasks: {tasks}")
             # Call-scoped pool, as in heavy_swarm: no idle threads per agent.
             with ContextThreadPoolExecutor(
-                max_workers=os.cpu_count()
+                max_workers=max(1, len(tasks))
             ) as executor:
                 futures = [
                     executor.submit(
@@ -1637,23 +2066,6 @@ Subtask Breakdown:
         except Exception as error:
             logger.error(f"Error running concurrent tasks: {error}")
             raise
-
-    def bulk_run(self, inputs: List[Dict[str, Any]]) -> List[str]:
-        """
-        Generate responses for multiple input sets.
-
-        Args:
-            inputs (List[Dict[str, Any]]): A list of input dictionaries containing the necessary data for each run.
-
-        Returns:
-            List[str]: A list of response strings generated for each input set.
-
-        Raises:
-            Exception: Whatever ``run`` raises for the first input that
-                fails. Inputs after it are not run.
-        """
-        logger.debug(f"Running {len(inputs)} bulk tasks")
-        return [self.run(**input_data) for input_data in inputs]
 
     def _default_context_length(self) -> int:
         """
@@ -1671,15 +2083,10 @@ Subtask Breakdown:
               which may not correspond to available context for input (e.g., 32768 for gpt-4.1 output, but
               over a million for certain input windows).
         """
-        try:
-            return (
-                llm_backend.get_model_info(self.model_name).get(
-                    "max_input_tokens"
-                )
-                or 16000
-            )
-        except Exception:
-            return 16000
+        return (
+            _model_info(self.model_name).get("max_input_tokens")
+            or 16000
+        )
 
     def _default_max_tokens(self) -> int:
         """
@@ -1692,23 +2099,12 @@ Subtask Breakdown:
         Returns:
             int: The maximum number of output tokens for the model. Returns 16000 if undetermined.
         """
-        # get_model_info raises for unmapped ids, which would otherwise take down __init__ for custom models.
-        try:
-            return (
-                llm_backend.get_model_info(self.model_name).get(
-                    "max_output_tokens"
-                )
-                or 16000
-            )
-        except Exception:
-            return 16000
+        return (
+            _model_info(self.model_name).get("max_output_tokens")
+            or 16000
+        )
 
     def reliability_check(self):
-
-        if self.system_prompt is None:
-            logger.warning(
-                "The system prompt is not set. Please set a system prompt for the agent to improve reliability."
-            )
 
         if self.agent_name is None:
             logger.warning(
@@ -1723,23 +2119,19 @@ Subtask Breakdown:
                 f"got {self.max_loops!r}."
             )
 
-        # Ensure max_tokens is set to a valid value based on the model, with a robust fallback.
-        if self.max_tokens is None or self.max_tokens <= 0:
-            suggested_tokens = llm_backend.get_max_tokens(
-                self.model_name
-            )
-            if suggested_tokens is not None and suggested_tokens > 0:
-                self.max_tokens = suggested_tokens
-            else:
-                logger.warning(
-                    f"Could not determine max_tokens for model '{self.model_name}'. Falling back to default value of 8192."
+        for name in ("max_tokens", "context_length"):
+            value = getattr(self, name)
+            if value <= 0:
+                raise AgentInitializationError(
+                    f"{name} must be a positive integer, or None to "
+                    f"look it up from the model, got {value!r}."
                 )
-                self.max_tokens = 8192
 
-        if self.context_length is None or self.context_length == 0:
-            raise AgentInitializationError(
-                "Context length is not provided. Please set a valid context length."
-            )
+        if (
+            os.getenv("SWARMS_STRICT_MODEL_CHECK", "").lower()
+            != "true"
+        ):
+            return
 
         # Truthiness, not "is not None": tools is normalised to [], so the None check never matched.
         if self.tools_list_dictionary:
@@ -1807,13 +2199,21 @@ Subtask Breakdown:
                 )
 
             backup_path = full_path + ".backup"
-            temp_path = full_path + ".temp"
+            temp_path = f"{full_path}.{uuid.uuid4().hex}.temp"
 
             # Ensure directory exists
             os.makedirs(os.path.dirname(full_path), exist_ok=True)
 
-            # First save to temporary file using SafeStateManager
-            SafeStateManager.save_state(self, temp_path)
+            # A Conversation is not a safe type, so save its messages as a list.
+            state = SafeLoaderUtils.create_state_dict(self)
+            state["short_memory"] = (
+                self.short_memory.conversation_history
+            )
+            for name in CREDENTIAL_ATTRIBUTES:
+                state.pop(name, None)
+
+            with open(temp_path, "w") as f:
+                json.dump(state, f, indent=4, default=str)
 
             # If current file exists, create backup
             if os.path.exists(full_path):
@@ -1930,10 +2330,16 @@ Subtask Breakdown:
             )
 
             # Load state using SafeStateManager
-            SafeStateManager.load_state(self, resolved_path)
+            state = SafeStateManager.load_state(self, resolved_path)
 
             # Reinitialize any necessary runtime components
             self._reinitialize_after_load()
+
+            # Files saved before the history was written have none to restore.
+            history = state.get("short_memory")
+            if history is not None:
+                self.short_memory.clear()
+                self.short_memory.batch_add(history)
 
             if self.verbose:
                 self._log_state_info(resolved_path, saved=False)
@@ -2026,6 +2432,8 @@ Subtask Breakdown:
         Args:
             file_path (str): The path to the YAML file
         """
+        import yaml
+
         try:
             logger.info(f"Saving agent to YAML file: {file_path}")
             with open(file_path, "w") as f:
@@ -2061,7 +2469,6 @@ Subtask Breakdown:
         self.short_memory = self.short_memory_init()
         self.tool_manager.handle_tool_schema_ops()
         self.autonomous_subtasks = []
-        self.current_subtask_index = 0
         self.subtask_status = {}
         self.plan_created = False
         self.think_call_count = 0
@@ -2142,49 +2549,6 @@ Subtask Breakdown:
             removed={tool.__name__ for tool in tools}
         )
 
-    def stream_response(
-        self, response: str, delay: float = 0.001
-    ) -> None:
-        """
-        Streams the response token by token.
-
-        Args:
-            response (str): The response text to be streamed.
-            delay (float, optional): Delay in seconds between printing each token. Default is 0.1 seconds.
-
-        Raises:
-            ValueError: If the response is not provided.
-            Exception: For any errors encountered during the streaming process.
-
-        Example:
-            response = "This is a sample response from the API."
-            stream_response(response)
-        """
-        # Check for required inputs
-        if not response:
-            raise ValueError("Response is required.")
-
-        try:
-            # Stream and print the response token by token
-            for token in response.split():
-                time.sleep(delay)
-        except Exception:
-            pass
-
-    def check_available_tokens(self):
-        tokens_used = count_tokens(
-            self.short_memory.return_history_as_string(),
-            model=self.model_name,
-        )
-
-        limit = self.context_length - tokens_used
-
-        if self.verbose:
-            logger.info(
-                f"Tokens available: {limit} You have {tokens_used} tokens used"
-            )
-        return limit
-
     def _serialize_callable(
         self, attr_value: Callable
     ) -> Dict[str, Any]:
@@ -2239,9 +2603,10 @@ Subtask Breakdown:
             Dict[str, Any]: A dictionary representation of the class attributes.
         """
 
-        # The llm object is not serializable
+        # The llm object is not serializable, and credentials stay private.
         dict_copy = self.__dict__.copy()
-        dict_copy.pop("llm", None)
+        for name in ("llm", *CREDENTIAL_ATTRIBUTES):
+            dict_copy.pop(name, None)
 
         return {
             attr_name: self._serialize_attr(attr_name, attr_value)
@@ -2254,12 +2619,11 @@ Subtask Breakdown:
         )
 
     def to_yaml(self, indent: int = 4, *args, **kwargs):
+        import yaml
+
         return yaml.dump(
             self.to_dict(), indent=indent, *args, **kwargs
         )
-
-    def to_toml(self, *args, **kwargs):
-        return toml.dumps(self.to_dict(), *args, **kwargs)
 
     def model_dump_json(self):
         """
@@ -2305,24 +2669,6 @@ Subtask Breakdown:
             f"Model saved to {agent_workspace}/{self.agent_name}.yaml"
         )
 
-    def _stream_with_tool_collection(
-        self, stream, tool_calls_out: list
-    ):
-        """Yield every chunk unchanged while assembling delta.tool_calls fragments.
-
-        See :meth:`swarms.agents.llm_manager.LLMManager.stream_with_tool_collection`.
-        """
-        return self.llm_manager.stream_with_tool_collection(
-            stream, tool_calls_out
-        )
-
-    def _extract_thinking_from_stream(self, stream):
-        """Yield content chunks, flushing any reasoning chunks to a panel first.
-
-        See :meth:`swarms.agents.llm_manager.LLMManager.extract_thinking_from_stream`.
-        """
-        return self.llm_manager.extract_thinking_from_stream(stream)
-
     def call_llm(
         self,
         task: str,
@@ -2362,16 +2708,7 @@ Subtask Breakdown:
             >>> response = agent.call_llm("What is Python?", current_loop=1)
             >>> response = agent.call_llm("Describe this image", img="chart.png")
         """
-        skills = self._skills_prompt.strip()
-        if skills:
-            if kwargs.get("messages") is not None:
-                kwargs["messages"] = [
-                    {"role": "system", "content": skills},
-                    *kwargs["messages"],
-                ]
-            elif isinstance(task, str):
-                # Not converted to messages: that path drops img and imgs.
-                task = f"{skills}\n\n{task}"
+        task = self._apply_skills(task, kwargs)
 
         try:
             return self.llm_manager.call(
@@ -2384,13 +2721,91 @@ Subtask Breakdown:
                 **kwargs,
             )
         except Exception as error:
-            capture_error(
-                error, self, name="Agent.llm_error", loop=current_loop
+            self._raise_llm_error(error, current_loop)
+
+    async def acall_llm(
+        self,
+        task: str,
+        img: Optional[str] = None,
+        imgs: Optional[List[str]] = None,
+        current_loop: int = 0,
+        streaming_callback: Optional[Callable[[str], Any]] = None,
+        *args,
+        **kwargs,
+    ) -> str:
+        """
+        Await the LLM with the given task, handling streaming and multimodal inputs.
+
+        Args:
+            task (str): The task or prompt to send to the LLM.
+            img (Optional[str]): One image for multimodal processing.
+            imgs (Optional[List[str]]): Several images.
+            current_loop (int): The current loop number, used in panel titles.
+            streaming_callback (Optional[Callable[[str], Any]]): A sync or async
+                function receiving streamed tokens.
+            *args: Passed through to the model call.
+            **kwargs: Passed through to the model call.
+
+        Returns:
+            str: The complete response, or the assembled tool-call list.
+
+        Raises:
+            AgentLLMError: If the model call fails, chained to the provider's error.
+        """
+        task = self._apply_skills(task, kwargs)
+
+        try:
+            return await self.llm_manager.acall(
+                task=task,
+                img=img,
+                imgs=imgs,
+                current_loop=current_loop,
+                streaming_callback=streaming_callback,
+                *args,
+                **kwargs,
             )
-            raise AgentLLMError(
-                f"Agent '{self.agent_name}': model '{self.model_name}' "
-                f"failed: {error}"
-            ) from error
+        except Exception as error:
+            self._raise_llm_error(error, current_loop)
+
+    def _apply_skills(self, task: Any, kwargs: dict) -> Any:
+        """Put the loaded skills ahead of the request.
+
+        Args:
+            task: The task or prompt for this model call.
+            kwargs: The model call's keyword arguments, updated in place.
+
+        Returns:
+            Any: The task, prefixed with the skills when no messages are sent.
+        """
+        skills = self._skills_prompt.strip()
+        if skills:
+            if kwargs.get("messages") is not None:
+                kwargs["messages"] = [
+                    {"role": "system", "content": skills},
+                    *kwargs["messages"],
+                ]
+            elif isinstance(task, str):
+                # Not converted to messages: that path drops img and imgs.
+                task = f"{skills}\n\n{task}"
+        return task
+
+    def _raise_llm_error(self, error: Exception, current_loop: int):
+        """Report a failed model call and raise it as AgentLLMError.
+
+        Args:
+            error: What the model call raised.
+            current_loop: The loop the call was made in.
+
+        Raises:
+            AgentLLMError: Always, chained to the provider's error.
+        """
+        capture_error(
+            error, self, name="Agent.llm_error", loop=current_loop
+        )
+        raise AgentLLMError(
+            f"Agent '{self.agent_name}': model '{self.model_name}' "
+            f"failed: {error}"
+        ) from error
 
     def load_skills_metadata(
         self, skills_dir: str = None
@@ -2445,9 +2860,7 @@ Subtask Breakdown:
         task: Optional[Union[str, Any]] = None,
         img: Optional[str] = None,
         imgs: Optional[List[str]] = None,
-        correct_answer: Optional[str] = None,
         streaming_callback: Optional[Callable[[str], None]] = None,
-        n: int = 1,
         messages: Optional[List[Dict[str, Any]]] = None,
         *args,
         **kwargs,
@@ -2461,8 +2874,6 @@ Subtask Breakdown:
             - Handles both interactive (asks user) and autonomous (auto-plan/execute) operation modes.
             - Supports passing a single image or batch of images.
             - Supports streaming outputs via a callback for real-time token generation.
-            - Runs multiple outputs (n > 1), single or batched.
-            - Accepts an optional ground truth (correct_answer) for evals.
             - Merges configuration and per-call streaming callback.
             - Handles errors and device selection internally (but device_id is not used directly by this method).
 
@@ -2473,20 +2884,19 @@ Subtask Breakdown:
                 data URIs (e.g., "data:image/jpeg;base64,..."), or raw base64 strings. Defaults to None.
             imgs (Optional[List[str]]): List of multiple images if processing a batch. Each image can be a path,
                 URL, data URI, or raw base64 string. Defaults to None.
-            correct_answer (Optional[str]): Ground truth answer for evaluation comparisons. Defaults to None.
             streaming_callback (Optional[Callable[[str], None]]): Function to receive streamed tokens as output is generated (real-time). If not given, uses self.streaming_callback if available. Defaults to None.
-            n (int): How many outputs to generate (number of runs). Defaults to 1.
             messages (Optional[List[Dict[str, Any]]]): Prior turns in chat format,
                 e.g. ``[{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]``.
                 They are added to the agent's conversation and sent as the context
-                this task continues from. Defaults to the agent's own ``messages``.
+                this task continues from. Defaults to the agent's own ``messages``,
+                or to the ``channel`` when one is set.
             *args: Additional positional arguments for extensibility.
             **kwargs: Additional keyword arguments passed to LLM/tool execution.
 
         Returns:
             Any: The agent's output. This can be:
                 - A string or structured dict (for single response).
-                - A list (if running multiple outputs/images).
+                - A list (if running with multiple images).
                 - The final agent answer, streaming response, or summary (for autonomous "auto" mode).
 
         Raises:
@@ -2509,52 +2919,14 @@ Subtask Breakdown:
             ... )
         """
 
-        # Outside interactive mode, fail fast instead of blocking on stdin
-        if task is None or (
-            isinstance(task, str) and task.strip() == ""
-        ):
-            if not self.interactive:
-                raise ValueError(
-                    "No task provided. Pass a non-empty `task`, or set "
-                    "interactive=True to be prompted for one."
-                )
-            # Always show prompt when asking for initial task, even if print_on is False
-            self.pretty_print(
-                "Interactive mode enabled. Please enter your initial task:",
-                loop_count=0,
-            )
-            formatter.console.print()
-            try:
-                task = formatter.console.input(
-                    "[bold cyan]You[/bold cyan] [bold green]❯[/bold green] "
-                ).strip()
-            except (KeyboardInterrupt, EOFError):
-                # Ctrl+C / Ctrl+D before the first task exits without a traceback
-                formatter.console.print()
-                self.pretty_print(
-                    "Session ended by user. Goodbye.",
-                    loop_count=0,
-                )
+        if self._task_missing(task):
+            task = self._prompt_for_task()
+            if task is None:
                 return None
 
-            if not task:
-                raise ValueError(
-                    "No task provided. Exiting interactive mode."
-                )
-
-        if exists(self.skills_dir):
-            self.handle_skills(task=task)
-
-        if not isinstance(task, str):
-            task = format_data_structure(task)
-
-        if streaming_callback is None:
-            if self.streaming_callback is not None:
-                streaming_callback = self.streaming_callback
-
-        # Side calls such as the tool summary stream to this run's callback too.
-        self._run_streaming_callback = streaming_callback
-        self.llm_manager.stream_mid_line = False
+        task, streaming_callback, messages = self._prepare_run(
+            task, streaming_callback, messages
+        )
 
         models = self.fallback_models or [self.model_name]
         try:
@@ -2564,16 +2936,21 @@ Subtask Breakdown:
                     self.model_name = model
                     self.llm_handling()
                 try:
-                    return self._dispatch(
+                    output = self._dispatch(
                         task,
                         img,
                         imgs,
-                        n,
                         streaming_callback,
                         messages,
                         *args,
                         **kwargs,
                     )
+                    if self.channel is not None:
+                        self.channel.post(
+                            self.agent_name,
+                            agent_answer(self, output),
+                        )
+                    return output
                 except AgentLLMError as error:
                     if i + 1 == len(models):
                         raise
@@ -2600,29 +2977,118 @@ Subtask Breakdown:
         finally:
             self._run_streaming_callback = None
 
+    @staticmethod
+    def _task_missing(task: Any) -> bool:
+        """Whether a run was started without a task."""
+        return task is None or (
+            isinstance(task, str) and task.strip() == ""
+        )
+
+    def _prompt_for_task(self) -> Optional[str]:
+        """Ask for the first task in interactive mode.
+
+        Returns:
+            Optional[str]: The task typed in, or None if the user ended the session.
+
+        Raises:
+            ValueError: If the agent is not interactive, or nothing was typed.
+        """
+        # Outside interactive mode, fail fast instead of blocking on stdin
+        if not self.interactive:
+            raise ValueError(
+                "No task provided. Pass a non-empty `task`, or set "
+                "interactive=True to be prompted for one."
+            )
+        # Always show prompt when asking for initial task, even if print_on is False
+        self.pretty_print(
+            "Interactive mode enabled. Please enter your initial task:",
+            loop_count=0,
+        )
+        formatter.console.print()
+        try:
+            task = formatter.console.input(
+                "[bold cyan]You[/bold cyan] [bold green]❯[/bold green] "
+            ).strip()
+        except (KeyboardInterrupt, EOFError):
+            # Ctrl+C / Ctrl+D before the first task exits without a traceback
+            formatter.console.print()
+            self.pretty_print(
+                "Session ended by user. Goodbye.",
+                loop_count=0,
+            )
+            return None
+
+        if not task:
+            raise ValueError(
+                "No task provided. Exiting interactive mode."
+            )
+        return task
+
+    def _prepare_run(
+        self,
+        task: Any,
+        streaming_callback: Optional[Callable[[str], Any]],
+        messages: Optional[List[Dict[str, Any]]],
+    ) -> tuple:
+        """Load skills, settle the streaming callback and read the channel before a run.
+
+        Args:
+            task: The task for this run.
+            streaming_callback: The per-call callback, if any.
+            messages: Prior turns passed by the caller, if any.
+
+        Returns:
+            tuple: The task as text, the callback to stream to, and the prior turns.
+        """
+        if exists(self.skills_dir):
+            self.handle_skills(task=task)
+
+        if not isinstance(task, str):
+            task = format_data_structure(task)
+
+        if streaming_callback is None:
+            if self.streaming_callback is not None:
+                streaming_callback = self.streaming_callback
+
+        # Side calls such as the tool summary stream to this run's callback too.
+        self._run_streaming_callback = streaming_callback
+        self.llm_manager.stream_mid_line = False
+
+        # A caller passing messages manages the transcript, so only the answer is posted.
+        if self.channel is not None and messages is None:
+            posted = self.channel.messages()
+            task_row = {"agent_name": self.user_name, "content": task}
+            # Posted once, so agents sharing the channel see one copy.
+            if task_row not in posted:
+                self.channel.post(self.user_name, task)
+            messages = [
+                {"role": m["agent_name"], "content": m["content"]}
+                for m in posted
+                if m != task_row
+            ]
+        return task, streaming_callback, messages
+
     def _dispatch(
         self,
         task,
         img,
         imgs,
-        n,
         streaming_callback,
         messages,
         *args,
         **kwargs,
     ):
-        """Run the task on the current model: the autonomous loop, n samples, or a single pass.
+        """Run the task on the current model: the autonomous loop or a single pass.
 
         Args:
             task: The task to run.
             img: A single image input.
             imgs: Several image inputs.
-            n: How many samples to draw on the integer-loop path.
             streaming_callback: Receives streamed tokens.
             messages: Prior turns the task continues from.
 
         Returns:
-            Any: The run's output, or a list of n outputs.
+            Any: The run's output.
         """
         if self.max_loops == "auto":
             # Constructor messages are already in short_memory; per-call ones are not.
@@ -2636,22 +3102,7 @@ Subtask Breakdown:
                 *args,
                 **kwargs,
             )
-        if n > 1:
-            stored_messages = []
-            return [
-                self._run(
-                    task=task,
-                    img=img,
-                    imgs=imgs,
-                    streaming_callback=streaming_callback,
-                    messages=messages,
-                    *args,
-                    stored_messages=stored_messages,
-                    **kwargs,
-                )
-                for _ in range(n)
-            ]
-        return self._run(
+        output = self._run(
             task=task,
             img=img,
             imgs=imgs,
@@ -2660,6 +3111,29 @@ Subtask Breakdown:
             *args,
             **kwargs,
         )
+        return self._validated_output(output)
+
+    def _validated_output(self, output: Any) -> Any:
+        """Parse the last reply into output_schema when one is set.
+
+        Args:
+            output: What the run returned.
+
+        Returns:
+            Any: The validated model, or the output unchanged when no schema is set.
+        """
+        if self.output_schema is None:
+            return output
+        raw = agent_answer(self, "")
+        try:
+            return self.output_schema.model_validate_json(raw)
+        except ValidationError as error:
+            raise AgentOutputSchemaError(
+                f"Agent '{self.agent_name}' did not return a valid "
+                f"{self.output_schema.__name__}: {error}",
+                raw_output=raw,
+                validation_error=error,
+            ) from error
 
     def run_stream(
         self,
@@ -2676,6 +3150,8 @@ Subtask Breakdown:
 
         Tool-call results are fed back into the loop automatically (same as a normal
         run); the tokens from each subsequent LLM turn are also streamed through.
+
+        Closing the generator early stops the run at its next token.
 
         Args:
             task: The prompt / task string.
@@ -2695,8 +3171,11 @@ Subtask Breakdown:
         token_queue: queue.Queue = queue.Queue()
         _DONE = object()
         _exc: list = [None]
+        closed = threading.Event()
 
         def _on_token(token):
+            if closed.is_set():
+                raise _StreamClosed
             if isinstance(token, str) and token:
                 token_queue.put(token)
             elif isinstance(token, dict):
@@ -2705,6 +3184,7 @@ Subtask Breakdown:
                     token_queue.put(t)
 
         original_streaming_on = self.streaming_on
+        original_llm_stream = getattr(self.llm, "stream", None)
         self.streaming_on = True
 
         def _run_thread():
@@ -2715,6 +3195,10 @@ Subtask Breakdown:
                     streaming_callback=_on_token,
                     **kwargs,
                 )
+            except _StreamClosed:
+                # Cut off mid-response, the model call left llm.stream on.
+                if original_llm_stream is not None:
+                    self.llm.stream = original_llm_stream
             except Exception as exc:
                 _exc[0] = exc
             finally:
@@ -2724,13 +3208,16 @@ Subtask Breakdown:
         thread = threading.Thread(target=_run_thread, daemon=True)
         thread.start()
 
-        while True:
-            item = token_queue.get()
-            if item is _DONE:
-                break
-            yield item
-
-        thread.join()
+        try:
+            while True:
+                item = token_queue.get()
+                if item is _DONE:
+                    break
+                yield item
+        finally:
+            # Bounded, so a run that sends no further token cannot hang the reader.
+            closed.set()
+            thread.join(timeout=0.5)
 
         if _exc[0] is not None:
             raise _exc[0]
@@ -2741,74 +3228,55 @@ Subtask Breakdown:
         img: Optional[str] = None,
         **kwargs,
     ):
-        """Async generator version of run_stream — yields tokens as they arrive.
+        """Run the agent on the event loop and yield tokens as the provider sends them.
 
-        The agent loop runs in a thread-pool executor so it does not block the
-        event loop.  Each token is forwarded to an asyncio.Queue and yielded to
-        the async caller immediately.
+        Closing the generator early cancels the run.
 
         Args:
-            task: The prompt / task string.
-            img:  Optional image path or base64 string for vision models.
-            **kwargs: Extra kwargs forwarded to run().
+            task: The prompt or task string.
+            img: Optional image path or base64 string for vision models.
+            **kwargs: Extra keyword arguments forwarded to arun.
 
         Yields:
             str: Individual token strings in generation order.
 
-        Example::
-
+        Example:
             async for token in agent.arun_stream("Analyse NVDA"):
                 print(token, end="", flush=True)
         """
-        import asyncio
-
-        loop = asyncio.get_running_loop()
         token_queue: asyncio.Queue = asyncio.Queue()
         _DONE = object()
-        _exc: list = [None]
 
-        def _on_token(token):
+        async def _on_token(token):
+            if isinstance(token, dict):
+                token = token.get("token", "")
             if isinstance(token, str) and token:
-                loop.call_soon_threadsafe(
-                    token_queue.put_nowait, token
-                )
-            elif isinstance(token, dict):
-                t = token.get("token", "")
-                if t:
-                    loop.call_soon_threadsafe(
-                        token_queue.put_nowait, t
-                    )
+                token_queue.put_nowait(token)
 
         original_streaming_on = self.streaming_on
         self.streaming_on = True
+        run = asyncio.ensure_future(
+            self.arun(
+                task=task,
+                img=img,
+                streaming_callback=_on_token,
+                **kwargs,
+            )
+        )
+        run.add_done_callback(lambda _: token_queue.put_nowait(_DONE))
 
-        def _run_sync():
-            try:
-                self.run(
-                    task=task,
-                    img=img,
-                    streaming_callback=_on_token,
-                    **kwargs,
-                )
-            except Exception as exc:
-                _exc[0] = exc
-            finally:
-                self.streaming_on = original_streaming_on
-                loop.call_soon_threadsafe(
-                    token_queue.put_nowait, _DONE
-                )
-
-        thread = threading.Thread(target=_run_sync, daemon=True)
-        thread.start()
-
-        while True:
-            item = await token_queue.get()
-            if item is _DONE:
-                break
-            yield item
-
-        if _exc[0] is not None:
-            raise _exc[0]
+        try:
+            while True:
+                item = await token_queue.get()
+                if item is _DONE:
+                    break
+                yield item
+            await run
+        finally:
+            if not run.done():
+                run.cancel()
+                await asyncio.gather(run, return_exceptions=True)
+            self.streaming_on = original_streaming_on
 
     def run_batched(
         self,
@@ -2818,7 +3286,8 @@ Subtask Breakdown:
         **kwargs,
     ):
         """
-        Run a batch of tasks, one after another.
+        Run a batch of tasks, one after another, each on a fresh
+        conversation so no task sees another task or its answer.
 
         Args:
             tasks (List[str]): List of tasks to run.
@@ -2831,45 +3300,20 @@ Subtask Breakdown:
             List[Any]: List of results from each task execution.
         """
         # Index imgs rather than zip: zip rebound imgs and raised when it was None.
-        if imgs is None:
-            return [
-                self.run(task=task, *args, **kwargs) for task in tasks
-            ]
-
-        if len(imgs) != len(tasks):
+        if imgs is not None and len(imgs) != len(tasks):
             raise ValueError(
                 f"run_batched got {len(tasks)} tasks and {len(imgs)} images; "
                 "pass one image per task, or omit imgs entirely. Zipping them "
                 "would silently drop the extras."
             )
 
-        return [
-            self.run(task=task, img=img, *args, **kwargs)
-            for task, img in zip(tasks, imgs)
-        ]
-
-    def showcase_config(self):
-
-        # Convert all values in config_dict to concise string representations
-        config_dict = self.to_dict()
-        for key, value in config_dict.items():
-            if isinstance(value, list):
-                # Format list as a comma-separated string
-                config_dict[key] = ", ".join(
-                    str(item) for item in value
-                )
-            elif isinstance(value, dict):
-                # Format dict as key-value pairs in a single string
-                config_dict[key] = ", ".join(
-                    f"{k}: {v}" for k, v in value.items()
-                )
-            else:
-                # Ensure any non-iterable value is a string
-                config_dict[key] = str(value)
-
-        return formatter.print_table(
-            f"Agent: {self.agent_name} Configuration", config_dict
-        )
+        results = []
+        for index, task in enumerate(tasks):
+            self.reset()
+            if imgs is not None:
+                kwargs["img"] = imgs[index]
+            results.append(self.run(task=task, *args, **kwargs))
+        return results
 
     def talk_to(
         self, agent: Any, task: str, img: str = None, *args, **kwargs
@@ -2909,7 +3353,7 @@ Subtask Breakdown:
         """
         # Scoped to the call, see run_concurrent_tasks for why
         with ContextThreadPoolExecutor(
-            max_workers=os.cpu_count()
+            max_workers=max(1, len(agents))
         ) as executor:
             # Create futures for each agent conversation
             futures = [
@@ -2981,11 +3425,6 @@ Subtask Breakdown:
         provider reports usage in the final chunk.
         """
         return dict(self._usage)
-
-    def _add_usage(self, call_usage: dict) -> None:
-        """Fold one completion's usage into the running total."""
-        for key in self._usage:
-            self._usage[key] += call_usage.get(key, 0)
 
     def list_output_types(self):
         return OutputType

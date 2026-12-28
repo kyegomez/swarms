@@ -3,10 +3,12 @@ from typing import List, Optional
 
 from loguru import logger
 
+from swarms.structs.agent import reset_agents
 from swarms.structs.multi_agent_exec import (
     batched_grid_agent_execution,
 )
 from swarms.structs.omni_agent_types import AgentType
+from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import capture_init, trace_run
 from swarms.utils.generate_id import generate_id
 
@@ -47,7 +49,7 @@ class BatchedGridWorkflow:
         id: Optional[str] = None,
         name: str = "BatchedGridWorkflow",
         description: str = "For every agent, run the task on a different task",
-        agents: List[AgentType] = None,
+        agents: Optional[List[AgentType]] = None,
         max_loops: int = 1,
     ):
         """
@@ -57,9 +59,17 @@ class BatchedGridWorkflow:
             id: Unique identifier for the workflow.
             name: Name of the workflow.
             description: Description of what the workflow does.
-            agents: List of agents to execute tasks.
+            agents: List of agents to execute tasks. Required and must not be empty.
             max_loops: Maximum number of execution loops to run (must be >= 1).
+
+        Raises:
+            ValueError: If agents is empty or max_loops is not a positive integer.
         """
+        if not agents:
+            raise ValueError(
+                "BatchedGridWorkflow requires a non-empty list of agents."
+            )
+
         self.id = id or generate_id("batched-grid-workflow")
         self.name = name
         self.description = description
@@ -89,12 +99,18 @@ class BatchedGridWorkflow:
         """
         Run the batched grid workflow with the given tasks.
 
+        Each call starts every Agent from a clean history, so messages
+        added to its short_memory by hand before the call are
+        dropped. The system prompt and seeded messages are kept.
+
         Args:
             tasks: List of tasks to execute.
 
         Returns:
             List: Results from all execution loops.
         """
+        reset_agents(self.agents)
+
         results = []
         current_loop = 0
 
@@ -108,11 +124,15 @@ class BatchedGridWorkflow:
 
     @trace_run(
         "BatchedGridWorkflow.run",
-        input_params=("task", "tasks", "img", "imgs"),
+        input_params=("tasks",),
     )
     def run(self, tasks: List[str]):
         """
         Run the batched grid workflow with the given tasks.
+
+        Each call starts every Agent from a clean history, so messages
+        added to its short_memory by hand before the call are
+        dropped. The system prompt and seeded messages are kept.
 
         Args:
             tasks: List of tasks to execute.
@@ -135,3 +155,14 @@ class BatchedGridWorkflow:
                 )
             )
             raise
+
+    @property
+    def usage(self) -> dict:
+        """
+        Provider token usage summed over every agent this structure holds.
+
+        Returns:
+            A new dict with input_tokens, output_tokens, cached_tokens,
+            reasoning_tokens and total_tokens, totalled across every run.
+        """
+        return total_usage(self)

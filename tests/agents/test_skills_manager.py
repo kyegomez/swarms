@@ -364,6 +364,12 @@ class TestDynamicLoading:
         # metadata is only overwritten when something is found.
         assert manager.metadata == []
 
+    def test_shared_stopwords_alone_select_nothing(self, manager):
+        prompt = manager._dynamic_prompt(
+            "Write a poem about the sea and the moon for the team."
+        )
+        assert prompt == ""
+
     def test_loader_built_lazily(self, manager):
         assert manager.dynamic_loader is None
         manager.prompt_for_task("extract text from a pdf document")
@@ -375,6 +381,25 @@ class TestDynamicLoading:
 
         manager.prompt_for_task("search the web for news")
         assert manager.dynamic_loader is first_loader
+
+    @pytest.mark.parametrize(
+        "frontmatter",
+        ["description: Extract text from PDF documents.", ""],
+    )
+    def test_name_falls_back_to_folder_name(
+        self, tmp_path, frontmatter
+    ):
+        skill_dir = tmp_path / "pdf-processing"
+        skill_dir.mkdir()
+        (skill_dir / "SKILL.md").write_text(
+            f"---\n{frontmatter}\n---\nBody.", encoding="utf-8"
+        )
+
+        loader = DynamicSkillsLoader(str(tmp_path))
+
+        assert [s["name"] for s in loader.skills_metadata] == [
+            "pdf-processing"
+        ]
 
 
 ########################################################
@@ -473,7 +498,7 @@ class TestAgentIntegration:
 
         agent = Agent(
             agent_name="SkillsWiringAgent",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             skills_dir=str(skills_root),
             persistent_memory=False,
             print_on=False,
@@ -487,7 +512,7 @@ class TestAgentIntegration:
 
         agent = Agent(
             agent_name="SkillsGetterAgent",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             skills_dir=str(skills_root),
             persistent_memory=False,
             print_on=False,
@@ -502,7 +527,7 @@ class TestAgentIntegration:
 
         agent = Agent(
             agent_name="SkillsSetterAgent",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             persistent_memory=False,
             print_on=False,
         )
@@ -518,7 +543,7 @@ class TestAgentIntegration:
 
         agent = Agent(
             agent_name="SkillsMetaGetterAgent",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             skills_dir=str(skills_root),
             persistent_memory=False,
             print_on=False,
@@ -533,7 +558,7 @@ class TestAgentIntegration:
 
         agent = Agent(
             agent_name="SkillsMetaSetterAgent",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             persistent_memory=False,
             print_on=False,
         )
@@ -549,7 +574,7 @@ class TestAgentIntegration:
 
         agent = Agent(
             agent_name="SkillsPromptAgent",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             skills_dir=str(skills_root),
             persistent_memory=False,
             print_on=False,
@@ -570,7 +595,7 @@ class TestAgentIntegration:
 
         agent = Agent(
             agent_name="SkillsPromptDynamicAgent",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             skills_dir=str(skills_root),
             persistent_memory=False,
             print_on=False,
@@ -591,7 +616,7 @@ class TestAgentIntegration:
 
         agent = Agent(
             agent_name="SkillsReplaceAgent",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             skills_dir=str(skills_root),
             persistent_memory=False,
             print_on=False,
@@ -648,7 +673,7 @@ class TestSkillsReachTheModel:
 
         return Agent(
             agent_name="SkillsRequestAgent",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             skills_dir=str(skills_root),
             max_loops=1,
             persistent_memory=False,
@@ -707,7 +732,7 @@ class TestSkillsReachTheModel:
 
         agent = Agent(
             agent_name="NoSkillsRequestAgent",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             max_loops=1,
             persistent_memory=False,
             print_on=False,

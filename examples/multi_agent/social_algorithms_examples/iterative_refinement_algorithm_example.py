@@ -280,7 +280,7 @@ social_alg = SocialAlgorithms(
     ],
     social_algorithm=iterative_refinement_algorithm,
     verbose=True,
-    max_execution_time=900,  # 15 minutes for multiple iterations
+    output_type="final",  # return what the algorithm returns
 )
 
 if __name__ == "__main__":
@@ -293,20 +293,12 @@ if __name__ == "__main__":
     )
 
     print("=== ITERATIVE REFINEMENT ALGORITHM RESULTS ===")
-    print(f"Task: {result.final_outputs['task']}")
-    print(
-        f"Total Iterations: {result.final_outputs['total_iterations']}"
-    )
-    print(
-        f"Final Quality Score: {result.final_outputs['final_quality_score']}"
-    )
-    print(f"Execution Time: {result.execution_time:.2f} seconds")
-    print(f"Total Communication Steps: {result.total_steps}")
+    print(f"Task: {result['task']}")
+    print(f"Total Iterations: {result['total_iterations']}")
+    print(f"Final Quality Score: {result['final_quality_score']}")
 
     print("\n=== ITERATION HISTORY ===")
-    for i, iteration in enumerate(
-        result.final_outputs["iteration_history"]
-    ):
+    for i, iteration in enumerate(result["iteration_history"]):
         print(
             f"Iteration {iteration['iteration']} - {iteration['agent']} ({iteration['type']})"
         )
@@ -316,4 +308,4 @@ if __name__ == "__main__":
         print()
 
     print("\n=== FINAL VERSION ===")
-    print(result.final_outputs["final_version"][:500] + "...")
+    print(result["final_version"][:500] + "...")

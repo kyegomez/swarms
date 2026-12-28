@@ -26,7 +26,6 @@ boost" (Anthropic, April 2026)
 
 from typing import Any, Callable, List, Optional
 
-from swarms.structs.execution_utils import batched_run
 from swarms.prompts.advisor_swarm_prompts import (
     ADVISOR_SYSTEM_PROMPT,
     EXECUTOR_SYSTEM_PROMPT,
@@ -34,12 +33,14 @@ from swarms.prompts.advisor_swarm_prompts import (
 from swarms.structs.agent import Agent
 from swarms.structs.context_utils import agent_answer, messages_for
 from swarms.structs.conversation import Conversation
+from swarms.structs.execution_utils import batched_run
+from swarms.structs.usage_utils import total_usage
+from swarms.utils.generate_id import generate_id
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
 from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.output_types import OutputType
-from swarms.utils.generate_id import generate_id
 
 logger = initialize_logger(log_folder="advisor_swarm")
 
@@ -284,3 +285,14 @@ class AdvisorSwarm:
     def __call__(self, task: str, *args, **kwargs) -> Any:
         """Make the swarm callable."""
         return self.run(task=task, *args, **kwargs)
+
+    @property
+    def usage(self) -> dict:
+        """
+        Provider token usage summed over every agent this structure holds.
+
+        Returns:
+            A new dict with input_tokens, output_tokens, cached_tokens,
+            reasoning_tokens and total_tokens, totalled across every run.
+        """
+        return total_usage(self)

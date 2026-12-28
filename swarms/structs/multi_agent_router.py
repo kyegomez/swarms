@@ -7,18 +7,20 @@ from pydantic import BaseModel, Field
 
 from swarms.structs.conversation import Conversation
 from swarms.structs.ma_blocks import find_agent_by_name
-from swarms.utils.formatter import formatter
-from swarms.utils.history_output_formatter import (
-    history_output_formatter,
-)
-from swarms.utils.litellm_wrapper import LiteLLM
-from swarms.utils.output_types import OutputType
+from swarms.structs.ma_utils import check_duplicate_agent_names
+from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
     trace_run,
 )
+from swarms.utils.formatter import formatter
 from swarms.utils.generate_id import generate_id
+from swarms.utils.history_output_formatter import (
+    history_output_formatter,
+)
+from swarms.utils.litellm_wrapper import LiteLLM
+from swarms.utils.output_types import OutputType
 
 
 class HandOffsResponse(BaseModel):
@@ -114,7 +116,6 @@ class MultiAgentRouter:
         agents (List[Callable]): List of agents managed by the router. Name lookups go through `find_agent_by_name`.
         model (str): The model to use for the boss agent.
         temperature (float): The temperature for the boss agent's model.
-        shared_memory_system (callable): A shared memory system for agents to query.
         output_type (OutputType): The type of output expected from the agents.
         print_on (bool): Whether to print the boss agent's decision.
         system_prompt (str): Custom system prompt for the router.
@@ -131,7 +132,6 @@ class MultiAgentRouter:
         agents: List[Callable] = None,
         model: str = "gpt-5.4",
         temperature: Optional[float] = None,
-        shared_memory_system: callable = None,
         output_type: OutputType = "dict",
         print_on: bool = True,
         system_prompt: str = None,
@@ -148,7 +148,6 @@ class MultiAgentRouter:
             agents (List[Agent], optional): A list of agents to be managed by the router. Defaults to an empty list.
             model (str, optional): The model to use for the boss agent. Defaults to "gpt-5.4".
             temperature (float, optional): The temperature for the boss agent's model. Defaults to None.
-            shared_memory_system (callable, optional): A shared memory system for agents to query. Defaults to None.
             output_type (OutputType, optional): The type of output expected from the agents. Defaults to "dict".
             print_on (bool, optional): Whether to print the boss agent's decision. Defaults to True.
             system_prompt (str, optional): Custom system prompt for the router. Defaults to None.
@@ -157,7 +156,6 @@ class MultiAgentRouter:
         self.id = id or generate_id("multi-agent-router")
         self.name = name
         self.description = description
-        self.shared_memory_system = shared_memory_system
         self.output_type = output_type
         self.model = model
         self.temperature = temperature
@@ -165,6 +163,7 @@ class MultiAgentRouter:
         self.system_prompt = system_prompt
         self.skip_null_tasks = skip_null_tasks
         self.agents = list(agents) if agents else []
+        check_duplicate_agent_names(self.agents)
         self.conversation = Conversation()
 
         router_system_prompt = ""
@@ -238,9 +237,13 @@ class MultiAgentRouter:
             None: The conversation is mutated in place.
 
         Raises:
-            ValueError: If the boss selected an agent name that is not
-                registered with this router.
+            ValueError: If the boss selected no agent, or an agent name
+                that is not registered with this router.
         """
+        if not boss_response_str["handoffs"]:
+            raise ValueError(
+                "The boss selected no agent for this task"
+            )
 
         handoff_agent_name = boss_response_str["handoffs"][0][
             "agent_name"
@@ -371,7 +374,13 @@ class MultiAgentRouter:
             # Get boss decision using function calling
             boss_response_str = self.function_caller.run(task)
 
-            boss_response_str = json.loads(boss_response_str)
+            try:
+                boss_response_str = json.loads(boss_response_str)
+            except json.JSONDecodeError as e:
+                raise ValueError(
+                    f"MultiAgentRouter {self.name!r}: boss model {self.model!r} "
+                    f"replied with something that isn't JSON: {str(boss_response_str)[:200]!r}"
+                ) from e
 
             if self.print_on:
                 formatter.print_panel(
@@ -396,7 +405,7 @@ class MultiAgentRouter:
 
     @trace_run(
         "MultiAgentRouter.run",
-        input_params=("task", "tasks", "img", "imgs"),
+        input_params=("task",),
     )
     def run(self, task: str):
         """
@@ -481,3 +490,14 @@ class MultiAgentRouter:
                 except Exception as e:
                     logger.error(f"Error routing task {task!r}: {e}")
         return results
+
+    @property
+    def usage(self) -> dict:
+        """
+        Provider token usage summed over every agent this structure holds.
+
+        Returns:
+            A new dict with input_tokens, output_tokens, cached_tokens,
+            reasoning_tokens and total_tokens, totalled across every run.
+        """
+        return total_usage(self)

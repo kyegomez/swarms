@@ -7,24 +7,20 @@ Set the matching API key as an environment variable before running any example (
 ## Providers
 
 ### Anthropic
-- [claude_4.py](anthropic/claude_4.py) — Claude 4 agent
-- [claude_4_example.py](anthropic/claude_4_example.py) — Claude 4 integration
+- [claude_4.py](anthropic/claude_4.py) — Claude Opus 5.6 agent
+- [claude_4_example.py](anthropic/claude_4_example.py) — Claude Opus 5.6 integration
 - [swarms_claude_example.py](anthropic/swarms_claude_example.py) — Swarms + Claude
 - [fable_agent.py](anthropic/fable_agent.py) — Claude Fable 5 agent
 - [fable_example.py](anthropic/fable_example.py) — Claude Fable 5 example
 
 ### Azure OpenAI
 - [azure_agent.py](azure/azure_agent.py) — Azure OpenAI integration
-- [azure_agent_api_verison.py](azure/azure_agent_api_verison.py) — Azure API version handling
-- [azure_model_support.py](azure/azure_model_support.py) — Azure model support
 
 ### Cerebras
 - [cerebras_example.py](cerebras/cerebras_example.py) — Cerebras model integration
 
 ### DeepSeek
-- [deepseek_r1.py](deepseek/deepseek_r1.py) — DeepSeek R1 (native API)
-- [fast_r1_groq.py](deepseek/fast_r1_groq.py) — DeepSeek R1 served via Groq
-- [groq_deepseek_agent.py](deepseek/groq_deepseek_agent.py) — DeepSeek on Groq agent
+- [deepseek_r1.py](deepseek/deepseek_r1.py) — DeepSeek V4 Pro (native API)
 
 ### GPT-OSS
 - [gpt_os_agent.py](gpt_oss/gpt_os_agent.py) — GPT-OSS agent
@@ -38,7 +34,6 @@ Set the matching API key as an environment variable before running any example (
 - [swarms_api_mixture_of_agents.py](gpt_astra/swarms_api_mixture_of_agents.py) — MixtureOfAgents of gpt-6-astra agents through the Swarms API (`/v1/swarm/completions`)
 
 ### Llama 4
-- [llama_4.py](llama4/llama_4.py) — Llama 4 agent
 - [litellm_example.py](llama4/litellm_example.py) — Llama 4 via LiteLLM
 - [simple_agent.py](llama4/simple_agent.py) — Simple Llama 4 agent
 
@@ -52,18 +47,16 @@ Set the matching API key as an environment variable before running any example (
 - [simple_example_ollama.py](ollama/simple_example_ollama.py) — Local models via Ollama
 
 ### OpenAI
-- [gpt_5_example.py](openai/gpt_5_example.py) — GPT-5 integration
+- [gpt_5_example.py](openai/gpt_5_example.py) — GPT-6.3 Astra integration
 - [5.4_openai.py](openai/5.4_openai.py) — GPT-5.4 via Swarms client
-- [4o_mini_demo.py](openai/4o_mini_demo.py) — GPT-4o mini demo
-- [concurrent_gpt5.py](openai/concurrent_gpt5.py) — Concurrent GPT-5 processing
-- [example_o3.py](openai/example_o3.py) — o3 reasoning example
-- [o3_agent.py](openai/o3_agent.py) — o3 reasoning agent
+- [concurrent_gpt5.py](openai/concurrent_gpt5.py) — Concurrent GPT-6.2 Sol processing
+- [example_o3.py](openai/example_o3.py) — GPT-6.3 Astra reasoning example
+- [o3_agent.py](openai/o3_agent.py) — GPT-6.3 Astra reasoning agent
 - [reasoning_duo_batched.py](openai/reasoning_duo_batched.py) — Batched reasoning duo
-- [test_async_litellm.py](openai/test_async_litellm.py) — Async LiteLLM test
 
 ### OpenRouter
 - [glm_or.py](openrouter/glm_or.py) — GLM via OpenRouter
-- [hy3_or.py](openrouter/hy3_or.py) — Hunyuan 3 via OpenRouter
+- [glm_flash_or.py](openrouter/glm_flash_or.py) — GLM 5.3 Flash via OpenRouter
 
 ### Qwen
 - [qwen_3_base.py](qwen/qwen_3_base.py) — Qwen 3 base model

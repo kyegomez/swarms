@@ -261,7 +261,7 @@ def run_quant_trading_agent(task: str) -> str:
         
         You communicate in precise, technical terms while maintaining clarity for stakeholders.""",
         max_loops=2,
-        model_name="claude-3-5-sonnet-20240620",
+        model_name="claude-opus-5-6",
         tools=[
             create_python_file,
             update_python_file,
@@ -386,7 +386,6 @@ def run_crypto_quant_agent(task: str) -> str:
         max_loops=1,
         max_tokens=4096,
         model_name="gpt-5.4-mini",
-        dynamic_temperature_enabled=True,
         output_type="final",
         tools=[
             get_coin_price,

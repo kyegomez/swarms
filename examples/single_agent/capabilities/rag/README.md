@@ -65,7 +65,7 @@ from qdrant_rag_example import QuantitativeTradingRAGAgent
 agent = QuantitativeTradingRAGAgent(
     agent_name="Financial-Analysis-Agent",
     collection_name="financial_documents",
-    model_name="claude-sonnet-4-20250514"
+    model_name="claude-sonnet-5-6"
 )
 ```
 

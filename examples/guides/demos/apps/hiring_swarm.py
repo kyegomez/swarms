@@ -172,7 +172,6 @@ class HiringSwarm:
                 agent_description="Identifies staffing needs, defines job positions, and sources candidates through multiple channels.",
                 system_prompt=TALENT_ACQUISITION_PROMPT,
                 max_loops=self.max_loops,
-                dynamic_temperature_enabled=True,
                 output_type="final",
             ),
             Agent(
@@ -180,7 +179,6 @@ class HiringSwarm:
                 agent_description="Screens resumes, conducts initial interviews, and shortlists candidates using AI tools.",
                 system_prompt=CANDIDATE_SCREENING_PROMPT,
                 max_loops=self.max_loops,
-                dynamic_temperature_enabled=True,
                 output_type="final",
             ),
             Agent(
@@ -188,7 +186,6 @@ class HiringSwarm:
                 agent_description="Schedules and manages interviews, collects feedback, and coordinates logistics.",
                 system_prompt=INTERVIEW_COORDINATION_PROMPT,
                 max_loops=self.max_loops,
-                dynamic_temperature_enabled=True,
                 output_type="final",
             ),
             Agent(
@@ -196,7 +193,6 @@ class HiringSwarm:
                 agent_description="Prepares onboarding materials, coordinates setup, and organizes training for new hires.",
                 system_prompt=ONBOARDING_TRAINING_PROMPT,
                 max_loops=self.max_loops,
-                dynamic_temperature_enabled=True,
                 output_type="final",
             ),
             Agent(
@@ -204,7 +200,6 @@ class HiringSwarm:
                 agent_description="Develops engagement strategies, organizes activities, and gathers employee feedback.",
                 system_prompt=EMPLOYEE_ENGAGEMENT_PROMPT,
                 max_loops=self.max_loops,
-                dynamic_temperature_enabled=True,
                 output_type="final",
             ),
         ]

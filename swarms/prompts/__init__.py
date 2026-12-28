@@ -1,10 +1,10 @@
+from swarms.prompts.auto_agent_builder_prompt import (
+    AUTO_AGENT_BUILDER_SYSTEM_PROMPT,
+)
 from swarms.prompts.autonomous_agent_prompt import (
     autonomous_agent_system_prompt,
     get_autonomous_agent_prompt,
     get_autonomous_agent_prompt_with_context,
-)
-from swarms.prompts.auto_agent_builder_prompt import (
-    AUTO_AGENT_BUILDER_SYSTEM_PROMPT,
 )
 from swarms.prompts.code_interpreter import CODE_INTERPRETER
 from swarms.prompts.documentation import DOCUMENTATION_WRITER_SOP

@@ -23,7 +23,6 @@ agent1 = Agent(
     system_prompt=socratic_prompt,
     max_loops=1,
     model_name="gpt-5.4",
-    dynamic_temperature_enabled=True,
     output_type="str-all-except-first",
     streaming_on=True,
 )
@@ -33,7 +32,6 @@ agent2 = Agent(
     system_prompt=existentialist_prompt,
     max_loops=1,
     model_name="gpt-5.4",
-    dynamic_temperature_enabled=True,
     output_type="str-all-except-first",
     streaming_on=True,
 )

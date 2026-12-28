@@ -20,9 +20,7 @@ if __name__ == "__main__":
         max_loops=1,
         persistent_memory=False,
         autosave=False,
-        dashboard=False,
         verbose=True,
-        dynamic_temperature_enabled=True,
         user_name="swarms_corp",
         retry_attempts=1,
         context_length=200000,
@@ -37,9 +35,7 @@ if __name__ == "__main__":
         max_loops=1,
         persistent_memory=False,
         autosave=False,
-        dashboard=False,
         verbose=True,
-        dynamic_temperature_enabled=True,
         user_name="swarms_corp",
         retry_attempts=1,
         context_length=200000,
@@ -55,7 +51,6 @@ if __name__ == "__main__":
         agents=agents,
         max_loops=12,
         threshold=0.5,
-        idle_timeout=10.0,
         output_type="all",
     )
 

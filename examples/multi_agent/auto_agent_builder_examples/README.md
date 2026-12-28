@@ -19,7 +19,7 @@ Start at the top — each one adds a single idea to the previous.
 
 Most multi-agent code starts with you hand-writing each agent: a name, a description, a system prompt, a model. `AutoAgentBuilder` moves that step to the model. You give it a task; it returns the roster.
 
-A single builder agent is forced to call one function, `build_agents`, and answer with a list rather than prose. Because the provider enforces the tool schema, there is no markdown fence to strip and no JSON to fish out of a paragraph.
+A single builder agent is asked to call one function, `build_agents`, and answer with a list rather than prose. Because the provider enforces the tool schema, there is no markdown fence to strip and no JSON to fish out of a paragraph.
 
 Each generated agent carries exactly four fields — the minimum needed to construct an `Agent`:
 

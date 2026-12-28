@@ -6,7 +6,6 @@ import threading
 import traceback
 import uuid
 from typing import (
-    TYPE_CHECKING,
     Any,
     Dict,
     List,
@@ -16,15 +15,12 @@ from typing import (
     Union,
 )
 
-import yaml
-
-from swarms.utils.litellm_tokenizer import count_tokens
-
-if TYPE_CHECKING:
-    from swarms.structs.agent import Agent
-
 from loguru import logger
+
+from swarms.structs.comms_channel import CommsChannel
 from swarms.utils.generate_id import generate_id
+from swarms.utils.litellm_tokenizer import count_tokens
+from swarms.utils.litellm_wrapper import TASK_TURN_KEY
 
 
 def get_conversation_dir():
@@ -39,6 +35,9 @@ def get_conversation_dir():
 def generate_conversation_name() -> str:
     """Name an unnamed conversation, uniquely per instance."""
     return f"conversation-{secrets.token_hex(4)}"
+
+
+_MEMORY_HEADER = "[Persistent Memory — MEMORY.md]"
 
 
 class Conversation:
@@ -59,9 +58,9 @@ class Conversation:
         custom_rules_prompt (str): Custom prompt for rules.
         user (str): The user identifier for messages.
         auto_save (bool): Flag to enable auto-saving of conversation history.
-        save_as_yaml_on (bool): Flag to save conversation history as YAML.
-        save_as_json_bool (bool): Flag to save conversation history as JSON.
         token_count (bool): Flag to enable token counting for messages.
+        channel (CommsChannel): Seeds the history from the channel at construction, then
+            posts every later message to it, except System rows.
         conversation_history (list): List to store the history of messages.
     """
 
@@ -78,8 +77,6 @@ class Conversation:
         rules: str = None,
         custom_rules_prompt: str = None,
         user: str = "User",
-        save_as_yaml_on: bool = False,
-        save_as_json_bool: bool = False,
         token_count: bool = False,
         message_id_on: bool = False,
         tokenizer_model_name: str = "gpt-5.4",
@@ -87,10 +84,13 @@ class Conversation:
         export_method: str = "json",
         dynamic_context_window: bool = True,
         cache_enabled: bool = False,
-        output_metadata: bool = False,
         memory_md_path: Optional[str] = None,
         messages: Optional[List[Dict[str, Any]]] = None,
+        channel: Optional[CommsChannel] = None,
     ):
+
+        # Attached last, so nothing added during construction is posted.
+        self.channel = None
 
         # Initialize all attributes first
         self.id = id or generate_id()
@@ -111,13 +111,10 @@ class Conversation:
         self.rules = rules
         self.custom_rules_prompt = custom_rules_prompt
         self.user = user
-        self.save_as_yaml_on = save_as_yaml_on
-        self.save_as_json_bool = save_as_json_bool
         self.token_count = token_count
         self.export_method = export_method
         self.dynamic_context_window = dynamic_context_window
         self.caching = cache_enabled
-        self.output_metadata = output_metadata
         self.memory_md_path = memory_md_path
         self._memory_md_lock = threading.Lock()
 
@@ -135,7 +132,7 @@ class Conversation:
         if not self.conversation_history:
             self._initialize_new_conversation()
 
-        # Prior MEMORY.md content becomes one System preamble message
+        # Prior MEMORY.md content becomes one user preamble message
         self._suppress_memory_md = False
         if self.memory_md_path:
             self._init_memory_md()
@@ -143,6 +140,11 @@ class Conversation:
 
         if messages:
             self.add_messages(messages)
+
+        if channel is not None:
+            for row in channel.messages():
+                self.add_in_memory(row["agent_name"], row["content"])
+            self.channel = channel
 
     def setup_file_path(self):
         """Set up the file path for saving the conversation and load existing data if available."""
@@ -152,21 +154,7 @@ class Conversation:
                 f"Invalid export_method: {self.export_method}. Must be 'json' or 'yaml'"
             )
 
-        # Set default save filepath if not provided
-        if not self.save_filepath:
-            # Ensure extension matches export method
-            extension = (
-                ".json" if self.export_method == "json" else ".yaml"
-            )
-            # Under conversations_dir, not CWD: same-named conversations must not collide.
-            self.save_filepath = os.path.join(
-                self.conversations_dir or get_conversation_dir(),
-                f"conversation_{self.name}{extension}",
-            )
-            logger.debug(
-                f"Setting default save filepath to: {self.save_filepath}"
-            )
-        else:
+        if self._save_filepath:
             # Validate that provided filepath extension matches export method
             file_ext = os.path.splitext(self.save_filepath)[1].lower()
             expected_ext = (
@@ -193,30 +181,44 @@ class Conversation:
 
         path = self.load_filepath
         if not path or not os.path.exists(path):
-            path = self.save_filepath
+            path = self._save_filepath or self._default_save_filepath(
+                "conversations"
+            )
         if wants_persistence and os.path.exists(path):
             logger.debug(
                 f"Found existing conversation file at: {path}"
             )
-            try:
-                self.load(path)
-                logger.info(
-                    f"Loaded existing conversation from {path}"
-                )
-            except Exception as e:
-                logger.error(
-                    f"Failed to load existing conversation from {path}: {str(e)}"
-                )
-                # Keep the empty conversation_history initialized in __init__
-
+            self.load(path)
+            logger.info(f"Loaded existing conversation from {path}")
         else:
             logger.debug(
                 f"No existing conversation file found at: {path}"
             )
 
+    @property
+    def save_filepath(self):
+        if not self._save_filepath:
+            self._save_filepath = self._default_save_filepath(
+                get_conversation_dir()
+            )
+        return self._save_filepath
+
+    @save_filepath.setter
+    def save_filepath(self, value):
+        self._save_filepath = value
+
+    def _default_save_filepath(self, conversations_dir):
+        extension = (
+            ".json" if self.export_method == "json" else ".yaml"
+        )
+        return os.path.join(
+            self.conversations_dir or conversations_dir,
+            f"conversation_{self.name}{extension}",
+        )
+
     def _initialize_new_conversation(self):
         """Initialize a new conversation with system prompt and rules."""
-        if self.system_prompt is not None:
+        if self.system_prompt:
             self.add("System", self.system_prompt)
 
         if self.rules is not None:
@@ -253,7 +255,7 @@ class Conversation:
                 )
 
     def _preload_memory_md(self) -> None:
-        """Preload prior MEMORY.md content as a System preamble message.
+        """Preload prior MEMORY.md content as a user turn, since requests leave System rows out.
 
         Appends directly to ``conversation_history`` to avoid re-writing the
         preload back into MEMORY.md via ``add_in_memory``.
@@ -274,9 +276,9 @@ class Conversation:
 
         self.conversation_history.append(
             {
-                "role": "System",
+                "role": "user",
                 "content": (
-                    "[Persistent Memory — MEMORY.md]\n"
+                    f"{_MEMORY_HEADER}\n"
                     "The following is this conversation's persistent "
                     "memory from prior sessions. Use it to continue "
                     "context coherently.\n\n"
@@ -308,7 +310,7 @@ class Conversation:
         try:
             self.conversation_history = []
             self._str_cache = None
-            if self.system_prompt is not None:
+            if self.system_prompt:
                 self.conversation_history.append(
                     {
                         "role": "System",
@@ -456,6 +458,14 @@ class Conversation:
         # Add message to conversation history
         self.conversation_history.append(message)
         self._str_cache = None
+
+        # Speakers only: system preambles and tool bookkeeping stay out of the transcript.
+        if (
+            self.channel is not None
+            and content is not None
+            and role not in ("System", "system")
+        ):
+            self.channel.post(role, str(content))
 
         # Persist to MEMORY.md if enabled
         if self.memory_md_path:
@@ -646,6 +656,7 @@ class Conversation:
         agent_name: Optional[str] = None,
         start: int = 0,
         prefix: Sequence[Dict[str, Any]] = (),
+        task_turn: bool = False,
     ) -> List[Dict[str, Any]]:
         """Build a chat request body from the history.
 
@@ -653,6 +664,7 @@ class Conversation:
             agent_name (Optional[str]): The role whose rows become assistant turns.
             start (int): Index of the first row to include.
             prefix (Sequence[Dict[str, Any]]): Rows sent ahead of the history from start.
+            task_turn (bool): Keep the mark on the user's task turn, so the model wrapper puts images there. Defaults to False.
 
         Returns:
             List[Dict[str, Any]]: Chat messages, each tool call followed by its result.
@@ -691,6 +703,7 @@ class Conversation:
                             "name",
                             "tool_calls",
                             "tool_call_id",
+                            *((TASK_TURN_KEY,) if task_turn else ()),
                         )
                         if key in fields
                     }
@@ -880,11 +893,20 @@ class Conversation:
                     )
 
     def import_conversation(self, filename: str):
-        """Import a conversation history from a file.
+        """Import a conversation history from a JSON export.
 
         Args:
             filename (str): Filename to import from.
+
+        Raises:
+            ValueError: If filename does not end in .json, since
+                export_conversation writes any other name as text.
         """
+        if not str(filename).endswith(".json"):
+            raise ValueError(
+                f"Cannot import {filename}: a text export can't be "
+                "read back. Export to a .json filename instead."
+            )
         self.load_from_json(filename)
 
     def count_messages_by_role(self):
@@ -1071,13 +1093,6 @@ class Conversation:
                 )
                 return
 
-            # Ensure we have a valid save path
-            if not self.save_filepath:
-                self.save_filepath = os.path.join(
-                    self.conversations_dir or os.getcwd(),
-                    f"conversation_{self.id}.json",
-                )
-
             # Create directory if it doesn't exist
             save_dir = os.path.dirname(self.save_filepath)
             if save_dir:
@@ -1106,6 +1121,8 @@ class Conversation:
         Args:
             force (bool, optional): If True, saves regardless of autosave setting. Defaults to True.
         """
+        import yaml
+
         try:
             # Check if saving is allowed
             if not self.autosave and not force:
@@ -1220,6 +1237,9 @@ class Conversation:
 
         Args:
             filename (str): Filename to load from.
+
+        Raises:
+            FileNotFoundError: If no file exists at filename.
         """
         if filename is not None and os.path.exists(filename):
             try:
@@ -1236,13 +1256,22 @@ class Conversation:
                     f"Failed to load conversation: {str(e)}\nTraceback: {traceback.format_exc()}"
                 )
                 raise
+        else:
+            raise FileNotFoundError(
+                f"No conversation file at {filename}"
+            )
 
     def load_from_yaml(self, filename: str):
         """Load the conversation history and metadata from a YAML file.
 
         Args:
             filename (str): Filename to load from.
+
+        Raises:
+            FileNotFoundError: If no file exists at filename.
         """
+        import yaml
+
         if filename is not None and os.path.exists(filename):
             try:
                 with open(filename, "r", encoding="utf-8") as f:
@@ -1258,6 +1287,10 @@ class Conversation:
                     f"Failed to load conversation: {str(e)}\nTraceback: {traceback.format_exc()}"
                 )
                 raise
+        else:
+            raise FileNotFoundError(
+                f"No conversation file at {filename}"
+            )
 
     def load(self, filename: str):
         """Load the conversation history and metadata from a file.
@@ -1286,147 +1319,65 @@ class Conversation:
             )
             raise
 
-    def search_keyword_in_conversation(self, keyword: str):
-        """Search for a keyword in the conversation history.
-
-        Args:
-            keyword (str): Keyword to search for.
-
-        Returns:
-            list: List of messages containing the keyword.
-        """
-        return [
-            msg
-            for msg in self.conversation_history
-            if keyword in msg["content"]
-        ]
-
     def truncate_memory_with_tokenizer(self):
         """
-        Truncate conversation history based on the total token count using tokenizer.
+        Truncate conversation history to fit context_length tokens.
 
-        This version is more generic, not dependent on a specific LLM model, and can work with any model that provides a counter.
-        Uses count_tokens function to calculate and truncate by message, ensuring the result is still valid content.
+        Keeps the newest messages that fit, plus the tail of the first
+        older message that does not, and drops everything before it.
 
         Returns:
             None
         """
 
-        total_tokens = 0
-        truncated_history = []
-
-        for message in self.conversation_history:
-            role = message.get("role")
-            content = message.get("content")
-
-            # Convert content to string if it's not already a string
-            if not isinstance(content, str):
-                content = str(content)
-
-            # Calculate token count for this message
-            token_count = count_tokens(
-                content, self.tokenizer_model_name
-            )
-
-            # Check if adding this message would exceed the limit
-            if total_tokens + token_count <= self.context_length:
-                # If not exceeding limit, add the full message
-                truncated_history.append(message)
-                total_tokens += token_count
-            else:
-                # Calculate remaining tokens we can include
-                remaining_tokens = self.context_length - total_tokens
-
-                # If no token space left, break the loop
-                if remaining_tokens <= 0:
-                    break
-
-                # Binary-search a prefix of this message that fits the remaining budget
-                truncated_content = self._binary_search_truncate(
-                    content,
-                    remaining_tokens,
-                    self.tokenizer_model_name,
-                )
-
-                # Create the truncated message
-                truncated_message = {
-                    "role": role,
-                    "content": truncated_content,
-                }
-
-                # Add any other fields from the original message
-                for key, value in message.items():
-                    if key not in ["role", "content"]:
-                        truncated_message[key] = value
-
-                truncated_history.append(truncated_message)
+        budget = self.context_length
+        kept = []
+        for message in reversed(self.conversation_history):
+            content = str(message.get("content"))
+            tokens = count_tokens(content, self.tokenizer_model_name)
+            if tokens > budget:
+                tail = self._binary_search_tail(content, budget)
+                if tail:
+                    kept.append({**message, "content": tail})
                 break
+            kept.append(message)
+            budget -= tokens
 
-        # Update conversation history
-        self.conversation_history = truncated_history
+        self.conversation_history = kept[::-1]
         self._str_cache = None
-
-    def _binary_search_truncate(
-        self, text, target_tokens, model_name
-    ):
-        """
-        Use binary search to find the maximum text substring that fits the target token count.
-
-        Parameters:
-            text (str): Original text to truncate
-            target_tokens (int): Target token count
-            model_name (str): Model name for token counting
-
-        Returns:
-            str: Truncated text with token count not exceeding target_tokens
-        """
-
-        # If text is empty or target tokens is 0, return empty string
-        if not text or target_tokens <= 0:
-            return ""
-
-        # If original text token count is already less than or equal to target, return as is
-        original_tokens = count_tokens(text, model_name)
-        if original_tokens <= target_tokens:
-            return text
-
-        # Binary search
-        left, right = 0, len(text)
-        best_text = ""
-
-        while left <= right:
-            mid = (left + right) // 2
-            truncated = text[:mid]
-            tokens = count_tokens(truncated, model_name)
-
-            if tokens <= target_tokens:
-                # If current truncated text token count is less than or equal to target, try longer text
-                best_text = truncated
-                left = mid + 1
-            else:
-                # Otherwise try shorter text
-                right = mid - 1
-
-        # Try to truncate at sentence boundaries if possible
-        sentence_delimiters = [".", "!", "?", "\n"]
-        for delimiter in sentence_delimiters:
-            last_pos = best_text.rfind(delimiter)
-            if (
-                last_pos > len(best_text) * 0.75
-            ):  # Only truncate at sentence boundary if we don't lose too much content
-                truncated_at_sentence = best_text[: last_pos + 1]
-                if (
-                    count_tokens(truncated_at_sentence, model_name)
-                    <= target_tokens
-                ):
-                    return truncated_at_sentence
-
-        return best_text
 
     def clear(self):
         """Clear the conversation history."""
         self.conversation_history = []
         self._str_cache = None
+
+    def reset(self) -> None:
+        """Empty the history and seed it again as at construction.
+
+        Puts back the system prompt, the rules, the MEMORY.md preamble and
+        the channel's messages, without posting any of them to the channel.
+        Rows given as messages or loaded from a file are not restored.
+        """
+        channel = self.channel
+        self.channel = None
+        self._suppress_memory_md = True
+
+        try:
+            self.clear()
+            self._initialize_new_conversation()
+            self._suppress_memory_md = False
+
+            if self.memory_md_path:
+                self._preload_memory_md()
+
+            if channel is not None:
+                for row in channel.messages():
+                    self.add_in_memory(
+                        row["agent_name"], row["content"]
+                    )
+        finally:
+            self._suppress_memory_md = False
+            self.channel = channel
 
     def to_json(self):
         """Convert the conversation history to a JSON string.
@@ -1442,6 +1393,8 @@ class Conversation:
         Returns:
             str: The conversation history as a YAML string.
         """
+        import yaml
+
         return yaml.dump(self.conversation_history)
 
     def to_list(self):
@@ -1451,33 +1404,6 @@ class Conversation:
             list: The conversation history as a list of dictionaries.
         """
         return self.conversation_history
-
-    def get_visible_messages(self, agent: "Agent", turn: int):
-        """
-        Get the visible messages for a given agent and turn.
-
-        Args:
-            agent (Agent): The agent.
-            turn (int): The turn number.
-
-        Returns:
-            List[Dict]: The list of visible messages.
-        """
-        # Get the messages before the current turn
-        prev_messages = [
-            message
-            for message in self.conversation_history
-            if message["turn"] < turn
-        ]
-
-        visible_messages = []
-        for message in prev_messages:
-            if (
-                message["visible_to"] == "all"
-                or agent.agent_name in message["visible_to"]
-            ):
-                visible_messages.append(message)
-        return visible_messages
 
     def get_last_message_as_string(self):
         """Fetch the last message from the conversation history.
@@ -1528,16 +1454,6 @@ class Conversation:
         """
         return self.return_messages_as_list()
 
-    def add_tool_output_to_agent(self, role: str, tool_output: dict):
-        """
-        Add a tool output to the conversation history.
-
-        Args:
-            role (str): The role of the tool.
-            tool_output (dict): The output from the tool to be added.
-        """
-        self.add(role, tool_output)
-
     def return_json(self):
         """Return the conversation messages as a JSON string.
 
@@ -1573,12 +1489,17 @@ class Conversation:
         """Index of the first message after the system prompt and the input.
 
         Neither fixed offset is right for both shapes. ``Agent.short_memory``
-        begins ``[System, User, ...]``, so a slice of 1 echoes the task back
-        in the agent's own output. Swarms like ``ConcurrentWorkflow`` begin
-        ``[User, agent, agent, ...]`` with no system row, so a slice of 2
-        drops the first agent's answer. Read the history instead of guessing.
+        with a system prompt begins ``[System, User, ...]``, so a slice of
+        1 echoes the task back in the agent's own output. Swarms like
+        ``ConcurrentWorkflow`` begin ``[User, agent, agent, ...]`` with no
+        system row, so a slice of 2 drops the first agent's answer. Read
+        the history instead of guessing.
         """
         history = self.conversation_history
+        # Only the system prompt and two rules rows can come before the memory.
+        for index, row in enumerate(history[:4]):
+            if str(row.get("content")).startswith(_MEMORY_HEADER):
+                return index + 2
         start = (
             1 if history and history[0].get("role") == "System" else 0
         )
@@ -1664,15 +1585,18 @@ class Conversation:
         )
         return cls(name=name, conversations_dir=conv_dir)
 
-    def return_dict_final(self):
-        """Return the final message as a dictionary."""
-        return (
-            self.conversation_history[-1]["content"],
-            self.conversation_history[-1]["content"],
-        )
+    def return_dict_final(self) -> Dict[str, Any]:
+        """Return the final message as a dictionary, or {} when empty."""
+        if not self.conversation_history:
+            return {}
 
-    def return_list_final(self):
-        """Return the final message as a list."""
+        return self.conversation_history[-1]
+
+    def return_list_final(self) -> List[Any]:
+        """Return the final message's content in a list, or [] when empty."""
+        if not self.conversation_history:
+            return []
+
         return [
             self.conversation_history[-1]["content"],
         ]

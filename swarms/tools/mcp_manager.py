@@ -2,9 +2,9 @@
 MCP (Model Context Protocol) client manager for Swarms agents.
 
 This module owns every piece of MCP behaviour that used to be inlined in
-``swarms/structs/agent.py``:
+swarms/structs/agent.py:
 
-* connection/config normalization (a single URL, many URLs, ``MCPConnection``
+* connection/config normalization (a single URL, many URLs, MCPConnection
   objects, or plain dicts)
 * authentication — API keys, bearer tokens, arbitrary headers, and full
   OAuth 2.1 (PKCE authorization-code with RFC 7591 dynamic client
@@ -13,11 +13,12 @@ This module owns every piece of MCP behaviour that used to be inlined in
 * tool discovery, returned as OpenAI function-calling schemas
 * tool execution, routing each tool call to the server that owns the tool
 
-``MCPManager`` is the only object an ``Agent`` needs to hold.
+MCPManager is the only object an Agent needs to hold.
 """
 
 import asyncio
 import functools
+import html
 import json
 import os
 import re
@@ -51,6 +52,7 @@ from swarms.schemas.mcp_schemas import (
     MCPConnection,
     MCPOAuthConfig,
 )
+from swarms.utils.tool_call_utils import normalize_tool_calls
 
 # mcp costs ~0.4s to import, so it loads only once an MCP server is used.
 if TYPE_CHECKING:
@@ -72,7 +74,7 @@ def _resolve_secret(value: Optional[str]) -> Optional[str]:
     """
     Resolve a possibly indirected secret.
 
-    ``"env:MY_TOKEN"`` and ``"${MY_TOKEN}"`` are read from the environment;
+    "env:MY_TOKEN" and "${MY_TOKEN}" are read from the environment;
     anything else is returned untouched.
     """
     if not isinstance(value, str) or not value:
@@ -104,7 +106,7 @@ def _describe_exception(error: Optional[BaseException]) -> str:
     """
     Render an exception as an actionable one-liner.
 
-    anyio wraps transport failures in ``(Base)ExceptionGroup``s whose ``str()``
+    anyio wraps transport failures in (Base)ExceptionGroups whose str()
     is empty, which is how a 401 used to reach the user as a blank message.
     This flattens groups and always includes the exception type.
     """
@@ -152,7 +154,7 @@ def _mcp_is_v2() -> bool:
 
     Detected by the factory rename rather than a version string, so it tracks
     the actual API rather than packaging. 2.x also changed timeout types from
-    ``timedelta`` to plain seconds.
+    timedelta to plain seconds.
     """
     try:
         from mcp.client.streamable_http import (  # noqa: F401
@@ -171,10 +173,10 @@ def _read_timeout(seconds: float):
 
 def _http_timeout(connect: float, read: float):
     """
-    Build a timeout object for mcp 2.x's ``create_mcp_http_client``.
+    Build a timeout object for mcp 2.x's create_mcp_http_client.
 
     It expects the httpx flavour that the installed mcp bundles, which is
-    ``httpx2`` on 2.x and ``httpx`` on 1.x. Falling back to ``None`` simply
+    httpx2 on 2.x and httpx on 1.x. Falling back to None simply
     accepts the library defaults rather than failing the connection.
     """
     for module_name in ("httpx2", "httpx"):
@@ -209,15 +211,21 @@ def run_async(coro: Any) -> Any:
 
 class MCPFileTokenStorage:
     """
-    Disk-backed :class:`mcp.client.auth.TokenStorage` implementation.
+    Disk-backed mcp.client.auth.TokenStorage implementation.
 
     Tokens and dynamically registered client credentials are cached per server
     so an interactive OAuth flow only has to run once. The cache file is
-    written with ``0600`` permissions.
+    written with 0600 permissions.
     """
 
-    def __init__(self, server_url: str, path: Optional[str] = None):
+    def __init__(
+        self,
+        server_url: str,
+        path: Optional[str] = None,
+        client_info: Any = None,
+    ):
         self.server_url = server_url
+        self._client_info = client_info
         if path:
             self.path = Path(path).expanduser()
         else:
@@ -233,12 +241,20 @@ class MCPFileTokenStorage:
             try:
                 if not self.path.exists():
                     return {}
-                return json.loads(self.path.read_text())
+                data = json.loads(self.path.read_text())
             except Exception as e:
                 logger.warning(
                     f"MCP: could not read OAuth token cache {self.path}: {e}"
                 )
                 return {}
+        owner = data.get("server_url")
+        if owner != self.server_url:
+            logger.warning(
+                f"MCP: OAuth token cache {self.path} belongs to {owner}, "
+                f"not {self.server_url}; ignoring it."
+            )
+            return {}
+        return data
 
     def _write(self, data: Dict[str, Any]) -> None:
         with self._lock:
@@ -284,6 +300,8 @@ class MCPFileTokenStorage:
     async def get_client_info(self):
         from mcp.shared.auth import OAuthClientInformationFull
 
+        if self._client_info is not None:
+            return self._client_info
         data = self._read().get("client_info")
         if not data:
             return None
@@ -313,11 +331,11 @@ class MCPFileTokenStorage:
 
 
 class MCPInMemoryTokenStorage:
-    """Non-persistent token storage — used when ``use_token_cache=False``."""
+    """Non-persistent token storage — used when use_token_cache=False."""
 
-    def __init__(self):
+    def __init__(self, client_info: Any = None):
         self._tokens = None
-        self._client_info = None
+        self._client_info = client_info
 
     async def get_tokens(self):
         return self._tokens
@@ -337,7 +355,7 @@ class MCPInMemoryTokenStorage:
 
 
 class _CallbackRequestHandler(BaseHTTPRequestHandler):
-    """Captures the ``?code=...&state=...`` redirect from the OAuth server."""
+    """Captures the ?code=...&state=... redirect from the OAuth server."""
 
     def do_GET(self):  # noqa: N802 - required name
         params = parse_qs(urlparse(self.path).query)
@@ -351,7 +369,7 @@ class _CallbackRequestHandler(BaseHTTPRequestHandler):
         if self.server.auth_error:
             body = (
                 "<h2>Authorization failed</h2>"
-                f"<p>{self.server.auth_error}</p>"
+                f"<p>{html.escape(self.server.auth_error)}</p>"
             )
             status = 400
         else:
@@ -476,12 +494,17 @@ async def _discover_token_endpoint(
             )
             if pr.status_code == 200:
                 servers = pr.json().get("authorization_servers") or []
+                listed = []
                 for auth_server in servers:
                     auth_server = str(auth_server).rstrip("/")
-                    candidates.insert(
-                        0,
-                        f"{auth_server}/.well-known/oauth-authorization-server",
-                    )
+                    for document in (
+                        "oauth-authorization-server",
+                        "openid-configuration",
+                    ):
+                        listed.append(
+                            f"{auth_server}/.well-known/{document}"
+                        )
+                candidates = list(dict.fromkeys(listed + candidates))
         except Exception:
             pass
 
@@ -573,17 +596,17 @@ class MCPManager:
 
     Responsibilities:
 
-    * normalize whatever the caller passed (``mcp_url``, ``mcp_urls``,
-      ``mcp_config``, ``mcp_configs``) into a list of :class:`MCPConnection`
+    * normalize whatever the caller passed (mcp_url, mcp_urls,
+      mcp_config, mcp_configs) into a list of MCPConnection
     * resolve authentication per server (API key, bearer token, OAuth 2.1)
     * discover tools and expose them as OpenAI function-calling schemas
     * execute LLM tool calls against the server that owns each tool
 
     Args:
-        mcp_url: A single server URL or ``MCPConnection``.
-        mcp_urls: Several server URLs (or ``MCPConnection`` objects).
-        mcp_config: A single ``MCPConnection``/dict.
-        mcp_configs: Several ``MCPConnection``/dict objects.
+        mcp_url: A single server URL or MCPConnection.
+        mcp_urls: Several server URLs (or MCPConnection objects).
+        mcp_config: A single MCPConnection/dict.
+        mcp_configs: Several MCPConnection/dict objects.
         api_key: Default API key applied to servers that do not define one.
         authorization_token: Default bearer token for servers without one.
         oauth: Default OAuth config applied to servers without one.
@@ -663,7 +686,7 @@ class MCPManager:
         self, item: Union[str, MCPConnection, Dict]
     ) -> MCPConnection:
         if isinstance(item, MCPConnection):
-            connection = item
+            connection = item.model_copy()
         elif isinstance(item, dict):
             connection = MCPConnection(**item)
         elif isinstance(item, str):
@@ -819,7 +842,7 @@ class MCPManager:
         Fetch tools from every configured server (synchronous).
 
         Returns OpenAI function-calling schemas by default, ready to be handed
-        to the LLM. Results are cached; pass ``force_refresh=True`` to re-fetch.
+        to the LLM. Results are cached; pass force_refresh=True to re-fetch.
         """
         if (
             format == "openai"
@@ -839,7 +862,7 @@ class MCPManager:
         format: Literal["openai", "mcp"] = "openai",
         force_refresh: bool = False,
     ) -> List[Dict[str, Any]]:
-        """Async version of :meth:`get_tools`."""
+        """Async version of get_tools."""
         if not self.enabled:
             return []
 
@@ -937,7 +960,7 @@ class MCPManager:
     @staticmethod
     def _mcp_tool_to_openai(tool: "MCPTool") -> Dict[str, Any]:
         """Convert an MCP tool definition into an OpenAI tool schema."""
-        # mcp 2.x renamed `inputSchema` to `input_schema`.
+        # mcp 2.x renamed inputSchema to input_schema.
         parameters = (
             getattr(tool, "inputSchema", None)
             or getattr(tool, "input_schema", None)
@@ -980,7 +1003,7 @@ class MCPManager:
         response: Any,
         output_type: Literal["json", "dict", "str"] = "dict",
     ) -> Union[List[Dict[str, Any]], str]:
-        """Async version of :meth:`execute_tool_calls`."""
+        """Async version of execute_tool_calls."""
         if not self.enabled:
             raise AgentMCPConnectionError(
                 "No MCP servers are configured for this agent."
@@ -992,7 +1015,7 @@ class MCPManager:
                 logger.info(
                     f"MCP [{self.agent_name}]: response contained no tool calls."
                 )
-            return [] if output_type != "json" else "[]"
+            return self.format_results([], output_type=output_type)
 
         if not self._tool_routes:
             await self.aget_tools()
@@ -1129,11 +1152,11 @@ class MCPManager:
     @staticmethod
     def _extract_result(result: Any) -> Any:
         """
-        Pull the useful payload out of an MCP ``CallToolResult``.
+        Pull the useful payload out of an MCP CallToolResult.
 
-        Text blocks win over ``structuredContent`` because servers serialize
+        Text blocks win over structuredContent because servers serialize
         the same value into both, and the text form is what an LLM reads best
-        (FastMCP, for instance, wraps scalars as ``{"result": 42}``).
+        (FastMCP, for instance, wraps scalars as {"result": 42}).
         """
         texts: List[str] = []
         others: List[Any] = []
@@ -1151,7 +1174,7 @@ class MCPManager:
         if texts or others:
             return {"text": "\n".join(texts), "content": others}
 
-        # mcp 2.x renamed `structuredContent` to `structured_content`.
+        # mcp 2.x renamed structuredContent to structured_content.
         structured = getattr(
             result, "structuredContent", None
         ) or getattr(result, "structured_content", None)
@@ -1175,87 +1198,19 @@ class MCPManager:
             lines = []
             for item in results:
                 header = f"{item.get('tool')} @ {item.get('server')}"
+                payload = item.get("error") or item.get("result")
+                if not isinstance(payload, str):
+                    payload = json.dumps(payload, default=str)
                 if item.get("is_error"):
-                    lines.append(
-                        f"{header} -> ERROR: {item.get('error')}"
-                    )
-                else:
-                    payload = item.get("result")
-                    if not isinstance(payload, str):
-                        payload = json.dumps(payload, default=str)
-                    lines.append(f"{header} -> {payload}")
+                    payload = f"ERROR: {payload}"
+                lines.append(f"{header} -> {payload}")
             return "\n\n".join(lines)
         return results
 
     @staticmethod
     def _normalize_tool_calls(response: Any) -> List[Dict[str, Any]]:
-        """
-        Flatten whatever the LLM returned into ``[{"name", "arguments"}, ...]``.
-
-        Accepts a JSON string, a single tool call, a list of tool calls, a full
-        chat-completion message, and both dict and pydantic/OpenAI object forms.
-        """
-        if response is None:
-            return []
-
-        if isinstance(response, str):
-            try:
-                response = json.loads(response)
-            except json.JSONDecodeError:
-                return []
-
-        if not isinstance(response, (list, tuple)):
-            response = [response]
-
-        calls: List[Dict[str, Any]] = []
-
-        def _add(item: Any) -> None:
-            if item is None:
-                return
-
-            # Pydantic / OpenAI SDK objects -> dict
-            if not isinstance(item, dict):
-                if hasattr(item, "model_dump"):
-                    try:
-                        item = item.model_dump()
-                    except Exception:
-                        item = getattr(item, "__dict__", {})
-                elif hasattr(item, "__dict__"):
-                    item = dict(item.__dict__)
-                else:
-                    return
-
-            # A whole assistant message
-            nested = item.get("tool_calls") or item.get("toolCalls")
-            if nested:
-                for call in nested:
-                    _add(call)
-                return
-
-            function = item.get("function") or item
-            name = function.get("name") or item.get("name")
-            if not name:
-                return
-
-            arguments = function.get(
-                "arguments", function.get("parameters", {})
-            )
-            if isinstance(arguments, str):
-                try:
-                    arguments = (
-                        json.loads(arguments) if arguments else {}
-                    )
-                except json.JSONDecodeError:
-                    arguments = {}
-            if not isinstance(arguments, dict):
-                arguments = {}
-
-            calls.append({"name": name, "arguments": arguments})
-
-        for item in response:
-            _add(item)
-
-        return calls
+        """Flatten raw LLM output into name and arguments dicts."""
+        return normalize_tool_calls(response)
 
     # Transport and auth.
 
@@ -1336,14 +1291,17 @@ class MCPManager:
         self, connection: MCPConnection
     ) -> Optional[Any]:
         """
-        Build an ``httpx.Auth`` that runs the OAuth 2.1 authorization-code flow.
+        Build an httpx.Auth that runs the OAuth 2.1 authorization-code flow.
 
-        Returns ``None`` when the connection does not need the interactive flow
+        Returns None when the connection does not need the interactive flow
         (no OAuth configured, a static token was supplied, or the headless
         client-credentials grant is in use — both of those become headers).
         """
         oauth = connection.oauth
-        if oauth is None:
+        if (
+            oauth is None
+            or self._resolve_auth_type(connection) != "oauth"
+        ):
             return None
         if _resolve_secret(oauth.access_token):
             return None
@@ -1356,30 +1314,25 @@ class MCPManager:
 
         try:
             from mcp.client.auth import OAuthClientProvider
-            from mcp.shared.auth import OAuthClientMetadata
+            from mcp.shared.auth import (
+                OAuthClientInformationFull,
+                OAuthClientMetadata,
+            )
         except ImportError as e:
             raise AgentMCPConnectionError(
                 "OAuth support requires a recent MCP SDK "
                 f"(pip install -U mcp): {e}"
             )
 
-        storage = (
-            MCPFileTokenStorage(
-                connection.url or key, oauth.token_storage_path
-            )
-            if oauth.use_token_cache
-            else MCPInMemoryTokenStorage()
-        )
-
+        client_id = _resolve_secret(oauth.client_id)
+        client_secret = _resolve_secret(oauth.client_secret)
         metadata_kwargs: Dict[str, Any] = {
             "client_name": oauth.client_name,
             "redirect_uris": [oauth.redirect_uri],
             "grant_types": ["authorization_code", "refresh_token"],
             "response_types": ["code"],
             "token_endpoint_auth_method": (
-                "client_secret_post"
-                if _resolve_secret(oauth.client_secret)
-                else "none"
+                "client_secret_post" if client_secret else "none"
             ),
         }
         if oauth.scopes:
@@ -1388,6 +1341,24 @@ class MCPManager:
             metadata_kwargs["client_uri"] = oauth.client_uri
 
         client_metadata = OAuthClientMetadata(**metadata_kwargs)
+        client_info = (
+            OAuthClientInformationFull(
+                client_id=client_id,
+                client_secret=client_secret,
+                **metadata_kwargs,
+            )
+            if client_id
+            else None
+        )
+        storage = (
+            MCPFileTokenStorage(
+                connection.url or key,
+                oauth.token_storage_path,
+                client_info=client_info,
+            )
+            if oauth.use_token_cache
+            else MCPInMemoryTokenStorage(client_info=client_info)
+        )
 
         callback_server = _OAuthCallbackServer(oauth.redirect_uri)
         label = self.label(connection)
@@ -1414,7 +1385,7 @@ class MCPManager:
             )
 
         provider_kwargs: Dict[str, Any] = {
-            "server_url": _server_origin(connection.url or ""),
+            "server_url": connection.url or "",
             "client_metadata": client_metadata,
             "storage": storage,
             "redirect_handler": redirect_handler,
@@ -1449,17 +1420,17 @@ class MCPManager:
                     f"stdio transport is unavailable in this MCP SDK: {e}"
                 )
 
-            # Never derive a command from `url`: a URL string must not start a process.
+            # Never derive a command from url: a URL string must not start a process.
             if not connection.command:
                 raise AgentMCPConnectionError(
-                    "stdio transport requires an explicit `command` (and "
-                    "optionally `args`) in the MCP config; `url` is never "
+                    "stdio transport requires an explicit command (and "
+                    "optionally args) in the MCP config; url is never "
                     "run as a command."
                 )
             command = connection.command
             args = list(connection.args or [])
 
-            # The server gets the SDK's minimal environment plus `env`, not this process's secrets.
+            # The server gets the SDK's minimal environment plus env, not this process's secrets.
             env = get_default_environment()
             for name, value in (connection.env or {}).items():
                 resolved = _resolve_secret(value)
@@ -1480,7 +1451,7 @@ class MCPManager:
             raise AgentMCPConnectionError(
                 f"MCP server URL {connection.url!r} must start with "
                 "http:// or https://. To launch a local server, pass "
-                "`command` and `args` in the MCP config instead."
+                "command and args in the MCP config instead."
             )
 
         if transport == "sse":
@@ -1532,9 +1503,9 @@ class MCPManager:
         """
         Open an authenticated, initialized MCP session for one server.
 
-        Entering and exiting happen inside a single ``async with`` so anyio's
+        Entering and exiting happen inside a single async with so anyio's
         task groups unwind correctly; connection failures surface as
-        :class:`AgentMCPConnectionError` with the underlying cause attached.
+        AgentMCPConnectionError with the underlying cause attached.
         """
         from mcp import ClientSession
 

@@ -1,9 +1,11 @@
 import asyncio
 import json
 import os
+import re
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -13,11 +15,19 @@ from dotenv import load_dotenv
 from pydantic import BaseModel
 
 import swarms.utils.litellm_wrapper as litellm_wrapper
+from swarms.structs.file_channel import FileChannel
 from swarms import Agent
 from swarms.agents.tool_manager import ToolManager
 from swarms.agents.autonomous_loop import AutonomousAgentLoop
+from swarms.structs.agent import DEFAULT_AGENT_DESCRIPTION
+from swarms.structs.transforms import (
+    MessageTransforms,
+    TransformConfig,
+)
 from swarms.schemas.agent_errors import (
+    AgentInitializationError,
     AgentLLMError,
+    AgentOutputSchemaError,
     AgentToolExecutionError,
 )
 from swarms.tools.base_tool import BaseTool
@@ -79,24 +89,16 @@ def basic_flow(mocked_llm, tmp_path):
 
 @pytest.fixture
 def flow_with_condition(mocked_llm, tmp_path):
-    from swarms.structs.agent import stop_when_repeats
-
     return _flow(
         "flow-with-condition",
         mocked_llm,
         tmp_path,
-        stopping_condition=stop_when_repeats,
+        stopping_condition=lambda text: "stop" in text.lower(),
     )
 
 
 class TestBasicAgent:
     """Constructor, run plumbing and the save/load round trip."""
-
-    def test_stop_when_repeats(self):
-        from swarms.structs.agent import stop_when_repeats
-
-        assert stop_when_repeats("Please Stop now")
-        assert not stop_when_repeats("Continue the process")
 
     def test_flow_initialization(self, basic_flow):
         """The constructor arguments survive __init__.
@@ -107,7 +109,6 @@ class TestBasicAgent:
         assert basic_flow.max_loops == 1
         assert basic_flow.stopping_condition is None
         assert basic_flow.retry_attempts == 3
-        assert basic_flow.task is None
         assert basic_flow.stopping_token is None
         assert not basic_flow.interactive
 
@@ -143,50 +144,71 @@ class TestBasicAgent:
         history = agent.short_memory.conversation_history
         contents = [str(row["content"]) for row in history]
         assert agent.autonomous_subtasks == []
-        assert history[0]["role"] == "System"
+        assert not any(row["role"] == "System" for row in history)
         assert any("Weather" in c for c in contents)
         assert not any("first task" in c for c in contents)
         assert any("second task" in c for c in contents)
 
-    def test_bulk_run(self, basic_flow):
-        inputs = [{"task": "Test1"}, {"task": "Test2"}]
-        assert len(basic_flow.bulk_run(inputs)) == len(inputs)
+    def test_no_system_prompt_seeds_no_system_row(
+        self, mocked_llm, tmp_path
+    ):
+        agent = _flow("blank-flow", mocked_llm, tmp_path)
+        agent.run("the task")
 
-    def test_bulk_run_raises_the_failing_runs_error(self, basic_flow):
-        inputs = [
-            {"task": "Test1"},
-            {"task": "Test2"},
-            {"task": "Test3"},
+        history = agent.short_memory.conversation_history
+
+        assert [row["role"] for row in history] == [
+            agent.user_name,
+            "blank-flow",
         ]
-        with patch.object(
-            basic_flow,
-            "run",
-            autospec=True,
-            side_effect=["first", ValueError("second failed")],
-        ) as run:
-            with pytest.raises(ValueError, match="second failed"):
-                basic_flow.bulk_run(inputs)
-        assert run.call_count == 2
+        assert str(history[0]["content"]) == "the task"
 
     def test_save_and_load(self, basic_flow, mocked_llm, tmp_path):
-        """State written by save() comes back through load().
-
-        The only save()/load() round trip at the Agent level, and it has not
-        executed since 2025-10-21 — which is how a load() crash shipped
-        unnoticed. load() restores scalar configuration and deliberately
-        preserves live instances, so the conversation is not round-tripped.
-        """
+        """save() and load() round-trip the settings and the history."""
         file_path = str(tmp_path / "agent_state.json")
+        basic_flow.run("remember this")
         basic_flow.max_loops = 3
         basic_flow.save(file_path)
 
         assert os.path.exists(file_path)
 
-        restored = _flow("basic-flow-restored", mocked_llm, tmp_path)
+        restored = _flow(
+            "basic-flow-restored",
+            mocked_llm,
+            tmp_path,
+            system_prompt="old",
+        )
         restored.load(file_path)
+        saved = basic_flow.short_memory.conversation_history
 
         assert restored.max_loops == 3
         assert restored.agent_name == "basic-flow"
+        assert restored.short_memory.conversation_history == saved
+
+        # A state file saved before the history was written still loads.
+        with open(file_path, "w") as f:
+            json.dump({"max_loops": 2}, f)
+        restored.load(file_path)
+        assert restored.max_loops == 2
+        assert restored.short_memory.conversation_history == saved
+
+    def test_concurrent_saves_of_one_agent_both_land(
+        self, basic_flow, monkeypatch, tmp_path
+    ):
+        file_path = str(tmp_path / "agent_state.json")
+        both_written = threading.Barrier(2, timeout=5)
+        real_replace = os.replace
+
+        def replace_after_both_writes(src, dst):
+            both_written.wait()
+            real_replace(src, dst)
+
+        monkeypatch.setattr(os, "replace", replace_after_both_writes)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(basic_flow.save, [file_path] * 2))
+
+        with open(file_path) as f:
+            assert json.load(f)["agent_name"] == "basic-flow"
 
     def test_flow_call(self, basic_flow):
         """__call__ forwards to run() rather than doing its own thing.
@@ -203,6 +225,16 @@ class TestBasicAgent:
         assert "Test call" in run.call_args.args or (
             run.call_args.kwargs.get("task") == "Test call"
         )
+
+        handler = basic_flow._handle_run_error
+        with patch.object(
+            basic_flow.llm, "run", side_effect=RuntimeError("boom")
+        ), patch.object(
+            basic_flow, "_handle_run_error", wraps=handler
+        ) as handled:
+            with pytest.raises(AgentLLMError, match="boom"):
+                basic_flow("Test call")
+        handled.assert_called_once()
 
 
 class TestAgentFeatures:
@@ -243,10 +275,6 @@ class TestAgentFeatures:
     def test_agent_state_management(self):
         """save() writes to the caller's saved_state_path, load() restores
         scalar config, and autosave writes with no explicit call.
-
-        The conversation is deliberately not round-tripped: preserve_instances
-        keeps the target's live Conversation rather than overwriting it, so
-        asserting restored history here would pin behaviour load() disclaims.
         """
         with tempfile.TemporaryDirectory() as temp_dir:
             state_path = os.path.join(temp_dir, "agent_state.json")
@@ -293,7 +321,7 @@ class TestAgentFeatures:
             {"task": "Say hello"},
             {"task": "Tell a short joke"},
         ]
-        responses = agent.bulk_run(tasks)
+        responses = [agent.run(**task) for task in tasks]
         assert len(responses) == len(tasks)
         assert all(r is not None for r in responses)
 
@@ -380,16 +408,6 @@ class TestAgentFeatures:
         )
 
         assert agent.run("Generate a positive message") is not None
-
-    def test_agent_with_dynamic_temperature(self):
-        agent = Agent(
-            agent_name="Dynamic-Temp-Agent",
-            model_name="gpt-5.4",
-            max_loops=2,
-            dynamic_temperature_enabled=True,
-        )
-
-        assert agent.run("Generate a creative story.") is not None
 
 
 def _file_tool(filename: str, content: str) -> str:
@@ -677,7 +695,7 @@ class TestLLMArgsAndHandling:
     }
 
     @pytest.mark.parametrize(
-        "model_name", ["gpt-5.4", "azure/gpt-4o"]
+        "model_name", ["gpt-5.4", "azure/gpt-5.4"]
     )
     def test_llm_args_and_tools_survive_together(self, model_name):
         """llm_args — including the api_version an Azure deployment needs —
@@ -772,7 +790,7 @@ class TestLLMArgsAndHandling:
 
         agent = Agent(
             agent_name="credential-forwarding-probe",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             llm_base_url=base_url,
             llm_api_key=api_key,
             max_loops=1,
@@ -798,7 +816,7 @@ class TestLLMArgsAndHandling:
         """
         agent = Agent(
             agent_name="credential-default-probe",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             max_loops=1,
             persistent_memory=False,
             print_on=False,
@@ -813,16 +831,17 @@ class TestLLMArgsAndHandling:
     ):
         monkeypatch.setattr(
             "swarms.structs.agent.set_random_models_for_agents",
-            lambda: "gpt-4.1-nano",
+            lambda: "gpt-5.4",
         )
         agent = Agent(
             agent_name="random-models-agent",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             random_models_on=True,
+            max_tokens=None,
         )
 
-        assert agent.model_name == "gpt-4.1-nano"
-        assert agent.llm.model_name == "gpt-4.1-nano"
+        assert agent.model_name == "gpt-5.4"
+        assert agent.llm.model_name == "gpt-5.4"
         assert agent.max_tokens == agent._default_max_tokens()
 
 
@@ -837,33 +856,60 @@ class TestConstructorWindows:
     def test_context_length_explicit_value_is_honoured(self):
         """The constructor argument used to be overwritten with 16000."""
         agent = self._agent(
-            model_name="gpt-4.1", context_length=200000
+            model_name="gpt-5.4", context_length=200000
         )
 
         assert agent.context_length == 200000
         assert agent.short_memory.context_length == 200000
 
-    def test_context_length_defaults_to_the_model_input_window(self):
-        """Omitting it should size to the model, not a flat 16000."""
+    def test_defaults_skip_the_model_lookup(self):
+        with patch(
+            "swarms.utils.llm_backend.get_model_info"
+        ) as lookup:
+            agent = self._agent(model_name="default-window-probe")
+
+        assert (agent.context_length, agent.max_tokens) == (
+            128000,
+            16384,
+        )
+        assert lookup.call_count == 0
+
+    def test_context_length_none_uses_the_model_input_window(self):
         # The relation, not the literal, so a litellm model-table refresh
         # does not break this.
-        assert self._agent(model_name="gpt-4o").context_length > 16000
+        agent = self._agent(model_name="gpt-4o", context_length=None)
+
+        assert agent.context_length > 16000
 
     def test_max_tokens_explicit_value_is_honoured(self):
         """A caller capping output was overwritten with the model's limit."""
-        agent = self._agent(model_name="gpt-4o-mini", max_tokens=500)
+        agent = self._agent(model_name="gpt-5.4-mini", max_tokens=500)
 
         assert agent.max_tokens == 500
 
-    def test_max_tokens_defaults_to_the_model_output_window(self):
-        assert self._agent(model_name="gpt-4o-mini").max_tokens > 500
+    def test_max_tokens_none_uses_the_model_output_window(self):
+        agent = self._agent(model_name="gpt-4o-mini", max_tokens=None)
 
-    def test_non_positive_max_tokens_falls_back_to_the_model(self):
-        for bad in (0, -1, None):
-            agent = self._agent(
-                model_name="gpt-4o-mini", max_tokens=bad
-            )
-            assert agent.max_tokens > 0
+        assert agent.max_tokens > 500
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"max_tokens": 0},
+            {"max_tokens": -1},
+            {"context_length": 0},
+            {"context_length": -1},
+        ],
+    )
+    def test_non_positive_windows_raise_without_a_lookup(
+        self, kwargs
+    ):
+        with patch(
+            "swarms.utils.llm_backend.get_model_info"
+        ) as lookup, pytest.raises(AgentInitializationError):
+            self._agent(model_name="non-positive-probe", **kwargs)
+
+        assert lookup.call_count == 0
 
     def test_saved_state_path_is_honoured(self):
         """It was assigned, then overwritten with a generated name twelve
@@ -873,14 +919,45 @@ class TestConstructorWindows:
         assert agent.saved_state_path == "/tmp/chosen-state.json"
 
     def test_saved_state_path_defaults_when_unset(self):
-        assert self._agent().saved_state_path.endswith("_state.json")
+        paths = {self._agent().saved_state_path for _ in range(2)}
+
+        assert len(paths) == 2
+        for path in paths:
+            assert re.fullmatch(
+                r"agent-[0-9a-f]{32}_state\.json", path
+            )
 
     def test_unknown_model_falls_back_for_both(self):
         """An unrecognised model must not raise out of __init__."""
-        agent = self._agent(model_name="totally-made-up-model-xyz")
+        agent = self._agent(
+            model_name="totally-made-up-model-xyz",
+            context_length=None,
+            max_tokens=None,
+        )
 
         assert agent.context_length == 16000
         assert agent.max_tokens == 16000
+
+    def test_model_info_is_looked_up_once_per_model(self):
+        info = {"max_input_tokens": 90000, "max_output_tokens": 9000}
+        with patch(
+            "swarms.utils.llm_backend.get_model_info",
+            return_value=info,
+        ) as lookup:
+            agents = [
+                self._agent(
+                    model_name="model-info-cache-probe",
+                    context_length=None,
+                    max_tokens=None,
+                )
+                for _ in range(2)
+            ]
+
+        assert lookup.call_count == 1
+        assert [(a.context_length, a.max_tokens) for a in agents] == [
+            (90000, 9000),
+            (90000, 9000),
+        ]
 
 
 class TestFunctionCallingWarning:
@@ -888,14 +965,20 @@ class TestFunctionCallingWarning:
 
     @staticmethod
     def _warnings_for(**kwargs):
+        agent = _patched_agent(
+            "warn_agent", model_name="gpt-5.4", **kwargs
+        )
         with patch(
-            "swarms.utils.llm_backend.supports_function_calling",
+            "swarms.agents.llm_manager._model_supports_function_calling",
             return_value=False,
-        ), patch("swarms.structs.agent.logger") as log:
-            _patched_agent(
-                "warn_agent", model_name="gpt-5.4", **kwargs
-            )
-        return " ".join(str(c) for c in log.warning.call_args_list)
+        ), patch(
+            "swarms.agents.llm_manager._logged_capability_messages",
+            set(),
+        ), patch(
+            "swarms.agents.llm_manager.logger"
+        ) as log:
+            agent.check_model_supports_utilities()
+        return " ".join(str(c) for c in log.log.call_args_list)
 
     def test_no_tools_no_function_calling_warning(self):
         assert (
@@ -937,6 +1020,26 @@ class TestToolsListIsolation:
         )
 
 
+@pytest.mark.parametrize(
+    "kwargs, expected",
+    [
+        ({}, DEFAULT_AGENT_DESCRIPTION),
+        ({"agent_description": "x"}, "x"),
+        ({"description": "Checks tax math."}, "Checks tax math."),
+        ({"agent_description": None, "description": "y"}, "y"),
+        ({"agent_description": "x", "description": "y"}, "x"),
+    ],
+)
+def test_description_is_another_name_for_agent_description(
+    kwargs, expected
+):
+    agent = _patched_agent("described", **kwargs)
+    assert (agent.agent_description, agent.description) == (
+        expected,
+        expected,
+    )
+
+
 def test_list_base_models_schema_reaches_short_memory():
     class Order(BaseModel):
         item: str
@@ -950,6 +1053,65 @@ def test_list_base_models_schema_reaches_short_memory():
 
     schema = agent.short_memory.conversation_history[-1]["content"]
     assert "Order" in schema and "item" in schema and "qty" in schema
+
+
+def test_safety_prompt_on_reaches_the_model():
+    from swarms.prompts.safety_prompt import SAFETY_PROMPT
+
+    agent = Agent(
+        agent_name="Safety-Agent",
+        model_name="gpt-5.4-mini",
+        system_prompt="Be terse.",
+        safety_prompt_on=True,
+        max_loops=1,
+        print_on=False,
+        persistent_memory=False,
+    )
+    response = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(content="ok", tool_calls=None)
+            )
+        ],
+        usage=None,
+    )
+    with patch(
+        "swarms.utils.litellm_wrapper.completion",
+        return_value=response,
+    ) as completion:
+        agent.run("hi")
+
+    system = [
+        m["content"]
+        for m in completion.call_args.kwargs["messages"]
+        if m["role"] == "system"
+    ]
+    assert system == [f"Be terse.\n\n{SAFETY_PROMPT}".strip()]
+
+
+def test_system_prompt_defaults_follow_max_loops():
+    from swarms.prompts.autonomous_agent_prompt import (
+        get_autonomous_agent_prompt,
+    )
+
+    auto = get_autonomous_agent_prompt(include_think_tool=False)
+    for options, expected in (
+        ({"max_loops": 1}, ""),
+        ({"max_loops": 3}, ""),
+        ({"max_loops": "auto"}, auto),
+        (
+            {"system_prompt": "Be terse.", "max_loops": "auto"},
+            f"Be terse.\n\n{auto}",
+        ),
+    ):
+        agent = Agent(
+            agent_name="Prompt-Agent",
+            model_name="gpt-5.4-mini",
+            print_on=False,
+            persistent_memory=False,
+            **options,
+        )
+        assert agent.system_prompt == expected
 
 
 class TestAutonomousAgentLoop:
@@ -967,11 +1129,35 @@ class TestAutonomousAgentLoop:
             **kwargs,
         )
 
-    def test_loop_is_constructed_and_back_references_agent(self):
-        """Every agent owns a loop, and the loop can reach its agent."""
-        agent = self._agent()
-        assert isinstance(agent.autonomous_loop, AutonomousAgentLoop)
-        assert agent.autonomous_loop.agent is agent
+    def test_loop_is_built_on_first_read_and_back_references_agent(
+        self,
+    ):
+        """The loop and its transcript are built on first read, once."""
+        with patch(
+            "swarms.agents.autonomous_loop.Conversation"
+        ) as transcript:
+            agent = self._agent(max_loops=1)
+            assert transcript.call_count == 0
+            loop = agent.autonomous_loop
+        assert isinstance(loop, AutonomousAgentLoop)
+        assert loop.agent is agent
+        assert agent.autonomous_loop is loop
+
+    def test_unused_helpers_are_built_on_first_read(self, mocked_llm):
+        """A plain agent builds its optional helpers only when read."""
+        lazy = ("skills", "marketplace", "tool_struct", "mcp_manager")
+        agent = self._agent(max_loops=1, llm=mocked_llm)
+        agent.run("hi")
+        assert agent.mcp_enabled is False and agent.skills_dir is None
+        assert not set(lazy) & set(vars(agent))
+        for name in lazy:
+            assert getattr(agent, name) is getattr(agent, name)
+        assert agent.marketplace.agent is agent
+        assert not set(lazy) - set(vars(agent))
+        with_tools = self._agent(llm=mocked_llm, tools=[_add])
+        assert "tool_struct" in vars(with_tools)
+        with pytest.raises(Exception, match="oauth must be"):
+            self._agent(llm=mocked_llm, mcp_oauth=1)
 
     def test_loop_owns_the_tool_methods_not_the_agent(self):
         """The moved methods live on the loop; Agent must not regrow them."""
@@ -1064,9 +1250,16 @@ class TestAutonomousAgentLoop:
         agent.autonomous_subtasks[1]["status"] = "completed"
         assert loop._get_next_executable_subtask() is None
 
-    def test_loop_drives_plan_then_execution_against_a_stub_llm(self):
+    @pytest.mark.parametrize("entry", ["run", "arun"])
+    def test_loop_drives_plan_then_execution_against_a_stub_llm(
+        self, entry
+    ):
         """A canned LLM carries the loop from planning through completion."""
         prompts = []
+        tokens = []
+
+        async def on_token(token):
+            tokens.append(token)
 
         step = {
             "step_id": "s1",
@@ -1087,6 +1280,8 @@ class TestAutonomousAgentLoop:
 
         def fake_call_llm(self, task=None, *args, **kwargs):
             prompts.append(task)
+            if kwargs.get("streaming_callback"):
+                kwargs["streaming_callback"]("tok")
             if len(prompts) == 1:
                 return call("create_plan", plan)
             if len(prompts) <= 3:
@@ -1095,7 +1290,17 @@ class TestAutonomousAgentLoop:
 
         agent = self._agent()
         with patch.object(Agent, "call_llm", fake_call_llm):
-            output = agent.run("exercise the loop")
+            if entry == "run":
+                output = agent.run("exercise the loop")
+            else:
+                # arun hands the worker thread a bridge to the async callback.
+                output = asyncio.run(
+                    agent.arun(
+                        "exercise the loop",
+                        streaming_callback=on_token,
+                    )
+                )
+                assert tokens and set(tokens) == {"tok"}
 
         assert prompts, "the loop never called the LLM"
         assert output is not None
@@ -1107,61 +1312,225 @@ class TestAutonomousAgentLoop:
         assert agent.subtask_status["s1"] == "completed"
 
 
-class TestArunForwarding:
-    """arun() must forward its arguments to run(), not await a sync method."""
+def _stream_chunk(content=None, tool=None):
+    tool_calls = None
+    if tool:
+        tool_calls = [
+            SimpleNamespace(
+                index=0,
+                id=tool.get("id"),
+                function=SimpleNamespace(
+                    name=tool.get("name"),
+                    arguments=tool.get("arguments"),
+                ),
+            )
+        ]
+    delta = SimpleNamespace(
+        content=content, tool_calls=tool_calls, reasoning_content=None
+    )
+    return SimpleNamespace(
+        choices=[SimpleNamespace(delta=delta, finish_reason=None)],
+        model="stub",
+        usage=None,
+    )
+
+
+def _add(a: int, b: int) -> str:
+    """Add two numbers.
+
+    Args:
+        a: The first number.
+        b: The second number.
+    """
+    return str(a + b)
+
+
+class TestArunNative:
+    """arun() awaits the provider on the event loop instead of threading run()."""
 
     def _bare_agent(self):
-        # No LLM/model setup — these tests only exercise arun's plumbing.
         agent = Agent.__new__(Agent)
         agent.autosave = False
         agent.agent_name = "arun-test"
         agent.to_dict = lambda: {}
         return agent
 
-    def test_extra_positional_args_reach_run(self):
-        """`task=`/`img=` as keywords alongside *args made every extra
-        positional collide with `task`: arun(task, img, extra) raised
-        `TypeError: got multiple values for argument 'task'`.
-        """
-        agent = self._bare_agent()
-        seen = {}
+    @staticmethod
+    def _provider(turns, seen_threads, gate=None):
+        """An acompletion stub replaying one list of chunks per call."""
+        turns = iter(turns)
 
-        def fake_run(*args, **kwargs):
-            seen["args"] = args
-            seen["kwargs"] = kwargs
-            return "ok"
+        async def acompletion(**params):
+            seen_threads.add(threading.current_thread())
+            chunks = next(turns)
+            if not params.get("stream"):
+                message = SimpleNamespace(
+                    content=chunks, tool_calls=None
+                )
+                return SimpleNamespace(
+                    choices=[
+                        SimpleNamespace(
+                            message=message, finish_reason="stop"
+                        )
+                    ],
+                    model="stub",
+                    usage=None,
+                )
 
-        agent.run = fake_run
+            async def stream():
+                for i, chunk in enumerate(chunks):
+                    # The consumer opens the gate only once it holds the first token.
+                    if gate is not None and i == 1:
+                        await asyncio.wait_for(gate.wait(), 5)
+                    yield chunk
 
-        result = asyncio.run(Agent.arun(agent, "T", "I", "EXTRA"))
+            return stream()
 
-        assert result == "ok"
-        assert seen["args"] == ("T", "I", "EXTRA")
+        return acompletion
 
-    def test_error_path_does_not_await_a_sync_handler(self):
-        """`_handle_run_error` is sync and re-raises; the await was harmless
-        only because it always raises before returning.
-        """
-        import inspect
+    def _run(self, turns, body, gate=None, **agent_kwargs):
+        threads = set()
+        with (
+            patch.object(
+                litellm_wrapper,
+                "acompletion",
+                self._provider(turns, threads, gate),
+            ),
+            patch.object(
+                litellm_wrapper,
+                "completion",
+                side_effect=AssertionError(
+                    "blocking completion used"
+                ),
+            ),
+        ):
+            agent = Agent(
+                agent_name="native",
+                model_name="gpt-5.4",
+                max_loops=agent_kwargs.pop("max_loops", 1),
+                print_on=False,
+                verbose=False,
+                **agent_kwargs,
+            )
+            result = body(agent)
+        assert threads == {threading.main_thread()}
+        return agent, result
 
-        assert not inspect.iscoroutinefunction(
-            Agent._handle_run_error
+    def test_arun_awaits_the_provider_on_the_loop(self):
+        _, result = self._run(
+            ["4"], lambda agent: asyncio.run(agent.arun("2+2?"))
         )
-        assert (
-            "await self._handle_run_error"
-            not in inspect.getsource(Agent.arun)
+        assert result == "4"
+
+    def test_arun_stream_yields_tokens_before_the_stream_ends(self):
+        async def consume(agent, gate):
+            tokens = []
+            async for token in agent.arun_stream("hi"):
+                tokens.append(token)
+                gate.set()
+            return tokens
+
+        # The provider waits on the gate, so a buffered stream would time out.
+        gate = asyncio.Event()
+
+        async def run(agent):
+            return await consume(agent, gate)
+
+        _, tokens = self._run(
+            [[_stream_chunk("Hel"), _stream_chunk("lo")]],
+            lambda agent: asyncio.run(run(agent)),
+            gate=gate,
         )
+        assert tokens == ["Hel", "lo"]
 
+    @pytest.mark.parametrize("is_async", [True, False])
+    def test_arun_streams_to_sync_and_async_callbacks_through_a_tool_call(
+        self, is_async
+    ):
+        tokens = []
+
+        async def async_callback(token):
+            tokens.append(token)
+
+        callback = async_callback if is_async else tokens.append
+        call = {
+            "id": "c1",
+            "name": "_add",
+            "arguments": '{"a": 2, "b": 3}',
+        }
+        agent, _ = self._run(
+            [[_stream_chunk(tool=call)], [_stream_chunk("5")]],
+            lambda agent: asyncio.run(
+                agent.arun("add", streaming_callback=callback)
+            ),
+            max_loops=2,
+            tools=[_add],
+        )
+        assert tokens[-1] == "5" and "_add" in tokens
+        history = agent.short_memory.conversation_history
+        assert any("result:\n5" in str(m["content"]) for m in history)
+
+    def test_arun_raises_the_original_error(self):
         agent = self._bare_agent()
+        agent.interactive = False
 
-        def boom(*args, **kwargs):
-            raise ValueError("boom")
+        with pytest.raises(ValueError, match="No task provided"):
+            asyncio.run(Agent.arun(agent, None))
 
-        agent.run = boom
+    def test_handle_run_error_tolerates_braces_in_provider_message(
+        self,
+    ):
+        """Provider JSON bodies contain braces; logging must not KeyError (#2861)."""
+        agent = self._bare_agent()
+        agent.autosave = False
+        err = ValueError(
+            "Error code: 404 - [{'error': {'code': 404, 'message': 'missing'}}]"
+        )
+        with pytest.raises(ValueError, match="Error code: 404"):
+            agent._handle_run_error(err)
 
-        # The original error surfaces — not a TypeError from awaiting None.
-        with pytest.raises(ValueError, match="boom"):
-            asyncio.run(Agent.arun(agent, "T"))
+
+def test_run_stream_close_stops_the_run():
+    calls = []
+
+    def completion(**params):
+        calls.append(params)
+        # 300 chunks 10 ms apart, so the test closes it mid-response.
+        for _ in range(300):
+            yield _stream_chunk("a")
+            time.sleep(0.01)
+
+    with patch.object(litellm_wrapper, "completion", completion):
+        agent = Agent(agent_name="close", max_loops=3, print_on=False)
+        stream = agent.run_stream("hi")
+        assert next(stream) == "a"
+        stream.close()
+    assert len(calls) == 1
+    assert agent.streaming_on is False
+    assert agent.llm.stream is False
+
+
+def test_run_stream_close_returns_while_the_run_is_silent():
+    """Closing the stream does not wait for a run that sends no further token."""
+    release = threading.Event()
+
+    def completion(**params):
+        yield _stream_chunk("a")
+        release.wait(10)
+
+    with patch.object(litellm_wrapper, "completion", completion):
+        agent = Agent(
+            agent_name="silent", max_loops=1, print_on=False
+        )
+        stream = agent.run_stream("hi")
+        assert next(stream) == "a"
+
+        started = time.perf_counter()
+        stream.close()
+        waited = time.perf_counter() - started
+        release.set()
+
+    assert waited < 3
 
 
 class TestEmptyTaskGuard:
@@ -1433,6 +1802,23 @@ def test_failed_worker_keeps_its_error_instead_of_its_prompt():
     )
 
 
+def test_blank_reply_on_a_reused_agent_is_not_its_previous_answer():
+    from swarms import Conversation
+    from swarms.structs.context_utils import run_on_conversation
+
+    replies = iter(["Paris.", ""])
+    agent = _patched_agent("Researcher")
+    agent.call_llm = lambda task=None, *a, **k: next(replies)
+
+    answers = []
+    for task in ["Capital of France?", "Capital of Japan?"]:
+        conversation = Conversation()
+        conversation.add("User", task)
+        answers.append(run_on_conversation(agent, conversation))
+
+    assert answers == ["Paris.", ""]
+
+
 class TestTextReplyFromAToolAgent:
     """A tool-carrying agent that answers in plain text made no tool call,
     yet execute_tools recorded "[] (empty list)" after the answer and, with
@@ -1571,6 +1957,28 @@ def test_handoff_returns_each_delegates_answer_not_its_transcript(
     assert "answer 2" not in parallel
 
 
+def test_handoffs_with_a_shared_name_are_rejected():
+    researcher = Agent(model_name="gpt-4o-mini", print_on=False)
+    writer = Agent(model_name="gpt-4o-mini", print_on=False)
+
+    with pytest.raises(ValueError, match="swarm-worker-01"):
+        Agent(
+            agent_name="Lead",
+            model_name="gpt-4o-mini",
+            print_on=False,
+            handoffs=[researcher, writer],
+        )
+    lead = Agent(
+        agent_name="Lead",
+        model_name="gpt-4o-mini",
+        print_on=False,
+        handoffs=[researcher, researcher],
+    )
+    assert lead.tool_manager.get_agent_registry() == {
+        "swarm-worker-01": researcher
+    }
+
+
 class TestListTools:
     """#2426: Agent.list_tools names every tool the agent can call."""
 
@@ -1655,7 +2063,7 @@ class TestListTools:
         loop_tools = [
             name
             for name in get_autonomous_loop_tool_names()
-            if name != "think"
+            if name not in ("think", "run_bash")
         ]
         assert agent.list_tools() == ["_weather", *loop_tools]
 
@@ -1716,6 +2124,33 @@ class TestConcurrentExecutionPool:
 
         # Order matters: results are zipped against the caller's task list.
         assert results == ["ran:t1", "ran:t2", "ran:t3"]
+
+    def test_concurrent_paths_run_every_item_at_once_on_few_cpus(
+        self,
+    ):
+        """#2713: the pool was os.cpu_count() wide, so on a 1-CPU host
+        I/O-bound runs went one at a time."""
+        agent = self._agent()
+        others = [self._agent(n) for n in "BCDE"]
+        barrier = threading.Barrier(4, timeout=5)
+
+        def wait(*a, **kw):
+            barrier.wait()
+            return "ok"
+
+        with patch("os.cpu_count", return_value=1):
+            with patch.object(Agent, "run", side_effect=wait):
+                assert (
+                    Agent.run_concurrent_tasks(
+                        agent, ["a", "b", "c", "d"]
+                    )
+                    == ["ok"] * 4
+                )
+            with patch.object(Agent, "talk_to", side_effect=wait):
+                assert (
+                    Agent.talk_to_multiple_agents(agent, others, "hi")
+                    == ["ok"] * 4
+                )
 
     def test_run_concurrent_tasks_propagates_failure(self):
         """The except branch logged and fell through, so a failed batch
@@ -1788,6 +2223,7 @@ class TestRunBatchedImagePairing:
     def _agent():
         agent = Agent.__new__(Agent)
         agent.agent_name = "batched"
+        agent.reset = lambda: None
         return agent
 
     def test_tasks_without_images_run(self):
@@ -1820,6 +2256,22 @@ class TestRunBatchedImagePairing:
                     agent, ["t1", "t2", "t3"], imgs=["a.png"]
                 )
 
+    def test_each_task_is_sent_without_earlier_tasks(self, tmp_path):
+        sent = []
+
+        class RecordingLLM:
+            def run(self, task=None, *args, **kwargs):
+                sent.append(
+                    [m.get("content") for m in kwargs["messages"]]
+                )
+                return f"answer to {task}"
+
+        agent = _flow("batched", RecordingLLM(), tmp_path)
+        results = agent.run_batched(["TASK-A", "TASK-B"])
+
+        assert not any("TASK-A" in str(m) for m in sent[1])
+        assert "TASK-A" not in str(results[1])
+
 
 class TestEmptyToolsList:
     """`tools=[]` must mean the same as `tools=None`.
@@ -1832,7 +2284,7 @@ class TestEmptyToolsList:
     def _agent(**kwargs):
         return Agent(
             agent_name="empty_tools_agent",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             max_loops=1,
             **kwargs,
         )
@@ -1859,7 +2311,7 @@ class TestEmptyToolsList:
             """
             return x
 
-        agent = self._agent(tools=[sample])
+        agent = self._agent(tools=[sample], dynamic_tools=True)
         assert agent.tools_list_dictionary
         assert "tool_search" in agent.system_prompt
 
@@ -2153,41 +2605,6 @@ class TestSeededMessages:
         assert "Noted: Helios." in recorded
 
 
-class TestRunSamples:
-    """Each of the ``n`` samples gets the same inputs as a single run."""
-
-    def test_every_sample_receives_the_image_and_callback(self):
-        agent = _patched_agent("Vision")
-        calls = []
-
-        def fake_call_llm(
-            task=None,
-            img=None,
-            imgs=None,
-            current_loop=0,
-            streaming_callback=None,
-            *args,
-            **kwargs,
-        ):
-            calls.append((img, streaming_callback))
-            return "A bar chart."
-
-        def on_token(token):
-            return None
-
-        agent.call_llm = fake_call_llm
-        agent.run(
-            "Describe the chart.",
-            img="https://example.com/chart.png",
-            streaming_callback=on_token,
-            n=2,
-        )
-
-        assert (
-            calls == [("https://example.com/chart.png", on_token)] * 2
-        )
-
-
 class TestLLMFailureRaises:
     """#2408: once its retries ran out, _run broke out of the loop and
     returned the formatted history, so run() returned '' with no error and
@@ -2361,6 +2778,47 @@ class TestLLMFailureRaises:
 
         assert calls == ["gpt-5.4"]
 
+    @pytest.mark.parametrize(
+        "kwargs, expected",
+        [
+            (
+                {
+                    "model_name": "claude-sonnet-4-6",
+                    "fallback_models": ["gpt-5.4", "gpt-5.4-mini"],
+                },
+                ["claude-sonnet-4-6", "gpt-5.4", "gpt-5.4-mini"],
+            ),
+            (
+                {"fallback_models": ["gpt-5.4", "gpt-5.4-mini"]},
+                ["gpt-5.4", "gpt-5.4-mini"],
+            ),
+            (
+                {
+                    "model_name": "claude-sonnet-4-6",
+                    "fallback_models": [
+                        "claude-sonnet-4-6",
+                        "gpt-5.4",
+                    ],
+                },
+                ["claude-sonnet-4-6", "gpt-5.4"],
+            ),
+        ],
+    )
+    def test_model_name_runs_before_the_fallback_models(
+        self, kwargs, expected
+    ):
+        agent = self._agent(**kwargs)
+        calls = []
+
+        with patch.object(
+            litellm_wrapper,
+            "completion",
+            side_effect=self._completion(calls, set(expected)),
+        ), pytest.raises(AgentLLMError):
+            agent.run(self.TASK)
+
+        assert calls == expected
+
     def test_fallback_model_name_joins_the_model_list(self):
         agent = self._agent(
             model_name="gpt-5.4",
@@ -2377,13 +2835,112 @@ class TestLLMFailureRaises:
         assert same.fallback_models == ["gpt-5.4"]
 
 
+class TestCommsChannel:
+    """An agent given a channel reads it before a run and posts to it after."""
+
+    def _agent(self, name, channel, reply="done"):
+        agent = _patched_agent(name, channel=channel)
+        agent.requests = []
+
+        def call_llm(task=None, *args, **kwargs):
+            agent.requests.append(kwargs.get("messages"))
+            return reply
+
+        agent.call_llm = call_llm
+        return agent
+
+    def test_reads_prior_turns_and_posts_the_task_and_answer(
+        self, tmp_path
+    ):
+        channel = FileChannel(tmp_path / "run.md")
+        channel.post("Researcher", "Growth was 31%.")
+        agent = self._agent(
+            "Writer", channel, reply="Report: 31% growth."
+        )
+
+        agent.run("Write the report.")
+
+        sent = [m["content"] for m in agent.requests[0]]
+        assert sent[-2:] == ["Growth was 31%.", "Write the report."]
+        assert channel.messages() == [
+            {
+                "agent_name": "Researcher",
+                "content": "Growth was 31%.",
+            },
+            {
+                "agent_name": agent.user_name,
+                "content": "Write the report.",
+            },
+            {
+                "agent_name": "Writer",
+                "content": "Report: 31% growth.",
+            },
+        ]
+
+    def test_agents_sharing_a_channel_post_the_task_once(
+        self, tmp_path
+    ):
+        channel = FileChannel(tmp_path / "run.md")
+        first = self._agent("First", channel, reply="one")
+        second = self._agent("Second", channel, reply="two")
+
+        first.run("Discuss.")
+        second.run("Discuss.")
+
+        roles = [m["agent_name"] for m in channel.messages()]
+        assert roles == [first.user_name, "First", "Second"]
+        # The second agent saw the first's answer, and the task only as its own turn.
+        sent = [m["content"] for m in second.requests[0]]
+        assert sent.count("Discuss.") == 1
+        assert "one" in sent
+
+    def test_given_messages_skip_the_channel_and_only_the_answer_is_posted(
+        self, tmp_path
+    ):
+        channel = FileChannel(tmp_path / "run.md")
+        channel.post("Researcher", "Growth was 31%.")
+        agent = self._agent("Writer", channel, reply="ok")
+
+        agent.run(
+            "Write.",
+            messages=[{"role": "user", "content": "Only this."}],
+        )
+
+        sent = [m["content"] for m in agent.requests[0]]
+        assert "Growth was 31%." not in sent
+        assert "Only this." in sent
+        assert channel.messages() == [
+            {
+                "agent_name": "Researcher",
+                "content": "Growth was 31%.",
+            },
+            {"agent_name": "Writer", "content": "ok"},
+        ]
+
+    def test_a_failed_run_posts_no_answer(self, tmp_path):
+        channel = FileChannel(tmp_path / "run.md")
+        agent = _patched_agent("Writer", channel=channel)
+
+        def down(*args, **kwargs):
+            raise RuntimeError("provider down")
+
+        agent.llm_manager.call = down
+
+        with pytest.raises(AgentLLMError):
+            agent.run("Write.")
+
+        assert [m["agent_name"] for m in channel.messages()] == [
+            agent.user_name
+        ]
+
+
 class TestIntegerLoopRequest:
     """The integer max_loops path sends typed messages, not a flattened string."""
 
-    def _agent(self, **kwargs):
+    def _agent(self, model_name="gpt-5.4-mini", **kwargs):
         return Agent(
             agent_name="IntPathTest",
-            model_name="gpt-4o-mini",
+            model_name=model_name,
             persistent_memory=False,
             print_on=False,
             verbose=False,
@@ -2399,7 +2956,11 @@ class TestIntegerLoopRequest:
             sent.append((task, kwargs.get("messages")))
             return replies[len(sent) - 1]
 
+        async def acall_llm(*args, **kwargs):
+            return call_llm(*args, **kwargs)
+
         monkeypatch.setattr(agent, "call_llm", call_llm)
+        monkeypatch.setattr(agent, "acall_llm", acall_llm)
         return sent
 
     def test_the_task_is_sent_as_a_user_message(self, monkeypatch):
@@ -2415,13 +2976,21 @@ class TestIntegerLoopRequest:
             for m in messages
         )
 
-    def test_tool_results_are_paired_across_loops(self, monkeypatch):
+    @pytest.mark.parametrize("use_arun", [False, True])
+    @pytest.mark.parametrize(
+        "fails, expected", [(False, "sunny"), (True, "Error: ")]
+    )
+    def test_tool_results_are_paired_across_loops(
+        self, monkeypatch, fails, expected, use_arun
+    ):
         def get_weather(city: str) -> str:
             """Return the weather for a city.
 
             Args:
                 city: The city name.
             """
+            if fails:
+                raise RuntimeError("weather API down")
             return f"{city}: sunny"
 
         agent = self._agent(max_loops=2, tools=[get_weather])
@@ -2437,7 +3006,10 @@ class TestIntegerLoopRequest:
             monkeypatch, agent, [[call], "It is sunny in Paris."]
         )
 
-        agent.run("weather in Paris?")
+        if use_arun:
+            asyncio.run(agent.arun("weather in Paris?"))
+        else:
+            agent.run("weather in Paris?")
 
         messages = sent[1][1]
         turn = next(
@@ -2445,11 +3017,16 @@ class TestIntegerLoopRequest:
         )
         assert messages[turn + 1]["role"] == "tool"
         assert messages[turn + 1]["tool_call_id"] == "w1"
-        assert "sunny" in messages[turn + 1]["content"]
+        assert expected in messages[turn + 1]["content"]
 
     def test_transforms_keep_the_flattened_prompt(self, monkeypatch):
-        agent = self._agent(max_loops=1)
-        agent.transforms = object()
+        transforms = MessageTransforms(TransformConfig())
+        agent = self._agent(max_loops=1, transforms=transforms)
+        assert agent.transforms is transforms
+        with pytest.raises(
+            TypeError, match="MessageTransforms, not int"
+        ):
+            self._agent(transforms=5)
         sent = self._capture(monkeypatch, agent, ["done"])
         monkeypatch.setattr(
             "swarms.structs.agent.handle_transforms",
@@ -2497,6 +3074,35 @@ class TestIntegerLoopRequest:
             for m in messages
         )
 
+    @pytest.mark.parametrize(
+        "model_name, roles",
+        [
+            (
+                "gemini/gemini-3.5-flash-lite",
+                ["user", "user", "user"],
+            ),
+            ("claude-sonnet-5", ["user", "user", "user"]),
+            ("gpt-5.4-mini", ["user", "assistant", "assistant"]),
+        ],
+    )
+    def test_later_loops_end_on_a_user_turn_when_the_model_needs_one(
+        self, model_name, roles
+    ):
+        # Gemini 3.5+ and Claude 4.6+ reject a request ending on a model turn.
+        reply = TestAgentUsage._response(1, 1)
+        with patch.object(
+            litellm_wrapper, "completion", return_value=reply
+        ) as completion:
+            output = self._agent(
+                model_name=model_name, max_loops=3
+            ).run("Plan a trip")
+
+        calls = completion.call_args_list
+        assert [
+            c.kwargs["messages"][-1]["role"] for c in calls
+        ] == roles
+        assert "Continue" not in output
+
     def test_a_compressed_history_is_sent_as_its_summary(
         self, monkeypatch
     ):
@@ -2518,50 +3124,45 @@ class TestIntegerLoopRequest:
 
         assert sent[1][1] == [{"role": "user", "content": "SUMMARY"}]
 
-    def test_each_sample_starts_at_the_callers_messages(
-        self, monkeypatch
-    ):
-        agent = self._agent(max_loops=1)
-        sent = self._capture(monkeypatch, agent, ["one", "two"])
-
-        agent.run(
-            "task",
-            messages=[{"role": "user", "content": "context"}],
-            n=2,
-        )
-
-        expected = [
-            {"role": "user", "content": "context"},
-            {"role": "user", "content": "task"},
-        ]
-        assert [messages for _, messages in sent] == [
-            expected,
-            expected,
+    def test_compression_is_on_by_default_only_for_auto_loops(self):
+        cases = [
+            ({"max_loops": 1}, False),
+            ({"max_loops": 5}, False),
+            ({"max_loops": "auto"}, True),
+            ({"max_loops": 1, "dynamic_loops": True}, True),
+            ({"max_loops": 1, "context_compression": True}, True),
+            (
+                {"max_loops": "auto", "context_compression": False},
+                False,
+            ),
         ]
 
-    def test_samples_store_the_callers_messages_once(
-        self, monkeypatch
-    ):
-        agent = self._agent(max_loops=1)
-        sent = self._capture(
-            monkeypatch, agent, ["one", "two", "three", "four"]
-        )
+        for kwargs, expected in cases:
+            agent = self._agent(**kwargs)
 
-        agent.run(
-            "task",
-            messages=[{"role": "user", "content": "context"}],
-            n=3,
-        )
-        agent.run("next")
+            assert agent.context_compression is expected, kwargs
+            assert (
+                agent._context_compressor is not None
+            ) is expected, kwargs
 
-        stored = [
-            row["content"]
-            for row in agent.short_memory.conversation_history
-        ]
-        assert stored.count("context") == 1
-        assert [m["content"] for m in sent[-1][1]].count(
-            "context"
-        ) == 1
+    def test_dynamic_loops_matches_an_explicit_auto_agent(self):
+        class Answer(BaseModel):
+            answer: str
+
+        dynamic = self._agent(max_loops=1, dynamic_loops=True)
+        explicit = self._agent(max_loops="auto")
+
+        assert dynamic.max_loops == "auto"
+        assert dynamic.system_prompt == explicit.system_prompt
+
+        with pytest.raises(
+            ValueError, match="output_schema is not supported"
+        ):
+            self._agent(
+                max_loops=1,
+                dynamic_loops=True,
+                output_schema=Answer,
+            )
 
 
 class TestAgentOutputCleanerRemoval:
@@ -2591,3 +3192,57 @@ class TestAgentOutputCleanerRemoval:
         assert isinstance(result, str)
         cleaned = result.upper()
         assert "RAW OUTPUT" in cleaned
+
+
+class _Report(BaseModel):
+    title: str
+    score: float
+
+
+_VALID_REPORT = '{"title": "Plan", "score": 0.8}'
+_INVALID_REPORT = '{"title": "Plan"}'
+
+
+@pytest.mark.parametrize("use_arun", [False, True])
+@pytest.mark.parametrize(
+    "replies",
+    [[_VALID_REPORT], [_INVALID_REPORT]],
+    ids=["valid", "invalid"],
+)
+def test_output_schema_returns_a_validated_model(use_arun, replies):
+    sent = []
+
+    def completion(**params):
+        sent.append(params)
+        message = SimpleNamespace(
+            content=replies[len(sent) - 1], tool_calls=None
+        )
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=message)]
+        )
+
+    async def acompletion(**params):
+        return completion(**params)
+
+    agent = Agent(max_loops=1, print_on=False, output_schema=_Report)
+
+    def run(task):
+        if use_arun:
+            return asyncio.run(agent.arun(task))
+        return agent.run(task)
+
+    with (
+        patch.object(litellm_wrapper, "completion", completion),
+        patch.object(litellm_wrapper, "acompletion", acompletion),
+    ):
+        if replies[-1] == _INVALID_REPORT:
+            with pytest.raises(AgentOutputSchemaError) as raised:
+                run("Rate this plan.")
+            assert raised.value.raw_output == _INVALID_REPORT
+        else:
+            assert run("Rate this plan.") == _Report(
+                title="Plan", score=0.8
+            )
+
+    assert len(sent) == 1
+    assert sent[0]["response_format"] is _Report

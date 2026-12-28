@@ -83,3 +83,25 @@ def test_read_only_properties_survive_the_load(tmp_path):
 def test_missing_file_still_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         _agent(tmp_path, "loader").load(str(tmp_path / "nope.json"))
+
+
+def test_credentials_stay_off_disk_and_load_keeps_the_callers(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path))
+    path, secret = str(tmp_path / "state.json"), "sk-test-SECRET"
+    keys = ["llm_api_key", "mcp_api_key", "mcp_authorization_token"]
+    creds = dict.fromkeys(keys, secret)
+    agent = _agent(tmp_path, "saver", autosave=True, **creds)
+    agent.mcp_headers = {"Authorization": secret}
+    agent.mcp_oauth = {"client_secret": secret}
+    agent.run("hi")
+    agent.save(path)
+
+    saved = [p.read_text() for p in tmp_path.rglob("*.json")]
+    assert len(saved) == 3 and agent.llm_api_key == secret
+    assert not any(secret in t for t in [*saved, agent.to_yaml()])
+
+    restored = _agent(tmp_path, "loader", llm_api_key="mine")
+    restored.load(path)
+    assert restored.llm_api_key == "mine"

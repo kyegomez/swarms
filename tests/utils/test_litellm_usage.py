@@ -4,8 +4,13 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+import requests
+
+from swarms.utils import llm_backend
 from swarms.utils.litellm_wrapper import (
     LiteLLM,
+    NetworkConnectionError,
     empty_usage,
     usage_from_response,
 )
@@ -315,3 +320,53 @@ class TestLastResponseDetails:
 
         assert "doomed" in str(llm.last_request["messages"])
         assert llm.last_response is None
+
+
+def test_run_raises_network_connection_error():
+    error = llm_backend.APIConnectionError(
+        message="Connection error.",
+        llm_provider="openai",
+        model="gpt-5.4-mini",
+    )
+    llm = LiteLLM(model_name="gpt-5.4-mini")
+    with patch(
+        "swarms.utils.litellm_wrapper.completion",
+        side_effect=error,
+    ):
+        with pytest.raises(NetworkConnectionError) as exc_info:
+            llm.run("hi")
+    assert exc_info.value.__cause__ is error
+
+
+def test_arun_raises_network_connection_error():
+    error = llm_backend.Timeout(
+        message="Request timed out.",
+        llm_provider="openai",
+        model="gpt-5.4-mini",
+    )
+    llm = LiteLLM(model_name="gpt-5.4-mini")
+    with patch(
+        "swarms.utils.litellm_wrapper.acompletion",
+        side_effect=error,
+    ):
+        with pytest.raises(NetworkConnectionError) as exc_info:
+            asyncio.run(llm.arun("hi"))
+    assert exc_info.value.__cause__ is error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [requests.ConnectTimeout("slow"), requests.HTTPError("404")],
+)
+def test_a_failed_image_download_is_a_network_error(error):
+    llm = LiteLLM(
+        model_name="gpt-5.4-mini", base_url="http://localhost:9"
+    )
+    image = "http://93.184.215.14/cat.jpg"
+    with patch("requests.get", side_effect=error):
+        with pytest.raises(NetworkConnectionError) as run_error:
+            llm.run("hi", img=image)
+        with pytest.raises(NetworkConnectionError) as arun_error:
+            asyncio.run(llm.arun("hi", img=image))
+    assert run_error.value.__cause__ is error
+    assert arun_error.value.__cause__ is error

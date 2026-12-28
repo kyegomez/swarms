@@ -9,8 +9,8 @@ from swarms import Agent, AgentRearrange
 
 load_dotenv()
 
-# Model — any LiteLLM-compatible string. Set GROQ_API_KEY in your environment.
-MODEL_NAME = "groq/llama-3.3-70b-versatile"
+# Model — any LiteLLM-compatible string. Set DEEPSEEK_API_KEY in your environment.
+MODEL_NAME = "deepseek/deepseek-v4-pro"
 
 
 class LlamaIndexDB:
@@ -117,7 +117,6 @@ medical_data_extractor = Agent(
     max_loops=1,
     autosave=True,
     verbose=True,
-    dynamic_temperature_enabled=True,
     saved_state_path="medical_data_extractor.json",
     user_name="medical_team",
     retry_attempts=1,
@@ -132,7 +131,6 @@ diagnostic_specialist = Agent(
     max_loops=1,
     autosave=True,
     verbose=True,
-    dynamic_temperature_enabled=True,
     saved_state_path="diagnostic_specialist.json",
     user_name="medical_team",
     retry_attempts=1,
@@ -147,7 +145,6 @@ treatment_planner = Agent(
     max_loops=1,
     autosave=True,
     verbose=True,
-    dynamic_temperature_enabled=True,
     saved_state_path="treatment_planner.json",
     user_name="medical_team",
     retry_attempts=1,
@@ -162,7 +159,6 @@ specialist_consultant = Agent(
     max_loops=1,
     autosave=True,
     verbose=True,
-    dynamic_temperature_enabled=True,
     saved_state_path="specialist_consultant.json",
     user_name="medical_team",
     retry_attempts=1,
@@ -177,7 +173,6 @@ patient_care_coordinator = Agent(
     max_loops=1,
     autosave=True,
     verbose=True,
-    dynamic_temperature_enabled=True,
     saved_state_path="patient_care_coordinator.json",
     user_name="medical_team",
     retry_attempts=1,
@@ -185,6 +180,14 @@ patient_care_coordinator = Agent(
     output_type="string",
 )
 
+
+# Document storage and retrieval for the patient's records
+medical_documents = LlamaIndexDB(
+    data_dir="docs",  # Directory containing medical documents
+    filename_as_id=True,  # Use filenames as document identifiers
+    recursive=True,  # Search subdirectories
+    similarity_top_k=10,  # Return top 10 most relevant documents
+)
 
 # Initialize the SwarmRouter to coordinate the medical agents
 router = AgentRearrange(
@@ -198,14 +201,6 @@ router = AgentRearrange(
         specialist_consultant,  # Fourth agent to provide specialist input
         patient_care_coordinator,  # Final agent to coordinate care plan
     ],
-    # Configure the document storage and retrieval system
-    memory_system=LlamaIndexDB(
-        data_dir="docs",  # Directory containing medical documents
-        filename_as_id=True,  # Use filenames as document identifiers
-        recursive=True,  # Search subdirectories
-        # required_exts=[".txt", ".pdf", ".docx"],  # Supported file types
-        similarity_top_k=10,  # Return top 10 most relevant documents
-    ),
     # Define the sequential flow of information between agents
     flow=f"{medical_data_extractor.agent_name} -> {diagnostic_specialist.agent_name} -> {treatment_planner.agent_name} -> {specialist_consultant.agent_name} -> {patient_care_coordinator.agent_name}",
 )
@@ -213,6 +208,6 @@ router = AgentRearrange(
 # Example usage
 if __name__ == "__main__":
     # Run a comprehensive medical analysis task for patient Lucas Brown
-    router.run(
-        "Analyze this Lucas Brown's medical data to provide a diagnosis and treatment plan"
-    )
+    task = "Analyze this Lucas Brown's medical data to provide a diagnosis and treatment plan"
+    records = medical_documents.query(task)
+    router.run(f"{task}\n\nRelevant medical records:\n{records}")

@@ -10,17 +10,14 @@ equity_analyst_1 = Agent(
     system_prompt=FINANCIAL_AGENT_SYS_PROMPT,
     max_loops=1,
     model_name="gpt-5.4",
-    dynamic_temperature_enabled=True,
     user_name="swarms_corp",
     retry_attempts=3,
     context_length=8192,
-    return_step_meta=False,
     output_type="str",
     auto_generate_prompt=False,
     max_tokens=4000,
     saved_state_path="equity_analyst_1.json",
     interactive=False,
-    roles="analyst",
 )
 
 equity_analyst_2 = Agent(
@@ -29,17 +26,14 @@ equity_analyst_2 = Agent(
     system_prompt=FINANCIAL_AGENT_SYS_PROMPT,
     max_loops=1,
     model_name="gpt-5.4",
-    dynamic_temperature_enabled=True,
     user_name="swarms_corp",
     retry_attempts=3,
     context_length=8192,
-    return_step_meta=False,
     output_type="str",
     auto_generate_prompt=False,
     max_tokens=4000,
     saved_state_path="equity_analyst_2.json",
     interactive=False,
-    roles="analyst",
 )
 
 # Run analysis with both analysts

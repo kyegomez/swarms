@@ -56,11 +56,9 @@ gatekeeper_agent = Agent(
     model_name=MODEL_NAME,
     temperature=0.1,
     max_loops=1,
-    dashboard=False,
     streaming_on=True,
     verbose=True,
     stopping_token="<DONE>",
-    state_save_file_type="json",
     saved_state_path="gatekeeper_agent.json",
 )
 
@@ -101,11 +99,9 @@ boss_agent = Agent(
     model_name=MODEL_NAME,
     temperature=0.1,
     max_loops=1,
-    dashboard=False,
     streaming_on=True,
     verbose=True,
     stopping_token="<DONE>",
-    state_save_file_type="json",
     saved_state_path="boss_agent.json",
 )
 
@@ -147,11 +143,9 @@ worker1 = Agent(
     model_name=MODEL_NAME,
     temperature=0.1,
     max_loops=1,
-    dashboard=False,
     streaming_on=True,
     verbose=True,
     stopping_token="<DONE>",
-    state_save_file_type="json",
     saved_state_path="worker1.json",
 )
 
@@ -193,11 +187,9 @@ worker2 = Agent(
     model_name=MODEL_NAME,
     temperature=0.1,
     max_loops=1,
-    dashboard=False,
     streaming_on=True,
     verbose=True,
     stopping_token="<DONE>",
-    state_save_file_type="json",
     saved_state_path="worker2.json",
 )
 
@@ -242,7 +234,6 @@ agent_system = AgentRearrange(
     description="Privacy-focused health score analysis system",
     agents=agents,
     flow=flow,
-    return_json=False,
     output_type="final",
     max_loops=1,
 )

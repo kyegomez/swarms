@@ -184,7 +184,7 @@ social_alg = SocialAlgorithms(
     agents=[bidder1, bidder2, bidder3, auctioneer, quality_assessor],
     social_algorithm=auction_market_algorithm,
     verbose=True,
-    max_execution_time=600,  # 10 minutes for complex bidding process
+    output_type="final",  # return what the algorithm returns
 )
 
 if __name__ == "__main__":
@@ -193,16 +193,12 @@ if __name__ == "__main__":
     )
 
     print("=== AUCTION MARKET ALGORITHM RESULTS ===")
-    print(f"Task: {result.final_outputs['task']}")
-    print(f"Winner: {result.final_outputs['winner']}")
-    print(f"Total Communication Steps: {result.total_steps}")
-    print(f"Execution Time: {result.execution_time:.2f} seconds")
+    print(f"Task: {result['task']}")
+    print(f"Winner: {result['winner']}")
     print("\n=== WINNING PROPOSAL ===")
-    if result.final_outputs["winner"]:
-        winner_data = result.final_outputs["proposals"][
-            result.final_outputs["winner"]
-        ]
+    if result["winner"]:
+        winner_data = result["proposals"][result["winner"]]
         print(f"Winner: {winner_data['bidder_name']}")
         print(f"Proposal: {winner_data['proposal'][:500]}...")
     print("\n=== AUCTION RESULT ===")
-    print(result.final_outputs["auction_result"][:500] + "...")
+    print(result["auction_result"][:500] + "...")

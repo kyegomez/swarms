@@ -66,9 +66,8 @@ app = FastAPI(
 
 def create_memecoin_agent(
     agent_name: str = "Memecoin-Analyzer",
-    model_name: str = "gpt-4o",
+    model_name: str = "gpt-6.2-sol",
     max_loops: int = 1,
-    temperature: float = 0.5,
 ) -> Agent:
     """
     Create a specialized agent for memecoin analysis.
@@ -77,7 +76,6 @@ def create_memecoin_agent(
         agent_name: Name identifier for the agent
         model_name: The LLM model to use for analysis
         max_loops: Maximum number of reasoning loops
-        temperature: Temperature for response generation (0.0-1.0)
 
     Returns:
         Configured Agent instance for memecoin analysis
@@ -88,10 +86,7 @@ def create_memecoin_agent(
         model_name=model_name,
         max_loops=max_loops,
         autosave=True,
-        dashboard=False,
         verbose=True,
-        dynamic_temperature_enabled=True,
-        temperature=temperature,
     )
     return agent
 

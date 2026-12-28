@@ -13,17 +13,17 @@ def custom_conversation_workflow():
     """Example with custom conversation configuration."""
     # Create agents with specific roles
     researcher = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a research specialist who conducts thorough investigations.",
     )
 
     writer = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a technical writer who creates clear, comprehensive documentation.",
     )
 
     reviewer = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a quality reviewer who ensures accuracy and completeness.",
     )
 
@@ -33,10 +33,6 @@ def custom_conversation_workflow():
         name="Custom Research Pipeline",
         description="Research, writing, and review pipeline with custom conversation tracking",
         agents=[researcher, writer, reviewer],
-        conversation_args={
-            "message_id_on": True,
-            "conversation_id": "research-pipeline-001",
-        },
         max_loops=2,
     )
 
@@ -56,17 +52,17 @@ def iterative_refinement_workflow():
     """Example showing iterative refinement across multiple loops."""
     # Create refinement agents
     initial_creator = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a creative content creator who generates initial ideas and drafts.",
     )
 
     detail_enhancer = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a detail specialist who adds depth and specificity to content.",
     )
 
     polish_expert = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a polish expert who refines content for maximum impact and clarity.",
     )
 
@@ -94,17 +90,17 @@ def specialized_domain_workflow():
     """Example with agents specialized in different domains."""
     # Create domain-specific agents
     medical_expert = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a medical expert specializing in diagnostic procedures and treatment protocols.",
     )
 
     legal_advisor = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a legal advisor specializing in healthcare regulations and compliance.",
     )
 
     technology_architect = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a technology architect specializing in healthcare IT systems and security.",
     )
 
@@ -132,17 +128,17 @@ def parallel_analysis_workflow():
     """Example for parallel analysis of different aspects of a problem."""
     # Create analysis agents
     market_analyst = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a market analyst who evaluates business opportunities and market trends.",
     )
 
     financial_analyst = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a financial analyst who assesses investment potential and financial viability.",
     )
 
     risk_assessor = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a risk assessor who identifies potential threats and mitigation strategies.",
     )
 
@@ -170,17 +166,17 @@ def creative_collaboration_workflow():
     """Example for creative collaboration across different artistic domains."""
     # Create creative agents
     visual_artist = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a visual artist who creates compelling imagery and visual concepts.",
     )
 
     music_composer = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a music composer who creates original compositions and soundscapes.",
     )
 
     story_writer = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a story writer who crafts engaging narratives and character development.",
     )
 
@@ -208,17 +204,17 @@ def quality_assurance_workflow():
     """Example for quality assurance across different testing domains."""
     # Create QA agents
     functional_tester = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a functional tester who validates system behavior and user workflows.",
     )
 
     security_tester = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a security tester who identifies vulnerabilities and security issues.",
     )
 
     performance_tester = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a performance tester who evaluates system speed and resource usage.",
     )
 

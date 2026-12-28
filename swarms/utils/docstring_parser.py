@@ -7,7 +7,7 @@ and descriptions from Python docstrings in Google/NumPy style format.
 
 import inspect
 import re
-from typing import List, Optional, NamedTuple
+from typing import List, NamedTuple, Optional
 
 # Headers that end the description and, inside Args, end the parameter list.
 _SECTION_HEADERS = (
@@ -26,6 +26,8 @@ _SECTION_HEADERS = (
     "attributes:",
 )
 
+_PARAM_HEADERS = ("args:", "arguments:", "parameters:", "attributes:")
+
 _PARAM_RE = re.compile(r"^(\w+)\s*(?:\([^)]*\))?\s*:\s*(.+)$")
 
 
@@ -41,6 +43,7 @@ class DocstringInfo(NamedTuple):
 
     short_description: Optional[str]
     params: List[DocstringParam]
+    description: Optional[str]
 
 
 def parse(docstring: str) -> DocstringInfo:
@@ -54,21 +57,22 @@ def parse(docstring: str) -> DocstringInfo:
         DocstringInfo: Parsed docstring information containing short description and parameters.
     """
     if not docstring or not docstring.strip():
-        return DocstringInfo(short_description=None, params=[])
+        return DocstringInfo(
+            short_description=None, params=[], description=None
+        )
 
     # cleandoc keeps the relative indentation that separates a wrapped line from the next parameter
     lines = inspect.cleandoc(docstring).split("\n")
 
-    # Extract short description: the first prose line before any section.
-    short_description = None
+    prose = []
     for line in lines:
-        stripped = line.strip()
-        if not stripped:
-            continue
-        if stripped.lower().startswith(_SECTION_HEADERS):
+        if line.strip().lower().startswith(_SECTION_HEADERS):
             break
-        short_description = stripped
-        break
+        prose.append(line)
+    description = "\n".join(prose).strip() or None
+    short_description = (
+        description.split("\n")[0].strip() if description else None
+    )
 
     # Extract parameters
     params: List[DocstringParam] = []
@@ -83,13 +87,6 @@ def parse(docstring: str) -> DocstringInfo:
         indent = len(line) - len(line.lstrip())
         lowered = stripped.lower()
 
-        if not in_args_section:
-            if lowered.startswith(
-                ("args:", "arguments:", "parameters:")
-            ):
-                in_args_section = True
-            continue
-
         # Checked before the parameter pattern, which a wrapped line with a colon would match
         if current_param is not None and indent > param_indent:
             current_param = DocstringParam(
@@ -99,7 +96,14 @@ def parse(docstring: str) -> DocstringInfo:
             continue
 
         if lowered.startswith(_SECTION_HEADERS):
-            break
+            if current_param:
+                params.append(current_param)
+                current_param = None
+            in_args_section = lowered.startswith(_PARAM_HEADERS)
+            continue
+
+        if not in_args_section:
+            continue
 
         param_match = _PARAM_RE.match(stripped)
         if param_match:
@@ -115,5 +119,7 @@ def parse(docstring: str) -> DocstringInfo:
         params.append(current_param)
 
     return DocstringInfo(
-        short_description=short_description, params=params
+        short_description=short_description,
+        params=params,
+        description=description,
     )

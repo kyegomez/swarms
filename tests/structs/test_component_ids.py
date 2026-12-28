@@ -10,6 +10,7 @@ from swarms import (
     MajorityVoting,
     MixtureOfAgents,
     MultiAgentRouter,
+    Prompt,
     SwarmRouter,
 )
 from swarms.agents.agent_judge import AgentJudge
@@ -17,7 +18,6 @@ from swarms.agents.reasoning_duo import ReasoningDuo
 from swarms.structs.batched_grid_workflow import BatchedGridWorkflow
 from swarms.structs.conversation import Conversation
 from swarms.structs.llm_council import LLMCouncil
-
 
 ########################################################
 # Helpers
@@ -28,7 +28,7 @@ def _agent(name: str = "IdTest") -> Agent:
     """An offline agent — constructed only, never run."""
     return Agent(
         agent_name=name,
-        model_name="gpt-4o-mini",
+        model_name="gpt-5.4-mini",
         max_loops=1,
         persistent_memory=False,
         print_on=False,
@@ -61,6 +61,7 @@ BUILDERS = {
     "MultiAgentRouter": lambda: MultiAgentRouter(
         agents=[_agent("mar")]
     ),
+    "Prompt": lambda: Prompt(content="x"),
 }
 
 CLASSES = {
@@ -142,7 +143,7 @@ def test_agent_explicit_id():
         Agent(
             id="fixed-agent-id",
             agent_name="Explicit",
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             persistent_memory=False,
             print_on=False,
         ).id
@@ -177,6 +178,7 @@ def test_swarm_explicit_id():
         ("SwarmRouter", "swarm-router-"),
         ("MixtureOfAgents", "mixture-of-agents-"),
         ("MultiAgentRouter", "multi-agent-router-"),
+        ("Prompt", "prompt-"),
     ],
 )
 def test_ids_are_prefixed_by_component(name, prefix):
@@ -260,9 +262,9 @@ def test_no_constructor_computes_a_default_argument():
 def test_every_component_id_comes_from_generate_id():
     """No component may hand-roll its own id generator.
 
-    Before consolidation there were four — ``agent_id()``, ``swarm_id()``,
-    ``generate_conversation_id()`` and ``generate_api_key(prefix=...)`` — plus
-    inline ``str(uuid.uuid4())`` calls, so id formats drifted per component.
+    Before consolidation there were four — agent_id(), swarm_id(),
+    generate_conversation_id() and generate_api_key(prefix=...) — plus
+    inline str(uuid.uuid4()) calls, so id formats drifted per component.
     """
     import ast
     import pathlib

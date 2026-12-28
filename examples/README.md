@@ -16,19 +16,15 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [agent_router_examples/](multi_agent/agent_router_examples/) | Agent routing and routing patterns |
 | [asb/](multi_agent/asb/) | Auto Swarm Builder (ASB) examples and implementations |
 | [batched_grid_workflow/](multi_agent/batched_grid_workflow/) | Batched grid workflow examples |
-| [caching_examples/](multi_agent/caching_examples/) | Agent caching examples |
 | [concurrent_examples/](multi_agent/concurrent_examples/) | Concurrent processing and parallel execution examples |
 | [council/](multi_agent/council/) | Council pattern examples with judge evaluation |
 | [council_of_judges/](multi_agent/council_of_judges/) | Council of judges pattern implementations |
 | [debate_examples/](multi_agent/debate_examples/) | Multi-agent debate and discussion examples |
-| [election_swarm_examples/](multi_agent/election_swarm_examples/) | Election and voting swarm examples |
-| [exec_utilities/](multi_agent/exec_utilities/) | Execution utilities including uvloop examples |
 | [forest_swarm_examples/](multi_agent/forest_swarm_examples/) | Forest swarm and tree-based swarm examples |
 | [graphworkflow_examples/](multi_agent/graphworkflow_examples/) | Graph workflow and graph-based processing examples |
 | [groupchat/](multi_agent/groupchat/) | Asynchronous self-selecting group chat examples where agents independently decide whether to respond |
 | [heavy_swarm_examples/](multi_agent/heavy_swarm_examples/) | Heavy swarm implementations for complex tasks |
-| [hiearchical_swarm/](multi_agent/hiearchical_swarm/) | Hierarchical swarm structures and patterns |
-| [hscf/](multi_agent/hscf/) | Hierarchical Swarm Control Framework examples |
+| [hierarchical_swarm/](multi_agent/hierarchical_swarm/) | Hierarchical swarm structures and patterns |
 | [council/llm_council/](multi_agent/council/llm_council/) | LLM Council collaboration patterns |
 | [majority_voting/](multi_agent/majority_voting/) | Majority voting and consensus examples |
 | [mar/](multi_agent/mar/) | Multi-agent rearrangement examples |
@@ -36,11 +32,10 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [orchestration_examples/](multi_agent/orchestration_examples/) | Agent orchestration and coordination examples |
 | [paper_implementations/](multi_agent/paper_implementations/) | Research paper implementations |
 | [sequential_workflow/](multi_agent/sequential_workflow/) | Sequential workflow examples |
-| [simulations/](multi_agent/simulations/) | Multi-agent simulation examples |
+| [simulations](https://github.com/The-Swarm-Corporation/swarms-simulations) | Multi-agent simulation examples, now in their own repository |
 | [social_algorithms_examples/](multi_agent/social_algorithms_examples/) | Social algorithm patterns and implementations |
 | [spreadsheet_examples/](multi_agent/spreadsheet_examples/) | Spreadsheet-based agent examples |
 | [swarm_router/](multi_agent/swarm_router/) | Swarm routing and routing patterns |
-| [swarms_api_examples/](multi_agent/swarms_api_examples/) | Swarms API integration examples |
 | [utils/](multi_agent/utils/) | Multi-agent utility functions |
 
 ### Single Agent Systems
@@ -56,6 +51,7 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [capabilities/rag/](single_agent/capabilities/rag/) | Retrieval-augmented generation with Pinecone and Qdrant |
 | [capabilities/vision/](single_agent/capabilities/vision/) | Vision and multimodal agents, batch image processing |
 | [capabilities/streaming/](single_agent/capabilities/streaming/) | Token streaming, streaming with tools and loops |
+| [capabilities/output_schema/](single_agent/capabilities/output_schema/) | Validated Pydantic output with `output_schema` |
 | [capabilities/prompt_caching/](single_agent/capabilities/prompt_caching/) | Provider-side prompt caching (Anthropic, OpenAI) |
 | [reasoning/](single_agent/reasoning/) | Reasoning agents: judges, consistency, iterative, reasoning duo/router |
 | [autonomy/autonomous_agents/](single_agent/autonomy/autonomous_agents/) | Autonomous loops, sub-agents, `run_bash` looper |
@@ -78,37 +74,14 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [claude_as_a_tool.py](tools/claude_as_a_tool.py) | Claude model integration as a tool |
 | [exa_search_agent.py](tools/exa_search/exa_search_agent.py) | Exa search integration |
 | [exa_search_agent_quant.py](tools/exa_search/exa_search_agent_quant.py) | Exa search with quantitative analysis |
-| [exa_search_test.py](tools/exa_search/exa_search_test.py) | Exa search testing examples |
 | [firecrawl_agents_example.py](tools/firecrawl_agents_example.py) | Firecrawl integration |
 | [base_tool_examples/](tools/base_tool_examples/) | Base tool implementation examples |
 | [base_tool_examples.py](tools/base_tool_examples/base_tool_examples.py) | Base tool examples |
 | [conver_funcs_to_schema.py](tools/base_tool_examples/conver_funcs_to_schema.py) | Convert functions to schema |
 | [example_usage.py](tools/base_tool_examples/example_usage.py) | Base tool usage example |
 | [multii_tool_use/](tools/multii_tool_use/) | Multi-tool usage examples |
-| [stagehand/](tools/stagehand/) | Stagehand UI automation |
-| [1_stagehand_wrapper_agent.py](tools/stagehand/1_stagehand_wrapper_agent.py) | Stagehand wrapper agent |
-| [2_stagehand_tools_agent.py](tools/stagehand/2_stagehand_tools_agent.py) | Stagehand tools agent |
-| [3_stagehand_mcp_agent.py](tools/stagehand/3_stagehand_mcp_agent.py) | Stagehand MCP agent |
-| [4_stagehand_multi_agent_workflow.py](tools/stagehand/4_stagehand_multi_agent_workflow.py) | Stagehand multi-agent workflow |
-| [tests/](tools/stagehand/tests/) | Stagehand tests |
-| [test_stagehand_integration.py](tools/stagehand/tests/test_stagehand_integration.py) | Stagehand integration test |
-| [test_stagehand_simple.py](tools/stagehand/tests/test_stagehand_simple.py) | Simple Stagehand test |
 
 ### API & Protocols
-
-#### Swarms API
-
-| Example | Description |
-|---------|-------------|
-| [swarms_api/](swarms_api/) | Swarms API usage examples including agent overview, batch processing, client integration, team examples, analysis, and rate limiting |
-| [README.md](swarms_api/README.md) | API examples documentation |
-| [agent_overview.py](swarms_api/agent_overview.py) | Agent overview and listing examples |
-| [client_example.py](swarms_api/client_example.py) | API client example |
-| [batch_example.py](swarms_api/batch_example.py) | Batch processing example |
-| [hospital_team.py](swarms_api/hospital_team.py) | Hospital management team simulation |
-| [legal_team.py](swarms_api/legal_team.py) | Legal team collaboration example |
-| [icd_ten_analysis.py](swarms_api/icd_ten_analysis.py) | ICD-10 medical code analysis |
-| [rate_limits.py](swarms_api/rate_limits.py) | Rate limiting and throttling examples |
 
 #### Model Context Protocol (MCP)
 
@@ -128,7 +101,6 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [multi_mcp_urls.py](mcp/agents/multi_mcp_urls.py) | `mcp_urls=[...]` for several servers |
 | [multi_mcp_walkthrough.py](mcp/agents/multi_mcp_walkthrough.py) | Longer annotated multi-server walkthrough |
 | [mcp_with_local_tools.py](mcp/agents/mcp_with_local_tools.py) | MCP tools plus your own Python tool schemas |
-| [tools_list_dictionary.py](mcp/agents/tools_list_dictionary.py) | The raw tool-schema format MCP tools become |
 | [finance_agent_mcp.py](mcp/agents/finance_agent_mcp.py) | Realistic finance agent backed by MCP |
 | [servers/](mcp/servers/) | **Build an MCP server agents connect to** |
 | [crypto_price_server.py](mcp/servers/crypto_price_server.py) | FastMCP server exposing crypto prices |
@@ -169,7 +141,7 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [agent_with_speech.py](voice_agents/agent_with_speech.py) | Speech-enabled agent implementation |
 | [debate_with_speech.py](voice_agents/debate_with_speech.py) | Multi-agent debate with speech capabilities |
 | [google_calendar_agent.py](voice_agents/google_calendar_agent.py) | Google Calendar integration with voice agent |
-| [hiearchical_speech_swarm.py](voice_agents/hiearchical_speech_swarm.py) | Hierarchical speech swarm implementation |
+| [hierarchical_speech_swarm.py](voice_agents/hierarchical_speech_swarm.py) | Hierarchical speech swarm implementation |
 | [run_auto_agent_with_speech.py](voice_agents/run_auto_agent_with_speech.py) | Autonomous agent with terminal access and streaming TTS |
 
 ### Marketplace
@@ -186,16 +158,14 @@ This directory contains comprehensive examples demonstrating various capabilitie
 
 | Example | Description |
 |---------|-------------|
-| [guides/](guides/) | Comprehensive guides and tutorials including demos, generation length blog, geo guesser agent, graph workflow guide, hackathon examples, hierarchical marketing team, nano banana Jarvis agent, smart database, web scraper agents, workshops, x402 examples, and workshop examples (840_update, 850_workshop) |
+| [guides/](guides/) | Comprehensive guides and tutorials including demos, generation length blog, geo guesser agent, graph workflow guide, hackathon examples, hierarchical marketing team, nano banana Jarvis agent, smart database, web scraper agents, x402 examples, and update examples (840_update) |
 | [README.md](guides/README.md) | Guides documentation |
-| [hiearchical_marketing_team.py](guides/hiearchical_marketing_team.py) | Hierarchical marketing team example |
-| [840_update/](guides/840_update/) | Update examples from version 8.4.0 including agent rearrange, auto swarm builder, and fallback examples |
-| [850_workshop/](guides/850_workshop/) | Workshop examples from version 8.5.0 including MOA, peer review, and concurrent examples |
+| [hierarchical_marketing_team.py](guides/hierarchical_marketing_team.py) | Hierarchical marketing team example |
+| [840_update/](guides/840_update/) | Update examples from version 8.4.0 including agent rearrange and fallback examples |
 | [880_update_changelog_examples/](guides/880_update_changelog_examples/) | Changelog examples showcasing new features including marketplace integration, multi-agent structures, workflow orchestration, voice agents, evaluation & debate, routing, and autosaving |
 | [changelog_890/](guides/changelog_890/) | Changelog examples from January 2026 release including dynamic skills loader, autonomous agent loop, agent handoffs, API key validation, max loops parameter, multi-tool agent tutorial, hierarchical voice agent, and agent rearrange patterns |
 | [mem0/](guides/mem0/) | Mem0 integration examples for memory management with Swarms |
 | [demos/](guides/demos/) | Various demonstration examples including apps, crypto, finance, insurance, legal, medical, real estate, science, and synthetic data |
-| [fairy_swarm/](guides/fairy_swarm/) | Fairy swarm examples and implementations |
 | [generation_length_blog/](guides/generation_length_blog/) | Long-form content generation examples |
 | [geo_guesser_agent/](guides/geo_guesser_agent/) | Geographic guessing agent examples |
 | [graphworkflow_guide/](guides/graphworkflow_guide/) | Comprehensive graph workflow guide and examples |
@@ -205,7 +175,6 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [smart_database/](guides/smart_database/) | Smart database examples |
 | [voice_agents/](guides/voice_agents/) | Voice agent examples with speech capabilities |
 | [web_scraper_agents/](guides/web_scraper_agents/) | Web scraper agent examples |
-| [workshops/](guides/workshops/) | Workshop examples |
 | [x402_examples/](guides/x402_examples/) | X402 protocol examples |
 | [deployment/](guides/deployment/) | Deployment strategies: cron jobs and FastAPI examples |
 | [v9_examples/](guides/v9_examples/) | V9 autonomous looper examples (autonomous_looper, tools, sub-agents) |
@@ -223,23 +192,12 @@ This directory contains comprehensive examples demonstrating various capabilitie
 
 | Example | Description |
 |---------|-------------|
-| [utils/](utils/) | Utility functions and helper implementations including agent loader, communication examples, concurrent wrappers, miscellaneous utilities, and telemetry |
+| [utils/](utils/) | Utility functions and helper implementations including agent loader, concurrent wrappers, and telemetry |
 | [README.md](utils/README.md) | Utils documentation |
 | [agent_loader/](utils/agent_loader/) | Agent loading utilities |
-| [communication_examples/](utils/communication_examples/) | Agent communication patterns including DuckDB, Pulsar, Redis, and SQLite |
 | [fetch_prompt.py](utils/fetch_prompt.py) | Prompt fetching utilities |
 | [litellm_connect_issue.py](utils/litellm_connect_issue.py) | LiteLLM connection issue examples |
 | [litellm_network_error_handling.py](utils/litellm_network_error_handling.py) | LiteLLM network error handling |
-| [misc/](utils/misc/) | Miscellaneous utility functions including conversation, CSV agents, and visualization |
-| [agent_map_test.py](utils/misc/agent_map_test.py) | Agent map test |
-| [conversation_simple.py](utils/misc/conversation_simple.py) | Simple conversation example |
-| [conversation_test_truncate.py](utils/misc/conversation_test_truncate.py) | Conversation truncate test |
-| [conversation_test.py](utils/misc/conversation_test.py) | Conversation test |
-| [csvagent_example.py](utils/misc/csvagent_example.py) | CSV agent example |
-| [dict_to_table.py](utils/misc/dict_to_table.py) | Dictionary to table conversion |
-| [swarm_matcher_example.py](utils/misc/swarm_matcher_example.py) | Swarm matcher example |
-| [test_load_conversation.py](utils/misc/test_load_conversation.py) | Load conversation test |
-| [visualizer_test.py](utils/misc/visualizer_test.py) | Visualizer test |
 | [telemetry/](utils/telemetry/) | Telemetry and monitoring utilities |
 
 ### User Interface
@@ -259,17 +217,14 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [01_setup_check.sh](cli/01_setup_check.sh) | Environment setup verification |
 | [02_onboarding.sh](cli/02_onboarding.sh) | User onboarding process |
 | [03_get_api_key.sh](cli/03_get_api_key.sh) | API key retrieval |
-| [04_check_login.sh](cli/04_check_login.sh) | Login status verification |
 | [05_create_agent.sh](cli/05_create_agent.sh) | Create custom agents |
 | [06_run_agents_yaml.sh](cli/06_run_agents_yaml.sh) | Run agents from YAML configuration |
 | [07_load_markdown.sh](cli/07_load_markdown.sh) | Load markdown configurations |
 | [08_llm_council.sh](cli/08_llm_council.sh) | LLM Council collaboration |
 | [09_heavy_swarm.sh](cli/09_heavy_swarm.sh) | HeavySwarm complex analysis |
 | [10_autoswarm.sh](cli/10_autoswarm.sh) | Auto swarm builder examples |
-| [11_features.sh](cli/11_features.sh) | Feature demonstration |
 | [12_help.sh](cli/12_help.sh) | Help and documentation |
 | [13_auto_upgrade.sh](cli/13_auto_upgrade.sh) | Automatic upgrade process |
-| [14_book_call.sh](cli/14_book_call.sh) | Book a call functionality |
 | [run_all_examples.sh](cli/run_all_examples.sh) | Run all CLI examples |
 
 ## Quick Start
@@ -301,16 +256,14 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [Tree Swarm](multi_agent/tree_swarm_new_updates.py) | Tree swarm with latest updates |
 | [Agent Rearrange](multi_agent/agent_rearrange_examples/) | Agent rearrangement patterns |
 | [Agent Router](multi_agent/agent_router_examples/) | Agent routing implementations |
-| [Agent GRPO](multi_agent/agent_grpo_examples/) | Agent GRPO examples for math and physics problems |
 | [Auto Swarm Builder](multi_agent/asb/) | Auto Swarm Builder (ASB) examples |
 | [Batched Grid Workflow](multi_agent/batched_grid_workflow/) | Batched grid workflow patterns |
 | [Concurrent Processing](multi_agent/concurrent_examples/) | Concurrent and parallel execution |
 | [Council](multi_agent/council/) | Council pattern with judge evaluation |
 | [Council of Judges](multi_agent/council_of_judges/) | Council of judges implementations |
 | [Debates](multi_agent/debate_examples/) | Multi-agent debate examples |
-| [Election Swarm](multi_agent/election_swarm_examples/) | Election and voting swarms |
 | [Forest Swarm](multi_agent/forest_swarm_examples/) | Forest and tree-based swarms |
-| [Hierarchical Swarm](multi_agent/hiearchical_swarm/hierarchical_swarm_example.py) | Hierarchical agent structures |
+| [Hierarchical Swarm](multi_agent/hierarchical_swarm/hierarchical_swarm_example.py) | Hierarchical agent structures |
 | [Heavy Swarm](multi_agent/heavy_swarm_examples/) | Heavy swarm for complex tasks |
 | [Group Chat](multi_agent/groupchat/) | Asynchronous self-selecting group chat where agents choose when to reply |
 | [Graph Workflow](multi_agent/graphworkflow_examples/graph_workflow_example.py) | Graph-based workflows |
@@ -319,7 +272,7 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [Mixture of Agents](multi_agent/moa_examples/) | Mixture of Agents (MOA) examples |
 | [Orchestration](multi_agent/orchestration_examples/) | Agent orchestration patterns |
 | [Sequential Workflow](multi_agent/sequential_workflow/) | Sequential workflow examples |
-| [Simulations](multi_agent/simulations/) | Multi-agent simulations |
+| [Simulations](https://github.com/The-Swarm-Corporation/swarms-simulations) | Multi-agent simulations, now in their own repository |
 | [Social Algorithms](multi_agent/social_algorithms_examples/) | Various social algorithm patterns |
 | [Spreadsheet Examples](multi_agent/spreadsheet_examples/) | Spreadsheet-based agents |
 | [Swarm Router](multi_agent/swarm_router/) | Swarm routing patterns |
@@ -353,7 +306,6 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [Exa Search](tools/exa_search/exa_search_agent.py) | Search integration |
 | [Exa Search Quant](tools/exa_search/exa_search_agent_quant.py) | Exa search with quantitative analysis |
 | [Firecrawl](tools/firecrawl_agents_example.py) | Firecrawl web scraping integration |
-| [Stagehand](tools/stagehand/) | UI automation |
 | [Base Tools](tools/base_tool_examples/) | Base tool implementation examples |
 | [Multi-Tool Use](tools/multii_tool_use/) | Multi-tool usage examples |
 
@@ -361,13 +313,12 @@ This directory contains comprehensive examples demonstrating various capabilitie
 
 | Example | Description |
 |---------|-------------|
-| [OpenAI](models/openai/4o_mini_demo.py) | OpenAI models |
+| [OpenAI](models/openai/gpt_5_example.py) | OpenAI models |
 | [Claude](models/anthropic/claude_4_example.py) | Claude models |
 | [DeepSeek](models/deepseek/deepseek_r1.py) | DeepSeek models |
-| [DeepSeek Groq](models/deepseek/groq_deepseek_agent.py) | DeepSeek with Groq integration |
 | [Azure](models/azure/azure_agent.py) | Azure OpenAI |
 | [Mistral](models/mistral/mistral_example.py) | Mistral models |
-| [O3](models/openai/o3_agent.py) | O3 model integration |
+| [OpenAI reasoning](models/openai/o3_agent.py) | OpenAI reasoning model integration |
 | [Qwen](models/qwen/qwen_3_base.py) | Qwen model integration |
 | [Ollama](https://docs.swarms.world) | Local Ollama and other providers via LiteLLM—see docs and [models/](models/) |
 
@@ -386,17 +337,14 @@ This directory contains comprehensive examples demonstrating various capabilitie
 | [Setup Check](cli/01_setup_check.sh) | Verify environment setup |
 | [Onboarding](cli/02_onboarding.sh) | User onboarding process |
 | [Get API Key](cli/03_get_api_key.sh) | API key retrieval |
-| [Check Login](cli/04_check_login.sh) | Login status verification |
 | [Create Agent](cli/05_create_agent.sh) | Create custom agents via CLI |
 | [Run Agents YAML](cli/06_run_agents_yaml.sh) | Run agents from YAML configuration |
 | [Load Markdown](cli/07_load_markdown.sh) | Load markdown configurations |
 | [LLM Council](cli/08_llm_council.sh) | Run LLM Council collaboration |
 | [HeavySwarm](cli/09_heavy_swarm.sh) | Run HeavySwarm for complex tasks |
 | [AutoSwarm](cli/10_autoswarm.sh) | Auto swarm builder examples |
-| [Features](cli/11_features.sh) | Feature demonstration |
 | [Help](cli/12_help.sh) | Help and documentation |
 | [Auto Upgrade](cli/13_auto_upgrade.sh) | Automatic upgrade process |
-| [Book Call](cli/14_book_call.sh) | Book a call functionality |
 | [Research Agent](cli/research_agent_example.sh) | Research agent example |
 | [Run All Examples](cli/run_all_examples.sh) | Run all CLI examples |
 

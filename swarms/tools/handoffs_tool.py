@@ -5,12 +5,13 @@ This module provides a tool function that allows agents to dynamically
 delegate tasks to other specialized agents.
 """
 
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import as_completed
 from typing import Any, Dict, List, Optional
 
 from loguru import logger
 
 from swarms.structs.context_utils import agent_answer
+from swarms.telemetry.otel import ContextThreadPoolExecutor
 
 
 def handoff_task(
@@ -136,7 +137,7 @@ def handoff_task(
 
     else:
         # Multiple agents - execute in parallel
-        with ThreadPoolExecutor(
+        with ContextThreadPoolExecutor(
             max_workers=len(handoffs)
         ) as executor:
             future_to_handoff = {}

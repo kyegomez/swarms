@@ -3,7 +3,7 @@ from swarms.agents.reasoning_agent_router import ReasoningAgentRouter
 router = ReasoningAgentRouter(
     agent_name="qft_reasoning_agent",
     description="A specialized reasoning agent for answering questions and solving problems in quantum field theory.",
-    model_name="groq/moonshotai/kimi-k2-instruct",
+    model_name="claude-opus-5-6",
     system_prompt=(
         "You are a highly knowledgeable assistant specializing in quantum field theory (QFT). "
         "You can answer advanced questions, explain concepts, and help with tasks related to QFT, "

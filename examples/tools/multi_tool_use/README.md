@@ -5,7 +5,6 @@ This directory contains examples demonstrating multi-tool usage patterns for age
 ## Examples
 
 - [many_tool_use_demo.py](many_tool_use_demo.py) - Multiple tool usage demonstration
-- [multi_tool_anthropic.py](multi_tool_anthropic.py) - Multi-tool with Anthropic
 
 ## Overview
 

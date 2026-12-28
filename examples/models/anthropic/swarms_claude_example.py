@@ -10,13 +10,11 @@ agent = Agent(
     system_prompt=FINANCIAL_AGENT_SYS_PROMPT
     + "Output the <DONE> token when you're done creating a portfolio of etfs, index, funds, and more for AI",
     max_loops=1,
-    model_name="claude-3-sonnet-20240229",
-    dynamic_temperature_enabled=True,
+    model_name="claude-sonnet-5-6",
     user_name="Kye",
     retry_attempts=3,
     # streaming_on=True,
     context_length=8192,
-    return_step_meta=False,
     output_type="str",  # "json", "dict", "csv" OR "string" "yaml" and
     auto_generate_prompt=False,  # Auto generate prompt for the agent based on name, description, and system prompt, task
     max_tokens=4000,  # max output tokens

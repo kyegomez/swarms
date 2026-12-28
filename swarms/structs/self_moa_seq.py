@@ -1,7 +1,9 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional
-from swarms.structs.serialization import SerializableMixin
+
 from swarms.structs.agent import Agent
+from swarms.structs.serialization import SerializableMixin
+from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import capture_init, trace_run
 
 
@@ -25,25 +27,20 @@ class SelfMoASeq(SerializableMixin):
         name: str = "SelfMoASeq",
         description: str = "Self-MoA-Seq: Sequential Self-Mixture of Agents",
         model_name: str = "gpt-5.4",
-        temperature: float = 0.7,
+        temperature: Optional[float] = None,
         window_size: int = 6,
         reserved_slots: int = 3,
         max_loops: int = 10,
         max_tokens: int = 2000,
         num_samples: int = 30,
-        enable_logging: bool = True,
-        log_level: str = "INFO",
         verbose: bool = True,
         proposer_model_name: Optional[str] = None,
         aggregator_model_name: Optional[str] = None,
-        max_retries: int = 3,
-        retry_delay: float = 1.0,
-        retry_backoff_multiplier: float = 2.0,
-        retry_max_delay: float = 60.0,
-        additional_kwargs: Dict[str, Any] = {},
         top_p: Optional[float] = None,
     ):
         # Store parameters
+        self.name = name
+        self.description = description
         self.model_name = model_name
         self.temperature = temperature
         self.window_size = window_size
@@ -51,15 +48,7 @@ class SelfMoASeq(SerializableMixin):
         self.max_loops = max_loops
         self.max_tokens = max_tokens
         self.num_samples = num_samples
-        self.enable_logging = enable_logging
-        self.log_level = log_level
         self.verbose = verbose
-
-        # Retry configuration
-        self.max_retries = max_retries
-        self.retry_delay = retry_delay
-        self.retry_backoff_multiplier = retry_backoff_multiplier
-        self.retry_max_delay = retry_max_delay
 
         self.setup()
 
@@ -82,6 +71,7 @@ class SelfMoASeq(SerializableMixin):
             ),
             model_name=proposer_model,
             temperature=self.temperature,
+            max_tokens=self.max_tokens,
             max_loops=1,
             verbose=self.verbose,
             top_p=top_p,
@@ -98,7 +88,7 @@ class SelfMoASeq(SerializableMixin):
                 "attention to any highlighted best response, as it provides high-quality guidance."
             ),
             model_name=aggregator_model,
-            temperature=0.0,  # Deterministic aggregation
+            max_tokens=self.max_tokens,
             max_loops=1,
             verbose=self.verbose,
             top_p=top_p,
@@ -127,24 +117,21 @@ class SelfMoASeq(SerializableMixin):
         """
         if self.window_size < 2:
             raise ValueError("window_size must be at least 2")
+        if self.reserved_slots < 0:
+            raise ValueError("reserved_slots must be at least 0")
         if self.reserved_slots >= self.window_size:
             raise ValueError(
                 "reserved_slots must be less than window_size"
             )
-        if not 0 <= self.temperature <= 2:
+        if (
+            self.temperature is not None
+            and not 0 <= self.temperature <= 2
+        ):
             raise ValueError("temperature must be between 0 and 2")
         if self.max_loops < 1:
             raise ValueError("max_loops must be at least 1")
         if self.num_samples < 2:
             raise ValueError("num_samples must be at least 2")
-        if self.max_retries < 0:
-            raise ValueError("max_retries must be non-negative")
-        if self.retry_delay < 0:
-            raise ValueError("retry_delay must be non-negative")
-        if self.retry_backoff_multiplier < 1:
-            raise ValueError("retry_backoff_multiplier must be >= 1")
-        if self.retry_max_delay < self.retry_delay:
-            raise ValueError("retry_max_delay must be >= retry_delay")
 
     def _generate_samples(
         self, task: str, num_samples: int
@@ -169,9 +156,7 @@ class SelfMoASeq(SerializableMixin):
                 self._log(
                     "debug", f"Generating sample {i+1}/{num_samples}"
                 )
-                self.proposer.short_memory = (
-                    self.proposer.short_memory_init()
-                )
+                self.proposer.reset()
                 sample = self.proposer.run(task)
                 samples.append(sample)
                 self.metrics["total_samples_generated"] += 1
@@ -250,9 +235,7 @@ class SelfMoASeq(SerializableMixin):
                 best_so_far,
             )
 
-            self.aggregator.short_memory = (
-                self.aggregator.short_memory_init()
-            )
+            self.aggregator.reset()
             aggregated = self.aggregator.run(prompt)
             self.metrics["total_aggregations"] += 1
 
@@ -274,7 +257,8 @@ class SelfMoASeq(SerializableMixin):
         Execute Self-MoA-Seq on the given task.
 
         This method implements the sequential aggregation algorithm:
-        1. Generate num_samples from the proposer model
+        1. Generate num_samples from the proposer model, but no more
+           than max_loops windows can aggregate
         2. Use sliding window to aggregate in chunks
         3. Progressively synthesize outputs, biasing aggregator toward best
         4. Return final synthesized output
@@ -287,13 +271,14 @@ class SelfMoASeq(SerializableMixin):
                 - final_output: The best synthesized response
                 - all_samples: List of generated samples
                 - aggregation_steps: Number of aggregation iterations
-                - metrics: Performance metrics
+                - metrics: Performance metrics for this run only
         """
         self._log(
             "info",
             f"Starting Self-MoA-Seq run with {self.num_samples} samples",
         )
         start_time = datetime.now()
+        self.metrics = dict.fromkeys(self.metrics, 0)
 
         try:
             # Validate input
@@ -302,7 +287,12 @@ class SelfMoASeq(SerializableMixin):
 
             # Phase 1: Generate samples
             self._log("info", "Phase 1: Generating initial samples")
-            samples = self._generate_samples(task, self.num_samples)
+            usable = 1 + self.max_loops * (
+                self.window_size - self.reserved_slots
+            )
+            samples = self._generate_samples(
+                task, min(self.num_samples, usable)
+            )
 
             # Phase 2: Sequential aggregation with sliding window
             self._log("info", "Phase 2: Sequential aggregation")
@@ -329,10 +319,9 @@ class SelfMoASeq(SerializableMixin):
                 remaining_samples = remaining_samples[window_size:]
 
                 # Aggregate with bias toward best output
-                window_with_best = [best_output] + current_window
                 best_output = self._aggregate_window(
                     task,
-                    window_with_best,
+                    current_window,
                     best_output,
                 )
 
@@ -379,3 +368,14 @@ class SelfMoASeq(SerializableMixin):
     def get_metrics(self) -> Dict[str, Any]:
         """Get current performance metrics."""
         return self.metrics.copy()
+
+    @property
+    def usage(self) -> dict:
+        """
+        Provider token usage summed over every agent this structure holds.
+
+        Returns:
+            A new dict with input_tokens, output_tokens, cached_tokens,
+            reasoning_tokens and total_tokens, totalled across every run.
+        """
+        return total_usage(self)

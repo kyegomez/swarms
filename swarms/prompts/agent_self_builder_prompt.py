@@ -49,10 +49,6 @@ def generate_agent_system_prompt(task: str) -> str:
     - Choose a number of reasoning iterations. Use higher values (6–10) for exploratory, multi-hop, or inferential tasks.  
     - Keep it at 1–2 for simple retrieval or summarization tasks.
 
-    • **dynamic_temperature_enabled (bool)**  
-    - Enable this for agents that must shift modes between creative and factual sub-tasks.
-    - Disable for deterministic, verifiable reasoning chains (e.g., compliance auditing, code validation).
-
     • **model_name (str)**  
     - Choose the most appropriate model family: `"gpt-4"`, `"gpt-4-turbo"`, `"gpt-3.5-turbo"`, etc.
     - Use lightweight models only if latency, cost, or compute efficiency is a hard constraint.
@@ -93,7 +89,6 @@ def generate_agent_system_prompt(task: str) -> str:
     "agent_description": "...",
     "system_prompt": "...",
     "max_loops": ...,
-    "dynamic_temperature_enabled": ...,
     "model_name": "...",
     "safety_prompt_on": ...,
     "temperature": ...,

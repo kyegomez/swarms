@@ -24,7 +24,7 @@ import os
 
 from swarms import Agent
 
-# Any LiteLLM model works; gpt-4o-mini is cheap and good at tool use.
+# Any LiteLLM model works; gpt-6.2-sol is good at tool use.
 MODEL = "gpt-5.4"
 
 EXA_API_KEY = os.getenv("EXA_API_KEY")

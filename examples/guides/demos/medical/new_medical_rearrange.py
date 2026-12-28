@@ -27,7 +27,7 @@ chief_medical_officer = Agent(
     - Differential Diagnoses
     - Specialist Consultations Needed
     - Recommended Next Steps""",
-    model_name="gpt-5.4",  # Models from litellm -> claude-2
+    model_name="gpt-5.4",
     max_loops=1,
 )
 

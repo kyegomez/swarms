@@ -149,12 +149,3 @@ def generate_lesson_prompt(concept):
     )
 
     return prompt
-
-
-def get_report_by_type(report_type):
-    report_type_mapping = {
-        "research_report": generate_report_prompt,
-        "resource_report": generate_resource_report_prompt,
-        "outline_report": generate_outline_report_prompt,
-    }
-    return report_type_mapping[report_type]

@@ -25,7 +25,6 @@ This directory contains examples demonstrating various tool integrations and usa
 
 ## Multi-Tool Usage
 - [many_tool_use_demo.py](multii_tool_use/many_tool_use_demo.py) - Multiple tool usage demonstration
-- [multi_tool_anthropic.py](multii_tool_use/multi_tool_anthropic.py) - Multi-tool with Anthropic
 
 ## Stagehand Integration
 - [1_stagehand_wrapper_agent.py](stagehand/1_stagehand_wrapper_agent.py) - Stagehand wrapper agent
@@ -34,4 +33,3 @@ This directory contains examples demonstrating various tool integrations and usa
 - [4_stagehand_multi_agent_workflow.py](stagehand/4_stagehand_multi_agent_workflow.py) - Multi-agent workflow
 - [README.md](stagehand/README.md) - Stagehand documentation
 - [requirements.txt](stagehand/requirements.txt) - Stagehand dependencies
-- [tests/](stagehand/tests/) - Stagehand testing suite

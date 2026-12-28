@@ -4,7 +4,6 @@ from typing import List
 from pydantic import BaseModel, Field
 
 from swarms.tools.base_tool import BaseTool
-from swarms.tools.tool_utils import scrape_tool_func_docs
 
 time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -110,15 +109,6 @@ browser_and_terminal_tool_two = """
 ```
 
 """
-
-
-# Function to parse tools and get their documentation
-def parse_tools(tools: List[BaseTool] = []):
-    tool_docs = []
-    for tool in tools:
-        tool_doc = scrape_tool_func_docs(tool)
-        tool_docs.append(tool_doc)
-    return tool_docs
 
 
 # Function to generate the worker prompt

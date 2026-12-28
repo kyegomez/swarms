@@ -1,8 +1,8 @@
 from swarms import Agent
 from swarms.structs.swarm_router import SwarmRouter
 
-# Model — any LiteLLM-compatible string. Set GROQ_API_KEY in your environment.
-MODEL_NAME = "groq/llama-3.3-70b-versatile"
+# Model — any LiteLLM-compatible string. Set DEEPSEEK_API_KEY in your environment.
+MODEL_NAME = "deepseek/deepseek-v4-pro"
 
 
 # Initialize specialized agents
@@ -13,7 +13,6 @@ data_extractor_agent = Agent(
     max_loops=1,
     autosave=True,
     verbose=True,
-    dynamic_temperature_enabled=True,
     saved_state_path="data_extractor_agent.json",
     user_name="pe_firm",
     retry_attempts=1,
@@ -28,7 +27,6 @@ summarizer_agent = Agent(
     max_loops=1,
     autosave=True,
     verbose=True,
-    dynamic_temperature_enabled=True,
     saved_state_path="summarizer_agent.json",
     user_name="pe_firm",
     retry_attempts=1,
@@ -43,7 +41,6 @@ financial_analyst_agent = Agent(
     max_loops=1,
     autosave=True,
     verbose=True,
-    dynamic_temperature_enabled=True,
     saved_state_path="financial_analyst_agent.json",
     user_name="pe_firm",
     retry_attempts=1,
@@ -58,7 +55,6 @@ market_analyst_agent = Agent(
     max_loops=1,
     autosave=True,
     verbose=True,
-    dynamic_temperature_enabled=True,
     saved_state_path="market_analyst_agent.json",
     user_name="pe_firm",
     retry_attempts=1,
@@ -73,7 +69,6 @@ operational_analyst_agent = Agent(
     max_loops=1,
     autosave=True,
     verbose=True,
-    dynamic_temperature_enabled=True,
     saved_state_path="operational_analyst_agent.json",
     user_name="pe_firm",
     retry_attempts=1,

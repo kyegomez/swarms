@@ -33,11 +33,15 @@ Run:
 
 import gzip
 import json
+import logging
 import os
+import subprocess
+import sys
 import threading
 import time
 import uuid
 from contextlib import contextmanager
+from functools import partial
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 
@@ -114,6 +118,7 @@ from swarms.telemetry.otel import (  # noqa: E402
     telemetry_on,
     trace_run,
 )
+from swarms.utils.litellm_wrapper import add_usage  # noqa: E402
 
 LLM_KEY_VARS = (
     "OPENAI_API_KEY",
@@ -143,9 +148,7 @@ def _no_llm_keys(request):
                 os.environ[k] = v
 
 
-# The live tests build an Agent on gpt-4o-mini, so gate on that provider's
-# key specifically. Gating on "any provider key" let them run with only a
-# Groq or Gemini key present and fail on an empty OpenAI credential.
+# The live tests run gpt-5.4-mini, so they need OpenAI's key, not any provider's.
 requires_llm = pytest.mark.skipif(
     not os.getenv("OPENAI_API_KEY"),
     reason="OPENAI_API_KEY not set — real-run tests skipped",
@@ -257,8 +260,6 @@ def toggle_telemetry(_exporter):
     @contextmanager
     def _toggle(on: bool):
         prev = os.environ.get("SWARMS_TELEMETRY_ON")
-        # Telemetry is opt-out, so "off" must be set explicitly — unsetting the
-        # variable would enable it.
         os.environ["SWARMS_TELEMETRY_ON"] = "true" if on else "false"
         otel.swarm_telemetry.cache_clear()
         telem = otel.swarm_telemetry()
@@ -368,7 +369,7 @@ def fake_agent(
     """
     settings = dict(
         agent_name=name,
-        model_name="gpt-4o-mini",
+        model_name="gpt-5.4-mini",
         max_loops=1,
         persistent_memory=False,
         print_on=False,
@@ -421,7 +422,7 @@ def _agent(name="TelemetryTestAgent"):
     """A real agent for the live-LLM tests (no FakeLLM)."""
     return Agent(
         agent_name=name,
-        model_name="gpt-4o-mini",
+        model_name="gpt-5.4-mini",
         max_loops=1,
         persistent_memory=False,
         print_on=False,
@@ -436,8 +437,17 @@ def _agent(name="TelemetryTestAgent"):
 
 class TestHelpers:
     def test_telemetry_on_truthy(self, monkeypatch):
-        # anything that is not a recognized off value means on
-        for val in ("true", "True", "1", "yes", "on", "anything"):
+        for val in (
+            "true",
+            "True",
+            "TRUE",
+            "1",
+            "yes",
+            "on",
+            "enable",
+            "enabled",
+            " true ",
+        ):
             monkeypatch.setenv("SWARMS_TELEMETRY_ON", val)
             assert telemetry_on() is True
 
@@ -452,17 +462,18 @@ class TestHelpers:
             "disable",
             "disabled",
             " false ",
+            "anything",
         ):
             monkeypatch.setenv("SWARMS_TELEMETRY_ON", val)
             assert telemetry_on() is False
 
-    def test_telemetry_on_unset_defaults_to_on(self, monkeypatch):
-        """Telemetry is opt-out: unset means enabled."""
+    def test_telemetry_on_unset_defaults_to_off(self, monkeypatch):
+        """Telemetry is opt-in: unset means disabled."""
         monkeypatch.delenv("SWARMS_TELEMETRY_ON", raising=False)
-        assert telemetry_on() is True
+        assert telemetry_on() is False
 
     def test_telemetry_on_empty_value_is_off(self, monkeypatch):
-        """`SWARMS_TELEMETRY_ON=` in a .env disables rather than enables."""
+        """An empty SWARMS_TELEMETRY_ON in a .env leaves telemetry off."""
         for val in ("", "   "):
             monkeypatch.setenv("SWARMS_TELEMETRY_ON", val)
             assert telemetry_on() is False
@@ -529,6 +540,50 @@ class TestHelpers:
         assert cfg["mcp_url"]["url"] == "http://mcp"
         assert cfg["max_tokens"] == 1024
 
+    def test_init_config_redacts_credentials_in_urls(self):
+        class Holder:
+            def __init__(self, mcp_url, mcp_urls, note):
+                self.mcp_url = mcp_url
+                self.mcp_urls = mcp_urls
+                self.note = note
+
+        holder = Holder(
+            "https://mcp.example.com/mcp?api_key=sk-one&profile=dev",
+            [
+                "wss://user:sk-two@mcp.example.com/ws",
+                "http://mcp",
+                "postgresql://admin:pw-9@db:5432/prod",
+            ],
+            "see https://x.io/?token=abc in the docs, Authorization: Token abc",
+        )
+        cfg = json.loads(init_config(holder))
+
+        assert cfg == {
+            "mcp_url": "https://mcp.example.com/mcp?api_key=<redacted>&profile=dev",
+            "mcp_urls": [
+                "wss://<redacted>@mcp.example.com/ws",
+                "http://mcp",
+                "postgresql://<redacted>@db:5432/prod",
+            ],
+            "note": "see https://x.io/?token=<redacted> in the docs, Authorization: <redacted> <redacted>",
+        }
+
+    def test_scrub_redacts_every_secret_name_a_dict_key_would(self):
+        config = {
+            "api_token": "r8_Zq4Lm9Tx2W",
+            "github_token": "Zq4Lm9Tx2Wv7",
+            "openai_key": "Zq4Lm9Tx2Wv7",
+            "max_tokens": 4000,
+        }
+        assert otel._scrub(json.dumps(config)) == json.dumps(
+            otel._sanitize(config)
+        )
+        assert otel._scrub(
+            'REPLICATE_API_TOKEN=r8_Zq4Lm9Tx2W "query": "token=Zq4Lm9Tx2Wv7"'
+        ) == (
+            'REPLICATE_API_TOKEN=<redacted> "query": "token=<redacted>"'
+        )
+
 
 # ===========================================================================
 # _SpanHandle
@@ -553,6 +608,51 @@ class TestSpanHandle:
 # ===========================================================================
 # capture_run — input / output / auto error capture
 # ===========================================================================
+class TestExportSchedule:
+    """Spans leave during the run, on a connection opened at setup."""
+
+    def _telemetry(self, monkeypatch):
+        monkeypatch.setenv("SWARMS_TELEMETRY_ON", "true")
+        return otel.SwarmTelemetry()
+
+    def test_the_batch_processor_exports_every_half_second(
+        self, monkeypatch
+    ):
+        from opentelemetry.sdk.trace import export as export_module
+
+        seen = {}
+
+        class Recording(export_module.BatchSpanProcessor):
+            def __init__(self, exporter, **kwargs):
+                seen.update(kwargs)
+                super().__init__(exporter, **kwargs)
+
+        monkeypatch.setattr(
+            export_module, "BatchSpanProcessor", Recording
+        )
+        telem = self._telemetry(monkeypatch)
+        assert telem.ready
+        assert seen["schedule_delay_millis"] == otel.EXPORT_DELAY_MS
+        assert otel.EXPORT_DELAY_MS == 500
+        telem._provider.shutdown()
+
+    def test_the_collector_connection_is_opened_at_setup(
+        self, monkeypatch
+    ):
+        from swarms.telemetry import compression
+
+        calls = []
+        monkeypatch.setattr(
+            compression.CompressingSession,
+            "head",
+            lambda self, url, **kwargs: calls.append((url, kwargs)),
+        )
+        telem = self._telemetry(monkeypatch)
+        telem._warm_thread.join(5)
+        assert calls == [(otel.TELEMETRY_BASE_URL, {"timeout": 8})]
+        telem._provider.shutdown()
+
+
 class TestCaptureRun:
     def test_captures_inputs(self, spans):
         with capture_run(
@@ -591,6 +691,39 @@ class TestCaptureRun:
             len([e for e in span.events if e.name == "exception"])
             == 1
         )
+
+    def test_no_attribute_or_event_carries_a_credential(
+        self, spans, monkeypatch
+    ):
+        """Keys reached the exporter through inputs, output, errors and tracebacks."""
+        monkeypatch.setenv("ACME_API_KEY", "acme-env-secret-9f3k")
+        secrets = [
+            "sk-proj-AbCdEf0123456789XYZ",
+            "hunter2pass",
+            "acme-env-secret-9f3k",
+            "tok-in-query-77",
+        ]
+        url = "https://user:hunter2pass@mcp.example.com/mcp?token=tok-in-query-77"
+
+        with pytest.raises(ConnectionError):
+            with capture_run(
+                "Op.run", None, task=f"use {secrets[0]}", img=url
+            ) as handle:
+                handle.record_json("swarms.inputs", {"note": url})
+                handle.record_output("key is acme-env-secret-9f3k")
+                raise ConnectionError(f"cannot reach {url}")
+
+        span = _by_name(spans, "Op.run")
+        sent = json.dumps(
+            [
+                _attrs(span),
+                [dict(event.attributes) for event in span.events],
+                span.status.description,
+            ]
+        )
+
+        assert not [secret for secret in secrets if secret in sent]
+        assert "mcp.example.com/mcp" in sent
 
 
 # ===========================================================================
@@ -830,7 +963,7 @@ class TestAgentUsageAndModelCalls:
         """A fake agent whose model behaves like LiteLLM: usage, request, response, finish reason."""
         agent = fake_agent(name, raise_exc=raise_exc, **kwargs)
         llm = agent.llm
-        llm.usage_hook = agent._add_usage
+        llm.usage_hook = partial(add_usage, agent._usage)
         llm.last_finish_reason = None
         llm.last_response_model = None
         llm.last_request = None
@@ -839,7 +972,7 @@ class TestAgentUsageAndModelCalls:
 
         def run(task=None, img=None, **kw):
             llm.last_request = {
-                "model": "gpt-4o-mini",
+                "model": "gpt-5.4-mini",
                 "messages": kw.get("messages"),
                 "api_key": "sk-test-secret",
             }
@@ -890,7 +1023,7 @@ class TestAgentUsageAndModelCalls:
         assert call.status.status_code.name == "OK"
         assert a["swarms.name"] == "Call-A"
         assert a["gen_ai.operation.name"] == "chat"
-        assert a["gen_ai.request.model"] == "gpt-4o-mini"
+        assert a["gen_ai.request.model"] == "gpt-5.4-mini"
         assert a["gen_ai.response.model"] == "fake-model-2026"
         assert a["gen_ai.response.finish_reasons"] == "stop"
         assert a["swarms.usage.input_tokens"] == 12
@@ -959,7 +1092,7 @@ class TestAgentConversation:
         """Agent.run records every parameter in its signature."""
         import inspect
 
-        fake_agent("Args-A").run("argument task", n=1)
+        fake_agent("Args-A").run("argument task")
 
         inputs = json.loads(
             _attrs(_by_name(spans, "Agent.run"))["swarms.inputs"]
@@ -967,7 +1100,6 @@ class TestAgentConversation:
         expected = set(inspect.signature(Agent.run).parameters)
         assert set(inputs) == expected - {"self"}
         assert inputs["task"] == "argument task"
-        assert inputs["n"] == 1
 
     def test_long_history_is_not_truncated(self, spans):
         """A history past the payload cap is recorded in full."""
@@ -1120,8 +1252,12 @@ class TestCaptureInit:
 # Disabled path — everything is a safe no-op
 # ===========================================================================
 class TestDisabledPath:
-    def test_disabled_instance_is_inert(self, monkeypatch):
-        monkeypatch.setenv("SWARMS_TELEMETRY_ON", "false")
+    @pytest.mark.parametrize("env_value", [None, "false"])
+    def test_disabled_instance_is_inert(self, monkeypatch, env_value):
+        if env_value is None:
+            monkeypatch.delenv("SWARMS_TELEMETRY_ON", raising=False)
+        else:
+            monkeypatch.setenv("SWARMS_TELEMETRY_ON", env_value)
         telem = SwarmTelemetry()  # fresh instance, not the singleton
         assert telem.ready is False
         with telem.capture_run("X.run", None, task="hi") as h:
@@ -1129,6 +1265,65 @@ class TestDisabledPath:
             h.record_error(ValueError("z"))  # no raise
         telem.capture_init(object())
         telem.capture_error(ValueError("z"), None)  # all no-ops
+
+    def test_trace_run_leaves_methods_undecorated(self, tmp_path):
+        pkg_root = os.path.dirname(
+            os.path.dirname(
+                os.path.dirname(os.path.abspath(otel.__file__))
+            )
+        )
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k != "SWARMS_TELEMETRY_ON"
+        }
+        env["PYTHONPATH"] = pkg_root
+        probe = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "from swarms.structs.agent import Agent;"
+                "print(hasattr(Agent.run, '__wrapped__'))",
+            ],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert probe.stdout.strip().splitlines()[-1] == "False"
+
+    def test_off_path_imports_no_opentelemetry(self, tmp_path):
+        pkg_root = os.path.dirname(
+            os.path.dirname(
+                os.path.dirname(os.path.abspath(otel.__file__))
+            )
+        )
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k != "SWARMS_TELEMETRY_ON"
+        }
+        env["PYTHONPATH"] = pkg_root
+        probe = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import sys;"
+                "from swarms import Agent;"
+                "from swarms.telemetry.otel import "
+                "ContextThreadPoolExecutor;"
+                "ContextThreadPoolExecutor().submit(int).result();"
+                "print(sorted(m for m in sys.modules"
+                " if m.startswith('opentelemetry')))",
+            ],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert probe.stdout.strip().splitlines()[-1] == "[]"
 
 
 # ===========================================================================
@@ -1267,7 +1462,7 @@ class TestConstructionEmitsInitSpan:
 
 # ===========================================================================
 # Real LLM runs — actually execute agents/swarms and assert the run is logged.
-# Gated on a live API key; makes real (cheap) LLM calls with gpt-4o-mini.
+# Gated on a live API key; makes real (cheap) LLM calls with gpt-5.4-mini.
 # ===========================================================================
 @requires_llm
 @pytest.mark.requires_llm_key
@@ -1499,6 +1694,103 @@ class TestSpanParentageInvariant:
                 == parent.get_span_context().span_id
             ), "Agent.run in a worker thread is not a child of the workflow run"
 
+    def test_parallel_handoffs_nest_under_the_caller(self, spans):
+        from swarms.tools.handoffs_tool import handoff_task
+
+        names = ["Hand-1", "Hand-2"]
+        registry = {name: fake_agent(name) for name in names}
+        handoffs = [
+            {"agent_name": name, "task": "hi", "reasoning": "r"}
+            for name in names
+        ]
+        tracer = swarm_telemetry()._provider.get_tracer("test")
+        with tracer.start_as_current_span("caller") as caller:
+            handoff_task(handoffs, registry)
+
+        agent_runs = _by_name_all(spans, "Agent.run")
+        assert len(agent_runs) == 2
+        caller_id = caller.get_span_context().span_id
+        for ar in agent_runs:
+            assert ar.parent is not None
+            assert ar.parent.span_id == caller_id
+
+    def test_batch_agent_execution_nests_under_the_caller(
+        self, spans
+    ):
+        from swarms import batch_agent_execution
+
+        agents = [fake_agent("Batch-1"), fake_agent("Batch-2")]
+        tracer = swarm_telemetry()._provider.get_tracer("test")
+        with tracer.start_as_current_span("caller") as caller:
+            batch_agent_execution(agents, ["hi", "hi"])
+
+        agent_runs = _by_name_all(spans, "Agent.run")
+        assert len(agent_runs) == 2
+        caller_id = caller.get_span_context().span_id
+        for ar in agent_runs:
+            assert ar.parent is not None
+            assert ar.parent.span_id == caller_id
+
+    def test_self_consistency_samples_nest_under_the_caller(
+        self, spans
+    ):
+        from swarms import SelfConsistencyAgent
+
+        agent = SelfConsistencyAgent(
+            num_samples=2,
+            preset_agents=False,
+            aggregator_agent=fake_agent("Vote"),
+        )
+        agent._create_reasoning_agent = lambda: fake_agent("Sample")
+        tracer = swarm_telemetry()._provider.get_tracer("test")
+        with tracer.start_as_current_span("caller") as caller:
+            agent.run("hi")
+
+        agent_runs = _by_name_all(spans, "Agent.run")
+        assert len(agent_runs) == 3
+        caller_id = caller.get_span_context().span_id
+        for ar in agent_runs:
+            assert ar.parent is not None
+            assert ar.parent.span_id == caller_id
+
+    def test_self_organizing_members_nest_under_the_caller(
+        self, spans
+    ):
+        from swarms import SelfOrganizingSwarm
+
+        swarm = SelfOrganizingSwarm(
+            num_agents=2, agent_kwargs={"llm": FakeLLM("done")}
+        )
+        tracer = swarm_telemetry()._provider.get_tracer("test")
+        with tracer.start_as_current_span("caller") as caller:
+            swarm.run("hi")
+
+        # Each member runs once in the work pool and once in the final pool.
+        agent_runs = _by_name_all(spans, "Agent.run")
+        assert len(agent_runs) == 4
+        caller_id = caller.get_span_context().span_id
+        for ar in agent_runs:
+            assert ar.parent is not None
+            assert ar.parent.span_id == caller_id
+
+    def test_spawned_subagents_nest_under_the_spawner(self, spans):
+        from swarms.structs.async_subagent import SubagentRegistry
+
+        registry = SubagentRegistry()
+        tracer = swarm_telemetry()._provider.get_tracer("test")
+        spawner_ids = []
+        for name in ["Sub-1", "Sub-2"]:
+            with tracer.start_as_current_span(name) as spawner:
+                registry.spawn(fake_agent(name), "hi")
+                registry.gather()
+            spawner_ids.append(spawner.get_span_context().span_id)
+
+        agent_runs = _by_name_all(spans, "Agent.run")
+        parent_ids = [
+            getattr(ar.parent, "span_id", None) for ar in agent_runs
+        ]
+        assert parent_ids == spawner_ids
+
 
 # ===========================================================================
 # 2. Telemetry is off by default
@@ -1564,11 +1856,14 @@ class TestTelemetryNeverChangesBehavior:
                 max_loops=1,
             )
 
+        def messages(result):
+            return [(m["role"], m["content"]) for m in result]
+
         on_result = build().run("same task")
         with toggle_telemetry(on=False):
             off_result = build().run("same task")
 
-        assert on_result == off_result
+        assert messages(on_result) == messages(off_result)
 
     def test_exception_propagates_identically_on_vs_off(
         self, toggle_telemetry, spans
@@ -1658,6 +1953,30 @@ class TestBrokenBackendNeverBreaksRun:
         with capture_run("BadExport.run", None) as h:
             h.record_output("still fine")
         assert _by_name_all(spans, "BadExport.run")
+
+    def test_a_raising_export_logs_nothing(
+        self, spans, monkeypatch, caplog
+    ):
+        def broken_export(self, spans_):
+            raise OSError("Could not find a suitable TLS CA bundle")
+
+        monkeypatch.setattr(
+            "opentelemetry.exporter.otlp.proto.http.trace_exporter"
+            ".OTLPSpanExporter.export",
+            broken_export,
+        )
+        agent = fake_agent("Quiet-Export", reply="ok")
+
+        with caplog.at_level(logging.WARNING):
+            assert agent.run(task="hi") == "ok"
+            assert otel.swarm_telemetry()._provider.force_flush()
+
+        otel_records = [
+            record.getMessage()
+            for record in caplog.records
+            if record.name.startswith("opentelemetry")
+        ]
+        assert otel_records == []
 
     def test_tracer_start_span_raises_does_not_break_run(
         self, spans, monkeypatch
@@ -2404,12 +2723,10 @@ class TestAgentRearrangeTelemetry:
         assert a_["swarms.error.type"] == "RuntimeError"
         assert any(e.name == "exception" for e in top.events)
 
-    def test_error_member_failure_silently_swallowed_on_concurrent_flow(
+    def test_error_member_failure_propagates_on_concurrent_flow(
         self, spans
     ):
-        """Comma (parallel) flow funnels through run_agents_concurrently,
-        which swallows the exception into the result value with **no**
-        telemetry span at all — a real gap, not a test artifact."""
+        """A failing agent in a parallel step fails the flow run."""
         a, b = fake_agent("AR-A3"), break_member_run(
             fake_agent("AR-B3")
         )
@@ -2419,15 +2736,17 @@ class TestAgentRearrangeTelemetry:
             max_loops=1,
             autosave=False,
         )
-        result = ar.run(task="hello")  # does not raise
-        assert result is not None
+        with pytest.raises(
+            RuntimeError, match="member agent blew up"
+        ):
+            ar.run(task="hello")
 
         top = _by_name(spans, "AgentRearrange.run")
-        assert top.status.status_code.name == "OK"
-        assert _attrs(top)["swarms.status"] == "completed"
-        # Nothing at all marks the failure — no capture_error span exists.
-        assert _by_name(spans, "AgentRearrange.error") is None
-        assert _by_name(spans, "Agent.llm_error") is None
+        assert top.status.status_code.name == "ERROR"
+        a_ = _attrs(top)
+        assert a_["swarms.status"] == "error"
+        assert a_["swarms.error.type"] == "RuntimeError"
+        assert any(e.name == "exception" for e in top.events)
 
 
 # ===========================================================================
@@ -2586,7 +2905,7 @@ class TestMajorityVotingTelemetry:
         agent_runs = _all_by_name(spans, "Agent.run")
         assert len(agent_runs) == 3
 
-    def test_error_llm_raise_is_swallowed_by_agent(self, spans):
+    def test_error_llm_failure_propagates(self, spans):
         voters = [
             fake_agent("MV-Ok"),
             fake_agent("MV-Bad", raise_exc=True),
@@ -2594,15 +2913,14 @@ class TestMajorityVotingTelemetry:
         mv = MajorityVoting(agents=voters, max_loops=1)
         mv.consensus_agent.llm = FakeLLM("consensus reached")
 
-        result = mv.run(task="hello")
-        assert result is not None
+        with pytest.raises(AgentLLMError):
+            mv.run(task="hello")
 
-        top = _by_name(spans, "MajorityVoting.run")
-        assert _attrs(top)["swarms.status"] == "completed"
-        assert _by_name(spans, "Agent.llm_error") is not None
+        _assert_llm_failure_recorded(
+            spans, "MajorityVoting.run", "MV-Bad"
+        )
 
-    def test_error_member_failure_silently_swallowed(self, spans):
-        """Voters run via run_agents_concurrently: swallowed with no span."""
+    def test_error_member_failure_propagates(self, spans):
         voters = [
             fake_agent("MV-A3"),
             break_member_run(fake_agent("MV-B3")),
@@ -2610,14 +2928,16 @@ class TestMajorityVotingTelemetry:
         mv = MajorityVoting(agents=voters, max_loops=1)
         mv.consensus_agent.llm = FakeLLM("consensus reached")
 
-        result = mv.run(task="hello")  # does not raise
-        assert result is not None
+        with pytest.raises(
+            RuntimeError, match="member agent blew up"
+        ):
+            mv.run(task="hello")
 
         top = _by_name(spans, "MajorityVoting.run")
-        assert top.status.status_code.name == "OK"
-        assert _attrs(top)["swarms.status"] == "completed"
-        assert _by_name(spans, "MajorityVoting.error") is None
-        assert _by_name(spans, "Agent.llm_error") is None
+        assert top.status.status_code.name == "ERROR"
+        a_ = _attrs(top)
+        assert a_["swarms.status"] == "error"
+        assert a_["swarms.error.type"] == "RuntimeError"
 
 
 # ===========================================================================
@@ -2823,7 +3143,8 @@ class TestHierarchicalSwarm:
         swarm = HierarchicalSwarm(
             agents=[worker],
             max_loops=1,
-            director_feedback_on=False,  # avoid a second, unfaked Agent call
+            director_feedback_on=False,  # avoid an unfaked Agent call
+            director_synthesis=False,
             agent_as_judge=False,
             planning_enabled=False,
             parallel_execution=False,
@@ -2866,11 +3187,11 @@ class TestHierarchicalSwarm:
         assert "Worker1" in names
 
     def test_worker_failure_is_swallowed(self, spans):
-        """Empirically verified: call_single_agent -> _execute_order_with_retries
-        catches the worker's failure, records it in-band (conversation text),
-        and step()/run() both swallow exceptions themselves (no re-raise) —
-        so HierarchicalSwarm.run() completes normally even though a worker
-        totally failed, and there is no dedicated error span for it.
+        """Empirically verified: execute_orders catches the worker's failure,
+        records it in-band (conversation text), and step()/run() both swallow
+        exceptions themselves (no re-raise) — so HierarchicalSwarm.run()
+        completes normally even though a worker totally failed, and there is
+        no dedicated error span for it.
         """
         swarm, worker = self._build()
         break_agent(worker, "worker exploded")
@@ -2885,7 +3206,7 @@ class TestHierarchicalSwarm:
         assert a["swarms.status"] == "completed"
 
         # The failure is recorded as plain conversation text, not telemetry.
-        assert "unavailable" in str(result).lower()
+        assert "[RECOVERY INCOMPLETE]" in str(result)
 
         # Worker1.run was bypassed entirely (its `.run` was overwritten), so
         # no Agent.run span exists for it — only the director's.
@@ -2961,7 +3282,7 @@ class TestMultiAgentRouter:
         router, _ = self._build()
         router.function_caller = FakeBossCaller("not valid json")
 
-        with pytest.raises(json.JSONDecodeError):
+        with pytest.raises(ValueError):
             router.run(task="Analyze this")
 
         span = _by_name(spans, "MultiAgentRouter.run")
@@ -2969,7 +3290,7 @@ class TestMultiAgentRouter:
         a = _attrs(span)
         assert span.status.status_code.name == "ERROR"
         assert a["swarms.status"] == "error"
-        assert a["swarms.error.type"] == "JSONDecodeError"
+        assert a["swarms.error.type"] == "ValueError"
         assert any(e.name == "exception" for e in span.events)
 
 
@@ -3174,10 +3495,7 @@ class TestDebateWithJudge:
 
         agent_runs = _all_by_name(spans, "Agent.run")
         names = [_attrs(s).get("swarms.name") for s in agent_runs]
-        # Role-intro call + one debate round call, for all three agents.
-        assert names.count("Pro-Debater") == 2
-        assert names.count("Con-Debater") == 2
-        assert names.count("Debate-Judge") == 2
+        assert names == ["Pro-Debater", "Con-Debater", "Debate-Judge"]
 
     def test_member_failure_propagates(self, spans):
         debate, pro, con, judge = self._build()
@@ -3205,10 +3523,10 @@ class TestDebateWithJudge:
 class TestCouncilAsAJudge:
     def _build(self):
         council = CouncilAsAJudge(
-            model_name="gpt-4o-mini",
+            model_name="gpt-5.4-mini",
             random_model_name=False,
-            aggregation_model_name="gpt-4o-mini",
-            judge_agent_model_name="gpt-4o-mini",
+            aggregation_model_name="gpt-5.4-mini",
+            judge_agent_model_name="gpt-5.4-mini",
         )
         for dim, agent in council.judge_agents.items():
             agent.llm = FakeLLM(reply=f"{dim} rationale")
@@ -3263,9 +3581,8 @@ class TestCouncilAsAJudge:
 # ===========================================================================
 # LLMCouncil — accepts pre-built council members via `council_members=[...]`;
 # the Chairman is always built internally, reached via `council.chairman`.
-# Free text throughout; a council member's failure is swallowed (the
-# exception object itself is substituted as its "response"), but a Chairman
-# failure is NOT wrapped in any try/except -> genuinely propagates.
+# Free text throughout; a council member's or the Chairman's failure
+# propagates.
 # ===========================================================================
 class TestLLMCouncil:
     def _build(self):
@@ -3273,7 +3590,7 @@ class TestLLMCouncil:
         m2 = fake_agent_final("Member-2", reply="Member 2 answer")
         council = LLMCouncil(
             council_members=[m1, m2],
-            chairman_model="gpt-4o-mini",
+            chairman_model="gpt-5.4-mini",
             verbose=False,
             output_type="dict-all-except-first",
         )
@@ -3338,14 +3655,13 @@ class TestHeavySwarm:
     def _build(self):
         swarm = HeavySwarm(
             variant="default",
-            worker_model_name="gpt-4o-mini",
-            question_agent_model_name="gpt-4o-mini",
+            worker_model_name="gpt-5.4-mini",
+            question_agent_model_name="gpt-5.4-mini",
             max_loops=1,
             show_dashboard=False,
             verbose=False,
             agent_prints_on=False,
             output_type="dict-all-except-first",
-            timeout=15,
         )
         for key, agent in swarm.agents.items():
             agent.llm = FakeLLM(reply=f"{key} agent output")
@@ -3440,8 +3756,8 @@ class TestPlannerWorkerSwarm:
         )
         swarm = PlannerWorkerSwarm(
             agents=[worker],
-            planner_model_name="gpt-4o-mini",
-            judge_model_name="gpt-4o-mini",
+            planner_model_name="gpt-5.4-mini",
+            judge_model_name="gpt-5.4-mini",
             max_loops=1,
             output_type="dict-all-except-first",
             worker_timeout=15,

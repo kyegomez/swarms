@@ -1,3 +1,4 @@
+import asyncio
 import os
 from concurrent.futures import as_completed
 from functools import lru_cache
@@ -5,6 +6,7 @@ from typing import Dict, Optional, Tuple
 
 from loguru import logger
 
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.structs.agent import Agent
 from swarms.structs.context_utils import (
     messages_for,
@@ -12,16 +14,16 @@ from swarms.structs.context_utils import (
 )
 from swarms.structs.conversation import Conversation
 from swarms.structs.ma_utils import set_random_models_for_agents
-from swarms.utils.history_output_formatter import (
-    history_output_formatter,
-)
-
+from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
     trace_run,
 )
 from swarms.utils.generate_id import generate_id
+from swarms.utils.history_output_formatter import (
+    history_output_formatter,
+)
 
 
 class EvaluationError(Exception):
@@ -32,12 +34,6 @@ class EvaluationError(Exception):
 
 class DimensionEvaluationError(EvaluationError):
     """Exception raised when a specific dimension evaluation fails."""
-
-    pass
-
-
-class AggregationError(EvaluationError):
-    """Exception raised when aggregation of evaluations fails."""
 
     pass
 
@@ -119,9 +115,7 @@ def judge_system_prompt() -> str:
 
 
 @lru_cache(maxsize=128)
-def build_judge_prompt(
-    dimension_name: str, task: str, task_response: str
-) -> str:
+def build_judge_prompt(dimension_name: str, task: str) -> str:
     """
     Builds a prompt for evaluating a specific dimension.
     Cached to avoid repeated string creation for same inputs.
@@ -129,7 +123,6 @@ def build_judge_prompt(
     Args:
         dimension_name (str): Name of the evaluation dimension
         task (str): The task containing the response to evaluate
-        task_response (str): The response within the task to evaluate
 
     Returns:
         str: The formatted evaluation prompt
@@ -157,13 +150,9 @@ def build_judge_prompt(
     4. Suggest specific improvements where applicable
     5. Maintain a technical, analytical tone
 
-    --- BEGIN TASK ---
+    --- BEGIN TASK AND RESPONSE ---
     {task}
-    --- END TASK ---
-
-    --- BEGIN RESPONSE ---
-    {task_response}
-    --- END RESPONSE ---
+    --- END TASK AND RESPONSE ---
 
     ### Technical Analysis ({dimension_name.upper()} Dimension):
     Provide a comprehensive analysis that would be valuable for response improvement.
@@ -232,12 +221,11 @@ class CouncilAsAJudge:
         id: Optional[str] = None,
         name: str = "CouncilAsAJudge",
         description: str = "Evaluates task responses across multiple dimensions",
-        model_name: str = "gpt-5.4",
+        model_name: str = DEFAULT_MODEL_NAME,
         output_type: str = "final",
-        cache_size: int = 128,
         random_model_name: bool = False,
         max_loops: int = 1,
-        aggregation_model_name: str = "gpt-5.4",
+        aggregation_model_name: str = DEFAULT_MODEL_NAME,
         judge_agent_model_name: Optional[str] = None,
     ):
         """
@@ -249,8 +237,6 @@ class CouncilAsAJudge:
             description (str): Description of the council's purpose
             model_name (str): Name of the model to use for evaluations
             output_type (str): Type of output to return
-            cache_size (int): Size of the LRU cache for prompts
-            max_workers (int): Maximum number of worker threads for parallel execution
             random_model_name (bool): Whether to use random model names
             max_loops (int): Maximum number of loops for agents
             aggregation_model_name (str): Model name for the aggregator agent
@@ -260,7 +246,6 @@ class CouncilAsAJudge:
         self.description = description
         self.model_name = model_name
         self.output_type = output_type
-        self.cache_size = cache_size
         self.random_model_name = random_model_name
         self.max_loops = max_loops
         self.aggregation_model_name = aggregation_model_name
@@ -290,38 +275,6 @@ class CouncilAsAJudge:
         if self.random_model_name:
             self.model_name = set_random_models_for_agents()
 
-        self.concurrent_setup()
-
-    def concurrent_setup(self):
-
-        # Configure caching
-        self._configure_caching(self.cache_size)
-
-    def _configure_caching(self, cache_size: int) -> None:
-        """
-        Configure caching for frequently used functions.
-
-        Args:
-            cache_size (int): Size of the LRU cache
-        """
-        # Update cache sizes for cached functions
-        judge_system_prompt.cache_info = (
-            lambda: None
-        )  # Reset cache info
-        build_judge_prompt.cache_info = lambda: None
-        aggregator_system_prompt.cache_info = lambda: None
-
-        # Set new cache sizes
-        judge_system_prompt.__wrapped__.__wrapped__ = lru_cache(
-            maxsize=cache_size
-        )(judge_system_prompt.__wrapped__)
-        build_judge_prompt.__wrapped__.__wrapped__ = lru_cache(
-            maxsize=cache_size
-        )(build_judge_prompt.__wrapped__)
-        aggregator_system_prompt.__wrapped__.__wrapped__ = lru_cache(
-            maxsize=cache_size
-        )(aggregator_system_prompt.__wrapped__)
-
     def _create_judges(self) -> Dict[str, Agent]:
         """
         Create judge agents for each evaluation dimension.
@@ -341,7 +294,6 @@ class CouncilAsAJudge:
                     or self.model_name,
                     max_loops=1,
                     output_type="final",
-                    dynamic_temperature_enabled=True,
                 )
                 for dim in EVAL_DIMENSIONS
             }
@@ -366,7 +318,6 @@ class CouncilAsAJudge:
                 system_prompt=aggregator_system_prompt(),
                 model_name=self.aggregation_model_name,
                 max_loops=1,
-                dynamic_temperature_enabled=True,
                 output_type="final",
             )
         except Exception as e:
@@ -395,10 +346,8 @@ class CouncilAsAJudge:
             DimensionEvaluationError: If evaluation fails
         """
         try:
-            prompt = build_judge_prompt(dim, task, task)
             result = agent.run(
-                f"{prompt} \n\n Evaluate the following response for the {dim} dimension: {task}.",
-                messages=[],
+                build_judge_prompt(dim, task), messages=[]
             )
 
             self.conversation.add(
@@ -414,7 +363,7 @@ class CouncilAsAJudge:
 
     @trace_run(
         "CouncilAsAJudge.run",
-        input_params=("task", "tasks", "img", "imgs"),
+        input_params=("task",),
     )
     def run(self, task: str) -> None:
         """
@@ -492,3 +441,79 @@ class CouncilAsAJudge:
             raise EvaluationError(
                 f"Evaluation process failed: {str(e)}"
             )
+
+    async def arun(
+        self, task: str, max_concurrency: Optional[int] = None
+    ):
+        """
+        Run the evaluation on the event loop, awaiting each judge's arun.
+
+        Args:
+            task (str): Task containing the response to evaluate
+            max_concurrency (Optional[int]): Most judges evaluating at
+                once. Defaults to None, which runs every judge at once.
+
+        Raises:
+            ValueError: If max_concurrency is less than 1
+            EvaluationError: If evaluation process fails
+        """
+        if max_concurrency is not None and max_concurrency < 1:
+            raise ValueError("max_concurrency must be at least 1")
+        semaphore = asyncio.Semaphore(
+            max_concurrency or len(self.judge_agents)
+        )
+
+        async def _judge(dim: str, agent: Agent) -> Tuple[str, str]:
+            prompt = build_judge_prompt(dim, task)
+            async with semaphore:
+                try:
+                    return agent.agent_name, await agent.arun(
+                        prompt, messages=[]
+                    )
+                except Exception as e:
+                    raise DimensionEvaluationError(
+                        f"Failed to evaluate dimension {dim}: {str(e)}"
+                    ) from e
+
+        try:
+            self.conversation.clear()
+            self.conversation.add(role="User", content=task)
+            verdicts = await asyncio.gather(
+                *(
+                    _judge(dim, agent)
+                    for dim, agent in self.judge_agents.items()
+                )
+            )
+            for name, verdict in verdicts:
+                self.conversation.add(role=name, content=verdict)
+
+            aggregator = self.aggregator_agent
+            prior, aggregation_task = split_last_turn(
+                messages_for(aggregator.agent_name, self.conversation)
+            )
+            final_report = await aggregator.arun(
+                task=aggregation_task, messages=prior
+            )
+            self.conversation.add(
+                role=aggregator.agent_name, content=final_report
+            )
+
+            return history_output_formatter(
+                conversation=self.conversation,
+                type=self.output_type,
+            )
+        except Exception as e:
+            raise EvaluationError(
+                f"Evaluation process failed: {str(e)}"
+            ) from e
+
+    @property
+    def usage(self) -> dict:
+        """
+        Provider token usage summed over every agent this structure holds.
+
+        Returns:
+            A new dict with input_tokens, output_tokens, cached_tokens,
+            reasoning_tokens and total_tokens, totalled across every run.
+        """
+        return total_usage(self)

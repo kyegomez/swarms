@@ -1,4 +1,4 @@
-from swarms import PlannerGeneratorEvaluator
+from swarms import Agent, PlannerGeneratorEvaluator
 
 
 def run_python(code: str) -> str:
@@ -7,8 +7,11 @@ def run_python(code: str) -> str:
 
 
 harness = PlannerGeneratorEvaluator(
-    generator_tools=[run_python],
-    score_threshold=0.75,
+    generator_agent=Agent(
+        agent_name="Generator",
+        model_name="gpt-5.4",
+        tools=[run_python],
+    ),
 )
 result = harness.run("Implement and test a red-black tree in Python")
 print(result)
