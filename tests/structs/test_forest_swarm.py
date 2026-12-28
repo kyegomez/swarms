@@ -776,3 +776,12 @@ def run_all_tests():
 if __name__ == "__main__":
     success = run_all_tests()
     sys.exit(0 if success else 1)
+
+
+def test_default_trees_are_not_shared_between_forests():
+    first = ForestSwarm()
+    second = ForestSwarm()
+    first.trees.append(Tree("Only First", []))
+    assert len(first.trees) == 1
+    assert second.trees == []
+    assert ForestSwarm().trees == []
