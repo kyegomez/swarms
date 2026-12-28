@@ -4,13 +4,12 @@ from typing import Any, Callable, Dict, List, Optional
 
 from rich.console import Console, Group
 from rich.live import Live
+from rich.markdown import Markdown
 from rich.panel import Panel
+from rich.spinner import Spinner
 from rich.table import Table
 from rich.text import Text
-from rich.spinner import Spinner
 from rich.tree import Tree
-
-from rich.markdown import Markdown
 
 DEFAULT_CONTENT_STYLE = "grey85"
 

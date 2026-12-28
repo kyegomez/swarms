@@ -2,6 +2,7 @@ import concurrent.futures
 import json
 import traceback
 from contextlib import nullcontext
+from functools import partial
 from typing import Callable, Dict, List, Optional
 
 from swarms.agents.heavy_swarm_agents import (
@@ -18,8 +19,13 @@ from swarms.structs.agent import Agent, reset_agents
 from swarms.structs.context_utils import messages_for
 from swarms.structs.conversation import Conversation
 from swarms.structs.serialization import SerializableMixin
+from swarms.structs.usage_utils import total_usage
+from swarms.telemetry.otel import (
+    ContextThreadPoolExecutor,
+    capture_init,
+    trace_run,
+)
 from swarms.utils.formatter import formatter
-from swarms.utils.get_cpu_cores import max_workers_95_percent
 from swarms.utils.heavy_swarm_dashboard import (
     AgentProgressTracker,
     HeavySwarmDashboard,
@@ -27,11 +33,10 @@ from swarms.utils.heavy_swarm_dashboard import (
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
-from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
-from swarms.telemetry.otel import (
-    ContextThreadPoolExecutor,
-    capture_init,
-    trace_run,
+from swarms.utils.litellm_wrapper import (
+    LiteLLM,
+    add_usage,
+    empty_usage,
 )
 
 
@@ -72,7 +77,7 @@ class HeavySwarm(SerializableMixin):
             question_agent_model_name (str): Model name for question generation
             worker_model_name (str): Model name for specialized worker agents
             verbose (bool): Enable detailed logging output
-            max_workers (int): Maximum number of concurrent worker threads
+            max_workers (Optional[int]): Most workers run at once, or None for all
             show_dashboard (bool): Enable rich dashboard with progress visualization
             agent_prints_on (bool): Enable individual agent output printing
             max_loops (int): Maximum number of execution loops for iterative refinement
@@ -118,6 +123,7 @@ class HeavySwarm(SerializableMixin):
         worker_tools: Optional[List[Callable]] = None,
         max_loops: Optional[int] = 1,
         variant: SwarmVariant = "default",
+        max_workers: Optional[int] = None,
     ) -> None:
         """
         Initialize the HeavySwarm with configuration parameters.
@@ -148,6 +154,9 @@ class HeavySwarm(SerializableMixin):
                 ``"medium"`` gives 4 Grok agents (Captain + Harper / Benjamin /
                 Lucas), and ``"heavy"`` gives 16 agents (Grok + 15 domain
                 specialists). Defaults to ``"default"``.
+            max_workers (int, optional): Most worker agents to run at
+                once, to stay under a rate limit. Defaults to None, which
+                runs every worker at once.
 
         Raises:
             ValueError: If required model names are None or ``variant`` is unknown.
@@ -164,7 +173,7 @@ class HeavySwarm(SerializableMixin):
         self.question_agent_model_name = question_agent_model_name
         self.worker_model_name = worker_model_name
         self.verbose = verbose
-        self.max_workers = max_workers_95_percent()
+        self.max_workers = max_workers
         self.show_dashboard = show_dashboard
         self.agent_prints_on = agent_prints_on
         self.output_type = output_type
@@ -217,7 +226,7 @@ class HeavySwarm(SerializableMixin):
             description=self.description,
             question_model=self.question_agent_model_name,
             worker_model=self.worker_model_name,
-            max_workers=self.max_workers,
+            max_workers=self.max_workers or "one per worker",
         )
 
     def reliability_check(self):
@@ -544,26 +553,7 @@ class HeavySwarm(SerializableMixin):
         Returns:
             dict: A new usage dict; mutating it does not affect the swarm.
         """
-        total = dict(self._question_usage)
-        agents = {}
-        for agent in (self.agents or {}).values():
-            if isinstance(getattr(agent, "usage", None), dict):
-                agents.setdefault(id(agent), agent)
-        for agent in agents.values():
-            for key, value in agent.usage.items():
-                if key in total:
-                    total[key] += value
-        return total
-
-    def _add_question_usage(self, call_usage: dict) -> None:
-        """Fold one question-generation call's usage into the swarm total.
-
-        Args:
-            call_usage (dict): The per-call usage ``LiteLLM`` passes to its
-                ``usage_hook``.
-        """
-        for key in self._question_usage:
-            self._question_usage[key] += call_usage.get(key, 0)
+        return total_usage(self._question_usage, self.agents)
 
     def create_agents(self):
         """Build the swarm's agents.
@@ -683,7 +673,7 @@ class HeavySwarm(SerializableMixin):
                     return f"Error: {str(e)}"
 
             with ContextThreadPoolExecutor(
-                max_workers=self.max_workers
+                max_workers=self.max_workers or len(workers)
             ) as executor:
                 future_to_key = {
                     executor.submit(
@@ -1018,7 +1008,7 @@ class HeavySwarm(SerializableMixin):
             tools_list_dictionary=active_schema,
             max_tokens=max_tokens,
             top_p=None,  # Anthropic rejects temperature and top_p together
-            usage_hook=self._add_question_usage,
+            usage_hook=partial(add_usage, self._question_usage),
         )
 
         # Get raw tool calls from LiteLLM

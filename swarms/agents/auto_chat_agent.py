@@ -1,6 +1,7 @@
+from typing import Optional
+
 from swarms.structs.agent import Agent
 from swarms.utils.formatter import formatter
-from typing import Optional
 
 EXIT_COMMANDS = {"exit", "quit", "bye", "q"}
 

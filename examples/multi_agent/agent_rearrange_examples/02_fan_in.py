@@ -13,7 +13,7 @@ synthesizer agent merges their views into one recommendation.
 import time
 from swarms import Agent, AgentRearrange
 
-MODEL = "gpt-4o-mini"
+MODEL = "deepseek/deepseek-flash"
 
 
 def _agent(name: str, prompt: str) -> Agent:

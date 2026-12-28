@@ -2,6 +2,7 @@ import asyncio
 import json
 import time
 import traceback
+from functools import partial
 from typing import Any, Dict, List, Optional
 
 from loguru import logger
@@ -10,10 +11,10 @@ from pydantic import BaseModel
 from swarms.agents.autonomous_loop import _format_tool_error
 from swarms.prompts.handoffs_prompt import get_handoffs_prompt
 from swarms.schemas.agent_errors import AgentToolExecutionError
-from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.autonomous_loop_utils import (
     get_autonomous_loop_tool_names,
 )
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.tools.base_tool import BaseTool
 from swarms.tools.dynamic_tool_loader import (
     DYNAMIC_TOOLS_NOTICE,
@@ -27,7 +28,7 @@ from swarms.tools.py_func_to_openai_func_str import (
 )
 from swarms.utils.formatter import formatter
 from swarms.utils.index import exists, format_data_structure
-from swarms.utils.litellm_wrapper import LiteLLM
+from swarms.utils.litellm_wrapper import LiteLLM, add_usage
 
 TOOL_SUMMARY_PROMPT = """
 Please analyze and summarize the following tool execution output in a clear and concise way.
@@ -1245,7 +1246,7 @@ class ToolManager:
             parallel_tool_calls=False,
             base_url=agent.llm_base_url,
             api_key=agent.llm_api_key,
-            usage_hook=agent._add_usage,
+            usage_hook=partial(add_usage, agent._usage),
         )
 
     def visualize_function_call(

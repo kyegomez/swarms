@@ -20,7 +20,7 @@ investment_chair = Agent(
     - Performance oversight
     
     Lead the council meeting effectively while ensuring thorough analysis and proper decision-making.""",
-    model_name="claude-3-sonnet-20240229",
+    model_name="gpt-6.3-astra",
 )
 
 equity_strategist = Agent(
@@ -34,7 +34,7 @@ equity_strategist = Agent(
     - Market analysis
     
     Provide insights on equity investment opportunities and risks.""",
-    model_name="claude-3-sonnet-20240229",
+    model_name="gpt-6.3-astra",
 )
 
 fixed_income_specialist = Agent(
@@ -48,7 +48,7 @@ fixed_income_specialist = Agent(
     - Fixed income derivatives
     
     Contribute expertise on fixed income markets and strategies.""",
-    model_name="claude-3-sonnet-20240229",
+    model_name="gpt-6.3-astra",
 )
 
 risk_manager = Agent(
@@ -62,7 +62,7 @@ risk_manager = Agent(
     - Compliance oversight
     
     Provide risk assessment and mitigation strategies.""",
-    model_name="claude-3-sonnet-20240229",
+    model_name="gpt-6.3-astra",
 )
 
 alternatives_expert = Agent(
@@ -76,7 +76,7 @@ alternatives_expert = Agent(
     - Private credit
     
     Contribute insights on alternative investment opportunities.""",
-    model_name="claude-3-sonnet-20240229",
+    model_name="gpt-6.3-astra",
 )
 
 # Initialize the council meeting

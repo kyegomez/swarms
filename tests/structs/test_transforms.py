@@ -1,9 +1,11 @@
 import pytest
 
 from swarms.structs import transforms
+from swarms.structs.conversation import Conversation
 from swarms.structs.transforms import (
     MessageTransforms,
     TransformConfig,
+    handle_transforms,
 )
 from swarms.utils import llm_backend
 
@@ -133,3 +135,23 @@ def test_compression_drops_system_rows_when_not_preserved(
     result = MessageTransforms(config).transform_messages(messages)
 
     assert result.messages == expected
+
+
+def test_handle_transforms_names_the_missing_short_memory():
+    disabled = MessageTransforms(TransformConfig(enabled=False))
+
+    with pytest.raises(TypeError, match="short_memory"):
+        handle_transforms(transforms=disabled)
+
+
+def test_handle_transforms_formats_the_conversation():
+    conversation = Conversation(time_enabled=False)
+    conversation.add("User", "hi")
+    conversation.add("Agent", "hello")
+
+    prompt = handle_transforms(
+        transforms=MessageTransforms(TransformConfig(enabled=False)),
+        short_memory=conversation,
+    )
+
+    assert prompt == "User: hi\n\nAgent: hello"

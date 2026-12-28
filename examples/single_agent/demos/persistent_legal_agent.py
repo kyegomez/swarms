@@ -22,9 +22,7 @@ def create_vc_legal_agent():
     agent = Agent(
         agent_name="VC-Legal-Document-Agent",
         system_prompt=VC_LEGAL_AGENT_PROMPT,
-        # The "groq/" prefix routes to Groq and picks up GROQ_API_KEY.
-        model_name="groq/llama-3.3-70b-versatile",
-        temperature=0.1,
+        model_name="claude-opus-5-6",
         max_loops="auto",  # Allows multiple iterations until completion
         stopping_token="<DONE>",  # Agent will continue until this token is output
         autosave=True,
@@ -33,7 +31,6 @@ def create_vc_legal_agent():
         user_name="legal_corp",
         retry_attempts=3,
         context_length=200000,
-        return_step_meta=True,
         output_type="string",
         streaming_on=False,
     )

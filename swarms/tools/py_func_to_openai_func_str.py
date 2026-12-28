@@ -1,5 +1,6 @@
 import functools
 import inspect
+from types import SimpleNamespace
 from typing import (
     Any,
     Callable,
@@ -12,12 +13,10 @@ from typing import (
     Type,
     TypeVar,
     Union,
+    get_type_hints,
 )
 
 from pydantic import BaseModel, Field, TypeAdapter
-from pydantic._internal._typing_extra import (
-    eval_type_lenient as evaluate_forwardref,
-)
 from pydantic.json_schema import JsonSchemaValue
 from typing_extensions import Annotated, Literal, get_args, get_origin
 
@@ -52,10 +51,16 @@ def get_typed_annotation(
         The type annotation of the parameter
     """
     if isinstance(annotation, str):
-        annotation = ForwardRef(annotation)
-        annotation = evaluate_forwardref(
-            annotation, globalns, globalns
-        )
+        holder = SimpleNamespace(__annotations__={"hint": annotation})
+        try:
+            hints = get_type_hints(
+                holder, globalns, include_extras=True
+            )
+            return hints["hint"]
+        except (ImportError, NameError):
+            # Pydantic 2.14 also leaves a failed import unresolved.
+            return ForwardRef(annotation)
+
     return annotation
 
 

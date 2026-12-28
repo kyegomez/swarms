@@ -5,7 +5,6 @@ import re
 import traceback
 from typing import Any, Callable, List, Optional, Union
 
-import requests
 from loguru import logger
 from pydantic import BaseModel
 
@@ -95,6 +94,18 @@ def empty_usage() -> dict:
         "reasoning_tokens": 0,
         "total_tokens": 0,
     }
+
+
+def add_usage(total: dict, call_usage: dict) -> None:
+    """Add token counts to a running total, in place.
+
+    Args:
+        total: The running total to update.
+        call_usage: Token counts to add. A missing or None count adds 0,
+            and keys that total lacks are ignored.
+    """
+    for key in total:
+        total[key] += call_usage.get(key) or 0
 
 
 def _field(obj: any, name: str, default: any = None) -> any:
@@ -1167,8 +1178,7 @@ class LiteLLM:
         """
         if call_usage is None:
             return
-        for key in self.usage:
-            self.usage[key] += call_usage[key]
+        add_usage(self.usage, call_usage)
         if self.usage_hook is not None:
             self.usage_hook(call_usage)
 
@@ -1300,13 +1310,26 @@ class LiteLLM:
         logger.error(error_msg)
         raise NetworkConnectionError(error_msg) from network_error
 
-    _NETWORK_ERRORS = (
-        requests.exceptions.ConnectionError,
-        requests.exceptions.Timeout,
-        requests.exceptions.RequestException,
-        ConnectionError,
-        TimeoutError,
-    )
+    @staticmethod
+    def _network_errors() -> tuple:
+        """Return the exception classes reported as NetworkConnectionError.
+
+        Built only once a call has failed, so importing swarms does not
+        load requests.
+
+        Returns:
+            Connection and timeout errors from image downloads, the
+            standard library and the LLM backend.
+        """
+        from requests.exceptions import RequestException
+
+        return (
+            RequestException,
+            ConnectionError,
+            TimeoutError,
+            llm_backend.APIConnectionError,
+            llm_backend.Timeout,
+        )
 
     def run(
         self,
@@ -1366,11 +1389,7 @@ class LiteLLM:
                 self.last_response = response
             self._record_usage(response)
             return self._process_response(response)
-        except (
-            *self._NETWORK_ERRORS,
-            llm_backend.APIConnectionError,
-            llm_backend.Timeout,
-        ) as network_error:
+        except self._network_errors() as network_error:
             self._raise_network_error(network_error)
         except Exception as error:
             logger.error(
@@ -1440,11 +1459,7 @@ class LiteLLM:
             if self.stream and response:
                 return self._atrack_streaming_usage(response)
             return self._process_response(response)
-        except (
-            *self._NETWORK_ERRORS,
-            llm_backend.APIConnectionError,
-            llm_backend.Timeout,
-        ) as network_error:
+        except self._network_errors() as network_error:
             self._raise_network_error(network_error)
         except Exception as error:
             logger.error(

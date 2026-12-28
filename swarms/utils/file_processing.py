@@ -1,47 +1,9 @@
 import os
-import re
-import shutil
-import tempfile
 from typing import Any
 
 from swarms.utils.loguru_logger import initialize_logger
 
 logger = initialize_logger(log_folder="file_processing")
-
-
-def zip_workspace(workspace_path: str, output_filename: str):
-    """
-    Zips the specified workspace directory and returns the path to the zipped file.
-    Ensure the output_filename does not have .zip extension as it's added by make_archive.
-    """
-    temp_dir = tempfile.mkdtemp()
-    try:
-        # Remove .zip if present in output_filename to avoid duplication
-        base_output_path = os.path.join(
-            temp_dir, output_filename.replace(".zip", "")
-        )
-        zip_path = shutil.make_archive(
-            base_output_path, "zip", workspace_path
-        )
-        return zip_path  # make_archive already appends .zip
-    except Exception as e:
-        logger.error(f"Failed to zip workspace: {e}")
-        shutil.rmtree(temp_dir, ignore_errors=True)
-        return None
-
-
-def sanitize_file_path(file_path: str):
-    """
-    Cleans and sanitizes the file path to be valid for Windows.
-    """
-    try:
-        sanitized_path = file_path.replace("`", "").strip()
-        # Replace any invalid characters here with an underscore or remove them
-        sanitized_path = re.sub(r'[<>:"/\\|?*]', "_", sanitized_path)
-        return sanitized_path
-    except Exception as e:
-        logger.error(f"Failed to sanitize file path: {e}")
-        return None
 
 
 def create_file_in_folder(
@@ -81,38 +43,24 @@ def create_file_in_folder(
         return None
 
 
-def zip_folders(
-    folder1_path: str, folder2_path: str, zip_file_path: str
-):
-    """
-    Zip two folders into a single zip file.
+def dump_yaml(data: Any, safe: bool = False, **options: Any) -> str:
+    """Render data as YAML with libyaml's fast emitter when possible.
 
     Args:
-        folder1_path (str): Path to the first folder.
-        folder2_path (str): Path to the second folder.
-        zip_file_path (str): Path to the output zip file.
+        data: The value to render.
+        safe: Raise on Python objects instead of writing them as tags.
+        **options: Formatting options passed to yaml.dump.
 
     Returns:
-        None
+        str: The YAML text. The pure-Python emitter writes it when PyYAML
+            has no libyaml, or the text holds lone surrogates, which
+            libyaml rejects.
     """
+    import yaml
+
     try:
-        # Create a temporary directory
-        with tempfile.TemporaryDirectory() as temp_dir:
-            # Copy both folders into the temporary directory
-            shutil.copytree(
-                folder1_path,
-                os.path.join(
-                    temp_dir, os.path.basename(folder1_path)
-                ),
-            )
-            shutil.copytree(
-                folder2_path,
-                os.path.join(
-                    temp_dir, os.path.basename(folder2_path)
-                ),
-            )
-            # Create a zip file that contains the temporary directory
-            shutil.make_archive(zip_file_path, "zip", temp_dir)
-    except Exception as e:
-        logger.error(f"Failed to zip folders: {e}")
-        return None
+        fast = yaml.CSafeDumper if safe else yaml.CDumper
+        return yaml.dump(data, Dumper=fast, **options)
+    except (AttributeError, UnicodeEncodeError):
+        slow = yaml.SafeDumper if safe else yaml.Dumper
+        return yaml.dump(data, Dumper=slow, **options)

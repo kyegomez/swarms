@@ -15,12 +15,13 @@ from typing import (
     Union,
 )
 
+from loguru import logger
+
 from swarms.structs.comms_channel import CommsChannel
+from swarms.utils.file_processing import dump_yaml
+from swarms.utils.generate_id import generate_id
 from swarms.utils.litellm_tokenizer import count_tokens
 from swarms.utils.litellm_wrapper import TASK_TURN_KEY
-
-from loguru import logger
-from swarms.utils.generate_id import generate_id
 
 
 def get_conversation_dir():
@@ -1121,8 +1122,6 @@ class Conversation:
         Args:
             force (bool, optional): If True, saves regardless of autosave setting. Defaults to True.
         """
-        import yaml
-
         try:
             # Check if saving is allowed
             if not self.autosave and not force:
@@ -1138,14 +1137,14 @@ class Conversation:
                 os.makedirs(save_dir, exist_ok=True)
 
             # Save with proper formatting
+            text = dump_yaml(
+                self.conversation_history,
+                indent=4,
+                default_flow_style=False,
+                sort_keys=False,
+            )
             with open(self.save_filepath, "w", encoding="utf-8") as f:
-                yaml.dump(
-                    self.conversation_history,
-                    f,
-                    indent=4,
-                    default_flow_style=False,
-                    sort_keys=False,
-                )
+                f.write(text)
                 logger.info(
                     f"Conversation saved to {self.save_filepath}"
                 )
@@ -1393,9 +1392,7 @@ class Conversation:
         Returns:
             str: The conversation history as a YAML string.
         """
-        import yaml
-
-        return yaml.dump(self.conversation_history)
+        return dump_yaml(self.conversation_history)
 
     def to_list(self):
         """Convert the conversation history to a list.

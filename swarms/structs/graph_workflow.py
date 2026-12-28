@@ -24,20 +24,21 @@ from typing import (
     Union,
 )
 
-from swarms.structs.agent import Agent  # noqa: F401
+from swarms.structs.agent import Agent
 from swarms.structs.comms_channel import (
     CommsChannel,
     claim_agents,
 )
 from swarms.structs.context_utils import agent_answer
 from swarms.structs.conversation import Conversation
+from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
     trace_run,
 )
 from swarms.utils.generate_id import generate_id
-from swarms.utils.litellm_wrapper import TASK_TURN_KEY, empty_usage
+from swarms.utils.litellm_wrapper import TASK_TURN_KEY
 from swarms.utils.loguru_logger import initialize_logger
 
 logger = initialize_logger(log_folder="graph_workflow")
@@ -873,6 +874,11 @@ class GraphWorkflow:
             )
 
         self.channel = channel
+        claim_agents(
+            [node.agent for node in self.nodes.values()],
+            channel,
+            self.name,
+        )
         self.conversation = Conversation(channel=channel)
 
         # Rebuild the graph from nodes and edges if provided
@@ -1856,44 +1862,7 @@ class GraphWorkflow:
         Returns:
             dict: A new usage dict; mutating it does not affect the workflow.
         """
-        total = empty_usage()
-        for agent in self._usage_agents():
-            for key, value in agent.usage.items():
-                if key in total:
-                    total[key] += value
-        return total
-
-    def _usage_agents(
-        self, _seen_graphs: Optional[Set[int]] = None
-    ) -> List[Any]:
-        """Every distinct agent in this graph and its subgraphs.
-
-        Args:
-            _seen_graphs: id() of workflows already walked, so a subgraph
-                embedded twice, or embedded in itself, is walked once.
-
-        Returns:
-            List[Any]: Agents exposing a usage dict, deduplicated by id().
-        """
-        seen_graphs = (
-            _seen_graphs if _seen_graphs is not None else set()
-        )
-        seen_graphs.add(id(self))
-        agents: Dict[int, Any] = {}
-        for node in self.nodes.values():
-            member = node.agent
-            if member is None:
-                continue
-            if node.type == NodeType.SUBGRAPH:
-                if id(member) in seen_graphs or not hasattr(
-                    member, "_usage_agents"
-                ):
-                    continue
-                for agent in member._usage_agents(seen_graphs):
-                    agents.setdefault(id(agent), agent)
-            elif isinstance(getattr(member, "usage", None), dict):
-                agents.setdefault(id(member), member)
-        return list(agents.values())
+        return total_usage(self.nodes)
 
     @staticmethod
     def _task_key(task: str) -> str:

@@ -1,18 +1,17 @@
 from typing import Any, Dict, List, Optional, Union
 
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.prompts.auto_agent_builder_prompt import (
     AUTO_AGENT_BUILDER_SYSTEM_PROMPT,
 )
 from swarms.structs.agent import Agent
 from swarms.structs.execution_utils import batched_run
 from swarms.telemetry.otel import capture_init, trace_run
-from swarms.utils.litellm_wrapper import empty_usage
+from swarms.utils.litellm_wrapper import add_usage, empty_usage
 from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.tool_call_utils import first_tool_call_args
 
 logger = initialize_logger(log_folder="auto_agent_builder")
-
-DEFAULT_MODEL_NAME = "gpt-5.4"
 
 # Alias kept for existing imports now that the text lives in swarms/prompts/
 BUILDER_SYSTEM_PROMPT = AUTO_AGENT_BUILDER_SYSTEM_PROMPT
@@ -327,8 +326,7 @@ class AutoAgentBuilder:
         try:
             output = builder.run(prompt)
         finally:
-            for key, value in builder.usage.items():
-                self._usage[key] += value
+            add_usage(self._usage, builder.usage)
         agents = _extract_agents(output)
 
         if not agents:

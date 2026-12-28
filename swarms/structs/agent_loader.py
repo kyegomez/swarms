@@ -20,19 +20,21 @@ from pydantic import (
     PositiveInt,
     ValidationError,
 )
-from tqdm import tqdm
 
 from swarms.structs.agent import Agent
 from swarms.structs.swarm_router import SwarmRouter
+from swarms.utils.file_processing import dump_yaml
 
 ReturnTypes = Literal["auto", "swarm", "agents", "both", "run_swarm"]
 
 CLAUDE_CODE_MODELS = {
-    "fable": "claude-fable-5-1",
-    "opus": "claude-opus-5-5",
-    "sonnet": "claude-sonnet-5-5",
+    "fable": "claude-fable-5-2",
+    "opus": "claude-opus-5-6",
+    "sonnet": "claude-sonnet-5-6",
     "haiku": "claude-haiku-5-5",
 }
+
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 FRONTMATTER_LINE = re.compile(
     r"^([A-Za-z_][\w-]*):[ \t]*([\"']?)(.*?)\2[ \t\r]*$", re.MULTILINE
@@ -403,7 +405,7 @@ class AgentLoader:
                 )
             with open(yaml_file, "r", encoding="utf-8") as f:
                 yaml_string = f.read()
-        config = yaml.safe_load(yaml_string) or {}
+        config = yaml.load(yaml_string, Loader=_YAML_LOADER) or {}
         if isinstance(config, list):
             config = {"agents": config}
         if not config.get("agents"):
@@ -508,7 +510,7 @@ class AgentLoader:
             elif suffix == ".json":
                 rows = json.load(f)
             else:
-                rows = yaml.safe_load(f)
+                rows = yaml.load(f, Loader=_YAML_LOADER)
 
         agents: List[Agent] = []
         with ThreadPoolExecutor(
@@ -519,11 +521,7 @@ class AgentLoader:
                 for row in rows
             ]
 
-            for future in tqdm(
-                futures,
-                total=len(futures),
-                desc="Loading agents",
-            ):
+            for future in futures:
                 try:
                     agent = future.result()
                     if agent:
@@ -574,7 +572,7 @@ class AgentLoader:
             elif suffix == ".json":
                 json.dump(rows, f, indent=2)
             else:
-                yaml.dump(rows, f, default_flow_style=False)
+                f.write(dump_yaml(rows))
 
         print(
             f"Created {suffix[1:]} file with {len(rows)} agents at {file_path}"

@@ -7,8 +7,6 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import urljoin, urlparse
 
-import requests
-
 
 def _ip_is_blocked(addr: ipaddress._BaseAddress) -> bool:
     """Return True if the address must not be reached over the network.
@@ -122,6 +120,8 @@ def _fetch_image_url(url: str) -> bytes:
             or the image is over 20 MB.
         requests.HTTPError: If the request fails.
     """
+    import requests
+
     target = url
     for _ in range(_MAX_REDIRECTS + 1):
         if not _is_safe_url(target):

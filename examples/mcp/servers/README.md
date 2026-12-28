@@ -25,7 +25,7 @@ from swarms import Agent
 
 agent = Agent(
     agent_name="Crypto-Agent",
-    model_name="gpt-4o-mini",
+    model_name="gpt-6.2-sol",
     mcp_url="http://localhost:8000/mcp",
     max_loops=1,
 )

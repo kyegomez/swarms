@@ -62,10 +62,6 @@ print(agent.run("Now restate it as a checklist item."))
 # (agent.llm) — the exact instance the Agent built from cache_config above.
 # Look for cache_creation_input_tokens (write) then cache_read_input_tokens (read).
 print("\n=== usage (proof of caching) ===")
-agent.llm.return_all = (
-    True  # expose the raw response so we can read `usage`
-)
 for label in ("write", "read"):
-    resp = agent.llm.run("Restate your key instruction.")
-    usage = resp["usage"] if isinstance(resp, dict) else resp.usage
-    print(f"[{label}] {usage}")
+    agent.llm.run("Restate your key instruction.")
+    print(f"[{label}] {agent.llm.last_response.usage}")

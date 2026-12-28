@@ -1,9 +1,6 @@
 from swarms import Agent, MajorityVoting
-from swarms_tools.finance.sector_analysis import macro_sector_analysis
 
 # Initialize multiple agents with a focus on asset allocation and risk management for a $50B portfolio
-
-# print(macro_sector_analysis())
 
 agents = [
     Agent(
@@ -16,7 +13,7 @@ agents = [
         - Presenting a detailed breakdown of how much money should be allocated to each sector and justifying these recommendations with data-driven insights.
         Provide clear, quantitative recommendations in your output, including precise allocation figures for each sector.""",
         max_loops=1,
-        model_name="groq/deepseek-r1-distill-qwen-32b",
+        model_name="gpt-6.2-sol",
         max_tokens=3000,
     ),
     Agent(
@@ -29,7 +26,7 @@ agents = [
         - Integrating risk-adjusted return considerations into your analysis so that capital assignments reflect both opportunity and risk mitigation.
         Provide detailed, quantitative insights and clearly articulate how much risk should be assumed per sector relative to the $50B total.""",
         max_loops=1,
-        model_name="groq/deepseek-r1-distill-qwen-32b",
+        model_name="claude-opus-5-6",
         max_tokens=3000,
     ),
     Agent(
@@ -42,24 +39,17 @@ agents = [
         - Providing clear, data-backed insights that balance aggressive growth targets with measured risk exposures.
         Deliver a detailed breakdown of your recommendations, including both dollar figures and risk metrics, tailored for the tech sector in the overall portfolio.""",
         max_loops=1,
-        model_name="groq/deepseek-r1-distill-qwen-32b",
+        model_name="gemini/gemini-4-neon",
         max_tokens=3000,
     ),
 ]
 
-consensus_agent = Agent(
-    agent_name="Consensus-Strategist",
-    agent_description="Senior strategist who synthesizes allocation and risk management analyses for a cohesive $50B portfolio strategy at BlackRock.",
-    system_prompt="""You are a senior investment strategist at BlackRock responsible for integrating detailed sector analyses into a comprehensive $50B portfolio allocation strategy. Your tasks include:
+CONSENSUS_PROMPT = """You are a senior investment strategist at BlackRock responsible for integrating detailed sector analyses into a comprehensive $50B portfolio allocation strategy. Your tasks include:
     - Synthesizing the fiscal, risk, and sector-specific insights provided by your fellow analysts.
     - Balancing the recommendations to yield clear guidance on both capital allocations and corresponding risk exposure for each market sector.
     - Formulating a unified strategy that specifies the optimal dollar and risk allocations per sector, ensuring that the overall portfolio adheres to BlackRock’s risk tolerance and performance objectives.
     - Delivering a final narrative that includes precise allocation figures, supported by tables and quantitative data.
-    Ensure that your recommendations are actionable, data-driven, and well-aligned with institutional investment strategies.""",
-    max_loops=1,
-    model_name="groq/deepseek-r1-distill-qwen-32b",
-    max_tokens=3000,
-)
+    Ensure that your recommendations are actionable, data-driven, and well-aligned with institutional investment strategies."""
 
 # Create majority voting system
 majority_voting = MajorityVoting(
@@ -67,12 +57,16 @@ majority_voting = MajorityVoting(
     description="Multi-agent system for sector analysis that determines optimal capital and risk allocations for a $50B portfolio at BlackRock.",
     agents=agents,
     verbose=True,
-    consensus_agent=consensus_agent,
+    consensus_agent_name="Consensus-Strategist",
+    consensus_agent_description="Senior strategist who synthesizes allocation and risk management analyses for a cohesive $50B portfolio strategy at BlackRock.",
+    consensus_agent_prompt=CONSENSUS_PROMPT,
+    consensus_agent_model_name="gpt-6.3-astra",
+    additional_consensus_agent_kwargs={"max_tokens": 3000},
 )
 
 # Run the analysis with majority voting
 result = majority_voting.run(
-    task=f"""Evaluate the current market sectors and determine the optimal allocation of a $50B portfolio for BlackRock. Your analysis should include:
+    task="""Evaluate the current market sectors and determine the optimal allocation of a $50B portfolio for BlackRock. Your analysis should include:
 
 1. A detailed table that outlines each sector along with the recommended dollar allocation and corresponding risk allocation.
 2. A comprehensive review for each sector covering:
@@ -82,10 +76,6 @@ result = majority_voting.run(
 4. A detailed explanation of the recommended risk allocation for each sector, ensuring the overall portfolio risk stays within acceptable thresholds.
 5. A consolidated strategy that integrates both fiscal performance and risk management insights to support sector-based allocation decisions.
 Provide your output with a clear structure, including descriptive sections and tables for clarity.
-
-
-{macro_sector_analysis()}
-
 
 """
 )

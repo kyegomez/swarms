@@ -44,7 +44,7 @@ allocation_strategist = Agent(
         "criteria, and how it differs from existing thematic ETFs in "
         "the market."
     ),
-    model_name="gemini/gemini-2.5-pro",
+    model_name="gpt-6.3-astra",
     max_loops=1,
 )
 

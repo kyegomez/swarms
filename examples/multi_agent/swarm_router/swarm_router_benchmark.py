@@ -48,6 +48,7 @@ def benchmark_swarm_creation(
         agents = create_mock_agents()
 
     results = {}
+    flow = " -> ".join(agent.agent_name for agent in agents)
 
     for swarm_type in swarm_types:
         print(f"Benchmarking {swarm_type}...")
@@ -59,6 +60,9 @@ def benchmark_swarm_creation(
                 name=f"test-router-{i}",
                 agents=agents,
                 swarm_type=swarm_type,
+                rearrange_flow=(
+                    flow if swarm_type == "AgentRearrange" else None
+                ),
             )
 
             # Time the _create_swarm method

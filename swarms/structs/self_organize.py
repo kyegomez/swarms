@@ -742,8 +742,6 @@ class SelfOrganizingSwarm:
 
         kwargs = {
             "print_on": False,
-            # swarms' loop prompt would override the harness rules
-            "reasoning_prompt_on": False,
             # each attempt starts from a clean history
             "persistent_memory": False,
             # a retry re-runs every call in the turn

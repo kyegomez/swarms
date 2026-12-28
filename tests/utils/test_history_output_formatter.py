@@ -70,7 +70,11 @@ def test_json_round_trips_to_dict(conversation):
     assert json.loads(result) == conversation.to_dict()
 
 
-def test_yaml_round_trips_to_dict(conversation):
+def test_yaml_round_trips_to_dict(conversation, monkeypatch):
+    if hasattr(yaml, "CSafeDumper"):
+        # The slow emitter breaks, so only the fast one can pass.
+        monkeypatch.setattr(yaml.SafeDumper, "__init__", None)
+
     result = history_output_formatter(conversation, "yaml")
     assert yaml.safe_load(result) == conversation.to_dict()
 

@@ -3,7 +3,7 @@ from swarms_tools import exa_search
 
 
 agent = Agent(
-    name="Exa Search Agent",
+    agent_name="Exa Search Agent",
     model_name="gpt-5.4",
     tools=[exa_search],
     tool_call_summary=False,

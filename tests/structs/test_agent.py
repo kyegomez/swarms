@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -227,11 +228,16 @@ class TestBasicAgent:
         )
 
         handler = basic_flow._handle_run_error
-        with patch.object(
-            basic_flow.llm, "run", side_effect=RuntimeError("boom")
-        ), patch.object(
-            basic_flow, "_handle_run_error", wraps=handler
-        ) as handled:
+        with (
+            patch.object(
+                basic_flow.llm,
+                "run",
+                side_effect=RuntimeError("boom"),
+            ),
+            patch.object(
+                basic_flow, "_handle_run_error", wraps=handler
+            ) as handled,
+        ):
             with pytest.raises(AgentLLMError, match="boom"):
                 basic_flow("Test call")
         handled.assert_called_once()
@@ -271,6 +277,20 @@ class TestAgentFeatures:
             json.loads(response)
         elif output_type == "list":
             assert isinstance(response, list)
+
+    def test_yaml_exports_use_the_fast_emitter(
+        self, monkeypatch, tmp_path
+    ):
+        if yaml.__with_libyaml__:
+            monkeypatch.setattr(yaml.Dumper, "__init__", None)
+        agent = Agent(agent_name="Exported", model_name="gpt-5.4")
+        path = tmp_path / "agent.yaml"
+
+        agent.save_to_yaml(str(path))
+        saved_to = agent.model_dump_yaml().split("saved to ")[1]
+
+        for text in (path.read_text(), Path(saved_to).read_text()):
+            assert "agent_name: Exported" in text
 
     def test_agent_state_management(self):
         """save() writes to the caller's saved_state_path, load() restores
@@ -893,9 +913,12 @@ class TestConstructorWindows:
     def test_non_positive_windows_raise_without_a_lookup(
         self, kwargs
     ):
-        with patch(
-            "swarms.utils.llm_backend.get_model_info"
-        ) as lookup, pytest.raises(AgentInitializationError):
+        with (
+            patch(
+                "swarms.utils.llm_backend.get_model_info"
+            ) as lookup,
+            pytest.raises(AgentInitializationError),
+        ):
             self._agent(model_name="non-positive-probe", **kwargs)
 
         assert lookup.call_count == 0
@@ -957,15 +980,17 @@ class TestFunctionCallingWarning:
         agent = _patched_agent(
             "warn_agent", model_name="gpt-5.4", **kwargs
         )
-        with patch(
-            "swarms.agents.llm_manager._model_supports_function_calling",
-            return_value=False,
-        ), patch(
-            "swarms.agents.llm_manager._logged_capability_messages",
-            set(),
-        ), patch(
-            "swarms.agents.llm_manager.logger"
-        ) as log:
+        with (
+            patch(
+                "swarms.agents.llm_manager._model_supports_function_calling",
+                return_value=False,
+            ),
+            patch(
+                "swarms.agents.llm_manager._logged_capability_messages",
+                set(),
+            ),
+            patch("swarms.agents.llm_manager.logger") as log,
+        ):
             agent.check_model_supports_utilities()
         return " ".join(str(c) for c in log.log.call_args_list)
 
@@ -1082,14 +1107,11 @@ def test_system_prompt_defaults_follow_max_loops():
     from swarms.prompts.autonomous_agent_prompt import (
         get_autonomous_agent_prompt,
     )
-    from swarms.prompts.max_loop_prompt import (
-        generate_reasoning_prompt,
-    )
 
     auto = get_autonomous_agent_prompt(include_think_tool=False)
     for options, expected in (
         ({"max_loops": 1}, ""),
-        ({"max_loops": 3}, generate_reasoning_prompt(3)),
+        ({"max_loops": 3}, ""),
         ({"max_loops": "auto"}, auto),
         (
             {"system_prompt": "Be terse.", "max_loops": "auto"},
@@ -1190,10 +1212,11 @@ class TestAutonomousAgentLoop:
         loop_run.assert_called_once()
 
         fixed = self._agent(max_loops=1)
-        with patch.object(
-            fixed.autonomous_loop, "_run_autonomous_loop"
-        ) as loop_run, patch.object(
-            fixed, "_run", return_value="fixed-path"
+        with (
+            patch.object(
+                fixed.autonomous_loop, "_run_autonomous_loop"
+            ) as loop_run,
+            patch.object(fixed, "_run", return_value="fixed-path"),
         ):
             assert fixed.run("go") == "fixed-path"
         loop_run.assert_not_called()
@@ -2802,11 +2825,14 @@ class TestLLMFailureRaises:
         agent = self._agent(**kwargs)
         calls = []
 
-        with patch.object(
-            litellm_wrapper,
-            "completion",
-            side_effect=self._completion(calls, set(expected)),
-        ), pytest.raises(AgentLLMError):
+        with (
+            patch.object(
+                litellm_wrapper,
+                "completion",
+                side_effect=self._completion(calls, set(expected)),
+            ),
+            pytest.raises(AgentLLMError),
+        ):
             agent.run(self.TASK)
 
         assert calls == expected

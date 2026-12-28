@@ -6,7 +6,7 @@ import threading
 import time
 import uuid
 from contextlib import nullcontext
-from functools import cached_property, lru_cache
+from functools import cached_property, lru_cache, partial
 from typing import (
     Any,
     Callable,
@@ -37,7 +37,6 @@ from swarms.agents.tool_manager import ToolManager
 from swarms.prompts.autonomous_agent_prompt import (
     get_autonomous_agent_prompt,
 )
-from swarms.prompts.max_loop_prompt import generate_reasoning_prompt
 from swarms.prompts.prompt_generator_optimizer import (
     OPENAI_PROMPT_GENERATOR_SYS_PROMPT,
 )
@@ -47,7 +46,6 @@ from swarms.schemas.agent_errors import (
     AgentInitializationError,
     AgentLLMError,
     AgentOutputSchemaError,
-    AgentRunError,  # noqa: F401  re-exported from this module
     AgentToolExecutionError,
 )
 from swarms.schemas.mcp_schemas import (
@@ -87,7 +85,10 @@ from swarms.tools.dynamic_tool_loader import (
 )
 from swarms.tools.mcp_manager import MCPManager
 from swarms.utils import llm_backend
-from swarms.utils.file_processing import create_file_in_folder
+from swarms.utils.file_processing import (
+    create_file_in_folder,
+    dump_yaml,
+)
 from swarms.utils.formatter import formatter
 from swarms.utils.generate_id import generate_id
 from swarms.utils.get_reasoning_efforts import ReasoningEffort
@@ -99,7 +100,11 @@ from swarms.utils.index import (
     format_data_structure,
 )
 from swarms.utils.litellm_tokenizer import count_tokens
-from swarms.utils.litellm_wrapper import LiteLLM, empty_usage
+from swarms.utils.litellm_wrapper import (
+    LiteLLM,
+    add_usage,
+    empty_usage,
+)
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager
 from swarms.utils.workspace_utils import get_workspace_dir
@@ -427,7 +432,6 @@ class Agent:
         tool_call_summary: bool = False,
         tool_retry_attempts: int = 3,
         channel: Optional[CommsChannel] = None,
-        reasoning_prompt_on: bool = True,
         dynamic_context_window: bool = True,
         show_tool_execution_output: bool = True,
         reasoning_effort: Optional[ReasoningEffort] = None,
@@ -556,7 +560,6 @@ class Agent:
         self.tool_call_summary = tool_call_summary
         self.tool_retry_attempts = tool_retry_attempts
         self.channel = channel
-        self.reasoning_prompt_on = reasoning_prompt_on
         self.dynamic_context_window = dynamic_context_window
         self.show_tool_execution_output = show_tool_execution_output
         self.reasoning_effort = reasoning_effort
@@ -704,18 +707,6 @@ class Agent:
         ):
             self.tool_manager.setup_tools()
 
-        if self.interactive is True:
-            self.reasoning_prompt_on = False
-
-        if (
-            self.reasoning_prompt_on is True
-            and isinstance(self.max_loops, int)
-            and self.max_loops >= 2
-        ):
-            self.system_prompt += generate_reasoning_prompt(
-                self.max_loops
-            )
-
         if self.react_on is True:
             self.system_prompt += REACT_SYS_PROMPT
 
@@ -727,7 +718,7 @@ class Agent:
             self.llm, "usage_hook", None
         ) is None and hasattr(self.llm, "usage_hook"):
             # A caller-supplied LiteLLM reports into this agent too.
-            self.llm.usage_hook = self._add_usage
+            self.llm.usage_hook = partial(add_usage, self._usage)
 
         self.reliability_check()
 
@@ -2444,12 +2435,11 @@ Subtask Breakdown:
         Args:
             file_path (str): The path to the YAML file
         """
-        import yaml
-
         try:
             logger.info(f"Saving agent to YAML file: {file_path}")
+            text = dump_yaml(self.to_dict())
             with open(file_path, "w") as f:
-                yaml.dump(self.to_dict(), f)
+                f.write(text)
         except Exception as error:
             logger.error(f"Error saving agent to YAML: {error}")
             raise error
@@ -2623,12 +2613,28 @@ Subtask Breakdown:
             self.to_dict(), indent=indent, *args, **kwargs
         )
 
-    def to_yaml(self, indent: int = 4, *args, **kwargs):
-        import yaml
+    def to_yaml(self, indent: int = 4, **kwargs):
+        return dump_yaml(self.to_dict(), indent=indent, **kwargs)
 
-        return yaml.dump(
-            self.to_dict(), indent=indent, *args, **kwargs
+    def _save_model(self, kind: str, content: str) -> str:
+        """
+        Write the exported configuration to the agent's workspace.
+
+        Args:
+            kind (str): The export format, JSON or YAML.
+            content (str): The configuration in that format.
+
+        Returns:
+            str: Message indicating where the file was saved.
+        """
+        folder = self._get_agent_workspace_dir()
+        file_name = f"{self.agent_name}.{kind.lower()}"
+        logger.info(
+            f"Saving {self.agent_name} model to {kind} in the {folder} directory"
         )
+        create_file_in_folder(folder, file_name, content)
+
+        return f"Model saved to {folder}/{file_name}"
 
     def model_dump_json(self):
         """
@@ -2637,20 +2643,7 @@ Subtask Breakdown:
         Returns:
             str: Message indicating where the file was saved.
         """
-        agent_workspace = self._get_agent_workspace_dir()
-        logger.info(
-            f"Saving {self.agent_name} model to JSON in the {agent_workspace} directory"
-        )
-
-        create_file_in_folder(
-            agent_workspace,
-            f"{self.agent_name}.json",
-            str(self.to_json()),
-        )
-
-        return (
-            f"Model saved to {agent_workspace}/{self.agent_name}.json"
-        )
+        return self._save_model("JSON", self.to_json())
 
     def model_dump_yaml(self):
         """
@@ -2659,20 +2652,7 @@ Subtask Breakdown:
         Returns:
             str: Message indicating where the file was saved.
         """
-        agent_workspace = self._get_agent_workspace_dir()
-        logger.info(
-            f"Saving {self.agent_name} model to YAML in the {agent_workspace} directory"
-        )
-
-        create_file_in_folder(
-            agent_workspace,
-            f"{self.agent_name}.yaml",
-            str(self.to_yaml()),
-        )
-
-        return (
-            f"Model saved to {agent_workspace}/{self.agent_name}.yaml"
-        )
+        return self._save_model("YAML", self.to_yaml())
 
     def call_llm(
         self,
@@ -3430,11 +3410,6 @@ Subtask Breakdown:
         provider reports usage in the final chunk.
         """
         return dict(self._usage)
-
-    def _add_usage(self, call_usage: dict) -> None:
-        """Fold one completion's usage into the running total."""
-        for key in self._usage:
-            self._usage[key] += call_usage.get(key, 0)
 
     def list_output_types(self):
         return OutputType

@@ -1,4 +1,6 @@
 from typing import Any
+
+from swarms.utils.file_processing import dump_yaml
 from swarms.utils.output_types import HistoryOutputType
 
 
@@ -43,9 +45,9 @@ def history_output_formatter(
     elif type == "json":
         return conversation.to_json()
     elif type == "yaml":
-        import yaml
-
-        return yaml.safe_dump(conversation.to_dict(), sort_keys=False)
+        return dump_yaml(
+            conversation.to_dict(), safe=True, sort_keys=False
+        )
     elif type == "dict-all-except-first":
         return conversation.return_all_except_first()
     elif type == "list-final":

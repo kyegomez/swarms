@@ -41,6 +41,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
+from functools import partial
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 
@@ -117,6 +118,7 @@ from swarms.telemetry.otel import (  # noqa: E402
     telemetry_on,
     trace_run,
 )
+from swarms.utils.litellm_wrapper import add_usage  # noqa: E402
 
 LLM_KEY_VARS = (
     "OPENAI_API_KEY",
@@ -961,7 +963,7 @@ class TestAgentUsageAndModelCalls:
         """A fake agent whose model behaves like LiteLLM: usage, request, response, finish reason."""
         agent = fake_agent(name, raise_exc=raise_exc, **kwargs)
         llm = agent.llm
-        llm.usage_hook = agent._add_usage
+        llm.usage_hook = partial(add_usage, agent._usage)
         llm.last_finish_reason = None
         llm.last_response_model = None
         llm.last_request = None
@@ -1770,6 +1772,24 @@ class TestSpanParentageInvariant:
         for ar in agent_runs:
             assert ar.parent is not None
             assert ar.parent.span_id == caller_id
+
+    def test_spawned_subagents_nest_under_the_spawner(self, spans):
+        from swarms.structs.async_subagent import SubagentRegistry
+
+        registry = SubagentRegistry()
+        tracer = swarm_telemetry()._provider.get_tracer("test")
+        spawner_ids = []
+        for name in ["Sub-1", "Sub-2"]:
+            with tracer.start_as_current_span(name) as spawner:
+                registry.spawn(fake_agent(name), "hi")
+                registry.gather()
+            spawner_ids.append(spawner.get_span_context().span_id)
+
+        agent_runs = _by_name_all(spans, "Agent.run")
+        parent_ids = [
+            getattr(ar.parent, "span_id", None) for ar in agent_runs
+        ]
+        assert parent_ids == spawner_ids
 
 
 # ===========================================================================

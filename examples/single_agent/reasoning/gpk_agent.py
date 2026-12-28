@@ -12,10 +12,8 @@ queries = [
     "What are the implications of quantum entanglement on information theory?",
 ]
 
-# Run the agent
-results = agent.run(queries)
-
-# Print results
-for i, result in enumerate(results):
-    print(f"\nQuery {i+1}: {queries[i]}")
-    print(f"Answer: {result}")
+# run() takes one query and returns one answer
+for i, query in enumerate(queries, start=1):
+    answer = agent.run(query)
+    print(f"\nQuery {i}: {query}")
+    print(f"Answer: {answer}")

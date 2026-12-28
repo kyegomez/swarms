@@ -609,9 +609,10 @@ def test_common_words_do_not_route_every_task_to_the_first_agent(
         agent_name="chef",
         system_prompt="You are a chef who writes pasta recipes.",
     )
-    tree = Tree("Experts", [tax, chef])
+    blank = TreeAgent(agent_name="blank")
+    tree = Tree("Experts", [blank, tax, chef])
 
-    assert tree.agents == [tax, chef]
+    assert tree.agents == [blank, tax, chef]
     assert (
         tree.find_relevant_agent("Who has a good pasta recipe?")
         is chef

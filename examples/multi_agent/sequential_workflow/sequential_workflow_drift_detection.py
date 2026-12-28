@@ -13,10 +13,8 @@ researcher = Agent(
     system_prompt="""You are a research specialist. Given a topic, produce a
     concise factual summary covering the key points, major actors, and
     recent developments.""",
-    model_name="claude-sonnet-4-5",
+    model_name="claude-opus-5-6",
     max_loops=1,
-    temperature=1,
-    thinking_tokens=1024,
 )
 
 analyst = Agent(
@@ -24,10 +22,8 @@ analyst = Agent(
     system_prompt="""You are an analytical expert. Given research notes,
     identify the most significant implications and surface three clear
     takeaways that directly address the original question.""",
-    model_name="claude-sonnet-4-5",
+    model_name="claude-opus-5-6",
     max_loops=1,
-    temperature=1,
-    thinking_tokens=1024,
 )
 
 writer = Agent(
@@ -35,10 +31,8 @@ writer = Agent(
     system_prompt="""You are a professional writer. Given analytical takeaways,
     produce a polished, reader-friendly summary in 2-3 paragraphs that
     directly answers the original question.""",
-    model_name="claude-sonnet-4-5",
+    model_name="claude-opus-5-6",
     max_loops=1,
-    temperature=1,
-    thinking_tokens=1024,
 )
 
 wf = SequentialWorkflow(
@@ -47,7 +41,7 @@ wf = SequentialWorkflow(
     max_loops=1,
     drift_detection=True,
     drift_threshold=0.75,
-    drift_model="claude-sonnet-4-5",
+    drift_model="claude-opus-5-6",
 )
 
 result = wf.run(

@@ -77,8 +77,7 @@ class EthereumAnalyzer:
         self.agent = Agent(
             agent_name="Ethereum-Analysis-Agent",
             system_prompt=BLOCKCHAIN_AGENT_PROMPT,
-            model_name="gpt-4",
-            temperature=0.1,
+            model_name="gpt-6.2-sol",
             max_loops=1,
             autosave=True,
             verbose=True,

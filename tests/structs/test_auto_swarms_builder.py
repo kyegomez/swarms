@@ -2,6 +2,7 @@ import json
 
 import pytest
 from dotenv import load_dotenv
+from litellm import ModelResponse
 
 from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.structs.agent import Agent
@@ -335,6 +336,7 @@ def test_create_agents_from_specs_mixed_input():
     # Verify both agents were created
     assert len(agents) == 2
     assert all(isinstance(agent, Agent) for agent in agents)
+    assert [agent.temperature for agent in agents] == [None, None]
 
     # Verify both have correct descriptions
     dict_agent = next(
@@ -481,29 +483,19 @@ def test_create_agents_from_specs_empty_list():
 ##############################################################################
 
 
-class ScriptedLiteLLM:
-    """Stand-in for LiteLLM: returns each entry in ``responses`` in order,
-    one per ``.run()`` call, regardless of the prompt it's given."""
-
-    def __init__(self, *args, responses=None, **kwargs):
-        self._responses = list(responses or [])
-        self.calls = 0
-
-    def run(self, prompt):
-        self.calls += 1
-        return self._responses.pop(0)
-
-
 def patch_scripted_llm(monkeypatch, responses):
-    """Patch ``auto_swarm_builder.LiteLLM`` to return canned ``responses``,
-    one per call, in order."""
+    """Answer model calls in order; return each request's messages."""
+    replies, requests = iter(responses), []
 
-    def factory(*args, **kwargs):
-        return ScriptedLiteLLM(responses=responses)
+    def completion(**kwargs):
+        requests.append(kwargs["messages"])
+        reply = {"content": next(replies), "reasoning_content": "Hm"}
+        return ModelResponse(choices=[{"message": reply}])
 
     monkeypatch.setattr(
-        "swarms.structs.auto_swarm_builder.LiteLLM", factory
+        "swarms.utils.litellm_wrapper.completion", completion
     )
+    return requests
 
 
 def minimal_router_config(**overrides):
@@ -525,8 +517,10 @@ def minimal_router_config(**overrides):
 def test_build_llm_agent_uses_custom_system_prompt():
     """The constructor's system_prompt must actually reach the boss LLM."""
     builder = AutoSwarmBuilder(system_prompt="CUSTOM PROMPT")
-    llm = builder.build_llm_agent(config=AgentSpec)
+    builder.additional_llm_args = {"response_format": dict}
+    llm = builder.build_llm_agent(config=AgentSpec).llm
     assert llm.system_prompt == "CUSTOM PROMPT"
+    assert llm.response_format is AgentSpec
 
 
 def test_markdown_fenced_json_is_parsed(monkeypatch):
@@ -544,9 +538,9 @@ def test_markdown_fenced_json_is_parsed(monkeypatch):
     assert result["agents"][0]["agent_name"] == "Researcher"
 
 
-def test_malformed_json_triggers_repair_retry(monkeypatch):
+def test_malformed_json_triggers_repair_retry(monkeypatch, capsys):
     """A malformed first response should be retried with a repair prompt."""
-    patch_scripted_llm(
+    requests = patch_scripted_llm(
         monkeypatch,
         [
             "not json at all",
@@ -554,10 +548,14 @@ def test_malformed_json_triggers_repair_retry(monkeypatch):
         ],
     )
 
-    builder = AutoSwarmBuilder()
+    builder = AutoSwarmBuilder(name="user")
     result = builder.create_agents("some task")
 
     assert result["agents"][0]["agent_name"] == "Fixed"
+    bad = {"role": "assistant", "content": "not json at all"}
+    assert requests[1][:-1] == [*requests[0], bad]
+    assert "response was invalid" in requests[1][-1]["content"]
+    assert capsys.readouterr().out == ""
 
 
 def test_exhausted_repair_attempts_raises(monkeypatch):
@@ -905,6 +903,7 @@ def test_usage_sums_builder_calls_and_executed_agents(monkeypatch):
     )
 
     builder = AutoSwarmBuilder()
+    builder.additional_llm_args = {"usage_hook": lambda usage: None}
     builder.run("some task", execute=True)
 
     builder_calls = [c for c in calls if "response_format" in c]
@@ -951,6 +950,35 @@ def test_auto_swarm_builder_rejects_non_positive_max_loops(max_loops):
 def test_boss_and_agent_specs_use_the_default_model():
     assert AutoSwarmBuilder().model_name == DEFAULT_MODEL_NAME
     assert AgentSpec().model_name == DEFAULT_MODEL_NAME
+
+
+def test_to_dict_excludes_internal_runtime_state():
+    builder = AutoSwarmBuilder(name="serialized-builder")
+
+    dumped = builder.to_dict()
+
+    assert dumped["name"] == "serialized-builder"
+    assert "_usage_sources" not in dumped
+    assert "conversation" not in dumped
+    assert json.dumps(dumped)
+
+
+@pytest.mark.parametrize(
+    "verbose,expect_logs", [(True, True), (False, False)]
+)
+def test_verbose_controls_logging(verbose, expect_logs):
+    from swarms.structs.serialization import logger
+
+    messages = []
+    handler_id = logger.add(
+        lambda msg: messages.append(msg), level="INFO"
+    )
+    try:
+        AutoSwarmBuilder(name="log-check", verbose=verbose)
+    finally:
+        logger.remove(handler_id)
+
+    assert bool(messages) is expect_logs
 
 
 if __name__ == "__main__":

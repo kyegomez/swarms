@@ -1,4 +1,3 @@
-import copy
 import traceback
 from typing import (
     Any,
@@ -31,17 +30,18 @@ from swarms.structs.llm_council import LLMCouncil
 from swarms.structs.ma_utils import list_all_agents
 from swarms.structs.majority_voting import MajorityVoting
 from swarms.structs.mixture_of_agents import MixtureOfAgents
+from swarms.structs.multi_agent_exec import copy_for_task
 from swarms.structs.multi_agent_router import MultiAgentRouter
 from swarms.structs.planner_worker_swarm import PlannerWorkerSwarm
 from swarms.structs.round_robin import RoundRobinSwarm
 from swarms.structs.sequential_workflow import SequentialWorkflow
 from swarms.structs.serialization import SerializableMixin
+from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     capture_init,
     trace_run,
 )
 from swarms.utils.generate_id import generate_id
-from swarms.utils.litellm_wrapper import empty_usage
 from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.output_types import OutputType
 from swarms.utils.workspace_manager import WorkspaceManager
@@ -105,6 +105,9 @@ SwarmType = Literal[
     "RoundRobin",
     "PlannerWorkerSwarm",
 ]
+
+_VALID_SWARM_TYPES = frozenset(get_args(SwarmType))
+_VALID_SWARM_TYPES_STR = ", ".join(get_args(SwarmType))
 
 
 class SwarmRouterConfig(BaseModel):
@@ -238,35 +241,6 @@ class SwarmRouter(SerializableMixin):
             Overrides director_model_name and other legacy director
             configuration when the corresponding key is present.
 
-    Attributes:
-        agents (List[Union[Agent, Callable]]): The configured agent roster.
-        swarm: The lazily-constructed underlying swarm instance (populated on
-            first run()).
-        active_swarm_type (str): The swarm type that served the most recent
-            run — the primary swarm_type unless a fallback was used.
-        usage (dict): Provider token usage summed over every agent the
-            router's swarms have run. See usage.
-        fallback_attempts (List[dict]): One {"swarm_type", "error"} entry
-            per swarm that failed during the most recent run.
-        swarm_workspace_dir (str | None): Autosave workspace, set when
-            autosave=True.
-
-    Factory-backed swarm types:
-        SequentialWorkflow, ConcurrentWorkflow, AgentRearrange,
-        MixtureOfAgents, HierarchicalSwarm, GroupChat,
-        MultiAgentRouter, MajorityVoting, CouncilAsAJudge,
-        HeavySwarm, LLMCouncil,
-        DebateWithJudge, RoundRobin, PlannerWorkerSwarm.
-
-    Example:
-        >>> from swarms import Agent, SwarmRouter
-        >>> agents = [
-        ...     Agent(agent_name="Researcher", model_name="gpt-5.4"),
-        ...     Agent(agent_name="Writer", model_name="gpt-5.4"),
-        ... ]
-        >>> router = SwarmRouter(agents=agents, swarm_type="SequentialWorkflow")
-        >>> result = router.run("Write a brief on transformer architectures.")
-
     See:
         https://docs.swarms.world/api/swarm-router
     """
@@ -334,7 +308,7 @@ class SwarmRouter(SerializableMixin):
         self.heavy_swarm_worker_model_name = (
             heavy_swarm_worker_model_name
         )
-        self.council_judge_model_name = council_judge_model_name  # Add missing model_name attribute
+        self.council_judge_model_name = council_judge_model_name
         self.verbose = verbose
         self.worker_tools = worker_tools
         self.heavy_swarm_swarm_show_output = (
@@ -351,7 +325,7 @@ class SwarmRouter(SerializableMixin):
         # Initialize swarm factory for O(1) lookup performance
         self._swarm_factory = self._initialize_swarm_factory()
         self._swarm_cache = {}  # Cache for created swarms
-        # Built lazily on the first run.
+
         self.swarm = None
         self.active_swarm_type = swarm_type
         self.fallback_attempts = []
@@ -362,7 +336,6 @@ class SwarmRouter(SerializableMixin):
         # Reliability check
         self.reliability_check()
 
-        # Capture the full __init__ configuration if telemetry is enabled.
         capture_init(self)
 
     def _setup_autosave(self):
@@ -417,21 +390,18 @@ class SwarmRouter(SerializableMixin):
                     f"Check the docs for all the swarm types available. {_DOCS_URL}"
                 )
 
-            # Validate swarm type is a valid string
-            valid_swarm_types = get_args(SwarmType)
-
             if not isinstance(self.swarm_type, str):
                 raise SwarmRouterConfigError(
                     f"SwarmRouter: swarm_type must be a string, not {type(self.swarm_type).__name__}. "
-                    f"Valid types are: {', '.join(valid_swarm_types)}. "
+                    f"Valid types are: {_VALID_SWARM_TYPES_STR}. "
                     "Use swarm_type='SequentialWorkflow' (string), NOT SwarmType.SequentialWorkflow. "
                     f"See {_DOCS_URL}"
                 )
 
-            if self.swarm_type not in valid_swarm_types:
+            if self.swarm_type not in _VALID_SWARM_TYPES:
                 raise SwarmRouterConfigError(
                     f"SwarmRouter: Invalid swarm_type '{self.swarm_type}'. "
-                    f"Valid types are: {', '.join(valid_swarm_types)}. "
+                    f"Valid types are: {_VALID_SWARM_TYPES_STR}. "
                     f"See {_DOCS_URL}"
                 )
 
@@ -458,10 +428,13 @@ class SwarmRouter(SerializableMixin):
                         f"strings, got {type(self.fallback_swarms).__name__}."
                     )
                 for fallback in self.fallback_swarms:
-                    if fallback not in valid_swarm_types:
+                    if (
+                        not isinstance(fallback, str)
+                        or fallback not in _VALID_SWARM_TYPES
+                    ):
                         raise SwarmRouterConfigError(
                             f"SwarmRouter fallback_swarms entry {fallback!r} is not a "
-                            f"valid swarm type. Valid types: {', '.join(valid_swarm_types)}"
+                            f"valid swarm type. Valid types: {_VALID_SWARM_TYPES_STR}"
                         )
                 if (
                     "AgentRearrange" in self.fallback_swarms
@@ -539,21 +512,8 @@ class SwarmRouter(SerializableMixin):
 
     @property
     def usage(self) -> dict:
-        """Provider token usage summed over every agent this router has run.
-
-        Adds up Agent.usage for the configured agents plus any
-        agent a built swarm holds on its own — a HierarchicalSwarm
-        director, a MixtureOfAgents aggregator, a judge. Keys:
-        input_tokens, output_tokens, cached_tokens,
-        reasoning_tokens, total_tokens. Agent totals are lifetime totals, so an agent
-        shared with another router contributes what it spent there too.
-        Streaming calls are not counted.
-        """
-        total = empty_usage()
-        for agent in self._usage_agents():
-            for key, value in agent.usage.items():
-                total[key] += value
-        return total
+        """Provider token usage summed over every agent this router has run"""
+        return total_usage(self._usage_agents())
 
     def _usage_agents(self) -> List[Agent]:
         """Every distinct Agent the router or its built swarms hold."""
@@ -887,10 +847,6 @@ class SwarmRouter(SerializableMixin):
 
         Returns:
             Any: The cached or newly instantiated swarm object.
-
-        Raises:
-            ValueError: If self.swarm_type has no registered factory.
-            RuntimeError: If the selected factory fails.
         """
 
         swarm_type = swarm_type or self.swarm_type
@@ -966,11 +922,6 @@ class SwarmRouter(SerializableMixin):
 
         Returns:
             Any: Result returned by the underlying swarm.
-
-        Raises:
-            SwarmRouterRunError: If fallback_swarms is set and every swarm
-                type, primary and fallbacks alike, fails.
-            Exception: Without fallbacks, whatever the swarm raised.
         """
         run_kwargs = {"task": task}
 
@@ -1011,6 +962,9 @@ class SwarmRouter(SerializableMixin):
             ) from self.fallback_attempts[-1]["error"]
 
         self.list_agents_to_eachother()
+
+        if not self.swarm_workspace_dir:
+            return result
 
         # Config is written at init; overwriting it here would lose it.
         self.workspace.save_state()
@@ -1060,10 +1014,6 @@ class SwarmRouter(SerializableMixin):
 
         Returns:
             Any: Result returned by the underlying swarm.
-
-        Raises:
-            SwarmRouterRunError: Re-raised when the underlying router run error
-                is encountered.
         """
         try:
             if self.verbose:
@@ -1167,9 +1117,7 @@ class SwarmRouter(SerializableMixin):
 
         def run_on_copy(task: str, *run_args, **run_kwargs) -> Any:
             # One swarm, and so one conversation, per concurrent task.
-            router = copy.copy(self)
-            router._swarm_cache = {}
-            router.swarm = None
+            router = copy_for_task(self, _swarm_cache={}, swarm=None)
             return router.run(task, *run_args, **run_kwargs)
 
         return run_concurrently(

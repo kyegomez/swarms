@@ -1,6 +1,6 @@
 from typing import Any
 
-from swarms.utils.litellm_wrapper import empty_usage
+from swarms.utils.litellm_wrapper import add_usage, empty_usage
 
 _USAGE_KEYS = empty_usage().keys()
 
@@ -67,6 +67,5 @@ def total_usage(*roots: Any) -> dict:
             usage = value.usage
         else:
             continue
-        for key in total:
-            total[key] += usage.get(key, 0)
+        add_usage(total, usage)
     return total

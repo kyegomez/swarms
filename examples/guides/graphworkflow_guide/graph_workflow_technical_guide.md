@@ -437,7 +437,7 @@ def create_clinical_decision_support_workflow():
     # === Data Aggregation Layer ===
     ehr_data_collector = Agent(
         agent_name="EHRDataCollector",
-        model_name="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         system_prompt="""You are a clinical data specialist. Extract and organize:
         1. Patient demographics and medical history
@@ -451,7 +451,7 @@ def create_clinical_decision_support_workflow():
     
     lab_data_analyzer = Agent(
         agent_name="LabDataAnalyzer", 
-        model_name="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         system_prompt="""You are a laboratory data specialist. Analyze:
         1. Blood work, chemistry panels, and biomarkers
@@ -465,7 +465,7 @@ def create_clinical_decision_support_workflow():
     
     imaging_specialist = Agent(
         agent_name="ImagingSpecialist",
-        model_name="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         system_prompt="""You are a radiology specialist. Interpret:
         1. X-rays, CT scans, MRI, and ultrasound findings
@@ -480,7 +480,7 @@ def create_clinical_decision_support_workflow():
     # === Clinical Specialists Layer ===
     cardiologist = Agent(
         agent_name="CardiologySpecialist",
-        model_name="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         system_prompt="""You are a board-certified cardiologist. Provide:
         1. Cardiovascular risk assessment
@@ -494,7 +494,7 @@ def create_clinical_decision_support_workflow():
     
     endocrinologist = Agent(
         agent_name="EndocrinologySpecialist",
-        model_name="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         system_prompt="""You are an endocrinology specialist. Assess:
         1. Diabetes management and glucose control
@@ -508,7 +508,7 @@ def create_clinical_decision_support_workflow():
     
     nephrologist = Agent(
         agent_name="NephrologySpecialist",
-        model_name="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         system_prompt="""You are a nephrology specialist. Evaluate:
         1. Kidney function and progression of disease
@@ -523,7 +523,7 @@ def create_clinical_decision_support_workflow():
     # === Risk Assessment Layer ===
     drug_interaction_checker = Agent(
         agent_name="DrugInteractionChecker",
-        model_name="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         system_prompt="""You are a clinical pharmacist specialist. Analyze:
         1. Drug-drug interactions and contraindications
@@ -537,7 +537,7 @@ def create_clinical_decision_support_workflow():
     
     risk_stratification_agent = Agent(
         agent_name="RiskStratificationAgent",
-        model_name="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         system_prompt="""You are a clinical risk assessment specialist. Calculate:
         1. Mortality and morbidity risk scores
@@ -552,7 +552,7 @@ def create_clinical_decision_support_workflow():
     # === Synthesis and QA Layer ===
     treatment_synthesizer = Agent(
         agent_name="TreatmentSynthesizer",
-        model_name="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         system_prompt="""You are a senior attending physician. Synthesize:
         1. All specialist recommendations into coherent plan
@@ -566,7 +566,7 @@ def create_clinical_decision_support_workflow():
     
     peer_reviewer = Agent(
         agent_name="PeerReviewer",
-        model_name="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         system_prompt="""You are a peer review specialist. Validate:
         1. Clinical reasoning and evidence basis
@@ -695,7 +695,7 @@ def create_quantitative_trading_workflow():
     # === Market Data Layer ===
     market_data_collector = Agent(
         agent_name="MarketDataCollector",
-        model_name="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         system_prompt="""You are a market data specialist. Collect and process:
         1. Real-time price feeds and volume data
@@ -709,7 +709,7 @@ def create_quantitative_trading_workflow():
     
     fundamental_data_collector = Agent(
         agent_name="FundamentalDataCollector",
-        model_name="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         system_prompt="""You are a fundamental data specialist. Gather:
         1. Earnings reports and financial statements
@@ -723,7 +723,7 @@ def create_quantitative_trading_workflow():
     
     alternative_data_collector = Agent(
         agent_name="AlternativeDataCollector",
-        model_name="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         system_prompt="""You are an alternative data specialist. Analyze:
         1. Social media sentiment and news analytics
@@ -738,7 +738,7 @@ def create_quantitative_trading_workflow():
     # === Quantitative Analysis Layer ===
     technical_analyst = Agent(
         agent_name="TechnicalQuantAnalyst",
-        model_name="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         system_prompt="""You are a quantitative technical analyst. Develop:
         1. Multi-timeframe momentum and mean reversion signals
@@ -752,7 +752,7 @@ def create_quantitative_trading_workflow():
     
     fundamental_quant = Agent(
         agent_name="FundamentalQuantAnalyst",
-        model_name="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         system_prompt="""You are a quantitative fundamental analyst. Build:
         1. Multi-factor valuation models and screens
@@ -766,7 +766,7 @@ def create_quantitative_trading_workflow():
     
     sentiment_quant = Agent(
         agent_name="SentimentQuantAnalyst",
-        model_name="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         system_prompt="""You are a quantitative sentiment analyst. Create:
         1. News sentiment scoring and impact models
@@ -780,7 +780,7 @@ def create_quantitative_trading_workflow():
     
     machine_learning_engineer = Agent(
         agent_name="MLEngineer",
-        model_name="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         system_prompt="""You are a quantitative ML engineer. Develop:
         1. Feature engineering and selection pipelines
@@ -795,7 +795,7 @@ def create_quantitative_trading_workflow():
     # === Risk Management Layer ===
     risk_manager = Agent(
         agent_name="RiskManager",
-        model_name="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         system_prompt="""You are a quantitative risk manager. Implement:
         1. Value-at-Risk and Expected Shortfall calculations
@@ -809,7 +809,7 @@ def create_quantitative_trading_workflow():
     
     portfolio_optimizer = Agent(
         agent_name="PortfolioOptimizer",
-        model_name="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         system_prompt="""You are a portfolio optimization specialist. Optimize:
         1. Mean-variance and risk-parity allocations
@@ -824,7 +824,7 @@ def create_quantitative_trading_workflow():
     # === Strategy Development Layer ===
     backtesting_engineer = Agent(
         agent_name="BacktestingEngineer",
-        model_name="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         system_prompt="""You are a backtesting specialist. Validate:
         1. Historical simulation with realistic assumptions
@@ -838,7 +838,7 @@ def create_quantitative_trading_workflow():
     
     execution_trader = Agent(
         agent_name="ExecutionTrader",
-        model_name="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-5-6",
         max_loops=1,
         system_prompt="""You are an execution specialist. Optimize:
         1. Order routing and execution algorithms
