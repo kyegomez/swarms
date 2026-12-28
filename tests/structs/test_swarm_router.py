@@ -1440,28 +1440,21 @@ def test_usage_sums_the_configured_agents():
     }
 
 
-def test_usage_includes_agents_a_swarm_holds_on_its_own():
-    """A HierarchicalSwarm director or an MoA aggregator is not in
-    ``router.agents`` but its spend is part of the run."""
-    from types import SimpleNamespace
-
-    worker = _agent_with_usage("Worker", 100, 10)
-    director = _agent_with_usage("Director", 30, 3)
-    router = _usage_router([worker])
-    router._swarm_cache["fake"] = SimpleNamespace(
-        director=director, agents=[worker], conversation=None
-    )
+@pytest.mark.parametrize(
+    "swarm_type, counter",
+    [
+        ("MultiAgentRouter", "function_caller.usage"),
+        ("HeavySwarm", "_question_usage"),
+        ("PlannerWorkerSwarm", "_single_use_usage"),
+        ("HierarchicalSwarm", "director._usage"),
+    ],
+)
+def test_usage_counts_a_swarms_own_calls_once(swarm_type, counter):
+    router = _usage_router([_agent_with_usage("Worker", 100, 10)])
+    swarm = router._create_swarm(swarm_type=swarm_type)
+    add_usage(attrgetter(counter)(swarm), {"input_tokens": 30})
 
     assert router.usage["input_tokens"] == 130
-    assert router.usage["output_tokens"] == 13
-
-
-def test_usage_counts_a_shared_agent_once():
-    agent = _agent_with_usage("A", 100, 10)
-    router = _usage_router([agent])
-    router._swarm_cache["fake"] = type("S", (), {"agents": [agent]})()
-
-    assert router.usage["input_tokens"] == 100
 
 
 @pytest.mark.parametrize(

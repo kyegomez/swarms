@@ -1,3 +1,4 @@
+from functools import partial
 from typing import Any
 
 from swarms.utils.litellm_wrapper import add_usage, empty_usage
@@ -13,7 +14,7 @@ def total_usage(*roots: Any) -> dict:
     """
     Sum provider token usage over everything the roots hold.
 
-    Each distinct object is visited once, under three rules:
+    Each distinct object is visited once, under four rules:
 
     - An object with a usage property that keeps its running
       total in a _usage dict is read through usage and not
@@ -23,6 +24,8 @@ def total_usage(*roots: Any) -> dict:
     - A usage dict inside a dict or list that an object holds is a
       stored copy of a total and is skipped. The other values there,
       such as agents, are still searched.
+    - A model client's total is skipped when the client also
+      reports into a total counted here, such as its agent's.
 
     Args:
         *roots: Structures, agents, model clients, usage dicts, or
@@ -35,6 +38,8 @@ def total_usage(*roots: Any) -> dict:
     total = empty_usage()
     seen = set()
     stack = [(root, True) for root in roots]
+    usages = {}
+    reports_into = {}
     while stack:
         value, counted = stack.pop()
         if isinstance(value, (str, bytes, int, float, bool)):
@@ -43,7 +48,7 @@ def total_usage(*roots: Any) -> dict:
             continue
         seen.add(id(value))
         if _is_usage(value):
-            usage = value
+            usages[id(value)] = value
         elif isinstance(value, dict):
             stack.extend((item, counted) for item in value.values())
             continue
@@ -55,6 +60,14 @@ def total_usage(*roots: Any) -> dict:
             for cls in type(value).__mro__
         ):
             attributes = vars(value)
+            hook = attributes.get("usage_hook")
+            if (
+                isinstance(hook, partial)
+                and hook.func is add_usage
+                and hook.args
+            ):
+                client_usage = attributes.get("usage")
+                reports_into[id(client_usage)] = id(hook.args[0])
             if not (
                 isinstance(attributes.get("_usage"), dict)
                 and hasattr(type(value), "usage")
@@ -64,8 +77,10 @@ def total_usage(*roots: Any) -> dict:
                     for item in attributes.values()
                 )
                 continue
-            usage = value.usage
-        else:
-            continue
-        add_usage(total, usage)
+            usages[id(value._usage)] = value.usage
+
+    for key, usage in usages.items():
+        if reports_into.get(key) not in usages:
+            add_usage(total, usage)
+
     return total
