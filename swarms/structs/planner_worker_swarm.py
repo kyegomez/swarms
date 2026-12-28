@@ -20,25 +20,25 @@ from swarms.schemas.planner_worker_schemas import (
     TaskPriority,
 )
 from swarms.structs.agent import Agent
-from swarms.structs.context_utils import messages_for
 from swarms.structs.comms_channel import (
     CommsChannel,
     claim_agents,
 )
+from swarms.structs.context_utils import messages_for
 from swarms.structs.conversation import Conversation
-from swarms.tools.base_tool import BaseTool
-from swarms.utils.workspace_manager import WorkspaceManager
-from swarms.utils.history_output_formatter import (
-    history_output_formatter,
-)
-from swarms.utils.output_types import OutputType
-from swarms.utils.litellm_wrapper import add_usage, empty_usage
+from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
     trace_run,
 )
-from swarms.structs.usage_utils import total_usage
+from swarms.tools.base_tool import BaseTool
+from swarms.utils.history_output_formatter import (
+    history_output_formatter,
+)
+from swarms.utils.litellm_wrapper import add_usage, empty_usage
+from swarms.utils.output_types import OutputType
+from swarms.utils.workspace_manager import WorkspaceManager
 
 
 class TaskQueue:

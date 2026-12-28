@@ -1,7 +1,8 @@
 from typing import Any, List
 
-from swarms.utils.docstring_parser import parse
 from pydantic import BaseModel
+
+from swarms.utils.docstring_parser import parse
 
 
 def _remove_a_key(d: dict, remove_key: str) -> None:

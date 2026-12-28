@@ -787,22 +787,22 @@ class SwarmTelemetry:
             return
 
         try:
+            from opentelemetry import trace
             from opentelemetry.exporter.otlp.proto.http import (
                 Compression,
             )
             from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
                 OTLPSpanExporter,
             )
-
-            from swarms.telemetry.compression import (
-                CompressingSession,
-            )
-            from opentelemetry import trace
             from opentelemetry.sdk.resources import Resource
             from opentelemetry.sdk.trace import TracerProvider
             from opentelemetry.sdk.trace.export import (
                 BatchSpanProcessor,
                 SpanExportResult,
+            )
+
+            from swarms.telemetry.compression import (
+                CompressingSession,
             )
 
             class QuietExporter(OTLPSpanExporter):

@@ -1,9 +1,10 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional
-from swarms.structs.serialization import SerializableMixin
+
 from swarms.structs.agent import Agent
-from swarms.telemetry.otel import capture_init, trace_run
+from swarms.structs.serialization import SerializableMixin
 from swarms.structs.usage_utils import total_usage
+from swarms.telemetry.otel import capture_init, trace_run
 
 
 class SelfMoASeq(SerializableMixin):

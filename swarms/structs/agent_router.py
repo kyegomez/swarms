@@ -1,11 +1,11 @@
 import math
 from typing import Any, Callable, List, Optional, Union
 
-from swarms.utils.llm_backend import embedding
 from tenacity import retry, stop_after_attempt, wait_exponential
 
 from swarms.structs.ma_blocks import find_agent_by_name
 from swarms.structs.omni_agent_types import AgentType
+from swarms.utils.llm_backend import embedding
 from swarms.utils.loguru_logger import initialize_logger
 
 logger = initialize_logger(log_folder="agent_router")

@@ -8,19 +8,19 @@ from pydantic import BaseModel, Field
 from swarms.structs.conversation import Conversation
 from swarms.structs.ma_blocks import find_agent_by_name
 from swarms.structs.ma_utils import check_duplicate_agent_names
-from swarms.utils.formatter import formatter
-from swarms.utils.history_output_formatter import (
-    history_output_formatter,
-)
-from swarms.utils.litellm_wrapper import LiteLLM
-from swarms.utils.output_types import OutputType
+from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
     trace_run,
 )
+from swarms.utils.formatter import formatter
 from swarms.utils.generate_id import generate_id
-from swarms.structs.usage_utils import total_usage
+from swarms.utils.history_output_formatter import (
+    history_output_formatter,
+)
+from swarms.utils.litellm_wrapper import LiteLLM
+from swarms.utils.output_types import OutputType
 
 
 class HandOffsResponse(BaseModel):
