@@ -93,6 +93,26 @@ def test_import_keeps_the_application_root_logger(tmp_path):
     assert out == {"kept": True}
 
 
+@pytest.mark.parametrize("verbose", ["True", "False"])
+def test_import_keeps_the_loggers_the_application_disabled(
+    tmp_path, verbose
+):
+    """Importing swarms does not turn a disabled loguru logger back on."""
+    out = run_probe(
+        tmp_path,
+        {"SWARMS_VERBOSE_GLOBAL": verbose},
+        "records = []\n"
+        "logger.remove()\n"
+        "logger.add(records.append)\n"
+        "logger.info('from the application')\n"
+        "print(json.dumps({'records': len(records)}))",
+        prefix="from loguru import logger\n"
+        "logger.disable('__main__')\n",
+    )
+
+    assert out == {"records": 0}
+
+
 def test_import_does_not_silence_user_warnings(tmp_path):
     """Importing swarms adds no blanket ignore for UserWarning."""
     out = run_probe(
