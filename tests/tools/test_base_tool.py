@@ -344,60 +344,6 @@ def test_execute_function_calls_from_each_response_format(response):
     assert results == [BOSTON]
 
 
-def test_a_list_of_anthropic_tool_calls_runs_each_tool_once():
-    ran = []
-
-    def record(name: str) -> str:
-        """Record a call."""
-        ran.append(name)
-        return name
-
-    BaseTool(tools=[record]).execute_function_calls_from_api_response(
-        [
-            AnthropicToolCall(
-                id="a", name="record", input={"name": "1"}
-            ),
-            AnthropicToolCall(
-                id="b", name="record", input={"name": "2"}
-            ),
-        ]
-    )
-
-    assert ran == ["1", "2"]
-
-
-class SdkFunction:
-    def __init__(self, name, arguments):
-        self.name = name
-        self.arguments = json.dumps(arguments)
-
-
-class SdkToolCall:
-    def __init__(self, call_id, name, arguments):
-        self.id = call_id
-        self.type = "function"
-        self.function = SdkFunction(name, arguments)
-
-
-@pytest.mark.parametrize("sequential", [True, False])
-def test_tool_call_objects_return_results_in_call_order(sequential):
-    calls = [
-        SdkToolCall("c1", "add_numbers", {"a": 2, "b": 3}),
-        SdkToolCall("c2", "get_weather", {"location": "Paris"}),
-    ]
-    tool = BaseTool(tools=[add_numbers, get_weather])
-
-    raw = tool.execute_function_calls_from_api_response(
-        calls, sequential=sequential, return_as_string=False
-    )
-    text = tool.execute_function_calls_from_api_response(
-        calls, sequential=sequential
-    )
-
-    assert raw == [5, {"location": "Paris", "unit": "celsius"}]
-    assert text[0] == "Function 'add_numbers' result:\n5"
-
-
 class Order(BaseModel):
     order_id: int
     placed_at: datetime
@@ -473,6 +419,60 @@ def test_a_result_with_date_keys_reaches_the_model_as_text():
 
     assert "Error" not in text
     assert "12.5" in text
+
+
+def test_a_list_of_anthropic_tool_calls_runs_each_tool_once():
+    ran = []
+
+    def record(name: str) -> str:
+        """Record a call."""
+        ran.append(name)
+        return name
+
+    BaseTool(tools=[record]).execute_function_calls_from_api_response(
+        [
+            AnthropicToolCall(
+                id="a", name="record", input={"name": "1"}
+            ),
+            AnthropicToolCall(
+                id="b", name="record", input={"name": "2"}
+            ),
+        ]
+    )
+
+    assert ran == ["1", "2"]
+
+
+class SdkFunction:
+    def __init__(self, name, arguments):
+        self.name = name
+        self.arguments = json.dumps(arguments)
+
+
+class SdkToolCall:
+    def __init__(self, call_id, name, arguments):
+        self.id = call_id
+        self.type = "function"
+        self.function = SdkFunction(name, arguments)
+
+
+@pytest.mark.parametrize("sequential", [True, False])
+def test_tool_call_objects_return_results_in_call_order(sequential):
+    calls = [
+        SdkToolCall("c1", "add_numbers", {"a": 2, "b": 3}),
+        SdkToolCall("c2", "get_weather", {"location": "Paris"}),
+    ]
+    tool = BaseTool(tools=[add_numbers, get_weather])
+
+    raw = tool.execute_function_calls_from_api_response(
+        calls, sequential=sequential, return_as_string=False
+    )
+    text = tool.execute_function_calls_from_api_response(
+        calls, sequential=sequential
+    )
+
+    assert raw == [5, {"location": "Paris", "unit": "celsius"}]
+    assert text[0] == "Function 'add_numbers' result:\n5"
 
 
 def run_all_tests():
