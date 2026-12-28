@@ -13,6 +13,7 @@ from swarms.tools.pydantic_to_json import (
     base_model_to_openai_function,
 )
 from swarms.tools.tool_parse_exec import parse_and_execute_json
+from swarms.utils.any_to_str import jsonable
 from swarms.utils.loguru_logger import initialize_logger
 
 logger = initialize_logger(log_folder="base_tool")
@@ -1262,6 +1263,28 @@ class BaseTool(BaseModel):
 
         return function_calls
 
+    @staticmethod
+    def _to_json_text(result: Any) -> str:
+        """
+        Write a tool's dict, list or tuple as JSON for the model.
+
+        Values JSON has no type for, such as dates, decimals and Pydantic
+        models, are converted. A result that still cannot be written, such as
+        a dict with date keys, is returned in its string form.
+
+        Args:
+            result: The value the tool returned.
+
+        Returns:
+            str: The text to send to the model.
+        """
+        try:
+            return json.dumps(
+                result, indent=2, ensure_ascii=False, default=jsonable
+            )
+        except (TypeError, ValueError):
+            return str(result)
+
     def _format_results_as_strings(
         self, results: List[Any], function_calls: List[Dict[str, Any]]
     ) -> List[str]:
@@ -1285,10 +1308,8 @@ class BaseTool(BaseModel):
             try:
                 if isinstance(result, str):
                     formatted_result = f"Function '{function_name}' result:\n{result}"
-                elif isinstance(result, dict):
-                    formatted_result = f"Function '{function_name}' result:\n{json.dumps(result, indent=2, ensure_ascii=False)}"
-                elif isinstance(result, (list, tuple)):
-                    formatted_result = f"Function '{function_name}' result:\n{json.dumps(list(result), indent=2, ensure_ascii=False)}"
+                elif isinstance(result, (dict, list, tuple)):
+                    formatted_result = f"Function '{function_name}' result:\n{self._to_json_text(result)}"
                 else:
                     formatted_result = f"Function '{function_name}' result:\n{str(result)}"
 

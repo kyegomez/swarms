@@ -47,7 +47,8 @@ from typing import (
 )
 
 from loguru import logger
-from pydantic import BaseModel
+
+from swarms.utils.any_to_str import jsonable
 
 if TYPE_CHECKING:
     from rich.console import Console
@@ -124,16 +125,9 @@ def _to_text(result: Any) -> str:
     if isinstance(result, str):
         return result
     try:
-        return json.dumps(result, indent=2, default=_jsonable)
+        return json.dumps(result, indent=2, default=jsonable)
     except Exception:
         return str(result)
-
-
-def _jsonable(value: Any) -> Any:
-    """Turn a Pydantic model into JSON data and anything else into its string form."""
-    if isinstance(value, BaseModel):
-        return value.model_dump(mode="json")
-    return str(value)
 
 
 def credential_from_headers(
