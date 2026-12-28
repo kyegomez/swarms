@@ -1,5 +1,4 @@
 import os
-import warnings
 
 from loguru import logger
 
@@ -24,9 +23,6 @@ def bootup():
 
         # Only default it, assigning unconditionally discarded the caller's value
         ensure_workspace_env()
-
-        # Suppress deprecation warnings
-        warnings.filterwarnings("ignore", category=DeprecationWarning)
 
         # Run lightweight telemetry
         try:

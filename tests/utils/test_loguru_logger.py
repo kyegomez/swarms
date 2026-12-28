@@ -13,8 +13,10 @@ from swarms.utils.loguru_logger import (
 @pytest.fixture(autouse=True)
 def reset_logger_state(monkeypatch):
     """Give each test a logger that has not been configured yet."""
-    monkeypatch.setattr(mod, "_CONFIGURED", False, raising=False)
-    monkeypatch.setattr(mod, "_CONFIGURED_DIR", None, raising=False)
+    monkeypatch.setattr(mod, "_CONFIGURED_DIR", None)
+    monkeypatch.setattr(
+        mod, "_LOGURU_HANDLER_ID", logger.add(lambda _: None)
+    )
     monkeypatch.setenv("SWARMS_LOG_FILES", "True")
     yield
     # Close any file handlers pointed at a tmp_path that is about to vanish,
@@ -114,26 +116,24 @@ def test_traceback_locals_only_reach_a_verbose_console(
 # ---------------------------------------------------------------------------
 
 
-def test_repeat_calls_return_the_same_logger(monkeypatch, tmp_path):
-    monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path / "ws"))
-    assert initialize_logger("a") is initialize_logger("b")
-
-
-def test_repeat_calls_do_not_tear_down_handlers(
-    monkeypatch, tmp_path
+@pytest.mark.parametrize("app_owns_console", [True, False])
+def test_application_handlers_are_kept(
+    monkeypatch, tmp_path, capsys, app_owns_console
 ):
-    """Every module calls this at import; a later call must not wipe the
-    handlers the earlier ones installed."""
-    monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path / "ws"))
-    initialize_logger("first")
-
+    """Swarms adds a console only next to loguru's untouched default."""
+    if app_owns_console:
+        logger.remove()
     received = []
-    logger.add(lambda m: received.append(m), level="INFO")
+    logger.add(received.append, format="{message}")
 
-    initialize_logger("second")
-    logger.info("after the second init")
+    for workspace in ("first", "second"):
+        monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path / workspace))
+        initialize_logger("mod")
+    logger.info("hello")
 
-    assert received, "a sink added before the second call was removed"
+    assert received == ["hello\n"]
+    console = capsys.readouterr().out
+    assert ("hello" in console) is not app_owns_console
 
 
 def test_changing_workspace_dir_rebuilds_handlers(
