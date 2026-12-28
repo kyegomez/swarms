@@ -4,7 +4,6 @@ from typing import (
     Any,
     Callable,
     Dict,
-    Iterator,
     List,
     Literal,
     Optional,
@@ -549,26 +548,21 @@ class SwarmRouter(SerializableMixin):
 
     def _usage_agents(self) -> List[Agent]:
         """Every distinct Agent the router or its built swarms hold."""
-        seen = {}
-        for candidate in self._held_values():
-            if isinstance(candidate, Agent):
-                seen.setdefault(id(candidate), candidate)
-        return list(seen.values())
-
-    def _held_values(self) -> Iterator[Any]:
-        """Yield the router's agents, then each built swarm's attributes.
-
-        A dict, list or tuple attribute yields its items instead.
-        """
-        yield from self.agents or []
+        candidates = list(self.agents or [])
         for swarm in self._swarm_cache.values():
             for value in vars(swarm).values():
                 if isinstance(value, dict):
-                    yield from value.values()
+                    candidates.extend(value.values())
                 elif isinstance(value, (list, tuple)):
-                    yield from value
+                    candidates.extend(value)
                 else:
-                    yield value
+                    candidates.append(value)
+
+        seen = {}
+        for candidate in candidates:
+            if isinstance(candidate, Agent):
+                seen.setdefault(id(candidate), candidate)
+        return list(seen.values())
 
     def _initialize_swarm_factory(self) -> Dict[str, Callable]:
         """Build the dispatch table used to instantiate swarm types.
