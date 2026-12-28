@@ -41,3 +41,26 @@ def create_file_in_folder(
     except Exception as e:
         logger.error(f"Failed to create file in folder: {e}")
         return None
+
+
+def dump_yaml(data: Any, safe: bool = False, **options: Any) -> str:
+    """Render data as YAML with libyaml's fast emitter when possible.
+
+    Args:
+        data: The value to render.
+        safe: Raise on Python objects instead of writing them as tags.
+        **options: Formatting options passed to yaml.dump.
+
+    Returns:
+        str: The YAML text. The pure-Python emitter writes it when PyYAML
+            has no libyaml, or the text holds lone surrogates, which
+            libyaml rejects.
+    """
+    import yaml
+
+    try:
+        fast = yaml.CSafeDumper if safe else yaml.CDumper
+        return yaml.dump(data, Dumper=fast, **options)
+    except (AttributeError, UnicodeEncodeError):
+        slow = yaml.SafeDumper if safe else yaml.Dumper
+        return yaml.dump(data, Dumper=slow, **options)

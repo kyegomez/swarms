@@ -18,6 +18,7 @@ from typing import (
 from loguru import logger
 
 from swarms.structs.comms_channel import CommsChannel
+from swarms.utils.file_processing import dump_yaml
 from swarms.utils.generate_id import generate_id
 from swarms.utils.litellm_tokenizer import count_tokens
 from swarms.utils.litellm_wrapper import TASK_TURN_KEY
@@ -38,26 +39,6 @@ def generate_conversation_name() -> str:
 
 
 _MEMORY_HEADER = "[Persistent Memory — MEMORY.md]"
-
-
-def _dump_yaml(data: Any, **options: Any) -> str:
-    """Render data as YAML with libyaml's fast emitter when possible.
-
-    Args:
-        data: The value to render.
-        **options: Formatting options passed to yaml.dump.
-
-    Returns:
-        str: The YAML text. The pure-Python emitter writes it when PyYAML
-            has no libyaml, or the text holds lone surrogates, which
-            libyaml rejects.
-    """
-    import yaml
-
-    try:
-        return yaml.dump(data, Dumper=yaml.CDumper, **options)
-    except (AttributeError, UnicodeEncodeError):
-        return yaml.dump(data, **options)
 
 
 class Conversation:
@@ -1156,7 +1137,7 @@ class Conversation:
                 os.makedirs(save_dir, exist_ok=True)
 
             # Save with proper formatting
-            text = _dump_yaml(
+            text = dump_yaml(
                 self.conversation_history,
                 indent=4,
                 default_flow_style=False,
@@ -1411,7 +1392,7 @@ class Conversation:
         Returns:
             str: The conversation history as a YAML string.
         """
-        return _dump_yaml(self.conversation_history)
+        return dump_yaml(self.conversation_history)
 
     def to_list(self):
         """Convert the conversation history to a list.
