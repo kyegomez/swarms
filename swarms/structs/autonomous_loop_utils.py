@@ -596,7 +596,7 @@ def get_autonomous_planning_tools() -> List[Dict[str, Any]]:
                         },
                         "wait_for_completion": {
                             "type": "boolean",
-                            "description": "Whether to wait for all tasks to complete before returning (default: true)",
+                            "description": "Whether to wait for all tasks to complete before returning (default: true). If false, get each result later with check_sub_agent_status.",
                         },
                     },
                     "required": ["assignments"],
@@ -607,7 +607,7 @@ def get_autonomous_planning_tools() -> List[Dict[str, Any]]:
             "type": "function",
             "function": {
                 "name": "check_sub_agent_status",
-                "description": "Check the async task status for a sub-agent by name using the sub-agent registry.",
+                "description": "Check the async tasks of a sub-agent by name. Returns the status of each task, with its result once it completes or its error if it fails.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -1628,8 +1628,17 @@ def check_sub_agent_status_tool(
     agent: Any, agent_name: str, **kwargs
 ) -> str:
     """
-    Inspect async task status for a sub-agent identified by name.
-    Uses the agent's SubagentRegistry to report per-task status.
+    Inspect the async tasks of a sub-agent identified by name.
+
+    Args:
+        agent: The agent that owns the sub-agent and its SubagentRegistry.
+        agent_name: The sub-agent's name.
+        **kwargs: Ignored extra arguments.
+
+    Returns:
+        str: The status of each task, with the result of a completed one or
+            the error of a failed one. Long results share one tool output's
+            worth of tokens.
     """
     registry = _find_registry(agent)
     matches = _resolve_sub_agents_by_name(agent, agent_name)
@@ -1660,6 +1669,9 @@ def check_sub_agent_status_tool(
     lines: List[str] = [
         f"Async status for sub-agent '{agent_name}':",
     ]
+    share = agent.context_length // sum(
+        len(entries) for entries in tasks_by_agent.values()
+    )
 
     for task_agent, task_entries in tasks_by_agent.items():
         display_name = getattr(
@@ -1684,6 +1696,15 @@ def check_sub_agent_status_tool(
                 f"retries={st.retries}/{st.max_retries} | "
                 f"duration={duration_str}"
             )
+            if st.status == TaskStatus.COMPLETED:
+                result = truncate_tool_output(
+                    str(st.result),
+                    context_window=share,
+                    model_name=agent.model_name,
+                )
+                lines.append(f"  Result: {result}")
+            elif st.status == TaskStatus.FAILED:
+                lines.append(f"  Error: {st.error}")
 
     result_msg = "\n".join(lines)
     agent.short_memory.add(

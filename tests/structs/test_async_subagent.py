@@ -303,6 +303,8 @@ class TestAutonomousLoopSubAgentTools:
 
             self.id = "parent-001"
             self.agent_name = "parent"
+            self.model_name = "gpt-5.4"
+            self.context_length = 128_000
             self.verbose = False
             self.short_memory = (
                 TestAutonomousLoopSubAgentTools._ShortMemoryStub()
@@ -352,6 +354,54 @@ class TestAutonomousLoopSubAgentTools:
         assert "Async status for sub-agent 'worker':" in msg
         assert task_id in msg
         assert "status=completed" in msg
+
+    def test_check_status_returns_what_a_background_task_found(self):
+        """No other tool gives the model the result of a background task."""
+        parent = self._AgentWithRegistryStub(
+            run_result="revenue 41.7B"
+        )
+        assignment = {"agent_id": "child-1", "task": "Find revenue"}
+        assign_task_tool(
+            parent, [assignment], wait_for_completion=False
+        )
+        parent._subagent_registry.gather(strategy="wait_all")
+
+        msg = check_sub_agent_status_tool(parent, agent_name="worker")
+
+        assert "Result: revenue 41.7B" in msg
+
+    def test_check_status_returns_the_error_of_a_failed_task(self):
+        parent = self._AgentWithRegistryStub()
+        child = parent.sub_agents["child-1"]["agent"]
+
+        def fail(task):
+            raise RuntimeError("no such report")
+
+        child.run = fail
+        registry = parent._subagent_registry
+        registry.spawn(agent=child, task="t", fail_fast=False)
+        registry.gather(strategy="wait_all")
+
+        msg = check_sub_agent_status_tool(parent, agent_name="worker")
+
+        assert "status=failed" in msg
+        assert "Error: no such report" in msg
+
+    def test_check_status_caps_long_results_together(self):
+        parent = self._AgentWithRegistryStub(
+            run_result="word " * 5_000
+        )
+        parent.context_length = 8_000
+        registry = parent._subagent_registry
+        child = parent.sub_agents["child-1"]["agent"]
+        for _ in range(4):
+            registry.spawn(agent=child, task="t")
+        registry.gather(strategy="wait_all")
+
+        msg = check_sub_agent_status_tool(parent, agent_name="worker")
+
+        assert msg.count("output truncated") == 4
+        assert msg.count("word") <= 2_000
 
     def test_check_status_no_tasks_for_named_sub_agent(self):
         """check_sub_agent_status_tool should report when there are no tasks for that name."""
