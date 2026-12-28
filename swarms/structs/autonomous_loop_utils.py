@@ -1637,7 +1637,7 @@ def check_sub_agent_status_tool(
 
     Returns:
         str: The status of each task, with the result of a completed one or
-            the error of a failed one. Long results share one tool output's
+            the error of a failed one. Long ones share one tool output's
             worth of tokens.
     """
     registry = _find_registry(agent)
@@ -1696,15 +1696,18 @@ def check_sub_agent_status_tool(
                 f"retries={st.retries}/{st.max_retries} | "
                 f"duration={duration_str}"
             )
-            if st.status == TaskStatus.COMPLETED:
-                result = truncate_tool_output(
-                    str(st.result),
+            finished = {
+                TaskStatus.COMPLETED: ("Result", st.result),
+                TaskStatus.FAILED: ("Error", st.error),
+            }.get(st.status)
+            if finished:
+                label, outcome = finished
+                text = truncate_tool_output(
+                    str(outcome),
                     context_window=share,
                     model_name=agent.model_name,
                 )
-                lines.append(f"  Result: {result}")
-            elif st.status == TaskStatus.FAILED:
-                lines.append(f"  Error: {st.error}")
+                lines.append(f"  {label}: {text}")
 
     result_msg = "\n".join(lines)
     agent.short_memory.add(

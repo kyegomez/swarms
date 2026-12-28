@@ -387,15 +387,22 @@ class TestAutonomousLoopSubAgentTools:
         assert "status=failed" in msg
         assert "Error: no such report" in msg
 
-    def test_check_status_caps_long_results_together(self):
-        parent = self._AgentWithRegistryStub(
-            run_result="word " * 5_000
-        )
+    def test_check_status_caps_long_results_and_errors_together(self):
+        text = "word " * 5_000
+        parent = self._AgentWithRegistryStub(run_result=text)
         parent.context_length = 8_000
-        registry = parent._subagent_registry
         child = parent.sub_agents["child-1"]["agent"]
-        for _ in range(4):
-            registry.spawn(agent=child, task="t")
+        reply = child.run
+
+        def run(task):
+            if task == "fail":
+                raise RuntimeError(text)
+            return reply(task)
+
+        child.run = run
+        registry = parent._subagent_registry
+        for task in ("work", "work", "fail", "fail"):
+            registry.spawn(agent=child, task=task, fail_fast=False)
         registry.gather(strategy="wait_all")
 
         msg = check_sub_agent_status_tool(parent, agent_name="worker")
