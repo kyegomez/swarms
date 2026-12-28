@@ -4,8 +4,8 @@ batch_run() concurrency demo
 Demonstrates that AgentRearrange.batch_run() now processes tasks within each
 batch concurrently (via ThreadPoolExecutor) instead of sequentially.
 
-Each task gets its own deep-copied conversation so results stay isolated and
-the final list preserves the original task order.
+Each task gets its own conversation so results stay isolated, and the final
+list preserves the original task order.
 
 Run with:
     python examples/multi_agent/agent_rearrange_examples/batch_run_concurrent_example.py
@@ -67,14 +67,7 @@ print("=" * 60)
 print("Sequential baseline (one task at a time)")
 print("=" * 60)
 t0 = time.perf_counter()
-sequential_results = []
-for task in TASKS:
-    # Directly call _run on a fresh clone to mimic old list-comprehension
-    import copy
-
-    clone = copy.copy(pipeline)
-    clone.conversation = copy.deepcopy(pipeline.conversation)
-    sequential_results.append(clone.run(task=task))
+sequential_results = [pipeline.run(task=task) for task in TASKS]
 sequential_elapsed = time.perf_counter() - t0
 print(f"  Completed {len(TASKS)} tasks in {sequential_elapsed:.2f}s")
 
