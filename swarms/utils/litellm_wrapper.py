@@ -9,6 +9,9 @@ from loguru import logger
 from pydantic import BaseModel
 
 from swarms.utils import llm_backend
+from swarms.utils.claude_output_format import (
+    use_native_output_format,
+)
 from swarms.utils.formatter import formatter
 from swarms.utils.image_file_b64 import (
     get_image_base64,
@@ -1150,6 +1153,9 @@ class LiteLLM:
 
         # Merge init/runtime positional-dict args (highest priority)
         self._process_additional_args(completion_params, runtime_args)
+
+        if llm_backend.BACKEND == "litellm":
+            use_native_output_format(completion_params)
 
         return completion_params
 
