@@ -40,6 +40,26 @@ def generate_conversation_name() -> str:
 _MEMORY_HEADER = "[Persistent Memory — MEMORY.md]"
 
 
+def _dump_yaml(data: Any, **options: Any) -> str:
+    """Render data as YAML with libyaml's fast emitter when possible.
+
+    Args:
+        data: The value to render.
+        **options: Formatting options passed to yaml.dump.
+
+    Returns:
+        str: The YAML text. The pure-Python emitter writes it when PyYAML
+            has no libyaml, or the text holds lone surrogates, which
+            libyaml rejects.
+    """
+    import yaml
+
+    try:
+        return yaml.dump(data, Dumper=yaml.CDumper, **options)
+    except (AttributeError, UnicodeEncodeError):
+        return yaml.dump(data, **options)
+
+
 class Conversation:
     """
     A class to manage a conversation history, allowing for the addition, deletion,
@@ -1121,8 +1141,6 @@ class Conversation:
         Args:
             force (bool, optional): If True, saves regardless of autosave setting. Defaults to True.
         """
-        import yaml
-
         try:
             # Check if saving is allowed
             if not self.autosave and not force:
@@ -1138,14 +1156,14 @@ class Conversation:
                 os.makedirs(save_dir, exist_ok=True)
 
             # Save with proper formatting
+            text = _dump_yaml(
+                self.conversation_history,
+                indent=4,
+                default_flow_style=False,
+                sort_keys=False,
+            )
             with open(self.save_filepath, "w", encoding="utf-8") as f:
-                yaml.dump(
-                    self.conversation_history,
-                    f,
-                    indent=4,
-                    default_flow_style=False,
-                    sort_keys=False,
-                )
+                f.write(text)
                 logger.info(
                     f"Conversation saved to {self.save_filepath}"
                 )
@@ -1393,9 +1411,7 @@ class Conversation:
         Returns:
             str: The conversation history as a YAML string.
         """
-        import yaml
-
-        return yaml.dump(self.conversation_history)
+        return _dump_yaml(self.conversation_history)
 
     def to_list(self):
         """Convert the conversation history to a list.
