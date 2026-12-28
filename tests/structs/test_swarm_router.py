@@ -1101,19 +1101,13 @@ def _fallback_router(primary_error=None, fallbacks=None, **outcomes):
     outcomes.setdefault("SequentialWorkflow", primary_error)
     built = {}
 
-    def _factory_for(swarm_type):
-        def _build(*args, **kwargs):
-            built[swarm_type] = _FakeSwarm(
-                swarm_type, outcomes.get(swarm_type)
-            )
-            return built[swarm_type]
+    def _build(swarm_type, *args, **kwargs):
+        built[swarm_type] = _FakeSwarm(
+            swarm_type, outcomes.get(swarm_type)
+        )
+        return built[swarm_type]
 
-        return _build
-
-    router._swarm_factory = {
-        swarm_type: _factory_for(swarm_type)
-        for swarm_type in router._swarm_factory
-    }
+    router._build_swarm = _build
     return router, built
 
 
@@ -1201,10 +1195,14 @@ def test_without_fallbacks_the_original_error_propagates_unchanged():
 def test_a_swarm_that_fails_to_construct_also_falls_back():
     router, built = _fallback_router(fallbacks=["ConcurrentWorkflow"])
 
-    def _broken_factory(*args, **kwargs):
-        raise TypeError("cannot build")
+    build = router._build_swarm
 
-    router._swarm_factory["SequentialWorkflow"] = _broken_factory
+    def _broken_build(swarm_type, *args, **kwargs):
+        if swarm_type == "SequentialWorkflow":
+            raise TypeError("cannot build")
+        return build(swarm_type, *args, **kwargs)
+
+    router._build_swarm = _broken_build
 
     assert router.run("go") == "ConcurrentWorkflow-result"
     assert router.fallback_attempts[0]["swarm_type"] == (
@@ -1269,15 +1267,15 @@ def test_concurrent_agent_failures_reach_the_fallback(
         fallback_swarms=fallbacks,
         autosave=False,
     )
-    build = router._create_concurrent_workflow
-    router._swarm_factory["ConcurrentWorkflow"] = (
-        lambda *a, **k: build(*a, **factory_kwargs, **k)
-    )
-    router._swarm_factory["SequentialWorkflow"] = lambda *a, **k: (
-        _FakeSwarm("SequentialWorkflow")
-    )
-    router._swarm_factory["MixtureOfAgents"] = lambda *a, **k: (
-        _FakeSwarm("MixtureOfAgents", RuntimeError("moa down"))
+    build = router._build_swarm
+    fakes = {
+        "SequentialWorkflow": _FakeSwarm("SequentialWorkflow"),
+        "MixtureOfAgents": _FakeSwarm(
+            "MixtureOfAgents", RuntimeError("moa down")
+        ),
+    }
+    router._build_swarm = lambda name, *a, **k: (
+        fakes.get(name) or build(name, *a, **factory_kwargs, **k)
     )
 
     result = router.run("go")
@@ -1544,7 +1542,7 @@ def test_council_as_judge_judges_use_council_judge_model_name():
         agents=create_sample_agents(),
         council_judge_model_name="gpt-5.4-mini",
     )
-    council = router._create_council_as_judge()
+    council = router._create_swarm()
 
     assert {
         agent.model_name for agent in council.judge_agents.values()
@@ -1860,7 +1858,6 @@ def test_to_dict_excludes_internal_runtime_state():
     dumped = router.to_dict()
 
     for name in (
-        "_swarm_factory",
         "_swarm_cache",
         "workspace",
         "swarm",

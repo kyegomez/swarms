@@ -2191,7 +2191,7 @@ class TestPayloadBoundsAndConfig:
         assert "llm_manager" not in cfg
         assert "mcp_manager" not in cfg
 
-    def test_swarm_router_config_excludes_cache_and_factory(self):
+    def test_swarm_router_config_excludes_cache(self):
         from swarms import SwarmRouter
 
         router = SwarmRouter(
@@ -2199,7 +2199,6 @@ class TestPayloadBoundsAndConfig:
         )
         cfg = json.loads(init_config(router))
         assert "_swarm_cache" not in cfg
-        assert "_swarm_factory" not in cfg
         assert (
             "swarm_type" in cfg
         )  # real constructor param still present
