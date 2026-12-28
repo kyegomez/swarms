@@ -1,7 +1,5 @@
-import os
 from dataclasses import dataclass
 from typing import Tuple
-from litellm import completion
 from loguru import logger
 from swarms import Agent
 
@@ -198,51 +196,6 @@ class ChartElement:
     confidence: float
 
 
-class VisionAPI:
-    def __init__(
-        self,
-        model_name: str = "gpt-5.4",
-        max_tokens: int = 1000,
-        temperature: float = 0.5,
-    ):
-        os.environ["OPENAI_API_KEY"] = os.getenv("OPENAI_API_KEY")
-        self.model_name = model_name
-        self.max_tokens = max_tokens
-        self.temperature = temperature
-
-    def encode_image(self, img: str):
-        if img.startswith("http"):
-            return img
-        import base64
-
-        with open(img, "rb") as image_file:
-            encoded_string = base64.b64encode(
-                image_file.read()
-            ).decode("utf-8")
-        return f"data:image/png;base64,{encoded_string}"
-
-    def run(self, task: str, img: str):
-        img = self.encode_image(img)
-        response = completion(
-            model=self.model_name,
-            messages=[
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": task},
-                        {
-                            "type": "image_url",
-                            "image_url": {"url": img},
-                        },
-                    ],
-                }
-            ],
-            max_tokens=self.max_tokens,
-            temperature=self.temperature,
-        )
-        return response.choices[0].message.content
-
-
 class ChartCitor:
     def __init__(
         self,
@@ -254,47 +207,46 @@ class ChartCitor:
         logger.info(
             f"Initializing ChartCitor with model {model_name}"
         )
-        model = VisionAPI()
 
         self.extraction_agent = Agent(
             agent_name="Chart2Table-Agent",
             system_prompt=EXTRACTION_PROMPT,
-            llm=model,
+            model_name=model_name,
             max_loops=1,
         )
 
         self.reformulation_agent = Agent(
             agent_name="Answer-Reformulation-Agent",
             system_prompt=REFORMULATION_PROMPT,
-            llm=model,
+            model_name=model_name,
             max_loops=1,
         )
 
         self.captioning_agent = Agent(
             agent_name="Entity-Captioning-Agent",
             system_prompt=CAPTIONING_PROMPT,
-            llm=model,
+            model_name=model_name,
             max_loops=1,
         )
 
         self.prefilter_agent = Agent(
             agent_name="LLM-Prefilter-Agent",
             system_prompt=PREFILTER_PROMPT,
-            llm=model,
+            model_name=model_name,
             max_loops=1,
         )
 
         self.rerank_agent = Agent(
             agent_name="LLM-Rerank-Agent",
             system_prompt=RERANK_PROMPT,
-            llm=model,
+            model_name=model_name,
             max_loops=1,
         )
 
         self.localization_agent = Agent(
             agent_name="Cell-Localization-Agent",
             system_prompt=LOCALIZATION_PROMPT,
-            llm=model,
+            model_name=model_name,
             max_loops=1,
         )
 
