@@ -2,9 +2,8 @@ import hashlib
 import platform
 import socket
 import uuid
-from typing import Any, Dict
-
 from functools import lru_cache
+from typing import Any, Dict
 
 
 # Helper functions

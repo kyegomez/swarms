@@ -1,8 +1,8 @@
 import concurrent.futures
 import json
 import traceback
-from functools import partial
 from contextlib import nullcontext
+from functools import partial
 from typing import Callable, Dict, List, Optional
 
 from swarms.agents.heavy_swarm_agents import (
@@ -19,6 +19,12 @@ from swarms.structs.agent import Agent, reset_agents
 from swarms.structs.context_utils import messages_for
 from swarms.structs.conversation import Conversation
 from swarms.structs.serialization import SerializableMixin
+from swarms.structs.usage_utils import total_usage
+from swarms.telemetry.otel import (
+    ContextThreadPoolExecutor,
+    capture_init,
+    trace_run,
+)
 from swarms.utils.formatter import formatter
 from swarms.utils.get_cpu_cores import max_workers_95_percent
 from swarms.utils.heavy_swarm_dashboard import (
@@ -28,16 +34,10 @@ from swarms.utils.heavy_swarm_dashboard import (
 from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
-from swarms.structs.usage_utils import total_usage
 from swarms.utils.litellm_wrapper import (
     LiteLLM,
     add_usage,
     empty_usage,
-)
-from swarms.telemetry.otel import (
-    ContextThreadPoolExecutor,
-    capture_init,
-    trace_run,
 )
 
 
