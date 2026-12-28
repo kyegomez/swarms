@@ -3,7 +3,18 @@ from fastapi import FastAPI
 from swarms_tools import exa_search
 
 from swarms import Agent
-from x402.fastapi.middleware import require_payment
+from x402 import x402ResourceServer
+from x402.extensions.bazaar import (
+    OutputConfig,
+    declare_discovery_extension,
+)
+from x402.http import (
+    HTTPFacilitatorClient,
+    PaymentOption,
+    RouteConfig,
+)
+from x402.http.middleware.fastapi import PaymentMiddlewareASGI
+from x402.mechanisms.evm.exact import ExactEvmServerScheme
 
 # Load environment variables
 load_dotenv()
@@ -21,33 +32,48 @@ research_agent = Agent(
 
 
 # Apply x402 payment middleware to the research endpoint
-app.middleware("http")(
-    require_payment(
-        path="/research",
-        price="$0.01",
-        pay_to_address="0xYourWalletAddressHere",
-        network_id="base-sepolia",
-        description="AI-powered research agent that conducts comprehensive research on any topic",
-        input_schema={
-            "type": "object",
-            "properties": {
-                "query": {
-                    "type": "string",
-                    "description": "Research topic or question",
-                }
-            },
-            "required": ["query"],
-        },
-        output_schema={
-            "type": "object",
-            "properties": {
-                "research": {
-                    "type": "string",
-                    "description": "Comprehensive research results",
-                }
-            },
-        },
-    )
+server = x402ResourceServer(HTTPFacilitatorClient())
+server.register("eip155:84532", ExactEvmServerScheme())
+
+app.add_middleware(
+    PaymentMiddlewareASGI,
+    server=server,
+    routes={
+        "GET /research": RouteConfig(
+            accepts=PaymentOption(
+                scheme="exact",
+                price="$0.01",
+                pay_to="0xYourWalletAddressHere",
+                network="eip155:84532",  # Base Sepolia
+            ),
+            description="AI-powered research agent that conducts comprehensive research on any topic",
+            extensions=declare_discovery_extension(
+                input={"query": "quantum computing"},
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "query": {
+                            "type": "string",
+                            "description": "Research topic or question",
+                        }
+                    },
+                    "required": ["query"],
+                },
+                output=OutputConfig(
+                    example={"research": "..."},
+                    schema={
+                        "type": "object",
+                        "properties": {
+                            "research": {
+                                "type": "string",
+                                "description": "Comprehensive research results",
+                            }
+                        },
+                    },
+                ),
+            ),
+        )
+    },
 )
 
 

@@ -1,5 +1,7 @@
 from eth_account import Account
-from x402.clients.httpx import x402HttpxClient
+from x402 import x402Client
+from x402.http.clients import x402HttpxClient
+from x402.mechanisms.evm.exact import register_exact_evm_client
 
 
 import os
@@ -41,8 +43,13 @@ async def buy_x402_service(
     # Set up your payment account from private key
     account = Account.from_key(key)
 
+    # Refuses any payment above $1, the x402 default limit
+    payer = x402Client()
+    register_exact_evm_client(payer, account)
+
+    # The seller settles on chain and runs its agent before replying
     async with x402HttpxClient(
-        account=account, base_url=base_url
+        payer, base_url=base_url, timeout=60
     ) as client:
         response = await client.get(endpoint)
         print(await response.aread())

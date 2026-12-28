@@ -6,7 +6,18 @@ from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
 from swarms import Agent
-from x402.fastapi.middleware import require_payment
+from x402 import x402ResourceServer
+from x402.extensions.bazaar import (
+    OutputConfig,
+    declare_discovery_extension,
+)
+from x402.http import (
+    HTTPFacilitatorClient,
+    PaymentOption,
+    RouteConfig,
+)
+from x402.http.middleware.fastapi import PaymentMiddlewareASGI
+from x402.mechanisms.evm.exact import ExactEvmServerScheme
 
 # Load environment variables
 load_dotenv()
@@ -118,46 +129,62 @@ class MemecoinRequest(BaseModel):
 # Apply x402 payment middleware to the analysis endpoint
 # For testnet (Base Sepolia), use the free facilitator
 # For mainnet, see configuration in README.md
-app.middleware("http")(
-    require_payment(
-        path="/analyze-memecoin",
-        price="$0.10",  # 10 cents per analysis
-        pay_to_address=os.getenv(
-            "WALLET_ADDRESS", "0xYourWalletAddress"
-        ),
-        network_id="base-sepolia",  # Use "base" for mainnet
-        description="Get comprehensive AI-powered memecoin analysis including market sentiment, risk assessment, and investment recommendations",
-        input_schema={
-            "type": "object",
-            "properties": {
-                "symbol": {
-                    "type": "string",
-                    "description": "Memecoin ticker symbol (e.g., DOGE, PEPE, SHIB)",
+server = x402ResourceServer(HTTPFacilitatorClient())
+server.register("eip155:84532", ExactEvmServerScheme())
+
+app.add_middleware(
+    PaymentMiddlewareASGI,
+    server=server,
+    routes={
+        "POST /analyze-memecoin": RouteConfig(
+            accepts=PaymentOption(
+                scheme="exact",
+                price="$0.10",  # 10 cents per analysis
+                pay_to=os.getenv(
+                    "WALLET_ADDRESS", "0xYourWalletAddress"
+                ),
+                network="eip155:84532",  # Use "eip155:8453" for mainnet
+            ),
+            description="Get comprehensive AI-powered memecoin analysis including market sentiment, risk assessment, and investment recommendations",
+            extensions=declare_discovery_extension(
+                body_type="json",
+                input={"symbol": "DOGE"},
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "symbol": {
+                            "type": "string",
+                            "description": "Memecoin ticker symbol (e.g., DOGE, PEPE, SHIB)",
+                        },
+                        "include_social": {
+                            "type": "boolean",
+                            "description": "Include social media sentiment analysis",
+                            "default": True,
+                        },
+                        "include_technicals": {
+                            "type": "boolean",
+                            "description": "Include technical analysis indicators",
+                            "default": True,
+                        },
+                    },
+                    "required": ["symbol"],
                 },
-                "include_social": {
-                    "type": "boolean",
-                    "description": "Include social media sentiment analysis",
-                    "default": True,
-                },
-                "include_technicals": {
-                    "type": "boolean",
-                    "description": "Include technical analysis indicators",
-                    "default": True,
-                },
-            },
-            "required": ["symbol"],
-        },
-        output_schema={
-            "type": "object",
-            "properties": {
-                "symbol": {"type": "string"},
-                "analysis": {"type": "string"},
-                "risk_level": {"type": "string"},
-                "recommendation": {"type": "string"},
-                "timestamp": {"type": "string"},
-            },
-        },
-    )
+                output=OutputConfig(
+                    example={"symbol": "DOGE", "analysis": "..."},
+                    schema={
+                        "type": "object",
+                        "properties": {
+                            "symbol": {"type": "string"},
+                            "analysis": {"type": "string"},
+                            "risk_level": {"type": "string"},
+                            "recommendation": {"type": "string"},
+                            "timestamp": {"type": "string"},
+                        },
+                    },
+                ),
+            ),
+        )
+    },
 )
 
 
