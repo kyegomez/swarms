@@ -1,32 +1,8 @@
-import json
-
 import litellm
 import pytest
 
 from swarms import Agent, LongAgentSwarm
-from swarms.prompts.long_agent_swarm_prompts import EXPERT_PROMPTS
 from swarms.structs.long_agent_swarm import _chunk_text
-
-# The context abcdefghij in chunks of 4: abcd, efgh and ij.
-FIRST = "abcd|I1 efgh|I1 ij|I1 "
-SELECT = {"member": "Math"}
-INSTRUCT = {"state": "NEW_STATE", "question": "I1"}
-FOLLOW_UP = {"state": "NEW_STATE", "question": "Q2"}
-CONFLICT = {
-    "state": "CONFLICT",
-    "conflicting_members": ["Member-1", "Member-3"],
-}
-CONFLICT_ALL = {
-    "state": "CONFLICT",
-    "conflicting_members": ["Member-1", "Member-2", "Member-3"],
-}
-ANSWER = {"state": "ANSWER", "answer": "Paris"}
-SHARED = "abcd+ij|I1 ij+abcd|I1"
-
-
-def _lookup(key: str) -> str:
-    """Look up a key."""
-    return key
 
 
 @pytest.mark.parametrize(
@@ -41,88 +17,66 @@ def test_chunks_overlap_and_a_short_text_is_one_chunk(text, chunks):
     assert _chunk_text(text, chunk_size=4, chunk_overlap=1) == chunks
 
 
-def test_overlap_must_be_smaller_than_the_chunk():
-    with pytest.raises(ValueError, match="chunk_overlap"):
-        LongAgentSwarm(None, chunk_size=4, chunk_overlap=4)
-
-
-@pytest.mark.parametrize(
-    "decisions, max_rounds, asked, final",
-    [
-        (
-            [FOLLOW_UP, ANSWER],
-            5,
-            FIRST + "abcd|Q2 efgh|Q2 ij|Q2",
-            "Paris",
-        ),
-        ([CONFLICT, ANSWER], 5, FIRST + SHARED, "Paris"),
-        (
-            [CONFLICT_ALL, ANSWER],
-            5,
-            FIRST + "abcd+efgh|I1 efgh+abcd|I1 ij+abcd|I1",
-            "Paris",
-        ),
-        ([FOLLOW_UP] * 2, 2, FIRST + "abcd|Q2 efgh|Q2 ij|Q2", "Next"),
-        (
-            [CONFLICT] * 3,
-            1,
-            FIRST + SHARED + " " + SHARED,
-            "Conflict",
-        ),
-        ([{"state": "ANSWER"}], 5, FIRST, None),
-    ],
-)
-def test_leader_states_drive_the_rounds(
-    monkeypatch, decisions, max_rounds, asked, final
+@pytest.mark.parametrize("broken", [None, "error", "blank"])
+def test_leader_answers_from_every_members_summary(
+    monkeypatch, broken
 ):
-    script = iter([SELECT, INSTRUCT, *decisions])
-    sent = []
+    member_calls, leader_calls = [], []
 
     def completion(**params):
-        if params.get("tools"):
-            assert params["tool_choice"] != "auto"
-            function = {
-                "name": params["tools"][0]["function"]["name"],
-                "arguments": json.dumps(next(script)),
-            }
-            return litellm.completion(
-                **params, mock_tool_calls=[{"function": function}]
-            )
-        # A member gets the chosen expert, its document and one instruction.
-        system, instruction = params["messages"]
-        assert system["content"].startswith(EXPERT_PROMPTS["Math"])
-        document = system["content"].split("# Document:\n")[1]
-        sent.append(
-            document.replace("\n\n", "+")
-            + "|"
-            + instruction["content"][:2]
-        )
-        return litellm.completion(**params, mock_response="NOT_FOUND")
+        system, *turns = [m["content"] for m in params["messages"]]
+        if system.startswith("LEADER"):
+            leader_calls.append(turns)
+            return litellm.completion(**params, mock_response="Done")
+        chunk = system.split("document:\n")[1]
+        if chunk == "gh" and broken == "error":
+            raise ValueError("bad key")
+        member_calls.append((chunk, *turns))
+        summary = f"sum-{chunk}-{turns[0]}"
+        if chunk == "gh" and broken:
+            summary = " "
+        return litellm.completion(**params, mock_response=summary)
 
     monkeypatch.setattr(
         "swarms.utils.litellm_wrapper.completion", completion
     )
-    # The swarm must undo the leader's own tools and extra loop.
-    leader = Agent(
-        agent_name="Leader",
-        model_name="gpt-5.4-mini",
-        print_on=False,
-        max_loops=2,
-        tools=[_lookup],
-    )
     swarm = LongAgentSwarm(
-        leader_agent=leader,
-        member_model_name="gpt-5.4-mini",
+        Agent(
+            agent_name="Leader",
+            system_prompt="LEADER",
+            model_name="gpt-4o-mini",
+            max_loops=1,
+        ),
+        member_model_name="gpt-4o-mini",
         chunk_size=4,
-        max_rounds=max_rounds,
+        chunk_overlap=1,
         output_type="final",
     )
 
-    if final is None:
-        with pytest.raises(ValueError, match="no valid decision"):
-            swarm.run("T", context="abcdefghij")
-        return
+    if broken:
+        with pytest.raises(RuntimeError, match="Member-3") as error:
+            swarm.run("T1", context="abcdefgh")
+        if broken == "error":
+            assert "bad key" in str(error.value.__cause__)
+        assert not leader_calls
+    else:
+        assert (
+            swarm.batch_run(["T1", "T2"], "abcdefgh") == ["Done"] * 2
+        )
+        assert sorted(member_calls) == [
+            (chunk, task)
+            for chunk in ("abcd", "defg", "gh")
+            for task in ("T1", "T2")
+        ]
+        for task, turns in zip(("T1", "T2"), leader_calls):
+            assert turns[:-1] == [
+                task,
+                f"Member-1: sum-abcd-{task}",
+                f"Member-2: sum-defg-{task}",
+                f"Member-3: sum-gh-{task}",
+            ]
 
-    assert swarm.run("T", context="abcdefghij").startswith(final)
-    assert sorted(sent) == sorted(asked.split())
-    assert next(script, None) is None
+    # Each mocked call costs 30 tokens.
+    calls = len(member_calls) + len(leader_calls)
+    assert calls == {None: 8, "error": 2, "blank": 3}[broken]
+    assert swarm.usage["total_tokens"] == 30 * calls

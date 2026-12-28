@@ -1,11 +1,8 @@
 """
 LongAgentSwarm example
 
-A leader picks an expert, instructs one member per chunk of a long
-document, and has members that disagree share their chunks and answer
-again. After LongAgent (arXiv:2402.11550).
-
-Loads API keys from .env automatically.
+Each member summarizes one chunk of a long document, all at once, and the
+leader answers from their summaries.
 """
 
 from swarms import Agent, LongAgentSwarm
@@ -15,7 +12,7 @@ filler = (
     * 40
 )
 
-# The two facts sit in different chunks, so the leader needs a follow-up.
+# The two facts sit in different chunks, so no member can answer alone.
 document = (
     filler
     + "The Halden Bridge was built by Norvik Engineering in 1931. "
@@ -34,7 +31,6 @@ swarm = LongAgentSwarm(
     leader_agent=leader,
     member_model_name="gpt-5.4-mini",
     chunk_size=2000,
-    max_rounds=4,
 )
 
 result = swarm.run(
