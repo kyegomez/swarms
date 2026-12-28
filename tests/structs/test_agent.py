@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -276,6 +277,20 @@ class TestAgentFeatures:
             json.loads(response)
         elif output_type == "list":
             assert isinstance(response, list)
+
+    def test_yaml_exports_use_the_fast_emitter(
+        self, monkeypatch, tmp_path
+    ):
+        if yaml.__with_libyaml__:
+            monkeypatch.setattr(yaml.Dumper, "__init__", None)
+        agent = Agent(agent_name="Exported", model_name="gpt-5.4")
+        path = tmp_path / "agent.yaml"
+
+        agent.save_to_yaml(str(path))
+        saved_to = agent.model_dump_yaml().split("saved to ")[1]
+
+        for text in (path.read_text(), Path(saved_to).read_text()):
+            assert "agent_name: Exported" in text
 
     def test_agent_state_management(self):
         """save() writes to the caller's saved_state_path, load() restores

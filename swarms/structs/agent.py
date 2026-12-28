@@ -85,7 +85,10 @@ from swarms.tools.dynamic_tool_loader import (
 )
 from swarms.tools.mcp_manager import MCPManager
 from swarms.utils import llm_backend
-from swarms.utils.file_processing import create_file_in_folder
+from swarms.utils.file_processing import (
+    create_file_in_folder,
+    dump_yaml,
+)
 from swarms.utils.formatter import formatter
 from swarms.utils.generate_id import generate_id
 from swarms.utils.get_reasoning_efforts import ReasoningEffort
@@ -2432,12 +2435,11 @@ Subtask Breakdown:
         Args:
             file_path (str): The path to the YAML file
         """
-        import yaml
-
         try:
             logger.info(f"Saving agent to YAML file: {file_path}")
+            text = dump_yaml(self.to_dict())
             with open(file_path, "w") as f:
-                yaml.dump(self.to_dict(), f)
+                f.write(text)
         except Exception as error:
             logger.error(f"Error saving agent to YAML: {error}")
             raise error
@@ -2611,12 +2613,28 @@ Subtask Breakdown:
             self.to_dict(), indent=indent, *args, **kwargs
         )
 
-    def to_yaml(self, indent: int = 4, *args, **kwargs):
-        import yaml
+    def to_yaml(self, indent: int = 4, **kwargs):
+        return dump_yaml(self.to_dict(), indent=indent, **kwargs)
 
-        return yaml.dump(
-            self.to_dict(), indent=indent, *args, **kwargs
+    def _save_model(self, kind: str, content: str) -> str:
+        """
+        Write the exported configuration to the agent's workspace.
+
+        Args:
+            kind (str): The export format, JSON or YAML.
+            content (str): The configuration in that format.
+
+        Returns:
+            str: Message indicating where the file was saved.
+        """
+        folder = self._get_agent_workspace_dir()
+        file_name = f"{self.agent_name}.{kind.lower()}"
+        logger.info(
+            f"Saving {self.agent_name} model to {kind} in the {folder} directory"
         )
+        create_file_in_folder(folder, file_name, content)
+
+        return f"Model saved to {folder}/{file_name}"
 
     def model_dump_json(self):
         """
@@ -2625,20 +2643,7 @@ Subtask Breakdown:
         Returns:
             str: Message indicating where the file was saved.
         """
-        agent_workspace = self._get_agent_workspace_dir()
-        logger.info(
-            f"Saving {self.agent_name} model to JSON in the {agent_workspace} directory"
-        )
-
-        create_file_in_folder(
-            agent_workspace,
-            f"{self.agent_name}.json",
-            str(self.to_json()),
-        )
-
-        return (
-            f"Model saved to {agent_workspace}/{self.agent_name}.json"
-        )
+        return self._save_model("JSON", self.to_json())
 
     def model_dump_yaml(self):
         """
@@ -2647,20 +2652,7 @@ Subtask Breakdown:
         Returns:
             str: Message indicating where the file was saved.
         """
-        agent_workspace = self._get_agent_workspace_dir()
-        logger.info(
-            f"Saving {self.agent_name} model to YAML in the {agent_workspace} directory"
-        )
-
-        create_file_in_folder(
-            agent_workspace,
-            f"{self.agent_name}.yaml",
-            str(self.to_yaml()),
-        )
-
-        return (
-            f"Model saved to {agent_workspace}/{self.agent_name}.yaml"
-        )
+        return self._save_model("YAML", self.to_yaml())
 
     def call_llm(
         self,
