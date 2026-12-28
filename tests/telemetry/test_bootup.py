@@ -93,24 +93,19 @@ def test_import_keeps_the_application_root_logger(tmp_path):
     assert out == {"kept": True}
 
 
-def test_import_does_not_silence_user_warnings(tmp_path):
-    """Importing swarms adds no blanket ignore for UserWarning."""
+def test_import_does_not_silence_warnings(tmp_path):
+    """The application's own warnings still show after importing swarms."""
     out = run_probe(
         tmp_path,
         {},
-        "print(json.dumps({'blanket': len(blanket)}))",
-        prefix="import warnings\n"
-        "before = list(warnings.filters)\n"
-        "import swarms\n"
-        "blanket = [\n"
-        "    f for f in warnings.filters\n"
-        "    if f not in before\n"
-        "    and f[0] == 'ignore'\n"
-        "    and f[2] is UserWarning\n"
-        "]\n",
+        "import warnings\n"
+        "with warnings.catch_warnings(record=True) as shown:\n"
+        "    warnings.warn('app', UserWarning)\n"
+        "    warnings.warn('app', DeprecationWarning)\n"
+        "print(json.dumps({'shown': len(shown)}))",
     )
 
-    assert out == {"blanket": 0}
+    assert out == {"shown": 2}
 
 
 @pytest.mark.parametrize("kind", ["file", "unwritable"])

@@ -1,13 +1,15 @@
 import os
 import sys
+from contextlib import suppress
 
 from loguru import logger
 
-# Ensure handlers are only configured once to prevent conflicts between modules.
-_CONFIGURED = False
+# The stderr handler loguru adds when it is imported.
+_LOGURU_HANDLER_ID = 0
 
 # Log directory and SWARMS_LOG_FILES value the current handlers were built for.
 _CONFIGURED_DIR = None
+_FILE_HANDLER_IDS = []
 
 # Ceiling for a single per-module log file before it is rolled to ".1".
 MODULE_LOG_MAX_BYTES = 10 * 1024 * 1024
@@ -115,57 +117,61 @@ def initialize_logger(log_folder: str = "swarms"):
     """
     Return the shared logger, configuring its handlers on first call.
 
+    Handlers the application added are kept, and no console handler is
+    added when the application removed loguru's default one.
+
     Args:
-        log_folder (str): Name of the calling module. Accepted for backwards
-            compatibility, but no longer used as a path: treating it as one
-            created a directory per module in the working directory. The module
-            is already recorded in each log line by {name}.
+        log_folder (str): Unused, kept for backwards compatibility.
 
     Returns:
         logger: The logger instance.
     """
-    global _CONFIGURED, _CONFIGURED_DIR
+    global _CONFIGURED_DIR
 
     if not apply_global_logger_switch():
         return logger
 
     log_dir = get_log_dir()
     write_files = log_files_enabled()
-    if _CONFIGURED and (log_dir, write_files) == _CONFIGURED_DIR:
+    if (log_dir, write_files) == _CONFIGURED_DIR:
         return logger
-    file_logging = False
-    log_dir_error = None
+
+    if _CONFIGURED_DIR is None:
+        # diagnose prints traceback locals, which can hold keys, so only a verbose console gets it.
+        verbose = os.getenv("SWARMS_VERBOSE_GLOBAL", "False").lower()
+        # Raises, skipping the console, if the application removed it first.
+        with suppress(ValueError):
+            logger.remove(_LOGURU_HANDLER_ID)
+            logger.add(
+                sys.stdout,
+                colorize=True,
+                format=LOG_FORMAT,
+                level="INFO",
+                backtrace=True,
+                diagnose=verbose == "true",
+            )
+    _CONFIGURED_DIR = (log_dir, write_files)
+
+    while _FILE_HANDLER_IDS:
+        with suppress(ValueError):
+            logger.remove(_FILE_HANDLER_IDS.pop())
+
     if write_files:
         try:
             os.makedirs(log_dir, exist_ok=True)
-            file_logging = True
         except OSError as e:
             # WORKSPACE_DIR may be unwritable, and failing to write logs must never stop `import swarms`.
-            log_dir_error = e
+            logger.warning(
+                f"Log directory {log_dir!r} is unavailable "
+                f"({e}); logging to the console only."
+            )
+            return logger
 
-    # Reset loguru handlers
-    logger.remove()
-
-    # diagnose prints traceback locals, which can hold keys, so only a verbose console gets it.
-    verbose = os.getenv("SWARMS_VERBOSE_GLOBAL", "False").lower()
-
-    # Add console logging
-    logger.add(
-        sys.stdout,
-        colorize=True,
-        format="<green>{time:YYYY-MM-DD HH:mm:ss}</green> | <level>{level: <8}</level> | <cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - <level>{message}</level>",
-        level="INFO",
-        backtrace=True,
-        diagnose=verbose == "true",
-        enqueue=True,
-    )
-
-    if file_logging:
         # Add file logging (rotating)
         log_file_path = os.path.join(
             log_dir, "swarms_{time:YYYY-MM-DD}.log"
         )
-        logger.add(
+        combined_id = logger.add(
             log_file_path,
             rotation="1 day",
             retention="10 days",
@@ -177,20 +183,14 @@ def initialize_logger(log_folder: str = "swarms"):
         )
 
         # Per-module files, routed by the emitting module, not the caller.
-        logger.add(
+        router_id = logger.add(
             _module_log_router,
             level="INFO",
             diagnose=False,
             format=LOG_FORMAT,
         )
-    elif log_dir_error is not None:
-        logger.warning(
-            f"Log directory {log_dir!r} is unavailable "
-            f"({log_dir_error}); logging to the console only."
-        )
+        _FILE_HANDLER_IDS.extend([combined_id, router_id])
 
-    _CONFIGURED = True
-    _CONFIGURED_DIR = (log_dir, write_files)
     return logger
 
 
