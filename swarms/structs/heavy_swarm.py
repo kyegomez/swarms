@@ -26,7 +26,6 @@ from swarms.telemetry.otel import (
     trace_run,
 )
 from swarms.utils.formatter import formatter
-from swarms.utils.get_cpu_cores import max_workers_95_percent
 from swarms.utils.heavy_swarm_dashboard import (
     AgentProgressTracker,
     HeavySwarmDashboard,
@@ -78,7 +77,7 @@ class HeavySwarm(SerializableMixin):
             question_agent_model_name (str): Model name for question generation
             worker_model_name (str): Model name for specialized worker agents
             verbose (bool): Enable detailed logging output
-            max_workers (int): Maximum number of concurrent worker threads
+            max_workers (Optional[int]): Most workers run at once, or None for all
             show_dashboard (bool): Enable rich dashboard with progress visualization
             agent_prints_on (bool): Enable individual agent output printing
             max_loops (int): Maximum number of execution loops for iterative refinement
@@ -124,6 +123,7 @@ class HeavySwarm(SerializableMixin):
         worker_tools: Optional[List[Callable]] = None,
         max_loops: Optional[int] = 1,
         variant: SwarmVariant = "default",
+        max_workers: Optional[int] = None,
     ) -> None:
         """
         Initialize the HeavySwarm with configuration parameters.
@@ -154,6 +154,9 @@ class HeavySwarm(SerializableMixin):
                 ``"medium"`` gives 4 Grok agents (Captain + Harper / Benjamin /
                 Lucas), and ``"heavy"`` gives 16 agents (Grok + 15 domain
                 specialists). Defaults to ``"default"``.
+            max_workers (int, optional): Most worker agents to run at
+                once, to stay under a rate limit. Defaults to None, which
+                runs every worker at once.
 
         Raises:
             ValueError: If required model names are None or ``variant`` is unknown.
@@ -170,7 +173,7 @@ class HeavySwarm(SerializableMixin):
         self.question_agent_model_name = question_agent_model_name
         self.worker_model_name = worker_model_name
         self.verbose = verbose
-        self.max_workers = max_workers_95_percent()
+        self.max_workers = max_workers
         self.show_dashboard = show_dashboard
         self.agent_prints_on = agent_prints_on
         self.output_type = output_type
@@ -223,7 +226,7 @@ class HeavySwarm(SerializableMixin):
             description=self.description,
             question_model=self.question_agent_model_name,
             worker_model=self.worker_model_name,
-            max_workers=self.max_workers,
+            max_workers=self.max_workers or "one per worker",
         )
 
     def reliability_check(self):
@@ -670,7 +673,7 @@ class HeavySwarm(SerializableMixin):
                     return f"Error: {str(e)}"
 
             with ContextThreadPoolExecutor(
-                max_workers=self.max_workers
+                max_workers=self.max_workers or len(workers)
             ) as executor:
                 future_to_key = {
                     executor.submit(
