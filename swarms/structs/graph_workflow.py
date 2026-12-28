@@ -24,20 +24,20 @@ from typing import (
     Union,
 )
 
-from swarms.structs.agent import Agent  # noqa: F401
+from swarms.structs.agent import Agent
 from swarms.structs.comms_channel import (
     CommsChannel,
     claim_agents,
 )
 from swarms.structs.context_utils import agent_answer
 from swarms.structs.conversation import Conversation
+from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_init,
     trace_run,
 )
 from swarms.utils.generate_id import generate_id
-from swarms.structs.usage_utils import total_usage
 from swarms.utils.litellm_wrapper import TASK_TURN_KEY
 from swarms.utils.loguru_logger import initialize_logger
 

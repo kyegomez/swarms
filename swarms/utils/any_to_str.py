@@ -1,4 +1,4 @@
-from typing import Union, Dict, List, Tuple, Any
+from typing import Any, Dict, List, Tuple, Union
 
 
 def any_to_str(data: Union[str, Dict, List, Tuple, Any]) -> str:
