@@ -20,7 +20,7 @@ from swarms import Agent
 
 agent = Agent(
     agent_name="DeepWiki-Agent",
-    model_name="gpt-4o-mini",
+    model_name="gpt-6.2-sol",
     mcp_url="https://mcp.deepwiki.com/mcp",   # free, no API key
     max_loops=1,
 )

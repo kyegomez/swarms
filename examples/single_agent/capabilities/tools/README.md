@@ -4,26 +4,18 @@ This directory contains examples demonstrating tool integration for single agent
 
 ## Examples
 
-- [exa_search_agent.py](exa_search_agent.py) - Exa search integration
 - [example_async_vs_multithread.py](example_async_vs_multithread.py) - Async vs multithreading comparison
 - [litellm_tool_example.py](litellm_tool_example.py) - LiteLLM tool integration
 - [multi_tool_usage_agent.py](multi_tool_usage_agent.py) - Multi-tool agent
 - [new_tools_examples.py](new_tools_examples.py) - Latest tool examples
-- [omni_modal_agent.py](omni_modal_agent.py) - Omni-modal agent
 - [swarms_of_browser_agents.py](swarms_of_browser_agents.py) - Browser automation swarms
 - [swarms_tools_example.py](swarms_tools_example.py) - Swarms tools integration
 - [together_deepseek_agent.py](together_deepseek_agent.py) - Together AI DeepSeek integration
 
 ## Subdirectories
 
-### Solana Tools
-- [solana_tool/](solana_tool/) - Solana blockchain integration
-  - [solana_tool.py](solana_tool/solana_tool.py) - Solana tool implementation
-  - [solana_tool_test.py](solana_tool/solana_tool_test.py) - Solana tool testing
-
 ### Structured Outputs
 - [structured_outputs/](structured_outputs/) - Structured output examples
-  - [example_meaning_of_life_agents.py](structured_outputs/example_meaning_of_life_agents.py) - Meaning of life example
   - [structured_outputs_example.py](structured_outputs/structured_outputs_example.py) - Structured output examples
 
 ### Tools Examples

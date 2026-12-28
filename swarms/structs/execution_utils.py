@@ -1,3 +1,4 @@
+import copy
 from typing import (
     Any,
     Callable,
@@ -9,6 +10,24 @@ from typing import (
 )
 
 from swarms.telemetry.otel import ContextThreadPoolExecutor
+
+
+def copy_member(member: Any) -> Any:
+    """Copy one agent or nested swarm for a concurrent task.
+
+    Args:
+        member: The agent or swarm to copy.
+
+    Returns:
+        The copy, made by the clone method its class defines, or the
+        member itself when it cannot be copied.
+    """
+    has_clone = callable(getattr(type(member), "clone", None))
+
+    try:
+        return member.clone() if has_clone else copy.deepcopy(member)
+    except Exception:
+        return member
 
 
 def batched_run(
@@ -146,13 +165,18 @@ def run_concurrently(
 
     Returns:
         Union[List[Any], Dict[Any, Any]]: Results in task order.
+
+    Raises:
+        ValueError: If max_workers is less than 1.
     """
     tasks = list(tasks)
+    if max_workers is None:
+        max_workers = len(tasks) or 1
 
     return batched_run(
         func,
         tasks,
         *args,
-        max_workers=max_workers or len(tasks) or 1,
+        max_workers=max_workers,
         **kwargs,
     )

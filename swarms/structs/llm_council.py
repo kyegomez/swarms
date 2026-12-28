@@ -28,17 +28,18 @@ from swarms.structs.agent import Agent, reset_agents
 from swarms.structs.context_utils import agent_answer
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import batched_run
+from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.multi_agent_exec import (
     batched_grid_agent_execution,
     run_agents_concurrently,
 )
+from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import capture_init, trace_run
 from swarms.utils.generate_id import generate_id
 from swarms.utils.history_output_formatter import (
     HistoryOutputType,
     history_output_formatter,
 )
-from swarms.utils.litellm_wrapper import empty_usage
 
 DEFAULT_COUNCIL_MODELS: List[str] = [
     "gpt-6-luna",
@@ -109,6 +110,8 @@ class LLMCouncil:
             )
         else:
             self.council_members = council_members
+
+        check_duplicate_agent_names(self.council_members)
 
         # Create Chairman agent
         self.chairman = Agent(
@@ -343,13 +346,4 @@ class LLMCouncil:
             A new dict with input_tokens, output_tokens, cached_tokens,
             reasoning_tokens and total_tokens, totalled across every run.
         """
-        agents = {
-            id(agent): agent
-            for agent in [*self.council_members, self.chairman]
-        }
-        total = empty_usage()
-        for agent in agents.values():
-            for key, value in agent.usage.items():
-                if key in total:
-                    total[key] += value
-        return total
+        return total_usage(self.council_members, self.chairman)

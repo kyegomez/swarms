@@ -55,54 +55,6 @@ def example_with_network_handling():
             print("3. Start the server if not running")
 
 
-def example_check_internet_connection():
-    """
-    Example of manually checking internet connectivity.
-
-    This function demonstrates how to use the static method
-    to check internet connection before attempting API calls.
-    """
-    # Check if internet is available
-    has_internet = LiteLLM.check_internet_connection()
-
-    if has_internet:
-        print("✓ Internet connection available")
-        model = LiteLLM(model_name="gpt-5.4")
-    else:
-        print("✗ No internet connection detected")
-        print("Using local Ollama model instead...")
-        model = LiteLLM(model_name="ollama/llama2")
-
-    # Use the model
-    try:
-        response = model.run(task="What is the meaning of life?")
-        print(f"Response: {response}")
-    except NetworkConnectionError as e:
-        print(f"Error: {e}")
-
-
-def example_is_local_model():
-    """
-    Example of checking if a model is a local model.
-
-    This function demonstrates how to determine if a model
-    is local or requires internet connectivity.
-    """
-    # Check various model names
-    models = [
-        "gpt-5.4",
-        "ollama/llama2",
-        "anthropic/claude-3",
-        "ollama/mistral",
-        "local/custom-model",
-    ]
-
-    for model_name in models:
-        is_local = LiteLLM.is_local_model(model_name)
-        status = "Local" if is_local else "Cloud"
-        print(f"{model_name}: {status}")
-
-
 def example_with_custom_base_url():
     """
     Example of using LiteLLM with a custom base URL.
@@ -134,16 +86,6 @@ if __name__ == "__main__":
     example_with_network_handling()
 
     print("\n" + "=" * 70)
-    print("Example 2: Manual Internet Connection Check")
-    print("=" * 70)
-    example_check_internet_connection()
-
-    print("\n" + "=" * 70)
-    print("Example 3: Check if Model is Local")
-    print("=" * 70)
-    example_is_local_model()
-
-    print("\n" + "=" * 70)
-    print("Example 4: Custom Base URL")
+    print("Example 2: Custom Base URL")
     print("=" * 70)
     example_with_custom_base_url()

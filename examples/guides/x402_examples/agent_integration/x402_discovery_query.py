@@ -210,7 +210,6 @@ agent = Agent(
     agent_name="X402-Discovery-Agent",
     agent_description="A agent that queries the x402 discovery services from the Coinbase CDP API.",
     model_name="claude-haiku-4-5",
-    dynamic_temperature_enabled=True,
     max_loops=1,
     dynamic_context_window=True,
     tools=[get_x402_services_sync],

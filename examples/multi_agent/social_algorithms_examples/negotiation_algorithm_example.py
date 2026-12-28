@@ -348,7 +348,7 @@ social_alg = SocialAlgorithms(
     agents=[party1, party2, party3, mediator, legal_advisor],
     social_algorithm=negotiation_algorithm,
     verbose=True,
-    max_execution_time=1800,  # 30 minutes for complex negotiations
+    output_type="final",  # return what the algorithm returns
 )
 
 if __name__ == "__main__":
@@ -358,29 +358,21 @@ if __name__ == "__main__":
     )
 
     print("=== NEGOTIATION ALGORITHM RESULTS ===")
-    print(f"Task: {result.final_outputs['task']}")
-    print(f"Total Rounds: {result.final_outputs['total_rounds']}")
-    print(
-        f"Final Status: {result.final_outputs['negotiation_result']['status']}"
-    )
-    print(f"Execution Time: {result.execution_time:.2f} seconds")
-    print(f"Total Communication Steps: {result.total_steps}")
+    print(f"Task: {result['task']}")
+    print(f"Total Rounds: {result['total_rounds']}")
+    print(f"Final Status: {result['negotiation_result']['status']}")
 
     print("\n=== AGREEMENT LEVELS ===")
-    for i, level in enumerate(
-        result.final_outputs["agreement_levels"]
-    ):
+    for i, level in enumerate(result["agreement_levels"]):
         print(f"Round {i+1}: {level:.2f}")
 
     print("\n=== FINAL POSITIONS ===")
-    for party, position in result.final_outputs[
-        "current_positions"
-    ].items():
+    for party, position in result["current_positions"].items():
         print(f"{party}: {position[:200]}...")
         print()
 
     print("\n=== NEGOTIATION ROUNDS ===")
-    for round_data in result.final_outputs["negotiation_history"]:
+    for round_data in result["negotiation_history"]:
         if round_data["phase"] == "negotiation":
             print(f"Round {round_data['round']}:")
             print(
@@ -392,25 +384,12 @@ if __name__ == "__main__":
             print()
 
     print("\n=== FINAL RESULT ===")
-    if (
-        result.final_outputs["negotiation_result"]["status"]
-        == "agreement_reached"
-    ):
+    if result["negotiation_result"]["status"] == "agreement_reached":
         print("AGREEMENT REACHED:")
-        print(
-            result.final_outputs["negotiation_result"]["agreement"][
-                :500
-            ]
-            + "..."
-        )
+        print(result["negotiation_result"]["agreement"][:500] + "...")
     else:
         print("NEGOTIATION IMPASSE:")
-        print(
-            result.final_outputs["negotiation_result"]["analysis"][
-                :500
-            ]
-            + "..."
-        )
+        print(result["negotiation_result"]["analysis"][:500] + "...")
 
     print("\n=== NEGOTIATION SUMMARY ===")
-    print(result.final_outputs["negotiation_summary"][:500] + "...")
+    print(result["negotiation_summary"][:500] + "...")

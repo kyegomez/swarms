@@ -1,10 +1,9 @@
 from swarms.structs.heavy_swarm import HeavySwarm
 
 swarm = HeavySwarm(
-    worker_model_name="claude-3-5-sonnet-20240620",
+    worker_model_name="claude-sonnet-5-6",
     show_dashboard=True,
     question_agent_model_name="gpt-5.4",
-    loops_per_agent=1,
 )
 
 out = swarm.run(

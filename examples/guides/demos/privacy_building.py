@@ -67,11 +67,9 @@ matchmaker_agent = Agent(
     model_name=MODEL_NAME,
     temperature=0.1,
     max_loops=1,
-    dashboard=False,
     streaming_on=True,
     verbose=True,
     stopping_token="<DONE>",
-    state_save_file_type="json",
     saved_state_path="matchmaker_agent.json",
 )
 
@@ -134,11 +132,9 @@ profile_analyzer = Agent(
     model_name=MODEL_NAME,
     temperature=0.1,
     max_loops=1,
-    dashboard=False,
     streaming_on=True,
     verbose=True,
     stopping_token="<DONE>",
-    state_save_file_type="json",
     saved_state_path="profile_analyzer.json",
 )
 
@@ -205,11 +201,9 @@ connection_facilitator = Agent(
     model_name=MODEL_NAME,
     temperature=0.1,
     max_loops=1,
-    dashboard=False,
     streaming_on=True,
     verbose=True,
     stopping_token="<DONE>",
-    state_save_file_type="json",
     saved_state_path="connection_facilitator.json",
 )
 
@@ -239,7 +233,6 @@ agent_system = AgentRearrange(
     description="Privacy-focused dating platform agent system",
     agents=agents,
     flow=flow,
-    return_json=False,
     output_type="final",
     max_loops=1,
 )

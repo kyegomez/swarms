@@ -13,12 +13,12 @@ def basic_batched_workflow():
     """Basic example of BatchedGridWorkflow with two agents."""
     # Create specialized agents
     writer_agent = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a creative writer who specializes in storytelling and creative content.",
     )
 
     analyst_agent = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a data analyst who specializes in research and analysis.",
     )
 
@@ -45,17 +45,17 @@ def multi_agent_research_workflow():
     """Example with multiple agents for research tasks."""
     # Create research agents with different specializations
     tech_agent = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a technology researcher focused on emerging tech trends.",
     )
 
     business_agent = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a business analyst specializing in market research and strategy.",
     )
 
     science_agent = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a scientific researcher focused on breakthrough discoveries.",
     )
 
@@ -64,7 +64,6 @@ def multi_agent_research_workflow():
         name="Multi-Domain Research",
         description="Parallel research across technology, business, and science",
         agents=[tech_agent, business_agent, science_agent],
-        conversation_args={"message_id_on": True},
         max_loops=2,
     )
 
@@ -84,17 +83,17 @@ def content_creation_workflow():
     """Example for content creation with iterative refinement."""
     # Create content creation agents
     blog_writer = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a professional blog writer who creates engaging, informative content.",
     )
 
     social_media_manager = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a social media expert who creates viral content and captions.",
     )
 
     editor_agent = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are an editor who reviews and improves content for clarity and impact.",
     )
 
@@ -122,17 +121,17 @@ def problem_solving_workflow():
     """Example for collaborative problem solving."""
     # Create problem-solving agents
     technical_expert = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a technical expert who analyzes problems from an engineering perspective.",
     )
 
     user_experience_designer = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a UX designer who focuses on user needs and experience.",
     )
 
     business_strategist = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a business strategist who considers market viability and business impact.",
     )
 
@@ -164,17 +163,17 @@ def educational_workflow():
     """Example for educational content creation."""
     # Create educational agents
     math_tutor = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a mathematics tutor who explains concepts clearly and provides examples.",
     )
 
     science_teacher = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a science teacher who makes complex topics accessible and engaging.",
     )
 
     language_instructor = Agent(
-        model="gpt-4",
+        model_name="gpt-5.4",
         system_prompt="You are a language instructor who helps students improve their communication skills.",
     )
 

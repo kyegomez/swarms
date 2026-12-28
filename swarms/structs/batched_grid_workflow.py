@@ -49,7 +49,7 @@ class BatchedGridWorkflow:
         id: Optional[str] = None,
         name: str = "BatchedGridWorkflow",
         description: str = "For every agent, run the task on a different task",
-        agents: List[AgentType] = None,
+        agents: Optional[List[AgentType]] = None,
         max_loops: int = 1,
     ):
         """
@@ -59,9 +59,17 @@ class BatchedGridWorkflow:
             id: Unique identifier for the workflow.
             name: Name of the workflow.
             description: Description of what the workflow does.
-            agents: List of agents to execute tasks.
+            agents: List of agents to execute tasks. Required and must not be empty.
             max_loops: Maximum number of execution loops to run (must be >= 1).
+
+        Raises:
+            ValueError: If agents is empty or max_loops is not a positive integer.
         """
+        if not agents:
+            raise ValueError(
+                "BatchedGridWorkflow requires a non-empty list of agents."
+            )
+
         self.id = id or generate_id("batched-grid-workflow")
         self.name = name
         self.description = description

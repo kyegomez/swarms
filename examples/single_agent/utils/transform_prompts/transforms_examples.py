@@ -74,8 +74,7 @@ def example_1_basic_transforms():
     # Create transforms configuration
     config = TransformConfig(
         enabled=True,
-        method="middle-out",
-        model_name="gpt-4",
+        model_name="gpt-6.2-sol",
         preserve_system_messages=True,
         preserve_recent_messages=3,
         max_tokens=4000,  # Force compression for demonstration
@@ -114,8 +113,7 @@ def example_2_dictionary_config():
     # Create transforms using dictionary (alternative to TransformConfig)
     dict_config = {
         "enabled": True,
-        "method": "middle-out",
-        "model_name": "claude-3-sonnet",
+        "model_name": "claude-sonnet-5-6",
         "preserve_system_messages": True,
         "preserve_recent_messages": 2,
         "max_messages": 5,  # Force message count compression
@@ -188,7 +186,6 @@ def example_3_agent_integration():
         # Enable transforms
         transforms=TransformConfig(
             enabled=True,
-            method="middle-out",
             model_name="gpt-5.4",
             preserve_system_messages=True,
             preserve_recent_messages=3,
@@ -203,7 +200,6 @@ def example_3_agent_integration():
     # You can also check if transforms are active
     if agent.transforms is not None:
         print("✓ Transforms are active on this agent")
-        print(f"  Method: {agent.transforms.config.method}")
         print(f"  Model: {agent.transforms.config.model_name}")
         print(
             f"  Preserve recent: {agent.transforms.config.preserve_recent_messages}"
@@ -241,7 +237,7 @@ def example_4_convenience_function():
     print("Method 1: create_default_transforms")
     transforms = create_default_transforms(
         enabled=True,
-        model_name="gpt-3.5-turbo",
+        model_name="gpt-6-luna",
     )
     result1 = transforms.transform_messages(messages)
     print(
@@ -253,7 +249,9 @@ def example_4_convenience_function():
     config = TransformConfig(
         enabled=True, max_tokens=1000
     )  # Force compression
-    result2 = apply_transforms_to_messages(messages, config, "gpt-4")
+    result2 = apply_transforms_to_messages(
+        messages, config, "gpt-6.2-sol"
+    )
     print(
         f"Direct function - Original tokens: {result2.original_token_count}, Compressed tokens: {result2.compressed_token_count}"
     )
@@ -362,11 +360,10 @@ def example_6_model_specific_limits():
 
     # Test different models and their limits
     models_and_limits = [
-        ("gpt-4", 8192),
-        ("gpt-4-turbo", 128000),
-        ("claude-3-sonnet", 200000),
-        ("claude-2", 100000),
-        ("gpt-3.5-turbo", 16385),
+        ("gpt-6.2-sol", 922000),
+        ("claude-opus-5-6", 1000000),
+        ("gemini/gemini-4-neon", 1048576),
+        ("deepseek/deepseek-v4-pro", 1000000),
     ]
 
     sample_content = "This is a sample message. " * 100  # ~300 tokens

@@ -420,6 +420,30 @@ class TestDocstringParser:
             "param2", "Second parameter"
         )
 
+    def test_docstring_with_attributes_section(self):
+        docstring = """
+        Worker that runs tasks.
+
+        Args:
+            name (str): The worker name.
+
+        Returns:
+            None
+
+        Attributes:
+            status (str): Current status.
+            retries: How many times a task is retried.
+        """
+        result = parse(docstring)
+        assert result.short_description == "Worker that runs tasks."
+        assert result.params == [
+            DocstringParam("name", "The worker name."),
+            DocstringParam("status", "Current status."),
+            DocstringParam(
+                "retries", "How many times a task is retried."
+            ),
+        ]
+
 
 if __name__ == "__main__":
     pytest.main([__file__])

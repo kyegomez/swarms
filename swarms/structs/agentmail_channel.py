@@ -172,6 +172,7 @@ class AgentMailChannel(CommsChannel):
         self.thread_id = None
         self._reply_to = None
         self._posted = {}
+        self._received = {}
 
     def close(self) -> None:
         """

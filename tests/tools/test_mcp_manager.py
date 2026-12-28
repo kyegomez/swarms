@@ -349,6 +349,22 @@ class TestAuthResolution:
         )
         assert manager._build_oauth_provider(connection) is None
 
+    @pytest.mark.parametrize(
+        "auth_type", ["api_key", "bearer", "custom", "none"]
+    )
+    def test_default_oauth_skipped_for_non_oauth_auth_type(
+        self, auth_type
+    ):
+        manager = MCPManager(
+            mcp_config={
+                "url": "https://x/mcp",
+                "auth_type": auth_type,
+            },
+            oauth=MCPOAuthConfig(scopes=["mcp:tools"]),
+        )
+        connection = manager.connections[0]
+        assert manager._build_oauth_provider(connection) is None
+
     def test_oauth_provider_built_for_authorization_code(self):
         manager = MCPManager()
         connection = MCPConnection(
@@ -766,10 +782,13 @@ class TestToolExecution:
         assert results[0]["result"] == "7"
 
     def test_server_side_tool_error_is_captured(self, open_manager):
-        results = open_manager.execute_tool_calls(
-            [{"function": {"name": "boom", "arguments": "{}"}}]
-        )
+        call = [{"function": {"name": "boom", "arguments": "{}"}}]
+        results = open_manager.execute_tool_calls(call)
         assert results[0]["is_error"] is True
+        text = open_manager.execute_tool_calls(
+            call, output_type="str"
+        )
+        assert text.endswith(f"ERROR: {results[0]['result']}")
 
     def test_unknown_tool_on_multi_server_setup(
         self, open_server, second_open_server
@@ -816,6 +835,12 @@ class TestToolExecution:
 
     def test_no_tool_calls_returns_empty(self, open_manager):
         assert open_manager.execute_tool_calls("just text") == []
+        assert (
+            open_manager.execute_tool_calls(
+                "just text", output_type="str"
+            )
+            == ""
+        )
 
     def test_execution_without_servers_raises(self):
         with pytest.raises(AgentMCPConnectionError):
@@ -1133,20 +1158,24 @@ class TestOAuthPlumbing:
             f"http://127.0.0.1:{port}/callback"
         )
         server.start()
+        pages = []
 
         def hit():
             time.sleep(0.2)
             try:
                 urllib.request.urlopen(
-                    f"http://127.0.0.1:{port}/callback?error=access_denied"
+                    f"http://127.0.0.1:{port}/callback?error=<script>x</script>"
                 ).read()
-            except urllib.error.HTTPError:
-                pass
+            except urllib.error.HTTPError as e:
+                pages.append(e.read().decode())
 
-        threading.Thread(target=hit, daemon=True).start()
+        hitter = threading.Thread(target=hit, daemon=True)
+        hitter.start()
         with pytest.raises(AgentMCPConnectionError) as excinfo:
             server.wait(timeout=15)
-        assert "access_denied" in str(excinfo.value)
+        hitter.join(5)
+        assert "<script>x</script>" in str(excinfo.value)
+        assert "<p>&lt;script&gt;x&lt;/script&gt;</p>" in pages[0]
 
     def test_callback_server_times_out(self):
         port = _free_port()
@@ -1376,6 +1405,34 @@ class TestAgentIntegration:
             }
         )
         assert results[0]["result"] == "42"
+
+        async def done(*args, **kwargs):
+            return "done"
+
+        agent.llm_manager.run_side_call = lambda *a, **k: "done"
+        agent.llm_manager.arun_side_call = done
+        manager = agent.tool_manager
+        add = {"name": "add", "arguments": '{"a": 2, "b": 3}'}
+        local = {"id": "local", "function": {"name": "local"}}
+        for call_id in ("call_1", "call_2"):
+            response = [local, {"id": call_id, "function": add}]
+            calls = agent.short_memory.record_assistant(response, "A")
+            turn = {
+                "turn_calls": calls,
+                "turn_results": {"local": "kept"},
+            }
+            if call_id == "call_1":
+                manager.handle_tool_calls(response, 1, **turn)
+            else:
+                handle = manager.ahandle_tool_calls
+                asyncio.run(handle(response, 2, **turn))
+        messages = agent.short_memory.to_messages("A")
+        tools = [m for m in messages if m["role"] == "tool"]
+        assert [m["content"] for m in tools[::2]] == ["kept", "kept"]
+        ids = [m["tool_call_id"] for m in tools[1::2]]
+        assert ids == ["call_1", "call_2"]
+        results = [m["content"].splitlines()[-1] for m in tools[1::2]]
+        assert results == ["result: 5", "result: 5"]
 
 
 ########################################################

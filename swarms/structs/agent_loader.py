@@ -20,7 +20,6 @@ from pydantic import (
     PositiveInt,
     ValidationError,
 )
-from tqdm import tqdm
 
 from swarms.structs.agent import Agent
 from swarms.structs.swarm_router import SwarmRouter
@@ -28,9 +27,9 @@ from swarms.structs.swarm_router import SwarmRouter
 ReturnTypes = Literal["auto", "swarm", "agents", "both", "run_swarm"]
 
 CLAUDE_CODE_MODELS = {
-    "fable": "claude-fable-5-1",
-    "opus": "claude-opus-5-5",
-    "sonnet": "claude-sonnet-5-5",
+    "fable": "claude-fable-5-2",
+    "opus": "claude-opus-5-6",
+    "sonnet": "claude-sonnet-5-6",
     "haiku": "claude-haiku-5-5",
 }
 
@@ -67,14 +66,7 @@ class AgentConfig(BaseModel):
     max_loops: Optional[Union[PositiveInt, Literal["auto"]]] = None
     mcp_url: Optional[str] = None
     autosave: Optional[bool] = None
-    dashboard: Optional[bool] = None
     verbose: Optional[bool] = None
-    dynamic_temperature_enabled: Optional[bool] = Field(
-        default=None,
-        validation_alias=AliasChoices(
-            "dynamic_temperature_enabled", "dynamic_temperature"
-        ),
-    )
     saved_state_path: Optional[str] = None
     user_name: Optional[str] = None
     stopping_token: Optional[str] = None
@@ -526,11 +518,7 @@ class AgentLoader:
                 for row in rows
             ]
 
-            for future in tqdm(
-                futures,
-                total=len(futures),
-                desc="Loading agents",
-            ):
+            for future in futures:
                 try:
                     agent = future.result()
                     if agent:

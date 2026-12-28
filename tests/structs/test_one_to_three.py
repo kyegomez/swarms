@@ -43,6 +43,23 @@ def test_one_to_three_requires_exactly_three(count):
         OneToThree(EchoAgent("Sender"), receivers)
 
 
+def test_one_to_three_rejects_two_agents_with_one_name():
+    sender = EchoAgent("swarm-worker-01")
+    receivers = [
+        EchoAgent("swarm-worker-01"),
+        EchoAgent("R2"),
+        EchoAgent("R3"),
+    ]
+
+    with pytest.raises(ValueError, match="swarm-worker-01"):
+        one_to_three(sender, receivers, "task")
+
+    with pytest.raises(ValueError, match="swarm-worker-01"):
+        OneToThree(sender, receivers)
+
+    assert sender.calls == []
+
+
 def test_one_to_three_rejects_empty_task():
     with pytest.raises(ValueError):
         one_to_three(EchoAgent("Sender"), three(), "")

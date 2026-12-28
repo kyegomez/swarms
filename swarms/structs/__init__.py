@@ -1,3 +1,5 @@
+import sys
+
 from swarms.structs.a2a_client import A2AClient
 from swarms.structs.a2a_server import A2AServer
 from swarms.structs.advisor_swarm import AdvisorSwarm
@@ -46,16 +48,15 @@ from swarms.structs.graph_workflow import (
 )
 from swarms.structs.groupchat import RESPOND_TOOL, GroupChat
 from swarms.structs.heavy_swarm import HeavySwarm
-from swarms.structs.hiearchical_swarm import HierarchicalSwarm
+from swarms.structs.hierarchical_swarm import HierarchicalSwarm
 from swarms.structs.http_channel import HttpChannel
-from swarms.structs.hybrid_hiearchical_peer_swarm import (
+from swarms.structs.hybrid_hierarchical_peer_swarm import (
     HybridHierarchicalClusterSwarm,
 )
 from swarms.structs.llm_council import LLMCouncil
 from swarms.structs.ma_blocks import (
     aggregate,
     find_agent_by_name,
-    run_agent,
 )
 from swarms.structs.majority_voting import (
     MajorityVoting,
@@ -88,6 +89,7 @@ from swarms.structs.planner_generator_evaluator import (
     StepContract,
 )
 from swarms.structs.planner_worker_swarm import PlannerWorkerSwarm
+from swarms.structs.prediction_market import PredictionMarket
 from swarms.structs.queue_channel import QueueChannel
 from swarms.structs.round_robin import RoundRobinSwarm
 from swarms.structs.self_moa_seq import SelfMoASeq
@@ -106,89 +108,97 @@ from swarms.structs.swarming_architectures import (
     grid_swarm,
 )
 
+# The misspelled module paths these files had before still import.
+sys.modules[f"{__name__}.hiearchical_swarm"] = sys.modules[
+    f"{__name__}.hierarchical_swarm"
+]
+sys.modules[f"{__name__}.hybrid_hiearchical_peer_swarm"] = (
+    sys.modules[f"{__name__}.hybrid_hierarchical_peer_swarm"]
+)
+
 __all__ = [
+    "RESPOND_TOOL",
+    "A2AClient",
+    "A2AServer",
     "AdvisorSwarm",
     "Agent",
-    "ConcurrentWorkflow",
-    "SocialAlgorithms",
-    "CommsChannel",
+    "AgentLoader",
     "AgentMailChannel",
-    "FileChannel",
-    "HttpChannel",
-    "QueueChannel",
-    "SmtpChannel",
-    "SqliteChannel",
-    "MessageBoard",
-    "BoardThreadChannel",
-    "Conversation",
-    "GroupChat",
-    "MajorityVoting",
     "AgentRearrange",
-    "PlannerWorkerSwarm",
-    "RoundRobinSwarm",
-    "SequentialWorkflow",
-    "MixtureOfAgents",
+    "AutoAgentBuilder",
+    "AutoSwarmBuilder",
+    "BatchedGridWorkflow",
+    "BoardThreadChannel",
+    "Broadcast",
+    "CommsChannel",
+    "ConcurrentWorkflow",
+    "Conversation",
+    "CouncilAsAJudge",
+    "CronJob",
+    "DebateWithJudge",
+    "DecisionModel",
+    "Edge",
+    "EvaluationReport",
+    "FileChannel",
     "GraphWorkflow",
+    "GroupChat",
+    "HarnessResult",
+    "HeavySwarm",
+    "HierarchicalSwarm",
+    "HttpChannel",
+    "HybridHierarchicalClusterSwarm",
+    "LLMCouncil",
+    "MCPDeployer",
+    "MajorityVoting",
+    "MessageBoard",
+    "MixtureOfAgents",
+    "ModelRouter",
+    "MultiAgentRouter",
     "Node",
     "NodeType",
-    "Edge",
-    "broadcast",
-    "circular_swarm",
-    "grid_swarm",
-    "one_to_one",
-    "one_to_three",
     "OneToOne",
     "OneToThree",
-    "Broadcast",
+    "PlannerGeneratorEvaluator",
+    "PlannerWorkerSwarm",
+    "PredictionMarket",
+    "QueueChannel",
+    "RoundRobinSwarm",
+    "SelfMoASeq",
+    "SelfOrganizingSwarm",
+    "SequentialWorkflow",
+    "SmtpChannel",
+    "SocialAlgorithms",
     "SpreadSheetSwarm",
+    "SqliteChannel",
+    "StepContract",
+    "SubagentRegistry",
+    "SubagentTask",
     "SwarmRouter",
     "SwarmType",
+    "TaskStatus",
+    "aggregate",
+    "batch_agent_execution",
     "batched_grid_agent_execution",
+    "broadcast",
+    "circular_swarm",
+    "deploy_as_mcp",
+    "find_agent_by_name",
+    "get_agents_info",
+    "get_available_models",
+    "get_decision_model_prices",
+    "get_decision_models",
+    "get_swarms_info",
+    "grid_swarm",
+    "is_model_available",
+    "load_agent_from_markdown",
+    "load_agents_from_markdown",
+    "model_count",
+    "one_to_one",
+    "one_to_three",
     "run_agent_async",
     "run_agents_concurrently",
     "run_agents_concurrently_async",
     "run_agents_concurrently_multiprocess",
     "run_agents_with_different_tasks",
     "run_single_agent",
-    "MultiAgentRouter",
-    "ModelRouter",
-    "HybridHierarchicalClusterSwarm",
-    "get_agents_info",
-    "get_swarms_info",
-    "AutoAgentBuilder",
-    "AutoSwarmBuilder",
-    "CouncilAsAJudge",
-    "LLMCouncil",
-    "batch_agent_execution",
-    "aggregate",
-    "find_agent_by_name",
-    "run_agent",
-    "HierarchicalSwarm",
-    "HeavySwarm",
-    "CronJob",
-    "AgentLoader",
-    "load_agent_from_markdown",
-    "load_agents_from_markdown",
-    "BatchedGridWorkflow",
-    "SelfMoASeq",
-    "SelfOrganizingSwarm",
-    "DebateWithJudge",
-    "DecisionModel",
-    "get_decision_model_prices",
-    "get_decision_models",
-    "PlannerGeneratorEvaluator",
-    "StepContract",
-    "EvaluationReport",
-    "HarnessResult",
-    "SubagentRegistry",
-    "SubagentTask",
-    "TaskStatus",
-    "RESPOND_TOOL",
-    "model_count",
-    "MCPDeployer",
-    "deploy_as_mcp",
-    "get_available_models",
-    "is_model_available",
-    "A2AClient",
-    "A2AServer",
 ]

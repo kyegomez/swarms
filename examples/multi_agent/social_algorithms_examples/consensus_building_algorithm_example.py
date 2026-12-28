@@ -8,6 +8,7 @@ stakeholder1 = Agent(
     system_prompt="You represent the technical team's perspective. You focus on technical feasibility, implementation complexity, and technical risks. You advocate for technically sound solutions.",
     model_name="gpt-5.4",
     max_loops=1,
+    output_type="final",
 )
 
 stakeholder2 = Agent(
@@ -15,6 +16,7 @@ stakeholder2 = Agent(
     system_prompt="You represent the business perspective. You focus on ROI, market impact, customer value, and business strategy. You advocate for solutions that drive business value.",
     model_name="gpt-5.4",
     max_loops=1,
+    output_type="final",
 )
 
 stakeholder3 = Agent(
@@ -22,6 +24,7 @@ stakeholder3 = Agent(
     system_prompt="You represent the end-user perspective. You focus on user experience, usability, accessibility, and user needs. You advocate for user-centric solutions.",
     model_name="gpt-5.4",
     max_loops=1,
+    output_type="final",
 )
 
 stakeholder4 = Agent(
@@ -29,6 +32,7 @@ stakeholder4 = Agent(
     system_prompt="You represent the security and compliance perspective. You focus on security risks, compliance requirements, and risk mitigation. You advocate for secure and compliant solutions.",
     model_name="gpt-5.4",
     max_loops=1,
+    output_type="final",
 )
 
 facilitator = Agent(
@@ -36,6 +40,7 @@ facilitator = Agent(
     system_prompt="You are a neutral facilitator focused on managing the consensus building process. You help identify common ground, mediate conflicts, and guide the group toward agreement. You remain neutral and objective.",
     model_name="gpt-5.4",
     max_loops=1,
+    output_type="final",
 )
 
 voting_coordinator = Agent(
@@ -43,6 +48,7 @@ voting_coordinator = Agent(
     system_prompt="You are a voting coordinator focused on managing the voting process, tallying votes, and ensuring fair and transparent decision-making. You handle the mechanics of voting and consensus measurement.",
     model_name="gpt-5.4",
     max_loops=1,
+    output_type="final",
 )
 
 
@@ -280,7 +286,7 @@ social_alg = SocialAlgorithms(
     ],
     social_algorithm=consensus_building_algorithm,
     verbose=True,
-    max_execution_time=1200,  # 20 minutes for multiple consensus rounds
+    output_type="final",  # return what the algorithm returns
 )
 
 if __name__ == "__main__":
@@ -290,26 +296,20 @@ if __name__ == "__main__":
     )
 
     print("=== CONSENSUS BUILDING ALGORITHM RESULTS ===")
-    print(f"Task: {result.final_outputs['task']}")
+    print(f"Task: {result['task']}")
+    print(f"Consensus Reached: {result['consensus_reached']}")
     print(
-        f"Consensus Reached: {result.final_outputs['consensus_reached']}"
+        f"Final Consensus Level: {result['final_consensus_level']:.2f}"
     )
-    print(
-        f"Final Consensus Level: {result.final_outputs['final_consensus_level']:.2f}"
-    )
-    print(f"Total Rounds: {result.final_outputs['total_rounds']}")
-    print(f"Execution Time: {result.execution_time:.2f} seconds")
-    print(f"Total Communication Steps: {result.total_steps}")
+    print(f"Total Rounds: {result['total_rounds']}")
 
     print("\n=== INITIAL POSITIONS ===")
-    for stakeholder, position in result.final_outputs[
-        "initial_positions"
-    ].items():
+    for stakeholder, position in result["initial_positions"].items():
         print(f"{stakeholder}: {position[:200]}...")
         print()
 
     print("\n=== CONSENSUS ROUNDS ===")
-    for round_data in result.final_outputs["consensus_rounds"]:
+    for round_data in result["consensus_rounds"]:
         print(
             f"Round {round_data['round']} - Consensus Level: {round_data['consensus_level']:.2f}"
         )
@@ -317,4 +317,4 @@ if __name__ == "__main__":
         print()
 
     print("\n=== FINAL CONSENSUS ===")
-    print(result.final_outputs["final_consensus"][:500] + "...")
+    print(result["final_consensus"][:500] + "...")

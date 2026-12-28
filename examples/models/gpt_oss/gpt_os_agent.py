@@ -38,7 +38,7 @@ class GPTOSS:
 
 
 agent = Agent(
-    name="GPT-OSS-Agent",
+    agent_name="GPT-OSS-Agent",
     llm=GPTOSS(),
     system_prompt="You are a helpful assistant.",
 )

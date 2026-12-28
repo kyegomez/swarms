@@ -12,8 +12,7 @@ SYSTEM_PROMPT = (
 agent = Agent(
     agent_name="Geo-Guesser-Agent",
     agent_description="Expert agent specialized in image geolocalization, capable of identifying geographical locations from visual cues in images.",
-    model_name="gemini/gemini-2.5-flash-image-preview",
-    dynamic_temperature_enabled=True,
+    model_name="gemini/gemini-4-neon",
     max_loops=1,
     dynamic_context_window=True,
 )

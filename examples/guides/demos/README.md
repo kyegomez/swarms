@@ -23,7 +23,6 @@ This directory contains comprehensive demonstration examples showcasing various 
 
 ## Hackathon Examples
 - [fraud.py](hackathon_feb16/fraud.py) - Fraud detection system
-- [sarasowti.py](hackathon_feb16/sarasowti.py) - Sarasowti project implementation
 
 ## Insurance
 - [insurance_swarm.py](insurance/insurance_swarm.py) - Insurance processing swarm
@@ -36,7 +35,6 @@ This directory contains comprehensive demonstration examples showcasing various 
 - [health_privacy_swarm_two.py](medical/health_privacy_swarm_two.py) - Alternative health privacy implementation
 - [medical_coder_agent.py](medical/medical_coder_agent.py) - Medical coding agent
 - [new_medical_rearrange.py](medical/new_medical_rearrange.py) - Medical rearrangement system
-- [ollama_demo.py](medical/ollama_demo.py) - Ollama integration demo
 
 ### Medical Analysis Reports
 - [medical_analysis_agent_rearrange.md](medical/medical_analysis_agent_rearrange.md) - Analysis report
@@ -66,11 +64,7 @@ This directory contains comprehensive demonstration examples showcasing various 
 - [paper_idea_profile.py](science/paper_idea_profile.py) - Paper idea profiling
 
 ## Spike Examples
-- [agent_rearrange_test.py](spike/agent_rearrange_test.py) - Agent rearrangement testing
 - [function_caller_example.py](spike/function_caller_example.py) - Function calling example
-- [memory.py](spike/memory.py) - Memory management
-- [test.py](spike/test.py) - Testing utilities
-- [spike.zip](spike/spike.zip) - Spike examples archive
 
 ## Synthetic Data
 - [profession_sim/](synthetic_data/profession_sim/) - Professional persona simulation
@@ -79,6 +73,3 @@ This directory contains comprehensive demonstration examples showcasing various 
   - [format_prompt.py](synthetic_data/profession_sim/format_prompt.py) - Prompt formatting
   - [profession_persona_generator.py](synthetic_data/profession_sim/profession_persona_generator.py) - Persona generation
   - Various CSV and JSON files with generated personas and progress tracking
-
-## Additional Files
-- [agent_with_fluidapi.py](agent_with_fluidapi.py) - FluidAPI integration example

@@ -4,12 +4,12 @@ import json
 import secrets
 import sqlite3
 import threading
-import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
 from swarms.structs.comms_channel import CommsChannel
 from swarms.structs.conversation import Conversation
+from swarms.utils.generate_id import generate_id
 
 SCHEMA = (
     "CREATE TABLE IF NOT EXISTS message_boards ("
@@ -160,7 +160,7 @@ class MessageBoard:
         description: str = "",
         db_path: str = ":memory:",
     ):
-        self.id = str(uuid.uuid4())
+        self.id = generate_id("message-board")
         self.name = name
         self.description = description
         self.db_path = str(db_path)
@@ -349,17 +349,11 @@ class MessageBoard:
             KeyError: If the board has no thread with this id.
         """
         with self._lock, self._conn:
-            current = self._thread_row(thread_id)["labels"]
-
-            for key, value in labels.items():
-                if value is None:
-                    current.pop(key, None)
-                else:
-                    current[key] = value
-
+            self._thread_row(thread_id)
             self._conn.execute(
-                "UPDATE board_threads SET labels = ? WHERE id = ?",
-                (json.dumps(current), thread_id),
+                "UPDATE board_threads "
+                "SET labels = json_patch(labels, ?) WHERE id = ?",
+                (json.dumps(labels), thread_id),
             )
 
     def channel(self, thread_id: str) -> BoardThreadChannel:

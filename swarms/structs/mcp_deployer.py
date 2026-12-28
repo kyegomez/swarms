@@ -47,6 +47,7 @@ from typing import (
 )
 
 from loguru import logger
+from pydantic import BaseModel
 
 if TYPE_CHECKING:
     from rich.console import Console
@@ -123,9 +124,16 @@ def _to_text(result: Any) -> str:
     if isinstance(result, str):
         return result
     try:
-        return json.dumps(result, indent=2, default=str)
+        return json.dumps(result, indent=2, default=_jsonable)
     except Exception:
         return str(result)
+
+
+def _jsonable(value: Any) -> Any:
+    """Turn a Pydantic model into JSON data and anything else into its string form."""
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json")
+    return str(value)
 
 
 def credential_from_headers(
@@ -344,9 +352,7 @@ class MCPDeployer:
                 )
             for key, target in targets.items():
                 self._add(target, key, None)
-            return
-
-        if isinstance(targets, (list, tuple)):
+        elif isinstance(targets, (list, tuple)):
             if tool_name or description:
                 raise ValueError(
                     "tool_name and description apply to a single target; "
@@ -354,9 +360,8 @@ class MCPDeployer:
                 )
             for target in targets:
                 self._add(target, None, None)
-            return
-
-        self._add(targets, tool_name, description)
+        else:
+            self._add(targets, tool_name, description)
 
         if not self.tools:
             raise ValueError("MCPDeployer needs at least one target.")

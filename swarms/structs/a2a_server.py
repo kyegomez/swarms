@@ -1,8 +1,7 @@
-import uuid
-from typing import Any, Dict, List, Optional, Sequence
+from __future__ import annotations
 
-from starlette.requests import Request
-from starlette.responses import JSONResponse
+import uuid
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence
 
 from swarms.structs.a2a_client import (
     BINDING,
@@ -12,6 +11,10 @@ from swarms.structs.a2a_client import (
     text_of,
 )
 from swarms.structs.mcp_deployer import MCPDeployer
+
+if TYPE_CHECKING:
+    from starlette.requests import Request
+    from starlette.responses import JSONResponse
 
 RPC_PATH = "/a2a"
 AGENT_VERSION = "1.0.0"
@@ -81,6 +84,8 @@ class A2AServer(MCPDeployer):
         Returns:
             JSONResponse: The card, with one JSON-RPC interface and its skills.
         """
+        from starlette.responses import JSONResponse
+
         card = {
             "name": self.name,
             "description": self.description,
@@ -187,6 +192,8 @@ class A2AServer(MCPDeployer):
         Returns:
             JSONResponse: The error response.
         """
+        from starlette.responses import JSONResponse
+
         error = {"code": code, "message": message}
         return JSONResponse(
             {"jsonrpc": "2.0", "id": rpc_id, "error": error}
@@ -203,6 +210,8 @@ class A2AServer(MCPDeployer):
         Returns:
             JSONResponse: The reply as an agent message.
         """
+        from starlette.responses import JSONResponse
+
         message = {
             "role": "ROLE_AGENT",
             "messageId": str(uuid.uuid4()),

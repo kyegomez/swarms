@@ -13,7 +13,7 @@ swarm = HierarchicalSwarm(
     agents=[research_agent, analysis_agent],
     max_loops=1,
     interactive=True,  # Enable the Hierarchical Swarms dashboard
-    multi_agent_prompt_improvements=True,
+    add_collaboration_prompt=True,
 )
 
 # Run swarm (task will be prompted interactively)

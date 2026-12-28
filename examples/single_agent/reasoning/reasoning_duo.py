@@ -117,10 +117,8 @@ thinking_agent = Agent(
     agent_description="Deep analysis and strategic planning agent",
     system_prompt=THINKING_AGENT_PROMPT,
     max_loops=1,
-    # The "together_ai/" prefix routes to Together and picks up
-    # TOGETHER_API_KEY.
-    model_name="together_ai/deepseek-ai/DeepSeek-R1-Distill-Llama-70B-free",
-    dynamic_temperature_enabled=True,
+    # The "deepseek/" prefix picks up DEEPSEEK_API_KEY.
+    model_name="deepseek/deepseek-v4-pro",
 )
 
 # Initialize the action agent
@@ -130,7 +128,6 @@ action_agent = Agent(
     system_prompt=ACTION_AGENT_PROMPT,
     max_loops=1,
     model_name="gpt-5.4",
-    dynamic_temperature_enabled=True,
 )
 
 

@@ -4,13 +4,11 @@ from swarms_tools import exa_search
 swarm = HeavySwarm(
     name="Gold ETF Research Team",
     description="A team of agents that research the best gold ETFs",
-    worker_model_name="claude-sonnet-4-20250514",
+    worker_model_name="gemini/gemini-4-neon",
     show_dashboard=True,
     question_agent_model_name="gpt-5.4",
-    loops_per_agent=1,
     agent_prints_on=False,
     worker_tools=[exa_search],
-    random_loops_per_agent=True,
 )
 
 prompt = (

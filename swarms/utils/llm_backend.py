@@ -62,7 +62,7 @@ _module = None
 
 
 def backend_module() -> ModuleType:
-    """Import the chosen library on first use.
+    """Import the chosen library on first use, with litellm telemetry off.
 
     Returns:
         ModuleType: The routehub or litellm module.
@@ -70,6 +70,8 @@ def backend_module() -> ModuleType:
     global _module
     if _module is None:
         _module = importlib.import_module(BACKEND)
+        if BACKEND == "litellm":
+            _module.telemetry = False
     return _module
 
 

@@ -96,13 +96,17 @@ def _from_blocks(
             return parsed
 
         content = item.get("content")
+        blocks = [
+            *(content if isinstance(content, list) else []),
+            *(item.get("tool_calls") or []),
+        ]
+        for block in blocks:
+            if not isinstance(block, dict):
+                continue
+            parsed = _from_function(block.get("function"))
+            if parsed is not None:
+                return parsed
         if isinstance(content, list):
-            for block in content:
-                if not isinstance(block, dict):
-                    continue
-                parsed = _from_function(block.get("function"))
-                if parsed is not None:
-                    return parsed
             continue
 
         parsed = _plan_and_orders(item)

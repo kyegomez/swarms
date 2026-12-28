@@ -178,6 +178,21 @@ def test_batched_grid_workflow_max_loops_validation():
     )
 
 
+def test_batched_grid_workflow_requires_agents():
+    """Test that BatchedGridWorkflow rejects a missing or empty agents list"""
+    with pytest.raises(ValueError) as exc_info:
+        BatchedGridWorkflow()
+    assert "requires a non-empty list of agents" in str(
+        exc_info.value
+    )
+
+    with pytest.raises(ValueError) as exc_info:
+        BatchedGridWorkflow(agents=[])
+    assert "requires a non-empty list of agents" in str(
+        exc_info.value
+    )
+
+
 def test_batched_grid_workflow_step_method():
     """Test the step method of BatchedGridWorkflow"""
     agent1 = Agent(

@@ -42,6 +42,7 @@ import json
 import httpx
 import pytest
 
+import swarms
 from swarms import Agent
 from swarms.agents.agent_marketplace_handler import (
     AgentMarketplaceHandler,
@@ -52,7 +53,6 @@ from swarms.agents.agent_marketplace_handler import (
 )
 from swarms.schemas import agent_errors as schema_errors
 from swarms.schemas.agent_errors import AgentInitializationError
-from swarms.structs import agent as agent_module
 
 API_KEY = "test-swarms-api-key"
 
@@ -1024,12 +1024,12 @@ class TestAgentErrorHierarchy:
     @pytest.mark.parametrize(
         "class_name", ["AgentError"] + ERROR_CLASS_NAMES
     )
-    def test_importable_from_schemas_and_structs_agent_same_object(
+    def test_importable_from_schemas_and_swarms_same_object(
         self, class_name
     ):
         from_schemas = getattr(schema_errors, class_name)
-        from_structs = getattr(agent_module, class_name)
-        assert from_schemas is from_structs
+        from_swarms = getattr(swarms, class_name)
+        assert from_schemas is from_swarms
 
     def test_agent_initialization_error_used_by_publish(self):
         # Sanity check that the handler actually raises the schema class,

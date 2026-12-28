@@ -31,7 +31,7 @@ def one_agent() -> None:
         {
             "agent_name": "Research-Agent",
             "system_prompt": "You are a concise research assistant.",
-            "model_name": "gpt-4o-mini",
+            "model_name": "gpt-6.2-sol",
             "task": "Name the three largest moons of Jupiter.",
         },
     )
@@ -46,13 +46,13 @@ async def several_agents() -> None:
         {
             "agent_name": "Finance-Agent",
             "system_prompt": "You are a financial analyst. Be brief.",
-            "model_name": "gpt-4o-mini",
+            "model_name": "gpt-6.2-sol",
             "task": "What is a P/E ratio?",
         },
         {
             "agent_name": "Science-Agent",
             "system_prompt": "You are a physicist. Be brief.",
-            "model_name": "gpt-4o-mini",
+            "model_name": "gpt-6.2-sol",
             "task": "Why is the sky blue?",
         },
     ]

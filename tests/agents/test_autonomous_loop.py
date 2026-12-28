@@ -105,7 +105,8 @@ def script_llm(agent, monkeypatch, responses):
     """
     Replace ``agent.call_llm`` with a scripted sequence.
 
-    Each call pops the next canned response. Running past the end returns a
+    Each call pops the next canned response, raising it if it is an
+    exception. Running past the end returns a
     plain string, which the loop treats as a no-op turn — that keeps a test
     from hanging if the loop iterates more than expected.
     """
@@ -114,9 +115,10 @@ def script_llm(agent, monkeypatch, responses):
 
     def fake_call_llm(task=None, *args, **kwargs):
         calls.append(task)
-        if queue:
-            return queue.pop(0)
-        return "no further action"
+        response = queue.pop(0) if queue else "no further action"
+        if isinstance(response, Exception):
+            raise response
+        return response
 
     monkeypatch.setattr(agent, "call_llm", fake_call_llm)
     return calls
@@ -416,6 +418,7 @@ class TestToolErrorFeedback:
         target = tmp_path / "after_bad_json.txt"
 
         bad = {
+            "id": "bad_call",
             "type": "function",
             "function": {"name": "think", "arguments": "{not json"},
         }
@@ -425,6 +428,7 @@ class TestToolErrorFeedback:
             monkeypatch,
             [
                 plan(("step1", [])),
+                RuntimeError("step blew up"),
                 [
                     bad,
                     tool_call(
@@ -455,7 +459,9 @@ class TestToolErrorFeedback:
         assert (
             target.exists()
         ), "a malformed call aborted the whole response"
-        assert "ERROR: think failed" in history(agent)
+        sent = str(agent.autonomous_loop._transcript.to_messages())
+        assert "ERROR: think failed" in sent
+        assert "RuntimeError: step blew up" in sent
 
     def test_failed_subtask_done_does_not_complete_the_subtask(
         self, monkeypatch
@@ -1514,6 +1520,37 @@ class TestFinalSummaryShape:
 
         assert isinstance(result, list)
 
+    def test_fallback_summary_names_the_task_not_the_system_prompt(
+        self, monkeypatch
+    ):
+        agent = build_agent(
+            system_prompt="You are a careful analyst."
+        )
+        script_llm(
+            agent,
+            monkeypatch,
+            [
+                plan(("step1", [])),
+                [
+                    tool_call(
+                        "subtask_done",
+                        task_id="step1",
+                        summary="done",
+                        success=True,
+                    )
+                ],
+                "plain summary without complete_task",
+            ],
+        )
+
+        agent.run("count the open invoices")
+
+        summary = agent.short_memory.conversation_history[-1][
+            "content"
+        ]
+        assert "Original Task: count the open invoices\n" in summary
+        assert "careful analyst" not in summary
+
 
 class TestIterationLimitsAreConfigurable:
     """The three budgets bound a run's cost, so they must be settable per agent."""
@@ -1666,3 +1703,74 @@ class TestRunStreamUsesTheAutonomousLoop:
 
         assert len(calls) == 3
         assert status_of(agent, "step1") == "completed"
+
+
+class TestToolExecutionRetryOutput:
+
+    @pytest.mark.parametrize(
+        "failures, expected",
+        [
+            (1, "ANSWER-42"),
+            (99, "failed to execute tools"),
+        ],
+    )
+    def test_the_model_sees_what_the_retry_returned(
+        self, monkeypatch, failures, expected
+    ):
+        from swarms.tools.base_tool import BaseTool
+
+        agent = build_agent(tools=[lookup])
+        script_llm(
+            agent,
+            monkeypatch,
+            [
+                plan(("step1", [])),
+                [
+                    {
+                        **tool_call("lookup", query="ANSWER-42"),
+                        "id": "call_1",
+                    }
+                ],
+                [
+                    tool_call(
+                        "subtask_done",
+                        task_id="step1",
+                        summary="d",
+                        success=True,
+                    )
+                ],
+                [
+                    tool_call(
+                        "complete_task",
+                        task_id="main",
+                        summary="d",
+                        success=True,
+                    )
+                ],
+            ],
+        )
+        real = BaseTool.execute_function_calls_from_api_response
+        attempts = []
+
+        def flaky(self, response, *args, **kwargs):
+            attempts.append(response)
+            if len(attempts) <= failures:
+                raise RuntimeError("transient tool error")
+            return real(self, response, *args, **kwargs)
+
+        monkeypatch.setattr(
+            BaseTool,
+            "execute_function_calls_from_api_response",
+            flaky,
+        )
+
+        agent.run("demo")
+
+        results = [
+            m["content"]
+            for m in agent.autonomous_loop._transcript.to_messages()
+            if m.get("tool_call_id") == "call_1"
+        ]
+        assert len(attempts) > 1
+        assert len(results) == 1
+        assert expected in results[0]

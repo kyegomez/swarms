@@ -8,12 +8,10 @@ This directory contains examples demonstrating graph-based workflow patterns for
 - [graph_workflow_basic.py](graph_workflow_basic.py) - Basic graph workflow
 - [graph_workflow_example.py](graph_workflow_example.py) - Complete graph workflow example
 - [graph_workflow_validation.py](graph_workflow_validation.py) - Workflow validation
-- [test_parallel_processing_example.py](test_parallel_processing_example.py) - Parallel processing tests
 
 ## Subdirectories
 
 - [graph/](graph/) - Core graph utilities
-- [example_images/](example_images/) - Visualization images
 
 ## Overview
 

@@ -3,21 +3,22 @@ Async subagent execution with background task registry,
 recursive subagent trees, result aggregation, and fault tolerance.
 """
 
-import uuid
-import time
 import threading
+import time
+import uuid
 from concurrent.futures import (
-    Future,
-    ThreadPoolExecutor,
-    wait,
     ALL_COMPLETED,
     FIRST_COMPLETED,
+    Future,
+    wait,
 )
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional, Type
 
 from loguru import logger
+
+from swarms.telemetry.otel import ContextThreadPoolExecutor
 
 
 class TaskStatus(str, Enum):
@@ -61,8 +62,11 @@ class SubagentRegistry:
     ):
         self.max_depth = max_depth
         self._tasks: Dict[str, SubagentTask] = {}
-        self._executor = ThreadPoolExecutor(max_workers=max_workers)
+        self._executor = ContextThreadPoolExecutor(
+            max_workers=max_workers
+        )
         self._lock = threading.Lock()
+        self._agent_locks: Dict[int, threading.Lock] = {}
 
     def spawn(
         self,
@@ -117,6 +121,11 @@ class SubagentRegistry:
         agent_name = getattr(st.agent, "agent_name", str(st.agent))
         last_error = None
 
+        with self._lock:
+            agent_lock = self._agent_locks.setdefault(
+                id(st.agent), threading.Lock()
+            )
+
         for attempt in range(st.max_retries + 1):
             try:
                 if attempt > 0:
@@ -125,7 +134,8 @@ class SubagentRegistry:
                     )
                     st.retries = attempt
 
-                result = st.agent.run(st.task_str)
+                with agent_lock:
+                    result = st.agent.run(st.task_str)
                 st.result = result
                 st.status = TaskStatus.COMPLETED
                 st.completed_at = time.time()

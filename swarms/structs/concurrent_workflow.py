@@ -4,12 +4,13 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable, List, Optional, Union
 
 from swarms.structs.agent import Agent, reset_agents
-from swarms.structs.context_utils import agent_answer
 from swarms.structs.comms_channel import (
     CommsChannel,
     claim_agents,
 )
+from swarms.structs.context_utils import agent_answer
 from swarms.structs.conversation import Conversation
+from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_error,
@@ -23,7 +24,6 @@ from swarms.utils.history_output_formatter import (
 )
 from swarms.utils.loguru_logger import initialize_logger
 from swarms.utils.workspace_manager import WorkspaceManager
-from swarms.structs.usage_utils import total_usage
 
 logger = initialize_logger(log_folder="concurrent_workflow")
 
@@ -161,7 +161,10 @@ class ConcurrentWorkflow:
         self.reliability_check()
         self.channel = channel
         claim_agents(self.agents, channel, self.name)
-        self.conversation = self._new_conversation()
+        self.conversation = Conversation(
+            name=f"concurrent_workflow_name_{self.name}_id_{self.id}_conversation",
+            channel=channel,
+        )
 
         if self.show_dashboard is True:
             self.agents = self.fix_agents()
@@ -176,20 +179,6 @@ class ConcurrentWorkflow:
 
         # Capture the full __init__ configuration if telemetry is enabled.
         capture_init(self)
-
-    def _new_conversation(self) -> Conversation:
-        """
-        Build an empty conversation for one task.
-
-        Returns:
-            Conversation: A fresh conversation named after this workflow, used
-                both for the instance's own conversation and for the per-task
-                scopes :meth:`batch_run` runs each task in.
-        """
-        return Conversation(
-            name=f"concurrent_workflow_name_{self.name}_id_{self.id}_conversation",
-            channel=self.channel,
-        )
 
     def fix_agents(self):
         """
@@ -708,7 +697,7 @@ class ConcurrentWorkflow:
             >>> workflow = ConcurrentWorkflow(agents=[agent1, agent2])
             >>> result = workflow.run("Analyze this data")
         """
-        self.conversation = self._new_conversation()
+        self.conversation.reset()
         reset_agents(self.agents)
         try:
             if self.show_dashboard:
@@ -743,9 +732,9 @@ class ConcurrentWorkflow:
         Each task is executed with all agents running concurrently, but the tasks
         themselves are processed sequentially.
 
-        Every task runs against its own conversation, so a result holds that
+        Every task starts on an emptied conversation, so a result holds that
         task's messages and nothing from the tasks before it. The workflow's own
-        conversation is restored afterwards and is left untouched by the batch.
+        history is put back afterwards, as it was before the batch.
 
         Args:
             tasks (List[str]): List of tasks to be executed.
@@ -760,7 +749,7 @@ class ConcurrentWorkflow:
             >>> results = workflow.batch_run(["Task 1", "Task 2", "Task 3"])
         """
         results = []
-        workflow_conversation = self.conversation
+        history_before = self.conversation.conversation_history
         try:
             for idx, task in enumerate(tasks):
                 img = None
@@ -774,7 +763,8 @@ class ConcurrentWorkflow:
                     )
                 )
         finally:
-            self.conversation = workflow_conversation
+            self.conversation.clear()
+            self.conversation.conversation_history = history_before
         return results
 
     @property

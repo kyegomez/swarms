@@ -28,7 +28,7 @@ def node(name: str, prompt: str) -> Agent:
     return Agent(
         agent_name=name,
         system_prompt=prompt,
-        model_name="gpt-4o-mini",
+        model_name="gpt-6-luna",
         max_loops=1,
     )
 

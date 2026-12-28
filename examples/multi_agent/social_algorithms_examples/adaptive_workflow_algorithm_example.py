@@ -466,7 +466,7 @@ social_alg = SocialAlgorithms(
     ],
     social_algorithm=adaptive_workflow_algorithm,
     verbose=True,
-    max_execution_time=1200,  # 20 minutes for adaptive workflow
+    output_type="final",  # return what the algorithm returns
 )
 
 if __name__ == "__main__":
@@ -476,17 +476,15 @@ if __name__ == "__main__":
     )
 
     print("=== ADAPTIVE WORKFLOW ALGORITHM RESULTS ===")
-    print(f"Task: {result.final_outputs['task']}")
-    print(f"Total Phases: {result.final_outputs['total_phases']}")
-    print(f"Final Strategy: {result.final_outputs['final_strategy']}")
+    print(f"Task: {result['task']}")
+    print(f"Total Phases: {result['total_phases']}")
+    print(f"Final Strategy: {result['final_strategy']}")
     print(
-        f"Average Quality Score: {sum(result.final_outputs['quality_scores'])/len(result.final_outputs['quality_scores']):.2f}"
+        f"Average Quality Score: {sum(result['quality_scores'])/len(result['quality_scores']):.2f}"
     )
-    print(f"Execution Time: {result.execution_time:.2f} seconds")
-    print(f"Total Communication Steps: {result.total_steps}")
 
     print("\n=== WORKFLOW PHASES ===")
-    for phase in result.final_outputs["workflow_history"]:
+    for phase in result["workflow_history"]:
         print(
             f"Phase {phase['phase']}: {phase['strategy']} (Quality: {phase.get('quality_score', 'N/A')})"
         )
@@ -495,8 +493,8 @@ if __name__ == "__main__":
         print()
 
     print("\n=== QUALITY PROGRESSION ===")
-    for i, score in enumerate(result.final_outputs["quality_scores"]):
+    for i, score in enumerate(result["quality_scores"]):
         print(f"Phase {i+1}: {score}")
 
     print("\n=== WORKFLOW SUMMARY ===")
-    print(result.final_outputs["workflow_summary"][:500] + "...")
+    print(result["workflow_summary"][:500] + "...")

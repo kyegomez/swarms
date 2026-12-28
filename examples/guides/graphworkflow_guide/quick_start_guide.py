@@ -388,12 +388,10 @@ def step_5_workflow_features():
     workflow.add_node(agent2)
     workflow.add_edge("FeatureTestAgent1", "FeatureTestAgent2")
 
-    # Feature 1: Compilation status
-    print("🔍 Feature 1: Compilation Status")
-    status = workflow.get_compilation_status()
-    print(f"   ✅ Compiled: {status['is_compiled']}")
-    print(f"   📊 Layers: {status.get('cached_layers_count', 'N/A')}")
-    print(f"   ⚡ Workers: {status.get('max_workers', 'N/A')}")
+    # Feature 1: Compilation
+    print("🔍 Feature 1: Compilation")
+    workflow.compile()
+    print("   ✅ Workflow compiled")
 
     # Feature 2: Workflow validation
     print("\n🔍 Feature 2: Workflow Validation")
@@ -421,12 +419,10 @@ def step_5_workflow_features():
     # Feature 4: Workflow summary
     print("\n🔍 Feature 4: Workflow Summary")
     try:
-        summary = workflow.export_summary()
-        print(
-            f"   📊 Workflow info: {summary['workflow_info']['name']}"
-        )
-        print(f"   📈 Structure: {summary['structure']}")
-        print(f"   ⚙️ Configuration: {summary['configuration']}")
+        summary = workflow.to_dict(shallow=True)
+        print(f"   📊 Workflow: {summary['name']}")
+        print(f"   📈 Nodes: {len(summary['nodes'])}")
+        print(f"   🔗 Edges: {len(summary['edges'])}")
     except Exception as e:
         print(f"   ❌ Summary generation failed: {e}")
 

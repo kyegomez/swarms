@@ -6,8 +6,7 @@ from swarms.structs.transforms import TransformConfig
 agent = Agent(
     agent_name="Quantitative-Trading-Agent",
     agent_description="Advanced quantitative trading and algorithmic analysis agent",
-    model_name="claude-sonnet-4-20250514",
-    dynamic_temperature_enabled=True,
+    model_name="claude-sonnet-5-6",
     max_loops=1,
     dynamic_context_window=True,
     streaming_on=False,
@@ -15,8 +14,7 @@ agent = Agent(
     # Enable message transforms for handling context limits
     transforms=TransformConfig(
         enabled=True,
-        method="middle-out",
-        model_name="claude-sonnet-4-20250514",
+        model_name="claude-sonnet-5-6",
         preserve_system_messages=True,
         preserve_recent_messages=2,
     ),
@@ -29,7 +27,6 @@ agent = Agent(
 #     max_loops=1,
 #     transforms={
 #         "enabled": True,
-#         "method": "middle-out",
 #         "model_name": "gpt-5.4",
 #         "preserve_system_messages": True,
 #         "preserve_recent_messages": 3,
