@@ -7,10 +7,12 @@ import traceback
 import uuid
 from typing import (
     Any,
+    Callable,
     Dict,
     List,
     Optional,
     Sequence,
+    TextIO,
     Tuple,
     Union,
 )
@@ -1232,6 +1234,38 @@ class Conversation:
         )
         self._str_cache = None
 
+    def _load(
+        self, filename: str, read: Callable[[TextIO], Any]
+    ) -> None:
+        """Restore the conversation from a file.
+
+        Args:
+            filename (str): Filename to load from.
+            read (Callable[[TextIO], Any]): Returns the data from the open file.
+
+        Raises:
+            FileNotFoundError: If no file exists at filename.
+        """
+        if filename is None or not os.path.exists(filename):
+            raise FileNotFoundError(
+                f"No conversation file at {filename}"
+            )
+
+        try:
+            with open(filename, "r", encoding="utf-8") as f:
+                data = read(f)
+
+            self._restore(data)
+
+            logger.info(
+                f"Successfully loaded conversation from {filename}"
+            )
+        except Exception as e:
+            logger.error(
+                f"Failed to load conversation: {str(e)}\nTraceback: {traceback.format_exc()}"
+            )
+            raise
+
     def load_from_json(self, filename: str):
         """Load the conversation history and metadata from a JSON file.
 
@@ -1241,25 +1275,7 @@ class Conversation:
         Raises:
             FileNotFoundError: If no file exists at filename.
         """
-        if filename is not None and os.path.exists(filename):
-            try:
-                with open(filename, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-
-                self._restore(data)
-
-                logger.info(
-                    f"Successfully loaded conversation from {filename}"
-                )
-            except Exception as e:
-                logger.error(
-                    f"Failed to load conversation: {str(e)}\nTraceback: {traceback.format_exc()}"
-                )
-                raise
-        else:
-            raise FileNotFoundError(
-                f"No conversation file at {filename}"
-            )
+        self._load(filename, json.load)
 
     def load_from_yaml(self, filename: str):
         """Load the conversation history and metadata from a YAML file.
@@ -1272,25 +1288,7 @@ class Conversation:
         """
         import yaml
 
-        if filename is not None and os.path.exists(filename):
-            try:
-                with open(filename, "r", encoding="utf-8") as f:
-                    data = yaml.safe_load(f)
-
-                self._restore(data)
-
-                logger.info(
-                    f"Successfully loaded conversation from {filename}"
-                )
-            except Exception as e:
-                logger.error(
-                    f"Failed to load conversation: {str(e)}\nTraceback: {traceback.format_exc()}"
-                )
-                raise
-        else:
-            raise FileNotFoundError(
-                f"No conversation file at {filename}"
-            )
+        self._load(filename, yaml.safe_load)
 
     def load(self, filename: str):
         """Load the conversation history and metadata from a file.
