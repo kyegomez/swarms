@@ -227,6 +227,22 @@ def test_a_schema_dict_keeps_its_field_names_and_the_effort():
         ),
         (
             {
+                "type": "array",
+                "items": {"properties": {"a": {"type": "string"}}},
+                "oneOf": [{"minItems": 1}],
+            },
+            {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"a": {"type": "string"}},
+                    "additionalProperties": False,
+                },
+                "description": "{oneOf: [{'minItems': 1}]}",
+            },
+        ),
+        (
+            {
                 "type": "string",
                 "anyOf": [{"format": "date"}, {"format": "time"}],
             },
@@ -239,7 +255,7 @@ def test_a_schema_dict_keeps_its_field_names_and_the_effort():
         ),
     ],
 )
-def test_any_of_is_never_sent_beside_type_or_properties(
+def test_hand_written_schemas_fit_the_documented_rules(
     schema, expected
 ):
     sent = _sent_schema(

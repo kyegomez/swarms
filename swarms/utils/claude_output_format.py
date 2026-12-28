@@ -31,6 +31,19 @@ _PLAIN_KEYWORDS = {
     "$ref",
 }
 
+_NOT_BESIDE_ANY_OF = {
+    "properties",
+    "required",
+    "items",
+    "allOf",
+    "enum",
+    "const",
+    "format",
+    "pattern",
+    "minItems",
+    "$ref",
+}
+
 _UNSUPPORTED_REGEX = re.compile(r"\(\?|\\[bB1-9]")
 
 
@@ -90,6 +103,11 @@ def _supported_schema(schema: Any) -> Any:
     if not isinstance(schema, dict):
         return schema
 
+    if "type" not in schema and (
+        "properties" in schema or "additionalProperties" in schema
+    ):
+        schema = {"type": "object", **schema}
+
     result, moved = {}, []
     for key, value in schema.items():
         if key in ("properties", "$defs", "definitions"):
@@ -99,7 +117,10 @@ def _supported_schema(schema: Any) -> Any:
             }
         elif key == "allOf":
             result[key] = [_supported_schema(part) for part in value]
-        elif key in ("anyOf", "oneOf") and "properties" not in schema:
+        elif key in (
+            "anyOf",
+            "oneOf",
+        ) and _NOT_BESIDE_ANY_OF.isdisjoint(schema):
             result["anyOf"] = [
                 _supported_schema(
                     part
