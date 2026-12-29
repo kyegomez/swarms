@@ -1,5 +1,8 @@
 import json
 from collections.abc import Iterator
+from datetime import date, datetime, time as dt_time
+from decimal import Decimal
+from uuid import UUID
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable, Dict, List, Optional, Union
 
@@ -17,6 +20,25 @@ from swarms.utils.image_file_b64 import TextWithImages
 from swarms.utils.loguru_logger import initialize_logger
 
 logger = initialize_logger(log_folder="base_tool")
+
+
+def _json_default(obj: Any) -> Any:
+    """
+    Convert a value json.dumps cannot encode into JSON data.
+
+    Pydantic models are dumped to plain data, dates and times become
+    ISO strings, and anything else falls back to its string form so a
+    tool result never dies in the formatter.
+    """
+    if isinstance(obj, BaseModel):
+        return obj.model_dump(mode="json")
+    if isinstance(obj, (datetime, date, dt_time)):
+        return obj.isoformat()
+    if isinstance(obj, (Decimal, UUID, bytes)):
+        return str(obj)
+    if isinstance(obj, (set, frozenset)):
+        return sorted(obj, key=str)
+    return str(obj)
 
 
 # Custom Exceptions
@@ -1287,9 +1309,9 @@ class BaseTool(BaseModel):
                 if isinstance(result, str):
                     formatted_result = f"Function '{function_name}' result:\n{result}"
                 elif isinstance(result, dict):
-                    formatted_result = f"Function '{function_name}' result:\n{json.dumps(result, indent=2, ensure_ascii=False)}"
+                    formatted_result = f"Function '{function_name}' result:\n{json.dumps(result, indent=2, ensure_ascii=False, default=_json_default)}"
                 elif isinstance(result, (list, tuple)):
-                    formatted_result = f"Function '{function_name}' result:\n{json.dumps(list(result), indent=2, ensure_ascii=False)}"
+                    formatted_result = f"Function '{function_name}' result:\n{json.dumps(list(result), indent=2, ensure_ascii=False, default=_json_default)}"
                 else:
                     formatted_result = f"Function '{function_name}' result:\n{str(result)}"
 

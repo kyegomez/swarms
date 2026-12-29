@@ -420,3 +420,80 @@ def run_all_tests():
 
 if __name__ == "__main__":
     run_all_tests()
+
+
+from datetime import datetime
+from decimal import Decimal
+from uuid import UUID
+
+
+def _run_tool(tool, function, arguments="{}"):
+    """Execute one function call and return the text the model sees."""
+    call = {
+        "type": "function",
+        "function": {
+            "name": function.__name__,
+            "arguments": arguments,
+        },
+    }
+    [text] = tool.execute_function_calls_from_api_response([call])
+    return text
+
+
+def test_format_result_serializes_datetime():
+    def place_order(sku: str) -> dict:
+        """Place an order.
+
+        Args:
+            sku (str): The product code.
+        """
+        return {
+            "order_id": 1,
+            "sku": sku,
+            "placed_at": datetime(2026, 12, 28, 9),
+        }
+
+    tool = BaseTool(tools=[place_order])
+    text = _run_tool(tool, place_order, '{"sku": "A1"}')
+
+    assert "order_id" in text
+    assert "2026-12-28T09:00:00" in text
+    assert "Error formatting result" not in text
+
+
+def test_format_result_serializes_decimal_uuid_and_set():
+    def summarize(sku: str) -> list:
+        """Summarize an order.
+
+        Args:
+            sku (str): The product code.
+        """
+        return [
+            Decimal("19.99"),
+            UUID("12345678-1234-5678-1234-567812345678"),
+            {"tags": {"a", "b"}},
+        ]
+
+    tool = BaseTool(tools=[summarize])
+    text = _run_tool(tool, summarize, '{"sku": "A1"}')
+
+    assert "19.99" in text
+    assert "12345678-1234-5678-1234-567812345678" in text
+    assert "Error formatting result" not in text
+
+
+def test_format_result_serializes_pydantic_model():
+    def get_user(user_id: int) -> dict:
+        """Get a user.
+
+        Args:
+            user_id (int): The user identifier.
+        """
+        return {"user": TestModel(name="Balaji", age=21)}
+
+    tool = BaseTool(tools=[get_user])
+    text = _run_tool(tool, get_user, '{"user_id": 1}')
+
+    assert '"name": "Balaji"' in text
+    assert '"age": 21' in text
+    assert "Error formatting result" not in text
