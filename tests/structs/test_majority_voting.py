@@ -2,9 +2,13 @@ import asyncio
 from unittest.mock import patch
 
 import pytest
+from litellm import ModelResponse
 
 from swarms.structs.agent import Agent
-from swarms.structs.majority_voting import MajorityVoting
+from swarms.structs.majority_voting import (
+    MajorityVoting,
+    default_consensus_agent,
+)
 
 
 def test_majority_voting_basic_execution():
@@ -520,3 +524,36 @@ def test_panels_follow_verbose(print_panel, verbose):
     )
     assert print_panel.call_count == verbose
     assert mv.consensus_agent.print_on == verbose
+
+
+@pytest.mark.parametrize(
+    "settings, expected",
+    [
+        ({}, "claude-sonnet-5-6"),
+        ({"consensus_agent_model_name": "gpt-5.4"}, "gpt-5.4"),
+    ],
+    ids=["default", "caller-model"],
+)
+def test_consensus_request_goes_to_the_configured_model(
+    monkeypatch, settings, expected
+):
+    sent = []
+
+    def answer(**params):
+        sent.append(params["model"])
+        return ModelResponse(
+            choices=[{"message": {"content": "Yes"}}]
+        )
+
+    monkeypatch.setattr(
+        "swarms.utils.litellm_wrapper.completion", answer
+    )
+    voters, _ = _recording_agents(["Voter-A", "Voter-B"])
+
+    MajorityVoting(agents=voters, **settings).run("Is water wet?")
+
+    assert sent == [expected]
+
+
+def test_default_consensus_agent_runs_on_the_same_default_model():
+    assert default_consensus_agent().model_name == "claude-sonnet-5-6"
