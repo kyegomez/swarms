@@ -43,56 +43,72 @@ Do not include any finance-related content.
 
 
 _SIMULATION_FIELD = re.compile(
-    r"^[\s\d.)(*#>_-]*(outcome|score|errors)\b[\s*_]*:[\s*_]*",
+    r"^(?=.*[:#*])([\s\d.)(*#>•-]*)(outcome|score|errors)\b[\s*]*"
+    r"(?::(.*)|$)",
     re.IGNORECASE,
 )
+_NUMBER = r"(?:\d+\.?\d*|\.\d+)"
 _SCORE_VALUE = re.compile(
-    r"(\d*\.?\d+)\s*(?:(?:/|out of)\s*(\d*\.?\d+)|(%))?"
+    rf"([-+]?{_NUMBER}(?:e[-+]?\d+)?)[\s*]*"
+    rf"(?:(?:/|out of)\s*({_NUMBER})|(%))?",
+    re.IGNORECASE,
 )
 
 
 def _parse_simulation(response: str) -> Tuple[str, float, str]:
     """Read the outcome, score and errors from a simulation reply.
 
-    A label may be numbered, bulleted, in bold or a heading, and its
-    text may run over several lines. The score may be a fraction or a
-    percentage.
+    A label may be numbered, bulleted, in bold or a heading. The first
+    value given for a label is kept. When a label has no value on its
+    own line, the lines up to the next label are its value.
 
     Args:
         response: The agent's reply to the simulation prompt.
 
     Returns:
         The outcome, the score and the errors. The score is 0.0 when
-        the reply has none that can be read.
+        the reply has none between 0 and 1, counting a fraction or a
+        percentage on that scale.
     """
     fields: Dict[str, List[str]] = {}
-    current: Optional[List[str]] = None
+    unfinished: Optional[List[str]] = None
 
     for line in str(response).splitlines():
         label = _SIMULATION_FIELD.match(line)
-        if label:
-            current = fields[label.group(1).lower()] = []
-            line = line[label.end() :]
-        if current is not None:
-            current.append(line.strip())
+        name = label.group(2).lower() if label else ""
+
+        if label is None or name in fields:
+            if unfinished is not None:
+                unfinished.append(line.strip())
+            continue
+
+        value = (label.group(3) or "").strip()
+        if "*" in label.group(1):
+            value = value.strip("* ")
+
+        fields[name] = [value]
+        unfinished = None if value else fields[name]
 
     outcome, score_text, error_info = (
         "\n".join(fields.get(name, [])).strip()
         for name in ("outcome", "score", "errors")
     )
 
-    score = 0.0
-    value = _SCORE_VALUE.search(score_text)
+    score = -1.0
+    number = _SCORE_VALUE.match(score_text.lstrip("* "))
 
-    if value is None:
-        logger.warning(
-            "No score in the simulation reply; scoring the path 0.0"
-        )
-    else:
-        number, out_of, percent = value.groups()
+    if number:
+        amount, out_of, percent = number.groups()
         scale = float(out_of) if out_of else 100.0 if percent else 1.0
         if scale:
-            score = float(number) / scale
+            score = float(amount) / scale
+
+    if not 0 <= score <= 1:
+        logger.warning(
+            "No score between 0 and 1 in the simulation reply; "
+            "scoring the path 0.0"
+        )
+        score = 0.0
 
     return outcome, score, error_info
 

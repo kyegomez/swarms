@@ -153,24 +153,40 @@ def test_ire_agent_usage_sums_every_call_across_runs(monkeypatch):
     "reply, expected",
     [
         (
-            "1. Outcome: ok\n2. Score: 0.9\n3. Errors: none",
-            ("ok", 0.9, "none"),
+            "1. Outcome: ok\n2. Score: 1e-1\n3. Errors: none\n\nDone.",
+            ("ok", 0.1, "none"),
         ),
         (
             "**Outcome:** ok\n**Score:** 0.9\n**Errors:** none",
             ("ok", 0.9, "none"),
         ),
         (
-            "- Outcome: ok\n- Score: **9/10**\n- Errors:\n  - slow\n  - costly",
-            ("ok", 0.9, "- slow\n- costly"),
-        ),
-        (
-            "Outcome: ok\nScore: 90%\nErrors: none",
+            "**Outcome: ok**\n**Score: 90%**\n**Errors: none**",
             ("ok", 0.9, "none"),
         ),
         (
-            "Outcome: ok\nScore: high\nErrors: vague",
-            ("ok", 0.0, "vague"),
+            "• Outcome: ok\n• Score: **9/10**\n• Errors:\n  - slow\n  - costly",
+            ("ok", 0.9, "- slow\n- costly"),
+        ),
+        (
+            "### Outcome\nok\n### Score\n0.9\n### Errors\nnone",
+            ("ok", 0.9, "none"),
+        ),
+        (
+            "Outcome: ok\nScore: Low (step 2 fails)\nErrors: slow",
+            ("ok", 0.0, "slow"),
+        ),
+        (
+            "Outcome: ok\nScore: 3 (out of 10)\nErrors: slow",
+            ("ok", 0.0, "slow"),
+        ),
+        (
+            "Outcome: ok\nScore: -1\nErrors: slow",
+            ("ok", 0.0, "slow"),
+        ),
+        (
+            "Outcome: ok\nScore: 0.2\nErrors:\n- Score: 1 is unreachable",
+            ("ok", 0.2, "- Score: 1 is unreachable"),
         ),
     ],
 )
