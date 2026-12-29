@@ -23,7 +23,7 @@ with evaluation_criteria.
 
 Example:
     >>> from swarms.agents import TreeOfThoughts
-    >>> agent = TreeOfThoughts(model_name="gpt-5.4", max_depth=3)
+    >>> agent = TreeOfThoughts(model_name="claude-fable-5-2", max_depth=3)
     >>> print(agent.run("Use 4, 9, 10 and 13 with + - * / to make 24."))
 """
 
@@ -505,7 +505,7 @@ class TreeOfThoughts:
 
     Example:
         >>> agent = TreeOfThoughts(
-        ...     model_name="gpt-5.4",
+        ...     model_name="claude-fable-5-2",
         ...     search_algorithm="dfs",
         ...     thought_description="One arithmetic operation on two of the remaining numbers.",
         ...     evaluation_criteria="Can the remaining numbers still reach 24?",
@@ -518,7 +518,7 @@ class TreeOfThoughts:
         self,
         name: str = "Tree-of-Thoughts-Agent",
         description: str = "Solves tasks by searching a tree of reasoning steps.",
-        model_name: str = "gpt-5.4",
+        model_name: str = "claude-fable-5-2",
         system_prompt: str = TREE_OF_THOUGHTS_SYSTEM_PROMPT,
         search_algorithm: SearchAlgorithm = "bfs",
         generation_strategy: GenerationStrategy = "propose",
