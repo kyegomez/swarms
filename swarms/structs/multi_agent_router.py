@@ -1,6 +1,6 @@
 import json
 import traceback
-from typing import Callable, List, Optional
+from typing import Any, Callable, List, Optional
 
 from loguru import logger
 from pydantic import BaseModel, Field
@@ -439,7 +439,9 @@ class MultiAgentRouter:
         """
         return self.route_task(task)
 
-    def batch_run(self, tasks: Optional[List[str]] = None):
+    def batch_run(
+        self, tasks: Optional[List[str]] = None
+    ) -> List[Any]:
         """Route a batch of tasks one after another.
 
         Args:
@@ -453,7 +455,9 @@ class MultiAgentRouter:
             self.route_task, tasks or [], return_exceptions=True
         )
 
-    def concurrent_batch_run(self, tasks: Optional[List[str]] = None):
+    def concurrent_batch_run(
+        self, tasks: Optional[List[str]] = None
+    ) -> List[Any]:
         """Route a batch of tasks at once, one thread per task.
 
         All tasks share this router's conversation, so their histories
