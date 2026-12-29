@@ -353,7 +353,7 @@ class SelfOrganizingSwarm:
             "Leaderless swarm that coordinates through asynchronous messages."
         ),
         num_agents: int = 4,
-        model_name: str = "gpt-5.4",
+        model_name: str = "claude-sonnet-5-6",
         communication: bool = True,
         max_tokens_per_agent: Optional[int] = 8192,
         token_cost: float = 0.25,

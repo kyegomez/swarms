@@ -74,7 +74,7 @@ class LLMCouncil:
         name: str = "LLM Council",
         description: str = "A collaborative council of LLM agents where each member independently answers a query, reviews and ranks anonymized peer responses, and a chairman synthesizes the best elements into a final answer.",
         council_members: Optional[List[Agent]] = None,
-        chairman_model: str = "gpt-5.1",
+        chairman_model: str = "claude-sonnet-5-6",
         verbose: bool = True,
         output_type: HistoryOutputType = "dict-all-except-first",
         council_models: Optional[List[str]] = None,

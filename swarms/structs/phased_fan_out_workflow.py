@@ -217,7 +217,7 @@ class PhasedFanOutWorkflow:
         name: str = "PhasedFanOutWorkflow",
         description: str = "A lead agent plans a phased multi-agent run and combines the results.",
         lead_agent: Optional[Agent] = None,
-        model_name: str = "gpt-5.4",
+        model_name: str = "claude-fable-5-2",
         agents: Optional[List[Agent]] = None,
         allow_inline_agents: bool = True,
         worker_model_name: Optional[str] = None,
