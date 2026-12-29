@@ -586,6 +586,25 @@ def test_usage_sums_lead_and_workers():
     assert workflow.last_run["usage"]["output_tokens"] == 5 + 3
 
 
+@pytest.mark.parametrize(
+    "kwargs, expected",
+    [
+        ({}, "claude-sonnet-5-6"),
+        ({"model_name": "gpt-5.4"}, "gpt-5.4"),
+        (
+            {"worker_model_name": "claude-fable-5-2"},
+            "claude-fable-5-2",
+        ),
+    ],
+    ids=["default", "custom lead", "custom worker"],
+)
+def test_only_the_default_lead_gets_a_cheaper_worker_model(
+    kwargs, expected
+):
+    workflow = PhasedFanOutWorkflow(**kwargs)
+    assert workflow.worker_model_name == expected
+
+
 def test_task_placeholder_inserts_the_original_task():
     lead = FakeLead(
         [

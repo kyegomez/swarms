@@ -33,6 +33,8 @@ from swarms.utils.litellm_wrapper import (
 from swarms.utils.output_types import OutputType
 
 PLACEHOLDER = re.compile(r"\{([A-Za-z_][\w\-]*)\}")
+DEFAULT_LEAD_MODEL = "claude-fable-5-2"
+DEFAULT_WORKER_MODEL = "claude-sonnet-5-6"
 
 
 class PhasedFanOutWorkflowError(Exception):
@@ -203,7 +205,7 @@ class PhasedFanOutWorkflow:
         model_name: Model for the default lead agent.
         agents: Predefined agents a plan may use, copied fresh for every use.
         allow_inline_agents: Whether the plan may define its own agents.
-        worker_model_name: Model for inline agents; defaults to the lead's model.
+        worker_model_name: Model for inline agents; defaults to claude-sonnet-5-6 under a claude-fable-5-2 lead, and to the lead's model otherwise.
         max_agents: Hard limit on worker agents started in one run.
         max_concurrent_agents: Agents that may run at the same time within a phase.
         size_guideline: small, medium, large or unrestricted; tells the lead how many agents to aim for.
@@ -217,7 +219,7 @@ class PhasedFanOutWorkflow:
         name: str = "PhasedFanOutWorkflow",
         description: str = "A lead agent plans a phased multi-agent run and combines the results.",
         lead_agent: Optional[Agent] = None,
-        model_name: str = "claude-fable-5-2",
+        model_name: str = DEFAULT_LEAD_MODEL,
         agents: Optional[List[Agent]] = None,
         allow_inline_agents: bool = True,
         worker_model_name: Optional[str] = None,
@@ -241,8 +243,13 @@ class PhasedFanOutWorkflow:
         )
         self.agents = list(agents or [])
         self.allow_inline_agents = allow_inline_agents
-        self.worker_model_name = worker_model_name or getattr(
+        lead_model = getattr(
             self.lead_agent, "model_name", model_name
+        )
+        self.worker_model_name = worker_model_name or (
+            DEFAULT_WORKER_MODEL
+            if lead_model == DEFAULT_LEAD_MODEL
+            else lead_model
         )
         self.max_agents = max_agents
         self.max_concurrent_agents = max_concurrent_agents
