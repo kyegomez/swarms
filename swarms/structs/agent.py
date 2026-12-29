@@ -528,7 +528,9 @@ class Agent:
         self.description = agent_description
         self.auto_generate_prompt = auto_generate_prompt
         self.plan_enabled = plan_enabled
-        self.model_name = model_name or DEFAULT_MODEL_NAME
+        self.model_name = (
+            model_name or kwargs.get("model") or DEFAULT_MODEL_NAME
+        )
         self.llm_args = llm_args
         self.prompt_caching = prompt_caching
         self.cache_config = cache_config
@@ -590,6 +592,11 @@ class Agent:
         self.mode = mode
         self.publish_to_marketplace = publish_to_marketplace
         self.marketplace_prompt_id = marketplace_prompt_id
+
+        if self.model_name == "auto":
+            self.model_name = self.auto_model(
+                task=self.system_prompt or self.agent_description
+            )
 
         mcp_settings = (
             self.mcp_url,
@@ -904,6 +911,21 @@ class Agent:
         """
         self.llm = self.llm_manager.build(*args, **kwargs)
         return self.llm
+
+    def auto_model(self, task: str) -> str:
+        """Choose a model name with ModelRouter.
+
+        Args:
+            task: Text used to choose the model.
+
+        Returns:
+            The chosen model name.
+        """
+        from swarms.structs.model_router import ModelRouter
+
+        return ModelRouter(
+            verbose=self.verbose, max_tokens=self.max_tokens
+        ).run(task)
 
     @property
     def mcp_enabled(self) -> bool:
