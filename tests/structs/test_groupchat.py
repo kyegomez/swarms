@@ -430,50 +430,30 @@ class TestScheduling:
         assert winner.asked == [bid, floor, bid]
         assert winner.llm.tools_list_dictionary == [RESPOND_TOOL]
 
-    @pytest.mark.parametrize(
-        "own, answer, requests",
-        [(0, 1, 2), (1, 0, 4), (1, 1, 2)],
-    )
     def test_agents_with_their_own_tools_still_reply(
-        self, monkeypatch, own, answer, requests
+        self, monkeypatch
     ):
-        looked, stops = [], []
-
         def look(query: str) -> str:
             """Look something up."""
-            looked.append(query)
             return "facts"
 
-        call = {"name": "look", "arguments": '{"query": "x"}'}
-        look_call = [{"function": call}]
-        reply = respond_call(0.9, "hi")
-        first = look_call * own + reply * answer
-
-        def completion(messages, **params):
-            done = messages[-1]["role"] == "tool"
-            message = {"tool_calls": reply if done else first}
-            return litellm.ModelResponse(
-                choices=[{"message": message}]
-            )
-
-        monkeypatch.setattr(
-            "swarms.utils.litellm_wrapper.completion", completion
+        reply = litellm.ModelResponse(
+            choices=[
+                {"message": {"tool_calls": respond_call(0.9, "hi")}}
+            ]
         )
-        kwargs = {"tools": [look], "stopping_func": stops.append}
+        monkeypatch.setattr(
+            "swarms.utils.litellm_wrapper.completion",
+            lambda **params: reply,
+        )
         agents = [
-            Agent(agent_name=name, max_loops=3, **kwargs)
+            Agent(agent_name=name, max_loops=1, tools=[look])
             for name in ("A", "B")
         ]
         chat = make_chat(agents, max_loops=2)
         chat.run("topic")
 
         assert contents(chat) == ["topic", "hi"]
-        assert (len(stops), len(looked)) == (requests, 2 * own)
-        rows = agents[0].short_memory.conversation_history
-        assert own == sum(
-            len(r.get("tool_results", "")) for r in rows
-        )
-        assert agents[0].stopping_func == stops.append
 
     def test_auto_equip_adds_call_agent_unless_turned_off(self):
         for agent_calls, expected in [

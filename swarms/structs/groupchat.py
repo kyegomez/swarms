@@ -30,10 +30,7 @@ from swarms.utils.history_output_formatter import (
 )
 from swarms.utils.litellm_wrapper import LiteLLM
 from swarms.utils.loguru_logger import initialize_logger
-from swarms.utils.tool_call_utils import (
-    first_tool_call_args,
-    normalize_tool_calls,
-)
+from swarms.utils.tool_call_utils import first_tool_call_args
 
 logger = initialize_logger(log_folder="groupchat")
 
@@ -290,31 +287,14 @@ class GroupChat(SerializableMixin):
             and self.score_only_bids
             and not floor
         )
+        if isinstance(agent, Agent):
+            agent.tool_manager.answer_tools = (
+                "respond",
+                "call_agent",
+            )
         if score_only:
             previous_tools = llm.tools_list_dictionary
             llm.tools_list_dictionary = [SCORE_ONLY_TOOL]
-
-        chat_tools = {"respond"}
-        if self.agent_calls:
-            chat_tools.add("call_agent")
-        answers = []
-        previous_stop = getattr(agent, "stopping_func", None)
-
-        def take_answer(response: Any) -> bool:
-            """Keep a chat tool call as the bid and end the run on it."""
-            answers.extend(
-                call
-                for call in normalize_tool_calls(response)
-                if call["name"] in chat_tools
-            )
-            stop = previous_stop and previous_stop(response)
-            return bool(answers or stop)
-
-        agent.stopping_func = take_answer
-        tool_manager = getattr(agent, "tool_manager", None)
-        if tool_manager:
-            tool_manager.answer_tools = chat_tools
-
         try:
             # Typed turns let the agent tell its own prior speech from a peer's.
             tool_output = agent.run(
@@ -333,14 +313,9 @@ class GroupChat(SerializableMixin):
             return 0.0, ""
         finally:
             agent.output_type = previous_output_type
-            agent.stopping_func = previous_stop
-            if tool_manager:
-                tool_manager.answer_tools = frozenset()
             if score_only:
                 llm.tools_list_dictionary = previous_tools
 
-        if answers:
-            tool_output = answers[0]
         score, reply = _extract_args(tool_output)
         self._log(
             "info",
