@@ -528,11 +528,9 @@ class Agent:
         self.description = agent_description
         self.auto_generate_prompt = auto_generate_prompt
         self.plan_enabled = plan_enabled
-        model_name = model_name or kwargs.get("model")
-        self._auto_model = model_name == "auto"
-        self.model_name = model_name or DEFAULT_MODEL_NAME
-        if self._auto_model:
-            self.model_name = DEFAULT_MODEL_NAME
+        self.model_name = (
+            model_name or kwargs.get("model") or DEFAULT_MODEL_NAME
+        )
         self.llm_args = llm_args
         self.prompt_caching = prompt_caching
         self.cache_config = cache_config
@@ -594,6 +592,11 @@ class Agent:
         self.mode = mode
         self.publish_to_marketplace = publish_to_marketplace
         self.marketplace_prompt_id = marketplace_prompt_id
+
+        if self.model_name == "auto":
+            self.model_name = self.auto_model(
+                task=self.system_prompt or self.agent_description
+            )
 
         mcp_settings = (
             self.mcp_url,
@@ -908,6 +911,21 @@ class Agent:
         """
         self.llm = self.llm_manager.build(*args, **kwargs)
         return self.llm
+
+    def auto_model(self, task: str) -> str:
+        """Choose a model name with ModelRouter.
+
+        Args:
+            task: Text used to choose the model.
+
+        Returns:
+            The chosen model name.
+        """
+        from swarms.structs.model_router import ModelRouter
+
+        return ModelRouter(
+            verbose=self.verbose, max_tokens=self.max_tokens
+        ).run(task)
 
     @property
     def mcp_enabled(self) -> bool:
@@ -3034,14 +3052,6 @@ Subtask Breakdown:
 
         if not isinstance(task, str):
             task = format_data_structure(task)
-
-        if self._auto_model:
-            from swarms.structs.model_router import ModelRouter
-
-            chosen = ModelRouter().run(task)
-            if chosen != self.model_name:
-                self.model_name = chosen
-                self.llm_handling()
 
         if streaming_callback is None:
             if self.streaming_callback is not None:
