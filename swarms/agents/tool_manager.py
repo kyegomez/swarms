@@ -87,8 +87,6 @@ class ToolManager:
 
     def __init__(self, agent: Any):
         self.agent = agent
-        # Calls a structure reads as the agent's answer, so they never run.
-        self.answer_tools = ()
 
     def setup_tools(self) -> BaseTool:
         """
@@ -546,10 +544,6 @@ class ToolManager:
         turn_results = {} if turn_results is None else turn_results
 
         if isinstance(response, list):
-            if any(
-                _name(call) in self.answer_tools for call in response
-            ):
-                return
             if agent.tool_loader:
                 response = self._run_tool_search_calls(
                     response, turn_results

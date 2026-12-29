@@ -30,7 +30,10 @@ from swarms.utils.history_output_formatter import (
 )
 from swarms.utils.litellm_wrapper import LiteLLM
 from swarms.utils.loguru_logger import initialize_logger
-from swarms.utils.tool_call_utils import first_tool_call_args
+from swarms.utils.tool_call_utils import (
+    first_tool_call_args,
+    normalize_tool_calls,
+)
 
 logger = initialize_logger(log_folder="groupchat")
 
@@ -113,6 +116,14 @@ CALL_NOTE = (
     " check your work or supply a fact: put their name in agent_name and"
     " your whole message in message. They answer next, without bidding."
 )
+
+
+def respond(**kwargs: Any) -> None:
+    """Do nothing; the chat reads the call itself."""
+
+
+def call_agent(**kwargs: Any) -> None:
+    """Do nothing; the chat reads the call itself."""
 
 
 def _extract_args(tool_output: Any) -> Tuple[float, str]:
@@ -218,6 +229,10 @@ class GroupChat(SerializableMixin):
         if self.agent_calls:
             wanted.append(CALL_AGENT_TOOL)
         for agent in self.agents:
+            own_tools = getattr(agent, "tools", None)
+            if own_tools and respond not in own_tools:
+                agent.tools = [*own_tools, respond, call_agent]
+                agent.__dict__.pop("tool_struct", None)
             tools = agent.tools_list_dictionary or []
             names = {
                 tool.get("function", {}).get("name")
@@ -287,14 +302,12 @@ class GroupChat(SerializableMixin):
             and self.score_only_bids
             and not floor
         )
-        if isinstance(agent, Agent):
-            agent.tool_manager.answer_tools = (
-                "respond",
-                "call_agent",
-            )
         if score_only:
             previous_tools = llm.tools_list_dictionary
             llm.tools_list_dictionary = [SCORE_ONLY_TOOL]
+        memory = getattr(agent, "short_memory", None)
+        history = memory.conversation_history if memory else []
+        start = len(history)
         try:
             # Typed turns let the agent tell its own prior speech from a peer's.
             tool_output = agent.run(
@@ -316,7 +329,13 @@ class GroupChat(SerializableMixin):
             if score_only:
                 llm.tools_list_dictionary = previous_tools
 
-        score, reply = _extract_args(tool_output)
+        # An agent with its own tools ends on a tool result, not on its answer.
+        answers = [
+            call
+            for call in normalize_tool_calls(history[start:])
+            if call["name"] in ("respond", "call_agent")
+        ]
+        score, reply = _extract_args(answers[-1:] or tool_output)
         self._log(
             "info",
             f"{agent.agent_name} bid {score:.2f}, returned: "
