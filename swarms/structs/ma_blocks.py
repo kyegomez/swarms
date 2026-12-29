@@ -33,7 +33,7 @@ def aggregate(
     workers: List[Agent],
     task: str = None,
     type: HistoryOutputType = "all",
-    aggregator_model_name: str = "claude-sonnet-5",
+    aggregator_model_name: str = "claude-opus-5-6",
 ):
     """
     Aggregate a list of tasks into a single task.
