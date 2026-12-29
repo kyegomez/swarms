@@ -111,7 +111,7 @@ class HybridHierarchicalClusterSwarm:
         swarms: List[Union[SwarmRouter, Callable]] = [],
         max_loops: int = 1,
         output_type: HistoryOutputType = "list",
-        router_agent_model_name: str = "claude-opus-5-6",
+        router_agent_model_name: str = "claude-sonnet-5-6",
         *args,
         **kwargs,
     ):

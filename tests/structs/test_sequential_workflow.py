@@ -454,7 +454,7 @@ def test_workflow_drift_agent_is_agent_when_enabled():
 @pytest.mark.parametrize(
     "drift_kwargs, expected_model",
     [
-        ({}, "gpt-6.2-sol"),
+        ({}, "claude-sonnet-5-6"),
         ({"drift_model": "gpt-5.4-mini"}, "gpt-5.4-mini"),
     ],
     ids=["default", "custom"],
