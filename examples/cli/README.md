@@ -74,12 +74,12 @@ bash 01_setup_check.sh
 
 - **[12_help.sh](12_help.sh)** - Display help documentation
   ```bash
-  swarms help
+  swarms --help
   ```
 
 - **[13_auto_upgrade.sh](13_auto_upgrade.sh)** - Update Swarms package
   ```bash
-  swarms auto-upgrade
+  swarms upgrade
   ```
 
 - **[research_agent_example.sh](research_agent_example.sh)** - Research agent example
