@@ -660,5 +660,101 @@ class TestRunsAreIndependent:
         assert "cats" not in str(outputs[1])
 
 
+class TestAgentsWithTheirOwnTools:
+    """A bid made through the agent's own tool loop still reaches the chat."""
+
+    @staticmethod
+    def _completion(calls):
+        def completion(**params):
+            calls.append(params)
+            return litellm.ModelResponse(
+                choices=[
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "c1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "respond",
+                                        "arguments": json.dumps(
+                                            {
+                                                "score": 0.9,
+                                                "message": "Hello",
+                                            }
+                                        ),
+                                    },
+                                }
+                            ],
+                        }
+                    }
+                ]
+            )
+
+        return completion
+
+    @staticmethod
+    def _look_up(topic: str) -> str:
+        """Look up a topic.
+
+        Args:
+            topic: The topic.
+
+        Returns:
+            str: What is known.
+        """
+        return "facts"
+
+    def test_an_agent_with_tools_still_bids_and_replies(
+        self, monkeypatch
+    ):
+        calls = []
+        monkeypatch.setattr(
+            "swarms.utils.litellm_wrapper.completion",
+            self._completion(calls),
+        )
+        agents = [
+            Agent(
+                agent_name=name,
+                model_name="gpt-4o-mini",
+                max_loops=1,
+                tools=[self._look_up],
+                print_on=False,
+            )
+            for name in ("Ana", "Bo")
+        ]
+
+        chat = make_chat(agents, max_loops=2, threshold=0.5)
+        chat.run("Say hello")
+
+        assert contents(chat)[-1] == "Hello"
+
+    def test_the_agent_stops_once_it_has_answered(self, monkeypatch):
+        calls = []
+        monkeypatch.setattr(
+            "swarms.utils.litellm_wrapper.completion",
+            self._completion(calls),
+        )
+        agents = [
+            Agent(
+                agent_name=name,
+                model_name="gpt-4o-mini",
+                max_loops=3,
+                tools=[self._look_up],
+                print_on=False,
+            )
+            for name in ("Ana", "Bo")
+        ]
+
+        chat = make_chat(agents, max_loops=2, threshold=0.5)
+        chat.run("Say hello")
+
+        # One call per bid: the agent stops when it has answered, instead of
+        # spending its remaining loops on a reply it already gave.
+        assert len(calls) == 2
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-q"])

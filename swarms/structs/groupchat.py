@@ -115,6 +115,73 @@ CALL_NOTE = (
 )
 
 
+CHAT_TOOL_NAMES = ("respond", "call_agent")
+
+
+def _chat_tool_stub(name: str) -> Callable:
+    """Build the runnable stand-in for a schema-only chat tool.
+
+    An agent with its own tools runs its tool loop on every tool call, so a
+    chat tool that exists only as a schema becomes a failed call. The stand-in
+    accepts the call and returns nothing; ``_decide_sync`` reads the answer
+    from the call itself.
+
+    Args:
+        name: The tool name the agent's tool loop will call.
+
+    Returns:
+        A callable named ``name`` that accepts any arguments.
+    """
+
+    def chat_tool(*args: Any, **kwargs: Any) -> None:
+        return None
+
+    chat_tool.__name__ = name
+    return chat_tool
+
+
+CHAT_TOOL_CALLABLES = {
+    name: _chat_tool_stub(name) for name in CHAT_TOOL_NAMES
+}
+
+
+def _chat_call_since(agent: Agent, start: int) -> Optional[list]:
+    """Return the chat tool calls an agent made after message ``start``.
+
+    Args:
+        agent: The agent that just ran.
+        start: The length of its memory before the run.
+
+    Returns:
+        The calls of the latest message carrying a chat tool call, or None.
+    """
+    memory = getattr(agent, "short_memory", None)
+    history = getattr(memory, "conversation_history", None) or []
+    for message in reversed(history[start:]):
+        calls = [
+            call
+            for call in message.get("tool_calls") or []
+            if (call.get("function") or {}).get("name")
+            in CHAT_TOOL_NAMES
+        ]
+        if calls:
+            return calls
+    return None
+
+
+def _owns_tool_loop(agent: Agent) -> bool:
+    """Return whether the chat tools run through the agent's own tool loop.
+
+    Args:
+        agent: The agent about to bid.
+
+    Returns:
+        True when one of the chat stand-ins is among the agent's tools.
+    """
+    tools = getattr(agent, "tools", None) or []
+    return any(tool in CHAT_TOOL_CALLABLES.values() for tool in tools)
+
+
 def _extract_args(tool_output: Any) -> Tuple[float, str]:
     """Parse a respond tool call into a score and message.
 
@@ -217,6 +284,7 @@ class GroupChat(SerializableMixin):
         wanted = [RESPOND_TOOL]
         if self.agent_calls:
             wanted.append(CALL_AGENT_TOOL)
+        wanted_names = {tool["function"]["name"] for tool in wanted}
         for agent in self.agents:
             tools = agent.tools_list_dictionary or []
             names = {
@@ -229,14 +297,47 @@ class GroupChat(SerializableMixin):
                 for tool in wanted
                 if tool["function"]["name"] not in names
             ]
-            if not missing:
-                continue
-            agent.tools_list_dictionary = [*tools, *missing]
-            agent.llm = agent.llm_handling()
-            self._log(
-                "info",
-                f"Injected chat tools into {agent.agent_name}",
-            )
+            if missing:
+                agent.tools_list_dictionary = [*tools, *missing]
+                agent.llm = agent.llm_handling()
+                self._log(
+                    "info",
+                    f"Injected chat tools into {agent.agent_name}",
+                )
+            self._equip_chat_callables(agent, wanted_names)
+
+    def _equip_chat_callables(self, agent: Agent, names: set) -> None:
+        """Give an agent its own tools a runnable chat tool, so a bid is not lost.
+
+        An agent with callables runs its tool loop on every tool call, which
+        turns the schema-only chat tools into a failed call. The stand-ins
+        accept the call and do nothing; ``_decide_sync`` reads the answer from
+        the call itself.
+
+        Args:
+            agent: The agent to equip.
+            names: The chat tool names this chat offers.
+        """
+        own_tools = getattr(agent, "tools", None)
+        if not own_tools:
+            return
+        present = {
+            getattr(tool, "__name__", "") for tool in own_tools
+        }
+        stubs = [
+            CHAT_TOOL_CALLABLES[name]
+            for name in names
+            if name in CHAT_TOOL_CALLABLES and name not in present
+        ]
+        if not stubs:
+            return
+        agent.tools = [*own_tools, *stubs]
+        # The executor is cached from the tools it was built with.
+        agent.__dict__.pop("tool_struct", None)
+        self._log(
+            "info",
+            f"Equipped chat tools for {agent.agent_name}'s own tool loop",
+        )
 
     def _callee(self, speaker: Agent, reply: str) -> Optional[Agent]:
         """Return the peer a reply opens by calling with @name, if any."""
@@ -290,6 +391,18 @@ class GroupChat(SerializableMixin):
         if score_only:
             previous_tools = llm.tools_list_dictionary
             llm.tools_list_dictionary = [SCORE_ONLY_TOOL]
+        memory = getattr(agent, "short_memory", None)
+        history_start = len(
+            getattr(memory, "conversation_history", None) or []
+        )
+        previous_stopping = getattr(agent, "stopping_func", None)
+        owns_tool_loop = _owns_tool_loop(agent)
+        if owns_tool_loop:
+            # The answer arrives as a tool call; stop after it instead of
+            # spending the rest of the agent's loops on it.
+            agent.stopping_func = lambda response: (
+                _chat_call_since(agent, history_start) is not None
+            )
         try:
             # Typed turns let the agent tell its own prior speech from a peer's.
             tool_output = agent.run(
@@ -308,8 +421,15 @@ class GroupChat(SerializableMixin):
             return 0.0, ""
         finally:
             agent.output_type = previous_output_type
+            if owns_tool_loop:
+                agent.stopping_func = previous_stopping
             if score_only:
                 llm.tools_list_dictionary = previous_tools
+
+        # A tool loop records its call in memory; that call is the bid.
+        answer = _chat_call_since(agent, history_start)
+        if answer:
+            tool_output = answer
 
         score, reply = _extract_args(tool_output)
         self._log(
