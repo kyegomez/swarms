@@ -55,6 +55,62 @@ def mocked_llm():
     return MockedLLM()
 
 
+class _OfflineModel:
+    """Answers completion calls locally and records each request."""
+
+    def __init__(self):
+        self.requests = []
+        self.tool_call = None
+        self._lock = threading.Lock()
+
+    def use_tool(self, tool, /, **arguments):
+        """Make the next reply a call to this tool with these arguments."""
+        self.tool_call = {
+            "id": "call_1",
+            "type": "function",
+            "function": {
+                "name": tool,
+                "arguments": json.dumps(arguments),
+            },
+        }
+
+    def completion(self, *args, **kwargs):
+        """Reply with the pending tool call, or else a numbered answer."""
+        with self._lock:
+            self.requests.append(kwargs)
+            number = len(self.requests)
+            tool_call, self.tool_call = self.tool_call, None
+
+        message = SimpleNamespace(
+            content=None if tool_call else f"answer {number}",
+            tool_calls=[tool_call] if tool_call else None,
+            reasoning_content=None,
+        )
+        return SimpleNamespace(
+            choices=[
+                SimpleNamespace(message=message, finish_reason="stop")
+            ],
+            usage=None,
+        )
+
+    async def acompletion(self, *args, **kwargs):
+        """Async form of completion."""
+        return self.completion(*args, **kwargs)
+
+
+@pytest.fixture
+def model(monkeypatch):
+    """Send every model call of the test to a local stand-in."""
+    offline = _OfflineModel()
+    monkeypatch.setattr(
+        litellm_wrapper, "completion", offline.completion
+    )
+    monkeypatch.setattr(
+        litellm_wrapper, "acompletion", offline.acompletion
+    )
+    return offline
+
+
 def _patched_agent(name, **kwargs):
     """An Agent with the model client stubbed, so __init__ makes no calls."""
     # setdefault, not a keyword: callers override max_loops (notably "auto").
@@ -244,23 +300,27 @@ class TestBasicAgent:
 
 
 class TestAgentFeatures:
-    """End-to-end agent behaviour against a live model."""
+    """End-to-end agent behaviour, with the model answered locally."""
 
-    def test_basic_agent_functionality(self):
+    def test_basic_agent_functionality(self, model):
         agent = Agent(
             agent_name="Test-Agent",
             model_name="gpt-5.4",
             max_loops=1,
         )
 
-        assert agent.run("What is 2+2?") is not None
+        assert agent.run("What is 2+2?") == "answer 1"
         assert agent.llm is not None
+        assert model.requests[0]["model"] == agent.model_name
+        assert model.requests[0]["messages"] == [
+            {"role": "user", "content": "What is 2+2?"}
+        ]
 
     @pytest.mark.parametrize(
         "output_type",
         ["str", "string", "list", "json", "dict", "yaml"],
     )
-    def test_agent_output_formats(self, output_type):
+    def test_agent_output_formats(self, output_type, model):
         agent = Agent(
             agent_name=f"{output_type.capitalize()}-Output-Agent",
             model_name="gpt-5.4",
@@ -269,14 +329,24 @@ class TestAgentFeatures:
         )
 
         response = agent.run("Say hello!")
-        assert response is not None
+        turns = [
+            ("Human", "Say hello!"),
+            (agent.agent_name, "answer 1"),
+        ]
+
+        if output_type in ("str", "string"):
+            assert "Human: Say hello!" in response
+            assert response.endswith(f"{agent.agent_name}: answer 1")
+            return
 
         if output_type == "yaml":
-            yaml.safe_load(response)
+            response = yaml.safe_load(response)
         elif output_type == "json":
-            json.loads(response)
+            response = json.loads(response)
         elif output_type == "list":
             assert isinstance(response, list)
+
+        assert [(m["role"], m["content"]) for m in response] == turns
 
     def test_yaml_exports_use_the_fast_emitter(
         self, monkeypatch, tmp_path
@@ -292,7 +362,7 @@ class TestAgentFeatures:
         for text in (path.read_text(), Path(saved_to).read_text()):
             assert "agent_name: Exported" in text
 
-    def test_agent_state_management(self):
+    def test_agent_state_management(self, model):
         """save() writes to the caller's saved_state_path, load() restores
         scalar config, and autosave writes with no explicit call.
         """
@@ -313,6 +383,9 @@ class TestAgentFeatures:
             agent1.save()
 
             assert os.path.exists(state_path)
+            saved = Path(state_path).read_text()
+            assert "Remember this: Test message 1" in saved
+            assert "answer 1" in saved
 
             agent2 = build("State")
             agent2.load(state_path)
@@ -329,7 +402,7 @@ class TestAgentFeatures:
 
             assert os.path.exists(autosave_path)
 
-    def test_agent_concurrent_execution(self):
+    def test_agent_concurrent_execution(self, model):
         agent = Agent(
             agent_name="Concurrent-Test-Agent",
             model_name="gpt-5.4",
@@ -343,14 +416,17 @@ class TestAgentFeatures:
         ]
         responses = [agent.run(**task) for task in tasks]
         assert len(responses) == len(tasks)
-        assert all(r is not None for r in responses)
+        for number, response in enumerate(responses, start=1):
+            assert response.endswith(f"answer {number}")
 
-        concurrent = agent.run_concurrent_tasks(
-            ["Task 1", "Task 2", "Task 3"]
-        )
+        concurrent_tasks = ["Task 1", "Task 2", "Task 3"]
+        concurrent = agent.run_concurrent_tasks(concurrent_tasks)
         assert len(concurrent) == 3
+        assert len(model.requests) == 6
+        sent = str(model.requests[3:])
+        assert all(task in sent for task in concurrent_tasks)
 
-    def test_agent_error_handling(self):
+    def test_agent_error_handling(self, model):
         """A malformed tool call must not stop the next run from working."""
         agent = Agent(
             agent_name="Error-Test-Agent",
@@ -364,7 +440,7 @@ class TestAgentFeatures:
         except Exception:
             pass
 
-        assert agent.run("Continue after error") is not None
+        assert agent.run("Continue after error") == "answer 1"
 
     def test_agent_configuration(self):
         agent = Agent(
@@ -385,8 +461,11 @@ class TestAgentFeatures:
         assert agent.loop_interval == 2
         assert isinstance(agent.to_dict(), dict)
 
-    def test_agent_with_stopping_condition(self):
+    def test_agent_with_stopping_condition(self, model):
+        checked = []
+
         def custom_stopping_condition(response: str) -> bool:
+            checked.append(response)
             return "STOP" in response.upper()
 
         agent = Agent(
@@ -398,25 +477,29 @@ class TestAgentFeatures:
 
         assert (
             agent.run("Count up until you see the word STOP")
-            is not None
+            == "answer 1"
         )
+        assert checked == ["answer 1"]
 
-    async def test_async_operations(self):
+    async def test_async_operations(self, model):
         agent = Agent(
             agent_name="Async-Test-Agent",
             model_name="gpt-5.4",
             max_loops=1,
         )
 
-        assert await agent.arun("What is 1+1?") is not None
+        assert await agent.arun("What is 1+1?") == "answer 1"
 
         tasks = ["Task 1", "Task 2", "Task 3"]
         responses = await asyncio.gather(
             *[agent.arun(task) for task in tasks]
         )
         assert len(responses) == len(tasks)
+        assert len(model.requests) == 4
+        sent = str(model.requests[1:])
+        assert all(task in sent for task in tasks)
 
-    def test_sentiment_and_evaluation(self):
+    def test_sentiment_and_evaluation(self, model):
         """Both hooks must run without breaking the loop."""
         agent = Agent(
             agent_name="Sentiment-Eval-Test-Agent",
@@ -427,7 +510,7 @@ class TestAgentFeatures:
             evaluator=lambda response: "GOOD",
         )
 
-        assert agent.run("Generate a positive message") is not None
+        assert agent.run("Generate a positive message") == "answer 1"
 
 
 def _file_tool(filename: str, content: str) -> str:
@@ -476,22 +559,62 @@ def _dict_tool(x: int) -> dict:
 
 
 DOMAIN_TOOLS = [
-    pytest.param(_file_tool, "write 'hi' to notes.txt", id="file"),
-    pytest.param(_url_tool, "process https://example.com", id="net"),
-    pytest.param(_query_tool, "query users with limit 10", id="db"),
-    pytest.param(_predict_tool, "predict for [1, 2, 3]", id="ml"),
-    pytest.param(_resize_tool, "resize a.png to 64x64", id="image"),
-    pytest.param(_summarize_tool, "summarize 'hello'", id="text"),
-    pytest.param(_math_tool, "evaluate 2 + 2 * 3", id="math"),
-    pytest.param(_json_tool, "serialize {'a': 1}", id="json-out"),
-    pytest.param(_dict_tool, "describe 5", id="dict-out"),
+    pytest.param(
+        _file_tool,
+        "write 'hi' to notes.txt",
+        {"filename": "notes.txt", "content": "hi"},
+        id="file",
+    ),
+    pytest.param(
+        _url_tool,
+        "process https://example.com",
+        {"url": "https://example.com"},
+        id="net",
+    ),
+    pytest.param(
+        _query_tool,
+        "query users with limit 10",
+        {"table": "users", "limit": 10},
+        id="db",
+    ),
+    pytest.param(
+        _predict_tool,
+        "predict for [1, 2, 3]",
+        {"features": [1, 2, 3]},
+        id="ml",
+    ),
+    pytest.param(
+        _resize_tool,
+        "resize a.png to 64x64",
+        {"image_path": "a.png", "width": 64, "height": 64},
+        id="image",
+    ),
+    pytest.param(
+        _summarize_tool,
+        "summarize 'hello'",
+        {"text": "hello"},
+        id="text",
+    ),
+    pytest.param(
+        _math_tool,
+        "evaluate 2 + 2 * 3",
+        {"expression": "2 + 2 * 3"},
+        id="math",
+    ),
+    pytest.param(
+        _json_tool,
+        "serialize {'a': 1}",
+        {"data": {"a": 1}},
+        id="json-out",
+    ),
+    pytest.param(_dict_tool, "describe 5", {"x": 5}, id="dict-out"),
 ]
 
 
 class TestAgentToolUsage:
     """Tool registration, schema generation and execution."""
 
-    def test_callable_tools_register_and_unregister(self):
+    def test_callable_tools_register_and_unregister(self, model):
         """Functions, lambdas and bound methods all register, and add/remove
         in both singular and plural forms keep the list consistent."""
 
@@ -510,7 +633,13 @@ class TestAgentToolUsage:
             tools=[tool1, tool2],
         )
         assert len(agent.tools) == 2
-        assert agent.run("Use tool1 to add 1 to 5") is not None
+        model.use_tool("tool1", x=5)
+        output = agent.run("Use tool1 to add 1 to 5")
+        assert output.endswith("result:\n6")
+        assert [
+            tool["function"]["name"]
+            for tool in model.requests[0]["tools"]
+        ] == ["tool1", "tool2"]
 
         class MathOperations:
             def multiply(self, x: int, y: int) -> int:
@@ -582,7 +711,7 @@ class TestAgentToolUsage:
         for name in names:
             assert name in str(tools)
 
-    def test_tool_execution_and_error_recovery(self):
+    def test_tool_execution_and_error_recovery(self, model):
         """A raising tool must not take the agent down, and retry_attempts
         must carry the run past it."""
 
@@ -602,16 +731,16 @@ class TestAgentToolUsage:
             retry_attempts=3,
         )
 
-        assert (
-            agent.run("Use the valid tool with input 5") is not None
-        )
+        model.use_tool("valid_tool", x=5)
+        output = agent.run("Use the valid tool with input 5")
+        assert output.endswith("result:\n10")
 
-        try:
-            agent.run("Use the error tool")
-        except Exception:
-            pass
+        model.use_tool("error_tool", x=5)
+        output = agent.run("Use the error tool")
+        assert "Test error" in output
+        assert len(model.requests) == 2
 
-    def test_tool_schema_generation_and_typed_parameters(self):
+    def test_tool_schema_generation_and_typed_parameters(self, model):
         """Mixed required and optional parameter types survive both schema
         conversion and a typed call."""
 
@@ -637,13 +766,29 @@ class TestAgentToolUsage:
         )
 
         assert len(agent.tools) == 1
-        assert (
-            agent.run("Use complex_tool with name 'John', age 30")
-            is not None
+        model.use_tool("complex_tool", name="John", age=30)
+        output = agent.run(
+            "Use complex_tool with name 'John', age 30"
         )
+        result = json.dumps(complex_tool("John", 30), indent=2)
+        assert output.endswith(f"result:\n{result}")
+
+        parameters = model.requests[0]["tools"][0]["function"][
+            "parameters"
+        ]
+        assert parameters["required"] == ["name", "age"]
+        assert {
+            name: schema["type"]
+            for name, schema in parameters["properties"].items()
+        } == {
+            "name": "string",
+            "age": "integer",
+            "email": "string",
+            "is_active": "boolean",
+        }
 
     @pytest.mark.parametrize("tool_choice", ["auto", "tool_a"])
-    def test_tool_choice_modes(self, tool_choice):
+    def test_tool_choice_modes(self, tool_choice, model):
         def tool_a(x: int) -> int:
             """Tool A"""
             return x + 1
@@ -660,11 +805,15 @@ class TestAgentToolUsage:
             tool_choice=tool_choice,
         )
 
-        assert agent.run("Use tool_a with input 5") is not None
+        model.use_tool("tool_a", x=5)
+        output = agent.run("Use tool_a with input 5")
+        assert output.endswith("result:\n6")
 
-    @pytest.mark.parametrize("tool, prompt", DOMAIN_TOOLS)
-    def test_domain_tools_execute(self, tool, prompt):
-        """One live run per tool domain the suite used to cover with seven
+    @pytest.mark.parametrize("tool, prompt, arguments", DOMAIN_TOOLS)
+    def test_domain_tools_execute(
+        self, tool, prompt, arguments, model
+    ):
+        """One run per tool domain the suite used to cover with seven
         near-identical tests. The domain is incidental — what is pinned is
         that an arbitrary typed callable survives registration and a run.
         """
@@ -675,8 +824,16 @@ class TestAgentToolUsage:
             tools=[tool],
         )
 
+        model.use_tool(tool.__name__, **arguments)
+        output = agent.run(f"Use {tool.__name__} to {prompt}")
+
+        result = tool(**arguments)
+        if not isinstance(result, str):
+            result = json.dumps(result, indent=2)
+        assert output.endswith(f"result:\n{result}")
         assert (
-            agent.run(f"Use {tool.__name__} to {prompt}") is not None
+            model.requests[0]["tools"][0]["function"]["name"]
+            == tool.__name__
         )
 
 
