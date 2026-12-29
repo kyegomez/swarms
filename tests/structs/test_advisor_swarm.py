@@ -29,3 +29,10 @@ def test_custom_named_agents_get_their_own_turns_back_as_assistant():
         "role": "assistant",
         "content": "Strategist turn 1",
     } in advisor.received[1], advisor.received[1]
+
+
+def test_built_in_agents_use_the_current_claude_models():
+    swarm = AdvisorSwarm()
+
+    assert swarm.executor_agent.model_name == "claude-sonnet-5-6"
+    assert swarm.advisor_agent.model_name == "claude-opus-5-6"

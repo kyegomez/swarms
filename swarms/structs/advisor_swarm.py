@@ -77,8 +77,8 @@ class AdvisorSwarm:
 
     Examples:
         >>> swarm = AdvisorSwarm(
-        ...     executor_model_name="claude-sonnet-4-6",
-        ...     advisor_model_name="claude-opus-4-6",
+        ...     executor_model_name="claude-sonnet-5-6",
+        ...     advisor_model_name="claude-opus-5-6",
         ... )
         >>> result = swarm.run("Write a Python function to merge two sorted lists")
     """
@@ -88,8 +88,8 @@ class AdvisorSwarm:
         id: str = None,
         name: str = "AdvisorSwarm",
         description: str = "An executor-advisor swarm implementing the advisor strategy pattern",
-        executor_model_name: str = "claude-sonnet-4-6",
-        advisor_model_name: str = "claude-opus-4-6",
+        executor_model_name: str = "claude-sonnet-5-6",
+        advisor_model_name: str = "claude-opus-5-6",
         executor_system_prompt: str = EXECUTOR_SYSTEM_PROMPT,
         advisor_system_prompt: str = ADVISOR_SYSTEM_PROMPT,
         max_advisor_uses: int = 3,
