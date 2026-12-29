@@ -4,6 +4,7 @@ import os
 from concurrent.futures import as_completed
 from typing import Any, Callable, Dict, List, Optional, Union
 
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.prompts.agent_acknowledgement_prompt import (
     AGENT_COLLAB_PROMPT,
 )
@@ -94,7 +95,7 @@ class SequentialWorkflow:
         verbose: bool = False,
         drift_detection: bool = False,
         drift_threshold: float = 0.75,
-        drift_model: str = "claude-sonnet-5-5",
+        drift_model: str = DEFAULT_MODEL_NAME,
         drift_max_retries: int = 3,
         channel: Optional[CommsChannel] = None,
         *args,
@@ -121,7 +122,7 @@ class SequentialWorkflow:
             drift_threshold (float, optional): Minimum alignment score (0–1) to consider output acceptable.
                 A warning is logged when the score falls below this value. Defaults to 0.75.
             drift_model (str, optional): Model used by the drift detection judge agent.
-                Defaults to "claude-sonnet-5-5".
+                Defaults to DEFAULT_MODEL_NAME, which is "gpt-6.2-sol".
             drift_max_retries (int, optional): Maximum number of pipeline reruns when the
                 drift score stays below drift_threshold. Once exhausted the last output is
                 returned with a warning instead of rerunning forever. 0 disables reruns, so
@@ -152,7 +153,6 @@ class SequentialWorkflow:
                 model_name=drift_model,
                 max_loops=1,
                 thinking_tokens=1024,
-                temperature=1,
                 tools_list_dictionary=DRIFT_SCORE_TOOL,
             )
             if drift_detection
