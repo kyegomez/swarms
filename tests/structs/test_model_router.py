@@ -38,19 +38,28 @@ def test_run_executes_the_task_on_the_model_the_router_picked(
     calls = []
 
     def fake_run(self, task):
-        calls.append((self.model_name, self.max_tokens, task))
+        calls.append(
+            (
+                self.model_name,
+                self.max_tokens,
+                self.system_prompt,
+                task,
+            )
+        )
         if self.response_format is ModelOutput:
             return _route_reply()
         return "rain on the window"
 
     monkeypatch.setattr(LiteLLM, "run", fake_run)
 
-    router = ModelRouter(max_tokens=500)
+    router = ModelRouter(system_prompt="Pick a model", max_tokens=500)
     assert router.run("write a haiku") == "rain on the window"
+    assert calls[0][2:] == ("Pick a model", "write a haiku")
     assert calls[-1] == (
         "openai/gpt-6-luna",
         500,
-        "Write a haiku about rain",
+        None,
+        "write a haiku",
     )
 
 

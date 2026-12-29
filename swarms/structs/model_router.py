@@ -229,7 +229,7 @@ class ModelOutput(BaseModel):
     )
 
     task: str = Field(
-        description="The task to be executed for the model. It should be a clear, concise, and detailed task that the model can execute. It should only include details of the task, not the reasoning or the rationale, model, provider, or anything else. Do not include any other information in the task."
+        description="A one-sentence summary of the task. The chosen model is sent the task exactly as the user wrote it, so do not copy its code, data or documents here."
     )
 
 
@@ -271,7 +271,7 @@ class ModelRouter:
     model and provider combination, then executes the task using the selected model.
 
     Attributes:
-        system_prompt: str = The system prompt for the model router
+        system_prompt: str = The system prompt for the routing call. It is not sent to the chosen model
         max_tokens: int = The maximum tokens for the model outputs
         temperature: float | None = The temperature for the model randomness
         model_name: str = The name of the model to be used for the task
@@ -342,14 +342,13 @@ class ModelRouter:
         # Parse the model router output
         selected_model = model_router_output.model
         selected_provider = model_router_output.provider
-        selected_task = model_router_output.task
 
         if self.run_chosen_model:
             chosen_model_output = self.call_model(
                 provider=selected_provider,
                 model=selected_model,
-                task=selected_task,
-                system_prompt=self.system_prompt,
+                task=task,
+                system_prompt=None,
                 max_tokens=self.max_tokens,
                 temperature=self.temperature,
             )
@@ -371,7 +370,7 @@ class ModelRouter:
         provider: str,
         model: str,
         task: str,
-        system_prompt: str,
+        system_prompt: str | None,
         max_tokens: int,
         temperature: float | None = None,
     ):
