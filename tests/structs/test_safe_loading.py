@@ -68,6 +68,21 @@ def test_scalar_state_actually_round_trips(tmp_path):
     assert restored.agent_name == "saver"
 
 
+@pytest.mark.parametrize("name", [None, "state", "state.json"])
+def test_load_without_a_path_reads_what_save_wrote(
+    tmp_path, monkeypatch, name
+):
+    monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path))
+    agent = _agent(tmp_path, "saver", saved_state_path=name)
+    agent.max_loops = 3
+    agent.save()
+
+    agent.max_loops = 9
+    agent.load()
+
+    assert agent.max_loops == 3
+
+
 def test_read_only_properties_survive_the_load(tmp_path):
     """Skipping them must not blank them out."""
     path = str(tmp_path / "state.json")

@@ -2163,6 +2163,32 @@ Subtask Breakdown:
                 f"The model '{self.model_name}' may not be supported. Please use a supported model, or override the model name with the 'llm' parameter, which should be a class with a 'run(task: str)' method or a '__call__' method."
             )
 
+    def _state_file_path(
+        self, file_path: Optional[str] = None
+    ) -> str:
+        """Resolve the file that save writes the agent state to.
+
+        Args:
+            file_path: A custom path. Relative paths are placed in the
+                agent workspace. None uses saved_state_path.
+
+        Returns:
+            The full path of the state file.
+        """
+        # An absolute file_path is used as given, even without .json.
+        if file_path and os.path.isabs(file_path):
+            return file_path
+
+        name = (
+            file_path
+            or self.saved_state_path
+            or f"{self.agent_name}_state.json"
+        )
+        if not name.endswith(".json"):
+            name += ".json"
+
+        return os.path.join(self._get_agent_workspace_dir(), name)
+
     def save(self, file_path: str = None) -> None:
         """
         Save the agent state to a file using SafeStateManager with atomic writing
@@ -2178,29 +2204,7 @@ Subtask Breakdown:
             Exception: For other unexpected errors
         """
         try:
-            # Get agent-specific workspace directory
-            agent_workspace = self._get_agent_workspace_dir()
-
-            # Determine the save path
-            resolved_path = (
-                file_path
-                or self.saved_state_path
-                or f"{self.agent_name}_state.json"
-            )
-
-            # Ensure path has .json extension
-            if not resolved_path.endswith(".json"):
-                resolved_path += ".json"
-
-            # If file_path is absolute, use it as-is; otherwise, use agent workspace
-            if file_path and os.path.isabs(file_path):
-                full_path = file_path
-            else:
-                # Create full path in agent-specific workspace directory
-                full_path = os.path.join(
-                    agent_workspace, resolved_path
-                )
-
+            full_path = self._state_file_path(file_path)
             backup_path = full_path + ".backup"
             temp_path = f"{full_path}.{uuid.uuid4().hex}.temp"
 
@@ -2306,30 +2310,17 @@ Subtask Breakdown:
 
         Args:
             file_path (str, optional): Path to load state from.
-                                    If None, uses default path from agent config.
+                                    If None, uses load_state_path, then the file save() writes by default.
 
         Raises:
             FileNotFoundError: If state file doesn't exist
             Exception: If there's an error during loading
         """
         try:
-            # Resolve load path conditionally with a check for self.load_state_path
             resolved_path = (
                 file_path
                 or self.load_state_path
-                or (
-                    f"{self.saved_state_path}.json"
-                    if self.saved_state_path
-                    else (
-                        f"{self.agent_name}.json"
-                        if self.agent_name
-                        else (
-                            f"{self.workspace_dir}/{self.agent_name}_state.json"
-                            if self.workspace_dir and self.agent_name
-                            else None
-                        )
-                    )
-                )
+                or self._state_file_path()
             )
 
             # Load state using SafeStateManager
