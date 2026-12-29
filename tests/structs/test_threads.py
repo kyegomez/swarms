@@ -33,6 +33,11 @@ def test_agents_start_and_follow_up_on_signed_threads():
     assert ana["read_thread"]("1") == (
         "Ana: Ship it?\n\nBo: Yes [image 1]"
     )
+    ana["follow_up"]("2", "Sure")
+    assert feed.return_history_as_string() == (
+        "Thread 1\n\nAna: Ship it?\n\nBo: Yes [image 1]\n\n"
+        "Thread 2\n\nBo: Lunch?\n\nAna: Sure"
+    )
     posts = feed.thread("1").conversation_history
     assert [post["role"] for post in posts] == ["Ana", "Bo"]
     assert posts[1]["metadata"] == {"images": [URL]}
