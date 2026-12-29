@@ -158,6 +158,21 @@ class Threads:
             )
         return feed
 
+    def return_history_as_string(self) -> str:
+        """Return every post in every thread as one string.
+
+        Returns:
+            str: The threads in the order they were started, each with its
+                posts oldest first and [image 1] where an image was posted.
+        """
+        with self._lock:
+            thread_ids = sorted(self._threads, key=int)
+
+        return "\n\n".join(
+            f"Thread {thread_id}\n\n{self._read(thread_id)}"
+            for thread_id in thread_ids
+        )
+
     @property
     def agent_tools(self) -> List[Callable[..., str]]:
         """The tools agents use to start, find, read and follow up on threads.
