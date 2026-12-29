@@ -370,6 +370,32 @@ class TestDynamicLoading:
         )
         assert prompt == ""
 
+    def test_detail_in_a_task_does_not_hide_the_matching_skill(
+        self, tmp_path
+    ):
+        descriptions = {
+            "pdf-filler": "Fill in PDF forms and extract tables from PDF files",
+            "charts": "Create charts from spreadsheet files",
+        }
+        for name, description in descriptions.items():
+            (tmp_path / name).mkdir()
+            (tmp_path / name / "SKILL.md").write_text(
+                f"---\nname: {name}\ndescription: {description}\n---\nBody.",
+                encoding="utf-8",
+            )
+        task = (
+            "I have a client onboarding packet from the bank. Fill in the "
+            "PDF form with the company name, address and registration number "
+            "from the spreadsheet, then save the result next to the original "
+            "and tell me which fields you could not complete"
+        )
+
+        skills = DynamicSkillsLoader(
+            str(tmp_path)
+        ).load_relevant_skills(task)
+
+        assert [skill["name"] for skill in skills] == ["pdf-filler"]
+
     def test_loader_built_lazily(self, manager):
         assert manager.dynamic_loader is None
         manager.prompt_for_task("extract text from a pdf document")

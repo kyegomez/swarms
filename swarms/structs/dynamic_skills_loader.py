@@ -214,6 +214,11 @@ class DynamicSkillsLoader:
         """
         Calculate similarity between a task and a skill description.
 
+        The score is the higher of the cosine similarity and the share of
+        the description's words found in the task, so extra detail in a task
+        cannot hide a skill it asks for. One shared word is not enough for
+        the second measure.
+
         Args:
             task: User task description
             skill_description: Skill description from metadata
@@ -224,8 +229,16 @@ class DynamicSkillsLoader:
         task_embedding = self._create_embedding(task)
         skill_embedding = self._create_embedding(skill_description)
 
-        return self._cosine_similarity(
-            task_embedding, skill_embedding
+        shared = task_embedding.keys() & skill_embedding.keys()
+        coverage = (
+            len(shared) / len(skill_embedding)
+            if len(shared) > 1
+            else 0.0
+        )
+
+        return max(
+            coverage,
+            self._cosine_similarity(task_embedding, skill_embedding),
         )
 
     def load_relevant_skills(self, task: str) -> List[Dict[str, str]]:
