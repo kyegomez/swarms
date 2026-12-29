@@ -107,6 +107,7 @@ from swarms.structs.swarming_architectures import (
     circular_swarm,
     grid_swarm,
 )
+from swarms.structs.threads import Threads
 
 # The misspelled module paths these files had before still import.
 sys.modules[f"{__name__}.hiearchical_swarm"] = sys.modules[
@@ -176,6 +177,7 @@ __all__ = [
     "SwarmRouter",
     "SwarmType",
     "TaskStatus",
+    "Threads",
     "aggregate",
     "batch_agent_execution",
     "batched_grid_agent_execution",

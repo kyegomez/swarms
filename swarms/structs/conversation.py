@@ -20,6 +20,7 @@ from loguru import logger
 from swarms.structs.comms_channel import CommsChannel
 from swarms.utils.file_processing import dump_yaml
 from swarms.utils.generate_id import generate_id
+from swarms.utils.image_file_b64 import TextWithImages
 from swarms.utils.litellm_tokenizer import count_tokens
 from swarms.utils.litellm_wrapper import TASK_TURN_KEY
 
@@ -692,6 +693,7 @@ class Conversation:
                     }
                     for call in row["tool_calls"]
                 )
+                messages.extend(self._tool_image_messages(row))
             elif role in ("system", "user", "assistant", "tool"):
                 # Rows already in chat form, such as a caller's messages, pass through as given.
                 fields = {**(row.get("metadata") or {}), **row}
@@ -724,6 +726,40 @@ class Conversation:
                     }
                 )
         return messages
+
+    @staticmethod
+    def _tool_image_messages(
+        row: Dict[str, Any],
+    ) -> List[Dict[str, Any]]:
+        """Build the user turn that shows the images a row's tools returned.
+
+        Providers take images in user turns, not in tool results.
+
+        Args:
+            row (Dict[str, Any]): An assistant turn with tool results.
+
+        Returns:
+            List[Dict[str, Any]]: One user message, or none without images.
+        """
+        content = []
+        for call in row["tool_calls"]:
+            images = row.get("tool_images", {}).get(call["id"])
+            if not images:
+                continue
+            function = call["function"]
+            content.append(
+                {
+                    "type": "text",
+                    "text": f"Images from {function['name']}({function['arguments']}):",
+                }
+            )
+            content.extend(
+                {"type": "image_url", "image_url": {"url": image}}
+                for image in images
+            )
+        return (
+            [{"role": "user", "content": content}] if content else []
+        )
 
     def record_assistant(
         self, parsed: Any, role: str = "assistant"
@@ -796,6 +832,12 @@ class Conversation:
                         if call["id"] in results
                     }
                 )
+                for call in calls:
+                    result = results.get(call["id"])
+                    if isinstance(result, TextWithImages):
+                        row.setdefault("tool_images", {})[
+                            call["id"]
+                        ] = result.images
                 return
 
     @staticmethod
@@ -821,7 +863,11 @@ class Conversation:
             pairs = ((call, output) for call in tool_calls)
 
         for call, value in pairs:
-            results[call.get("id", "")] = formatter(value)
+            results[call.get("id", "")] = (
+                value
+                if isinstance(value, TextWithImages)
+                else formatter(value)
+            )
 
     def delete(self, index: str):
         """Delete a message from the conversation history."""
