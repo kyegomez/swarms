@@ -439,35 +439,35 @@ class MultiAgentRouter:
         """
         return self.route_task(task)
 
-    def batch_run(self, tasks: List[str] = []):
+    def batch_run(self, tasks: Optional[List[str]] = None):
         """Route a batch of tasks one after another.
 
         Args:
-            tasks (List[str]): Tasks to route in order.
+            tasks (Optional[List[str]]): Tasks to route in order.
 
         Returns:
             List[Any]: One entry per task, in input order: its routed
             result, or the exception it raised.
         """
         return batched_run(
-            self.route_task, tasks, return_exceptions=True
+            self.route_task, tasks or [], return_exceptions=True
         )
 
-    def concurrent_batch_run(self, tasks: List[str] = []):
+    def concurrent_batch_run(self, tasks: Optional[List[str]] = None):
         """Route a batch of tasks at once, one thread per task.
 
         All tasks share this router's conversation, so their histories
         interleave. Use batch_run when the per-task history matters.
 
         Args:
-            tasks (List[str]): Tasks to route concurrently.
+            tasks (Optional[List[str]]): Tasks to route concurrently.
 
         Returns:
             List[Any]: One entry per task, in input order: its routed
             result, or the exception it raised.
         """
         return run_concurrently(
-            self.route_task, tasks, return_exceptions=True
+            self.route_task, tasks or [], return_exceptions=True
         )
 
     @property
