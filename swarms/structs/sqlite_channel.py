@@ -1,5 +1,6 @@
 """A CommsChannel stored as rows in a SQLite database."""
 
+import os
 import threading
 from typing import Any, Dict, List, Optional
 
@@ -26,6 +27,10 @@ class SqliteChannel(CommsChannel):
         self.path = str(path)
         self.name = name
         self._lock = threading.Lock()
+        if self.path != ":memory:":
+            parent = os.path.dirname(self.path)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
         self.conn = sqlite3.connect(
             self.path, check_same_thread=False
         )

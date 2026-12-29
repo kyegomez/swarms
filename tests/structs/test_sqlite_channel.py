@@ -154,3 +154,28 @@ class TestSqliteChannel:
             "User",
             "Writer",
         ]
+
+    def test_a_missing_folder_is_created(self, tmp_path):
+        path = tmp_path / "nested" / "runs" / "channels.db"
+        channel = SqliteChannel(path)
+        channel.post("user", "hello")
+
+        assert path.exists()
+        assert channel.messages() == [
+            {"agent_name": "user", "content": "hello"}
+        ]
+
+    def test_an_existing_folder_is_left_alone(self, tmp_path):
+        runs = tmp_path / "runs"
+        runs.mkdir()
+        channel = SqliteChannel(runs / "channels.db")
+
+        assert channel.messages() == []
+
+    def test_memory_paths_skip_folder_creation(self, tmp_path):
+        channel = SqliteChannel(":memory:")
+        channel.post("user", "in memory")
+
+        assert channel.messages() == [
+            {"agent_name": "user", "content": "in memory"}
+        ]
