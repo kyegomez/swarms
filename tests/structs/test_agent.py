@@ -787,7 +787,14 @@ class TestAgentToolUsage:
             "is_active": "boolean",
         }
 
-    @pytest.mark.parametrize("tool_choice", ["auto", "tool_a"])
+    @pytest.mark.parametrize(
+        "tool_choice",
+        [
+            "auto",
+            {"type": "function", "function": {"name": "tool_a"}},
+        ],
+        ids=["auto", "tool_a"],
+    )
     def test_tool_choice_modes(self, tool_choice, model):
         def tool_a(x: int) -> int:
             """Tool A"""
@@ -798,7 +805,7 @@ class TestAgentToolUsage:
             return x * 2
 
         agent = Agent(
-            agent_name=f"Tool-Choice-{tool_choice}-Agent",
+            agent_name="Tool-Choice-Agent",
             model_name="gpt-5.4",
             max_loops=1,
             tools=[tool_a, tool_b],
@@ -808,7 +815,7 @@ class TestAgentToolUsage:
         model.use_tool("tool_a", x=5)
         output = agent.run("Use tool_a with input 5")
         assert output.endswith("result:\n6")
-        assert tool_choice in str(model.requests[0]["tool_choice"])
+        assert model.requests[0]["tool_choice"] == tool_choice
 
     @pytest.mark.parametrize("tool, prompt, arguments", DOMAIN_TOOLS)
     def test_domain_tools_execute(
