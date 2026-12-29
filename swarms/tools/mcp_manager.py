@@ -358,7 +358,13 @@ class _CallbackRequestHandler(BaseHTTPRequestHandler):
     """Captures the ?code=...&state=... redirect from the OAuth server."""
 
     def do_GET(self):  # noqa: N802 - required name
-        params = parse_qs(urlparse(self.path).query)
+        request = urlparse(self.path)
+        # Browsers also request /favicon.ico, which carries no code.
+        if (request.path or "/") != self.server.callback_path:
+            self.send_error(404)
+            return
+
+        params = parse_qs(request.query)
         self.server.auth_code = params.get("code", [None])[0]
         self.server.auth_state = params.get("state", [None])[0]
         self.server.auth_error = params.get("error", [None])[0]
@@ -400,7 +406,7 @@ class _OAuthCallbackServer:
         self.port = parsed.port or (
             443 if parsed.scheme == "https" else 80
         )
-        self.path = parsed.path or "/callback"
+        self.path = parsed.path or "/"
         self._server: Optional[HTTPServer] = None
         self._thread: Optional[threading.Thread] = None
 
@@ -418,6 +424,7 @@ class _OAuthCallbackServer:
                 f"MCPOAuthConfig(redirect_uri=...) or supply a pre-issued "
                 f"access_token instead."
             )
+        server.callback_path = self.path
         server.auth_code = None
         server.auth_state = None
         server.auth_error = None
