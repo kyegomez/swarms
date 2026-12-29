@@ -38,7 +38,7 @@ class ReasoningDuo:
         id: Optional[str] = None,
         agent_name: str = "reasoning-agent-01",
         agent_description: str = "A highly intelligent and thoughtful AI designed to provide accurate and well-reasoned answers to the user's questions.",
-        model_name: str = "gpt-5.4",
+        model_name: str = "claude-opus-5-6",
         description: str = "A highly intelligent and thoughtful AI designed to provide accurate and well-reasoned answers to the user's questions.",
         model_names: Optional[List[str]] = None,
         system_prompt: str = "You are a helpful assistant that can answer questions and help with tasks.",
