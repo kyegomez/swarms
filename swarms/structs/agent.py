@@ -198,6 +198,8 @@ class Agent:
         agent_name (str): The name of the agent
         agent_description (str): The description of the agent
         description (Optional[str]): Another name for agent_description, used when agent_description is left unset. If both are set, agent_description wins.
+        model_name (Optional[str]): LiteLLM model identifier for the agent. Set to "auto" to select the model for each task with ModelRouter.
+        model (Optional[str]): Another name for model_name, used when model_name is left unset. If both are set, model_name wins. Set to "auto" to select the model for each task with ModelRouter.
         system_prompt (Optional[str]): The system prompt. Defaults to None, which sends no system prompt. With max_loops="auto" the autonomous loop prompt is used, and a custom prompt has it appended.
         tools (List[BaseTool]): The tools to use
         saved_state_path (str): The path to the saved state
@@ -454,6 +456,7 @@ class Agent:
         persistent_memory: bool = False,
         messages: Optional[List[Dict[str, Any]]] = None,
         description: Optional[str] = None,
+        model: Optional[str] = None,
         *args,
         **kwargs,
     ):
@@ -528,7 +531,16 @@ class Agent:
         self.description = agent_description
         self.auto_generate_prompt = auto_generate_prompt
         self.plan_enabled = plan_enabled
-        self.model_name = model_name or DEFAULT_MODEL_NAME
+        if model_name is None and model is not None:
+            model_name = model
+        self._auto_model = model_name == "auto"
+        # LiteLLM cannot be built with "auto", so construction uses the default.
+        if self._auto_model:
+            self.model_name = DEFAULT_MODEL_NAME
+        else:
+            self.model_name = model_name or DEFAULT_MODEL_NAME
+        self._owns_llm = llm is None
+        self._model_router = None
         self.llm_args = llm_args
         self.prompt_caching = prompt_caching
         self.cache_config = cache_config
@@ -602,7 +614,7 @@ class Agent:
             # Invalid MCP settings raise here, not on first use.
             self.mcp_manager = self._build_mcp_manager()
 
-        if self.random_models_on is True:
+        if self.random_models_on is True and not self._auto_model:
             self.model_name = set_random_models_for_agents()
 
         if self.context_length is None:
@@ -665,18 +677,30 @@ class Agent:
             )
 
         self.fallback_models = list(fallback_models or [])
-        if not self.fallback_models and fallback_model_name:
+        if self._auto_model:
             self.fallback_models = [
-                self.model_name,
-                fallback_model_name,
+                name
+                for name in self.fallback_models
+                if name != "auto"
             ]
-        elif self.fallback_models and model_name:
-            self.fallback_models.insert(0, self.model_name)
+            if not self.fallback_models and fallback_model_name:
+                self.fallback_models = [fallback_model_name]
+        else:
+            if not self.fallback_models and fallback_model_name:
+                self.fallback_models = [
+                    self.model_name,
+                    fallback_model_name,
+                ]
+            elif self.fallback_models and model_name:
+                self.fallback_models.insert(0, self.model_name)
+            self.fallback_models = list(
+                dict.fromkeys(self.fallback_models)
+            )
+            if self.fallback_models:
+                self.model_name = self.fallback_models[0]
         self.fallback_models = list(
             dict.fromkeys(self.fallback_models)
         )
-        if self.fallback_models:
-            self.model_name = self.fallback_models[0]
 
         # Reads config off this agent, so it must come after the config is set
         self.llm_manager = LLMManager(agent=self)
@@ -904,6 +928,53 @@ class Agent:
         """
         self.llm = self.llm_manager.build(*args, **kwargs)
         return self.llm
+
+    def _models_for_run(self) -> List[str]:
+        """Models to try on this run, primary first.
+
+        Returns:
+            The selected model, then any remaining fallbacks.
+        """
+        if not self._auto_model:
+            return self.fallback_models or [self.model_name]
+
+        models = [self.model_name]
+        for name in self.fallback_models:
+            if name not in models and name != "auto":
+                models.append(name)
+        return models
+
+    def _select_auto_model(self, task: str) -> None:
+        """Pick a model for this task when model_name is auto.
+
+        Args:
+            task: The task text sent to ModelRouter.
+        """
+        if not self._auto_model:
+            return
+
+        if self._model_router is None:
+            # Imported here to avoid a cycle through multi_agent_exec.
+            from swarms.structs.model_router import ModelRouter
+
+            self._model_router = ModelRouter()
+
+        before = self._model_router.usage
+        selected = self._model_router.run(task)
+        after = self._model_router.usage
+        add_usage(
+            self._usage,
+            {key: after[key] - before.get(key, 0) for key in after},
+        )
+
+        if not selected or selected == self.model_name:
+            return
+
+        self.model_name = selected
+        if self._owns_llm:
+            self.llm_handling()
+        if hasattr(self.short_memory, "tokenizer_model_name"):
+            self.short_memory.tokenizer_model_name = selected
 
     @property
     def mcp_enabled(self) -> bool:
@@ -1588,7 +1659,9 @@ Subtask Breakdown:
             )
             self._run_streaming_callback = streaming_callback
 
-        models = self.fallback_models or [self.model_name]
+        await asyncio.to_thread(self._select_auto_model, task)
+
+        models = self._models_for_run()
         try:
             for i, model in enumerate(models):
                 if model != self.model_name:
@@ -2913,7 +2986,9 @@ Subtask Breakdown:
             task, streaming_callback, messages
         )
 
-        models = self.fallback_models or [self.model_name]
+        self._select_auto_model(task)
+
+        models = self._models_for_run()
         try:
             for i, model in enumerate(models):
                 # Also moves back to the primary after an earlier run fell back.
