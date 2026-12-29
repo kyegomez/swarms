@@ -87,6 +87,8 @@ class ToolManager:
 
     def __init__(self, agent: Any):
         self.agent = agent
+        # Calls the caller reads as the agent's answer, so they never run.
+        self.answer_tools = frozenset()
 
     def setup_tools(self) -> BaseTool:
         """
@@ -548,11 +550,21 @@ class ToolManager:
                 response = self._run_tool_search_calls(
                     response, turn_results
                 )
-                # Falling through with nothing left would log a misleading "no function calls found".
-                if not response:
-                    return agent.short_memory.flush_tool_results(
-                        turn_calls, turn_results
-                    )
+            response = [
+                call
+                for call in response
+                if _name(call) not in self.answer_tools
+            ]
+            turn_calls = [
+                call
+                for call in turn_calls
+                if call["name"] not in self.answer_tools
+            ]
+            # Falling through with nothing left would log a misleading "no function calls found".
+            if not response:
+                return agent.short_memory.flush_tool_results(
+                    turn_calls, turn_results
+                )
             self._run_handoff_calls(
                 response, turn_results, loop_count
             )
