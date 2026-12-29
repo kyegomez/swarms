@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from swarms import Agent, PlannerWorkerSwarm
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.structs.planner_worker_swarm import WorkerPool
 from swarms.utils.litellm_wrapper import add_usage
 
@@ -87,3 +88,10 @@ def test_worker_pool_defaults_to_one_worker_per_agent():
             WorkerPool(agents, None, None, max_workers=3).max_workers
             == 3
         )
+
+
+def test_planner_and_judge_use_the_default_model():
+    swarm = PlannerWorkerSwarm(agents=[_usage_agent("Worker", 1, 1)])
+
+    assert swarm.planner_model_name == DEFAULT_MODEL_NAME
+    assert swarm.judge_model_name == DEFAULT_MODEL_NAME
