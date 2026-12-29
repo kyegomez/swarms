@@ -18,21 +18,17 @@ from swarms.utils.litellm_wrapper import empty_usage
 
 def _route_reply(
     model: str = "gpt-6-luna",
-    provider: str = "openai",
-    task: str = "Write a haiku about rain",
     rationale: str = "short creative task",
 ) -> str:
     return json.dumps(
         {
             "model": model,
             "rationale": rationale,
-            "provider": provider,
-            "task": task,
         }
     )
 
 
-def test_run_executes_the_task_on_the_model_the_router_picked(
+def test_run_returns_model_name_by_default_without_running_chosen_model(
     monkeypatch,
 ):
     calls = []
@@ -42,62 +38,53 @@ def test_run_executes_the_task_on_the_model_the_router_picked(
             (
                 self.model_name,
                 self.max_tokens,
-                self.system_prompt,
+                self.response_format,
                 task,
             )
         )
-        if self.response_format is ModelOutput:
-            return _route_reply()
-        return "rain on the window"
-
-    monkeypatch.setattr(LiteLLM, "run", fake_run)
-
-    router = ModelRouter(system_prompt="Pick a model", max_tokens=500)
-    assert router.run("write a haiku") == "rain on the window"
-    assert calls[0][2:] == ("Pick a model", "write a haiku")
-    assert calls[-1] == (
-        "openai/gpt-6-luna",
-        500,
-        None,
-        "write a haiku",
-    )
-
-
-def test_run_returns_selected_model_when_run_chosen_model_is_false(
-    monkeypatch,
-):
-    calls = []
-
-    def fake_run(self, task):
-        calls.append(self.model_name)
         return _route_reply(
-            model="claude-sonnet-5-6", provider="anthropic"
+            model="claude-sonnet-5-6",
+            rationale="strong everyday coding model",
         )
 
     monkeypatch.setattr(LiteLLM, "run", fake_run)
 
-    router = ModelRouter(run_chosen_model=False)
-    assert router.run("write a haiku") == "claude-sonnet-5-6"
+    router = ModelRouter(max_tokens=500)
+    result = router.run("write a haiku")
+
     assert len(calls) == 1
+    assert calls[0] == (
+        "claude-sonnet-5-6",
+        500,
+        ModelOutput,
+        "write a haiku",
+    )
+    assert result == "claude-sonnet-5-6"
 
 
-@pytest.mark.parametrize("output_type", ["final", "list"])
+@pytest.mark.parametrize("output_type", [None, "final", "list"])
 def test_run_formats_conversation_with_output_type(
     monkeypatch, output_type
 ):
     def fake_run(self, task):
-        if self.response_format is ModelOutput:
-            return _route_reply(task=task)
-        return "rain on the window"
+        return _route_reply(rationale=f"best fit for {task}")
 
     monkeypatch.setattr(LiteLLM, "run", fake_run)
 
-    result = ModelRouter(output_type=output_type).run("write a haiku")
-    if output_type == "final":
-        assert result == "rain on the window"
+    result = ModelRouter(
+        output_type=output_type,
+        return_model_name=False,
+    ).run("write a haiku")
+    expected = {
+        "model": "gpt-6-luna",
+        "rationale": "best fit for write a haiku",
+    }
+
+    if output_type in (None, "final"):
+        assert json.loads(result) == expected
     else:
         assert isinstance(result, list)
-        assert result[-1]["content"] == "rain on the window"
+        assert json.loads(result[-1]["content"]) == expected
 
 
 def test_batch_run_handles_empty_sequential_and_concurrent_modes(
@@ -106,11 +93,12 @@ def test_batch_run_handles_empty_sequential_and_concurrent_modes(
     both_running = threading.Barrier(2, timeout=5)
 
     def fake_run(self, task):
-        if self.response_format is ModelOutput:
-            return _route_reply(task=task)
         if concurrent_mode:
             both_running.wait()
-        return f"answer to {task}"
+        return _route_reply(
+            model=f"model-for-{task}",
+            rationale=f"fit for {task}",
+        )
 
     monkeypatch.setattr(LiteLLM, "run", fake_run)
     router = ModelRouter()
@@ -119,40 +107,29 @@ def test_batch_run_handles_empty_sequential_and_concurrent_modes(
 
     concurrent_mode = False
     assert router.batch_run(["a", "b"], concurrent=False) == [
-        "answer to a",
-        "answer to b",
+        "model-for-a",
+        "model-for-b",
     ]
 
     concurrent_mode = True
     assert router.batch_run(["a", "b"], concurrent=True) == [
-        "answer to a",
-        "answer to b",
+        "model-for-a",
+        "model-for-b",
     ]
 
 
-def test_usage_sums_routing_and_chosen_model_calls(monkeypatch):
+def test_usage_tracks_routing_calls(monkeypatch):
     def fake_run(self, task):
-        if self.response_format is ModelOutput:
-            self._accumulate_usage(
-                {
-                    "input_tokens": 100,
-                    "output_tokens": 20,
-                    "cached_tokens": 10,
-                    "reasoning_tokens": 5,
-                    "total_tokens": 120,
-                }
-            )
-            return _route_reply(task=task)
         self._accumulate_usage(
             {
-                "input_tokens": 50,
-                "output_tokens": 80,
-                "cached_tokens": 0,
-                "reasoning_tokens": 15,
-                "total_tokens": 130,
+                "input_tokens": 100,
+                "output_tokens": 20,
+                "cached_tokens": 10,
+                "reasoning_tokens": 5,
+                "total_tokens": 120,
             }
         )
-        return "rain on the window"
+        return _route_reply()
 
     monkeypatch.setattr(LiteLLM, "run", fake_run)
 
@@ -162,11 +139,11 @@ def test_usage_sums_routing_and_chosen_model_calls(monkeypatch):
     router.run("write a haiku")
 
     expected = {
-        "input_tokens": 150,
-        "output_tokens": 100,
+        "input_tokens": 100,
+        "output_tokens": 20,
         "cached_tokens": 10,
-        "reasoning_tokens": 20,
-        "total_tokens": 250,
+        "reasoning_tokens": 5,
+        "total_tokens": 120,
     }
     assert router.usage == expected
     assert total_usage(router) == expected
@@ -185,23 +162,18 @@ def test_every_recommended_provider_is_a_litellm_prefix():
         assert resolved[1] == provider, model
 
 
-def test_run_rejects_a_reply_without_model_provider_or_task(
-    monkeypatch,
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"model": None, "rationale": "short task"},
+        {"model": "gpt-6-luna", "rationale": None},
+    ],
+)
+def test_run_rejects_a_reply_without_model_or_rationale(
+    monkeypatch, payload
 ):
-    routed = []
-
     def fake_run(self, task):
-        if self.response_format is ModelOutput:
-            return json.dumps(
-                {
-                    "rationale": "short task",
-                    "model": None,
-                    "provider": None,
-                    "task": None,
-                }
-            )
-        routed.append((self.model_name, task))
-        return "output"
+        return json.dumps(payload)
 
     monkeypatch.setattr(LiteLLM, "run", fake_run)
 
@@ -209,4 +181,3 @@ def test_run_rejects_a_reply_without_model_provider_or_task(
         ModelRouter().run("write a haiku")
 
     assert isinstance(exc_info.value.__cause__, ValidationError)
-    assert routed == []

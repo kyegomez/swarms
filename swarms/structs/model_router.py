@@ -218,25 +218,24 @@ providers = {
 
 class ModelOutput(BaseModel):
     model: str = Field(
-        description="The model to be used for the task. It should be a key of Model Recommendations and provider to that entry's provider, exactly as written."
+        description=(
+            "The model to be used for the task. It should be a key "
+            "of Model Recommendations, exactly as written."
+        )
     )
     rationale: str = Field(
-        description="The rationale for the model selection. It should be a clear, concise, and detailed rationale for the model selection."
-    )
-
-    provider: str = Field(
-        description="The provider of the model. It should be a key of Providers, exactly as written."
-    )
-
-    task: str = Field(
-        description="A one-sentence summary of the task. The chosen model is sent the task exactly as the user wrote it, so do not copy its code, data or documents here."
+        description=(
+            "The rationale for the model selection. It should be a "
+            "clear, concise, and detailed rationale for the model "
+            "selection."
+        )
     )
 
 
 data = f"Providers: {any_to_str(providers)}\nModel Recommendations: {any_to_str(model_recommendations)}"
 
 model_router_system_prompt = f"""
-You are an expect model router responsible for recommending the optimal AI model for specific tasks.
+You are an expert model router responsible for recommending the optimal AI model for specific tasks.
 
 Provider Considerations:
 - OpenAI: Industry standard with consistent performance across GPT-6 tiers
@@ -257,27 +256,29 @@ When Making Recommendations Consider:
 4. Cost and efficiency tradeoffs
 5. Provider-specific strengths and limitations
 
-Set model to a key of Model Recommendations and provider to that entry's provider, exactly as written.
+Set model to a key of Model Recommendations, exactly as written.
 
-Provide clear rationale for your model selection based on the specific task requirements.
+Provide clear rationale for your model selection based on the specific task requirements. Output only the chosen model name and rationale, nothing else.
 """
 
 
 class ModelRouter:
-    """
-    A router class that intelligently selects and executes AI models based on task requirements.
+    """Selects the optimal AI model and rationale for a given task.
 
-    The ModelRouter uses a function calling model to analyze tasks and recommend the optimal
-    model and provider combination, then executes the task using the selected model.
+    Uses a structured-output model call to choose a model from the
+    recommendations catalog and explain why, without executing the
+    chosen model.
 
     Attributes:
-        system_prompt: str = The system prompt for the routing call. It is not sent to the chosen model
-        max_tokens: int = The maximum tokens for the model outputs
-        temperature: float | None = The temperature for the model randomness
-        model_name: str = The name of the model to be used for the task
-        verbose: bool = Whether to print verbose output
-        output_type: str = The type of output to be returned
-        run_chosen_model: bool = Whether to run the chosen model
+        system_prompt: The system prompt for the model router.
+        max_tokens: The maximum tokens for the router model output.
+        temperature: The sampling temperature for the router model.
+        verbose: Whether to print verbose output.
+        output_type: Output format passed to history_output_formatter
+            when return_model_name is False.
+        return_model_name: When True, return only the chosen model
+            name string; when False, return the formatted conversation
+            output containing the chosen model and rationale.
     """
 
     def __init__(
@@ -285,25 +286,26 @@ class ModelRouter:
         system_prompt: str = model_router_system_prompt,
         max_tokens: int = 4000,
         temperature: float | None = None,
-        model_name: str = "gpt-6.2-sol",
+        model_name: str = "claude-sonnet-5-6",
         verbose: bool = False,
-        output_type: str = "final",
-        run_chosen_model: bool = True,
+        output_type: str | None = None,
+        return_model_name: bool = True,
         *args,
         **kwargs,
-    ):
+    ) -> None:
         self.system_prompt = system_prompt
         self.max_tokens = max_tokens
         self.temperature = temperature
         self.verbose = verbose
         self.output_type = output_type
-        self.run_chosen_model = run_chosen_model
+        self.return_model_name = return_model_name
 
         self._usage = empty_usage()
 
         self.model_caller = LiteLLM(
             model_name=model_name,
             response_format=ModelOutput,
+            max_tokens=self.max_tokens,
             temperature=self.temperature,
             system_prompt=self.system_prompt,
             usage_hook=partial(add_usage, self._usage),
@@ -313,83 +315,38 @@ class ModelRouter:
 
         capture_init(self)
 
-    def step(self, task: str):
-        """
-        Run a single task through the model router.
+    def step(self, task: str) -> Any:
+        """Select a model and rationale for a single task.
 
         Args:
-            task (str): The task to be executed
+            task: The task to route.
 
         Returns:
-            str: The model's output for the task
-
-        Raises:
-            RuntimeError: If model selection or execution fails
+            The chosen model name string when return_model_name is
+            True, otherwise the formatted router output containing
+            only the chosen model name and rationale.
         """
-        # Add the user's task to the conversation
         self.conversation.add(role="user", content=task)
 
         model_router_output = ModelOutput.model_validate_json(
             self.model_caller.run(task)
         )
 
-        # Add the model router output to the conversation
         self.conversation.add(
             role="assistant",
             content=model_router_output.model_dump_json(),
         )
 
-        # Parse the model router output
-        selected_model = model_router_output.model
-        selected_provider = model_router_output.provider
-
-        if self.run_chosen_model:
-            chosen_model_output = self.call_model(
-                provider=selected_provider,
-                model=selected_model,
-                task=task,
-                system_prompt=None,
-                max_tokens=self.max_tokens,
-                temperature=self.temperature,
-            )
-
-            self.conversation.add(
-                role="assistant", content=chosen_model_output
-            )
-
-            output = history_output_formatter(
-                self.conversation, self.output_type
-            )
+        if self.return_model_name:
+            return model_router_output.model
         else:
-            output = selected_model
-
-        return output
-
-    def call_model(
-        self,
-        provider: str,
-        model: str,
-        task: str,
-        system_prompt: str | None,
-        max_tokens: int,
-        temperature: float | None = None,
-    ):
-        new_model = LiteLLM(
-            model_name=f"{provider}/{model}",
-            max_tokens=max_tokens,
-            temperature=temperature,
-            system_prompt=system_prompt,
-            usage_hook=partial(add_usage, self._usage),
-        )
-
-        return new_model.run(task)
+            return history_output_formatter(
+                self.conversation, self.output_type or "final"
+            )
 
     @property
     def usage(self) -> dict[str, int]:
-        """Provider token usage summed over every routed call.
-
-        Includes both the routing model calls and any chosen model
-        executions made by this router.
+        """Provider token usage summed over every routing call.
 
         Returns:
             A new dict with input_tokens, output_tokens, cached_tokens,
@@ -401,14 +358,18 @@ class ModelRouter:
         "ModelRouter.run",
         usage=lambda router: router.usage,
     )
-    def run(self, task: str):
-        """Route a task to the selected model and return its output.
+    def run(self, task: str) -> Any:
+        """Select a model and rationale for a task.
 
         Args:
-            task: The task to execute.
+            task: The task to route.
 
         Returns:
-            The selected model's output for the task.
+            Formatted router output containing only the chosen model
+            name and rationale.
+
+        Raises:
+            RuntimeError: If model selection fails.
         """
         try:
             return self.step(task)
@@ -420,15 +381,15 @@ class ModelRouter:
         tasks: list[str],
         concurrent: bool = True,
     ) -> list[Any]:
-        """Run multiple tasks sequentially or concurrently.
+        """Route multiple tasks sequentially or concurrently.
 
         Args:
-            tasks: List of tasks to execute.
-            concurrent: Whether to execute tasks concurrently using a
+            tasks: List of tasks to route.
+            concurrent: Whether to route tasks concurrently using a
                 thread pool. Defaults to True.
 
         Returns:
-            List of outputs for each task, in input order.
+            List of routing outputs for each task, in input order.
         """
         if not tasks:
             return []
@@ -449,14 +410,14 @@ class ModelRouter:
         except Exception as e:
             raise RuntimeError(f"Batch execution failed: {e}") from e
 
-    def __call__(self, task: str):
-        """
-        Make the class callable to directly execute tasks.
+    def __call__(self, task: str) -> Any:
+        """Route a task by calling the router instance directly.
 
         Args:
-            task (str): Task to execute
+            task: Task to route.
 
         Returns:
-            str: Model output
+            Formatted router output containing only the chosen model
+            name and rationale.
         """
         return self.run(task)
