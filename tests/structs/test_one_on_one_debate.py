@@ -1,6 +1,7 @@
 import pytest
 from loguru import logger
 
+from offline_model import offline_model
 from swarms.structs.agent import Agent
 from swarms.structs.deep_discussion import one_on_one_debate
 from swarms.structs.multi_agent_debates import OneOnOneDebate
@@ -37,6 +38,11 @@ def sample_agents():
 
 
 @pytest.fixture
+def model(monkeypatch):
+    return offline_model(monkeypatch)
+
+
+@pytest.fixture
 def sample_task():
     return "Should artificial intelligence be regulated?"
 
@@ -65,23 +71,28 @@ def sample_three_agents():
 ########################################################
 
 
-def test_one_on_one_debate_basic(sample_agents, sample_task):
+def test_one_on_one_debate_basic(sample_agents, sample_task, model):
     try:
         result = one_on_one_debate(
             max_loops=2,
             task=sample_task,
             agents=sample_agents,
         )
-        assert result is not None
-        assert isinstance(result, str)
-        assert len(result) >= 0
+        assert result == "answer 2"
+        first, second = model.sent()
+        assert first[0] == sample_agents[0].system_prompt
+        assert first[-1].endswith(sample_task)
+        assert second[0] == sample_agents[1].system_prompt
+        assert second[-1].endswith("answer 1")
         logger.info("Basic one-on-one debate test passed")
     except Exception as e:
         logger.error(f"Failed to test basic debate: {e}")
         raise
 
 
-def test_one_on_one_debate_multiple_loops(sample_agents, sample_task):
+def test_one_on_one_debate_multiple_loops(
+    sample_agents, sample_task, model
+):
     try:
         max_loops = 3
         result = one_on_one_debate(
@@ -89,9 +100,7 @@ def test_one_on_one_debate_multiple_loops(sample_agents, sample_task):
             task=sample_task,
             agents=sample_agents,
         )
-        assert result is not None
-        assert isinstance(result, str)
-        assert len(result) > 0
+        assert result == "answer 2\nanswer 3"
 
         result_list = one_on_one_debate(
             max_loops=max_loops,
@@ -99,9 +108,13 @@ def test_one_on_one_debate_multiple_loops(sample_agents, sample_task):
             agents=sample_agents,
             output_type="list",
         )
-        assert result_list is not None
         assert isinstance(result_list, list)
         assert len(result_list) == max_loops
+        assert [m["content"] for m in result_list] == [
+            "answer 4",
+            "answer 5",
+            "answer 6",
+        ]
         logger.info("Multiple loops debate test passed")
     except Exception as e:
         logger.error(f"Failed to test multiple loops debate: {e}")
@@ -109,7 +122,7 @@ def test_one_on_one_debate_multiple_loops(sample_agents, sample_task):
 
 
 def test_one_on_one_debate_agent_alternation(
-    sample_agents, sample_task
+    sample_agents, sample_task, model
 ):
     try:
         max_loops = 4
@@ -132,18 +145,10 @@ def test_one_on_one_debate_agent_alternation(
                     agent_names.append("Debater1")
                 elif "Debater2" in msg:
                     agent_names.append("Debater2")
-        assert agent_names is not None
-        assert len(agent_names) >= 0
-        if len(agent_names) > 0:
-            assert (
-                "Debater1" in agent_names or "Debater2" in agent_names
-            )
-
-        if len(agent_names) > 0:
-            debater1_count = agent_names.count("Debater1")
-            debater2_count = agent_names.count("Debater2")
-            total_count = debater1_count + debater2_count
-            assert total_count > 0
+        assert agent_names == ["Debater1", "Debater2"] * 2
+        assert [sent[0] for sent in model.sent()] == [
+            agent.system_prompt for agent in sample_agents
+        ] * 2
         logger.info("Agent alternation test passed")
     except Exception as e:
         logger.error(f"Failed to test agent alternation: {e}")
@@ -183,7 +188,7 @@ def test_one_on_one_debate_with_image(
 
 
 def test_one_on_one_debate_custom_output_types(
-    sample_agents, sample_task
+    sample_agents, sample_task, model
 ):
     try:
         output_type_checks = {
@@ -200,10 +205,11 @@ def test_one_on_one_debate_custom_output_types(
                 agents=sample_agents,
                 output_type=output_type,
             )
-            assert result is not None
             assert isinstance(result, expected_type)
-            if isinstance(result, (str, list)):
-                assert len(result) >= 0
+            answer = f"answer {len(model.requests)}"
+            assert (answer in str(result)) is (
+                output_type != "str-all-except-first"
+            )
         logger.info("Custom output types test passed")
     except Exception as e:
         logger.error(f"Failed to test custom output types: {e}")
@@ -211,7 +217,7 @@ def test_one_on_one_debate_custom_output_types(
 
 
 def test_one_on_one_debate_list_output_structure(
-    sample_agents, sample_task
+    sample_agents, sample_task, model
 ):
     try:
         result = one_on_one_debate(
@@ -220,17 +226,10 @@ def test_one_on_one_debate_list_output_structure(
             agents=sample_agents,
             output_type="list",
         )
-        assert result is not None
-        assert isinstance(result, list)
-        assert len(result) == 2
-
-        for message in result:
-            assert message is not None
-            assert isinstance(message, (str, dict))
-            if isinstance(message, str):
-                assert len(message) >= 0
-            elif isinstance(message, dict):
-                assert "role" in message or "content" in message
+        assert result == [
+            {"role": "Debater1", "content": "answer 1"},
+            {"role": "Debater2", "content": "answer 2"},
+        ]
         logger.info("List output structure test passed")
     except Exception as e:
         logger.error(f"Failed to test list output structure: {e}")
@@ -308,7 +307,7 @@ def test_one_on_one_debate_none_agents(sample_task):
         raise
 
 
-def test_one_on_one_debate_none_task(sample_agents):
+def test_one_on_one_debate_none_task(sample_agents, model):
     try:
         result = one_on_one_debate(
             max_loops=1,
@@ -316,6 +315,9 @@ def test_one_on_one_debate_none_task(sample_agents):
             agents=sample_agents,
         )
         assert result is not None
+        assert [sent[0] for sent in model.sent()] == [
+            sample_agents[0].system_prompt
+        ]
         logger.info("None task test passed")
     except Exception as e:
         logger.error(f"Failed to test None task: {e}")
@@ -323,10 +325,12 @@ def test_one_on_one_debate_none_task(sample_agents):
 
 
 def test_one_on_one_debate_invalid_output_type(
-    sample_agents, sample_task
+    sample_agents, sample_task, model
 ):
     try:
-        with pytest.raises((ValueError, TypeError)):
+        with pytest.raises(
+            (ValueError, TypeError), match="invalid_type"
+        ):
             one_on_one_debate(
                 max_loops=1,
                 task=sample_task,
@@ -364,7 +368,7 @@ def test_one_on_one_debate_zero_loops(sample_agents, sample_task):
         raise
 
 
-def test_one_on_one_debate_different_topics(sample_agents):
+def test_one_on_one_debate_different_topics(sample_agents, model):
     try:
         topics = [
             "What is the meaning of life?",
@@ -377,9 +381,8 @@ def test_one_on_one_debate_different_topics(sample_agents):
                 task=topic,
                 agents=sample_agents,
             )
-            assert result is not None
-            assert isinstance(result, str)
-            assert len(result) >= 0
+            assert result == f"answer {len(model.requests)}"
+            assert model.sent()[-2][-1].endswith(topic)
         logger.info("Different topics debate test passed")
     except Exception as e:
         logger.error(f"Failed to test different topics: {e}")
@@ -387,7 +390,7 @@ def test_one_on_one_debate_different_topics(sample_agents):
 
 
 def test_one_on_one_debate_long_conversation(
-    sample_agents, sample_task
+    sample_agents, sample_task, model
 ):
     try:
         max_loops = 5
@@ -397,16 +400,27 @@ def test_one_on_one_debate_long_conversation(
             agents=sample_agents,
             output_type="list",
         )
-        assert result is not None
         assert isinstance(result, list)
         assert len(result) == max_loops
+        assert [m["role"] for m in result] == [
+            "Debater1",
+            "Debater2",
+            "Debater1",
+            "Debater2",
+            "Debater1",
+        ]
+        assert [sent[-1] for sent in model.sent()[2:]] == [
+            "answer 2",
+            "answer 3",
+            "answer 4",
+        ]
         logger.info("Long conversation debate test passed")
     except Exception as e:
         logger.error(f"Failed to test long conversation: {e}")
         raise
 
 
-def test_one_on_one_debate_different_agent_personalities():
+def test_one_on_one_debate_different_agent_personalities(model):
     try:
         agent1 = create_function_agent(
             "Optimist",
@@ -437,13 +451,11 @@ def test_one_on_one_debate_different_agent_personalities():
                     agent_names.append("Optimist")
                 elif "Pessimist" in msg:
                     agent_names.append("Pessimist")
-        assert agent_names is not None
-        assert len(agent_names) >= 0
-        if len(agent_names) > 0:
-            assert (
-                "Optimist" in agent_names
-                or "Pessimist" in agent_names
-            )
+        assert agent_names == ["Optimist", "Pessimist"]
+        assert [sent[0] for sent in model.sent()] == [
+            agent1.system_prompt,
+            agent2.system_prompt,
+        ]
         logger.info("Different agent personalities test passed")
     except Exception as e:
         logger.error(f"Failed to test different personalities: {e}")
@@ -451,7 +463,7 @@ def test_one_on_one_debate_different_agent_personalities():
 
 
 def test_one_on_one_debate_conversation_length_matches_loops(
-    sample_agents, sample_task
+    sample_agents, sample_task, model
 ):
     try:
         for max_loops in [1, 2, 3, 4]:
@@ -461,9 +473,9 @@ def test_one_on_one_debate_conversation_length_matches_loops(
                 agents=sample_agents,
                 output_type="list",
             )
-            assert result is not None
             assert isinstance(result, list)
             assert len(result) == max_loops
+        assert len(model.requests) == 1 + 2 + 3 + 4
         logger.info("Conversation length matches loops test passed")
     except Exception as e:
         logger.error(f"Failed to test conversation length: {e}")
@@ -471,7 +483,7 @@ def test_one_on_one_debate_conversation_length_matches_loops(
 
 
 def test_one_on_one_debate_both_agents_participate(
-    sample_agents, sample_task
+    sample_agents, sample_task, model
 ):
     try:
         result = one_on_one_debate(
@@ -493,13 +505,7 @@ def test_one_on_one_debate_both_agents_participate(
                     roles.append("Debater1")
                 elif "Debater2" in msg:
                     roles.append("Debater2")
-        assert roles is not None
-        assert len(roles) >= 0
-        if len(roles) > 0:
-            unique_roles = set(roles)
-            assert unique_roles is not None
-            assert len(unique_roles) >= 1
-            assert "Debater1" in roles or "Debater2" in roles
+        assert roles == ["Debater1", "Debater2"]
         logger.info("Both agents participate test passed")
     except Exception as e:
         logger.error(f"Failed to test both agents participate: {e}")
@@ -531,7 +537,7 @@ def test_one_on_one_debate_initialization(sample_two_agents):
         raise
 
 
-def test_one_on_one_debate_run(sample_two_agents, sample_task):
+def test_one_on_one_debate_run(sample_two_agents, sample_task, model):
     try:
         assert sample_two_agents is not None
         assert sample_task is not None
@@ -542,9 +548,9 @@ def test_one_on_one_debate_run(sample_two_agents, sample_task):
         )
         assert debate is not None
         result = debate.run(sample_task)
-        assert result is not None
-        assert isinstance(result, str)
-        assert len(result) >= 0
+        assert result == "answer 2"
+        assert model.sent()[0][-1].endswith(sample_task)
+        assert model.sent()[1][-1].endswith("answer 1")
         logger.info("OneOnOneDebate run test passed")
     except Exception as e:
         logger.error(f"Failed to test OneOnOneDebate run: {e}")
@@ -573,7 +579,7 @@ def test_one_on_one_debate_wrong_number_of_agents(
 
 
 def test_one_on_one_debate_output_types(
-    sample_two_agents, sample_task
+    sample_two_agents, sample_task, model
 ):
     try:
         assert sample_two_agents is not None
@@ -588,7 +594,7 @@ def test_one_on_one_debate_output_types(
             )
             assert debate is not None
             result = debate.run(sample_task)
-            assert result is not None
+            assert f"answer {len(model.requests)}" in str(result)
             if output_type == "list":
                 assert isinstance(result, list)
             elif output_type == "dict":
@@ -621,7 +627,7 @@ def test_one_on_one_debate_class_with_image(
 
 
 def test_one_on_one_debate_class_multiple_loops(
-    sample_two_agents, sample_task
+    sample_two_agents, sample_task, model
 ):
     try:
         assert sample_two_agents is not None
@@ -632,9 +638,8 @@ def test_one_on_one_debate_class_multiple_loops(
         )
         assert debate is not None
         result = debate.run(sample_task)
-        assert result is not None
-        assert isinstance(result, str)
-        assert len(result) >= 0
+        assert result == "answer 2\nanswer 3\nanswer 4\nanswer 5"
+        assert len(model.requests) == 5
         logger.info("OneOnOneDebate multiple loops test passed")
     except Exception as e:
         logger.error(

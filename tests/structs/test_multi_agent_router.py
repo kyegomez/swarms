@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from offline_model import offline_model
 from swarms.structs.agent import Agent
 from swarms.structs.multi_agent_router import MultiAgentRouter
 
@@ -90,6 +91,23 @@ def _stub_models(router):
     return router
 
 
+CODE = {"agent_name": "CodeExpertAgent", "task": "code it"}
+RESEARCH = {"agent_name": "ResearchAgent", "task": "research it"}
+CODE_ANSWER = {"role": "CodeExpertAgent", "content": "done: code it"}
+
+
+def _routed(monkeypatch, handoffs, **kwargs):
+    """A real router whose boss model picks the given handoffs, offline."""
+
+    def reply(request):
+        if request.get("response_format") is not None:
+            return json.dumps({"handoffs": handoffs})
+        return f"done: {request['messages'][-1]['content']}"
+
+    model = offline_model(monkeypatch, reply)
+    return MultiAgentRouter(agents=real_agents(), **kwargs), model
+
+
 # ============================================================================
 # INITIALIZATION TESTS
 # ============================================================================
@@ -165,17 +183,20 @@ def test_multi_agent_router_repr():
 # ============================================================================
 
 
-def test_handle_single_handoff_valid():
+def test_handle_single_handoff_valid(monkeypatch):
     """Test handling single handoff with valid agent"""
-    router = MultiAgentRouter(agents=real_agents())
+    router, model = _routed(monkeypatch, [CODE])
 
     result = router.route_task("Write a fibonacci function")
 
-    # Check that conversation was updated
-    assert len(router.conversation.conversation_history) > 0
-    # Check that we got a valid response
-    assert result is not None
-    assert isinstance(result, (list, dict))
+    assert result == [
+        {"role": "user", "content": "Write a fibonacci function"},
+        CODE_ANSWER,
+    ]
+    assert model.sent()[1] == [
+        router.agents[1].system_prompt,
+        "code it",
+    ]
 
 
 # ============================================================================
@@ -183,33 +204,42 @@ def test_handle_single_handoff_valid():
 # ============================================================================
 
 
-def test_handle_multiple_handoffs_valid():
+def test_handle_multiple_handoffs_valid(monkeypatch):
     """Test handling multiple handoffs with valid agents"""
-    router = MultiAgentRouter(agents=real_agents())
+    router, model = _routed(monkeypatch, [RESEARCH, CODE])
 
     result = router.route_task("Research and implement fibonacci")
 
-    # Check that conversation was updated
-    history = router.conversation.conversation_history
+    assert {
+        "role": "ResearchAgent",
+        "content": "done: research it",
+    } in result
+    assert sorted(model.sent()[1:]) == sorted(
+        [
+            [router.agents[0].system_prompt, "research it"],
+            [router.agents[1].system_prompt, "code it"],
+        ]
+    )
 
-    assert len(history) > 0
-    assert result is not None
-    assert isinstance(result, (list, dict))
 
-
-def test_handle_multiple_handoffs_with_null_tasks():
+def test_handle_multiple_handoffs_with_null_tasks(monkeypatch):
     """Test handling multiple handoffs with some null tasks"""
-    router = MultiAgentRouter(
-        agents=real_agents(), skip_null_tasks=True
+    router, model = _routed(
+        monkeypatch,
+        [{"agent_name": "ResearchAgent", "task": None}, CODE],
+        skip_null_tasks=True,
     )
 
     result = router.route_task("Mixed task")
 
-    # Should still return a valid result
-    history = router.conversation.conversation_history
-    assert len(history) > 0
-    assert result is not None
-    assert isinstance(result, (list, dict))
+    assert {
+        "role": "ResearchAgent",
+        "content": "done: Mixed task",
+    } in result
+    assert sorted(sent[-1] for sent in model.sent()[1:]) == [
+        "Mixed task",
+        "code it",
+    ]
 
 
 # ============================================================================
@@ -217,47 +247,53 @@ def test_handle_multiple_handoffs_with_null_tasks():
 # ============================================================================
 
 
-def test_route_task_single_agent():
+def test_route_task_single_agent(monkeypatch):
     """Test route_task with single agent routing"""
-    router = MultiAgentRouter(agents=real_agents())
+    router, model = _routed(monkeypatch, [CODE])
 
     result = router.route_task("Write a fibonacci function")
 
-    # Check result structure - should be a list of conversation messages
-    assert result is not None
-    assert isinstance(result, (list, dict))
-    assert len(result) > 0 if isinstance(result, list) else True
+    boss_prompt, boss_task = model.sent()[0]
+    assert all(
+        agent.agent_name in boss_prompt for agent in router.agents
+    )
+    assert boss_task == "Write a fibonacci function"
+    assert result[-1] == CODE_ANSWER
+    assert len(model.requests) == 2
 
 
-def test_route_task_multiple_agents():
+def test_route_task_multiple_agents(monkeypatch):
     """Test route_task with multiple agent routing"""
-    router = MultiAgentRouter(agents=real_agents())
+    router, model = _routed(monkeypatch, [RESEARCH, CODE])
 
     result = router.route_task("Research and implement fibonacci")
 
-    # Check result structure
-    assert result is not None
-    assert isinstance(result, (list, dict))
+    assert result[0] == {
+        "role": "user",
+        "content": "Research and implement fibonacci",
+    }
+    assert result[1]["role"] == "ResearchAgent"
+    assert len(model.requests) == 3
 
 
-def test_route_task_print_on_true():
+def test_route_task_print_on_true(monkeypatch, capsys):
     """Test route_task with print_on=True"""
-    router = MultiAgentRouter(agents=real_agents(), print_on=True)
+    router, _ = _routed(monkeypatch, [CODE], print_on=True)
 
-    # Should not raise any exceptions when printing
     result = router.route_task("Test task")
-    assert result is not None
-    assert isinstance(result, (list, dict))
+
+    assert result[-1] == CODE_ANSWER
+    assert "CodeExpertAgent" in capsys.readouterr().out
 
 
-def test_route_task_print_on_false():
+def test_route_task_print_on_false(monkeypatch, capsys):
     """Test route_task with print_on=False"""
-    router = MultiAgentRouter(agents=real_agents(), print_on=False)
+    router, _ = _routed(monkeypatch, [CODE], print_on=False)
 
-    # Should not raise any exceptions when not printing
     result = router.route_task("Test task")
-    assert result is not None
-    assert isinstance(result, (list, dict))
+
+    assert result[-1] == CODE_ANSWER
+    assert "CodeExpertAgent" not in capsys.readouterr().out
 
 
 # ============================================================================
@@ -265,40 +301,26 @@ def test_route_task_print_on_false():
 # ============================================================================
 
 
-def test_run_alias():
+def test_run_alias(monkeypatch):
     """Test that run() method is an alias for route_task()"""
-    router = MultiAgentRouter(agents=real_agents())
+    task = "Call your favorite agent to write a fibonacci function"
 
-    result1 = router.run(
-        "Call your favorite agent to write a fibonacci function"
-    )
-    result2 = router.route_task(
-        "Call your favorite agent to write a fibonacci function"
-    )
+    result1 = _routed(monkeypatch, [CODE])[0].run(task)
+    result2 = _routed(monkeypatch, [CODE])[0].route_task(task)
 
-    # Results should be valid
-    assert result1 is not None
-    assert result2 is not None
-    assert isinstance(result1, (list, dict))
-    assert isinstance(result2, (list, dict))
+    assert result1 == result2
+    assert result1 == [{"role": "user", "content": task}, CODE_ANSWER]
 
 
-def test_call_alias():
+def test_call_alias(monkeypatch):
     """Test that __call__() method is an alias for route_task()"""
-    router = MultiAgentRouter(agents=real_agents())
+    task = "Call your favorite agent to write a fibonacci function"
 
-    result1 = router(
-        "Call your favorite agent to write a fibonacci function"
-    )
-    result2 = router(
-        "Call your favorite agent to write a fibonacci function"
-    )
+    result1 = _routed(monkeypatch, [CODE])[0](task)
+    result2 = _routed(monkeypatch, [CODE])[0].route_task(task)
 
-    # Results should be valid
-    assert result1 is not None
-    assert result2 is not None
-    assert isinstance(result1, (list, dict))
-    assert isinstance(result2, (list, dict))
+    assert result1 == result2
+    assert result1 == [{"role": "user", "content": task}, CODE_ANSWER]
 
 
 # ============================================================================
@@ -348,17 +370,24 @@ def test_concurrent_batch_run():
 
 
 @pytest.mark.parametrize("output_type", ["dict", "json", "string"])
-def test_different_output_types(output_type):
+def test_different_output_types(output_type, monkeypatch):
     """Test different output types"""
-    router = MultiAgentRouter(
-        agents=real_agents(), output_type=output_type
-    )
+    router, _ = _routed(monkeypatch, [CODE], output_type=output_type)
 
     result = router.route_task("Test task")
 
-    assert result is not None
-    # Output format depends on the formatter, but should not raise errors
-    assert isinstance(result, (list, dict, str))
+    if output_type == "json":
+        result = json.loads(result)
+    if output_type == "string":
+        assert (
+            result
+            == "user: Test task\n\nCodeExpertAgent: done: code it"
+        )
+    else:
+        assert result == [
+            {"role": "user", "content": "Test task"},
+            CODE_ANSWER,
+        ]
 
 
 # ============================================================================
