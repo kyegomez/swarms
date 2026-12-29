@@ -18,7 +18,8 @@ Workflow:
 
 """
 
-from typing import List, Tuple
+import re
+from typing import Dict, List, Optional, Tuple
 
 from loguru import logger
 
@@ -39,6 +40,61 @@ When presented with a problem statement, generate multiple hypotheses, simulate 
 Do not include any finance-related content.
 
 """
+
+
+_SIMULATION_FIELD = re.compile(
+    r"^[\s\d.)(*#>_-]*(outcome|score|errors)\b[\s*_]*:[\s*_]*",
+    re.IGNORECASE,
+)
+_SCORE_VALUE = re.compile(
+    r"(\d*\.?\d+)\s*(?:(?:/|out of)\s*(\d*\.?\d+)|(%))?"
+)
+
+
+def _parse_simulation(response: str) -> Tuple[str, float, str]:
+    """Read the outcome, score and errors from a simulation reply.
+
+    A label may be numbered, bulleted, in bold or a heading, and its
+    text may run over several lines. The score may be a fraction or a
+    percentage.
+
+    Args:
+        response: The agent's reply to the simulation prompt.
+
+    Returns:
+        The outcome, the score and the errors. The score is 0.0 when
+        the reply has none that can be read.
+    """
+    fields: Dict[str, List[str]] = {}
+    current: Optional[List[str]] = None
+
+    for line in str(response).splitlines():
+        label = _SIMULATION_FIELD.match(line)
+        if label:
+            current = fields[label.group(1).lower()] = []
+            line = line[label.end() :]
+        if current is not None:
+            current.append(line.strip())
+
+    outcome, score_text, error_info = (
+        "\n".join(fields.get(name, [])).strip()
+        for name in ("outcome", "score", "errors")
+    )
+
+    score = 0.0
+    value = _SCORE_VALUE.search(score_text)
+
+    if value is None:
+        logger.warning(
+            "No score in the simulation reply; scoring the path 0.0"
+        )
+    else:
+        number, out_of, percent = value.groups()
+        scale = float(out_of) if out_of else 100.0 if percent else 1.0
+        if scale:
+            score = float(number) / scale
+
+    return outcome, score, error_info
 
 
 class IterativeReflectiveExpansion:
@@ -133,20 +189,7 @@ class IterativeReflectiveExpansion:
         self.conversation.add(
             role=self.agent.agent_name, content=response
         )
-        outcome = ""
-        score = 0.0
-        error_info = ""
-        try:
-            # Expecting a response with lines starting with "Outcome:", "Score:", and "Errors:"
-            for line in response.splitlines():
-                if line.startswith("Outcome:"):
-                    outcome = line[len("Outcome:") :].strip()
-                elif line.startswith("Score:"):
-                    score = float(line[len("Score:") :].strip())
-                elif line.startswith("Errors:"):
-                    error_info = line[len("Errors:") :].strip()
-        except Exception as e:
-            logger.error(f"Error parsing simulation response: {e}")
+        outcome, score, error_info = _parse_simulation(response)
         logger.debug(
             f"Simulated outcome: {outcome}, Score: {score}, Errors: {error_info}"
         )
