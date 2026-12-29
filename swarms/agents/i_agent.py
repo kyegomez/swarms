@@ -22,6 +22,7 @@ from typing import List, Tuple
 
 from loguru import logger
 
+from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
 from swarms.structs.usage_utils import total_usage
@@ -55,7 +56,7 @@ class IterativeReflectiveExpansion:
         agent: Agent = None,
         max_loops: int = 5,
         system_prompt: str = GENERAL_REASONING_AGENT_SYS_PROMPT,
-        model_name: str = "gpt-5.4",
+        model_name: str = DEFAULT_MODEL_NAME,
         output_type: OutputType = "dict",
     ) -> None:
         """
