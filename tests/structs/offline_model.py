@@ -68,18 +68,6 @@ class OfflineModel:
             usage=None,
         )
 
-    async def acompletion(self, *args: Any, **kwargs: Any) -> Any:
-        """Answer one async completion call.
-
-        Args:
-            *args: Positional arguments of the acompletion call.
-            **kwargs: Keyword arguments of the acompletion call.
-
-        Returns:
-            The same response completion gives.
-        """
-        return self.completion(*args, **kwargs)
-
     def sent(self) -> List[List[str]]:
         """List what each request carried, in call order.
 
@@ -99,7 +87,7 @@ def offline_model(
     """Send every model call of the running test to a local stand-in.
 
     Args:
-        monkeypatch: Restores the real completion calls afterwards.
+        monkeypatch: Restores the real completion call afterwards.
         reply: Returns the answer text for a request.
 
     Returns:
@@ -108,8 +96,5 @@ def offline_model(
     model = OfflineModel(reply)
     monkeypatch.setattr(
         litellm_wrapper, "completion", model.completion
-    )
-    monkeypatch.setattr(
-        litellm_wrapper, "acompletion", model.acompletion
     )
     return model

@@ -12,7 +12,7 @@ from swarms.telemetry.otel import ContextThreadPoolExecutor
 
 
 def create_sample_agents():
-    """Create sample agents for integration tests against a real LLM."""
+    """Create sample agents for the tests that run a whole flow."""
     return [
         Agent(
             agent_name="ResearchAgent",
