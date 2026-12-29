@@ -178,6 +178,14 @@ def test_ire_agent_usage_sums_every_call_across_runs(monkeypatch):
         ),
         (
             "Outcome: ok\nScore: 3 (out of 10)\nErrors: slow",
+            ("ok", 0.3, "slow"),
+        ),
+        (
+            "Outcome: ok\nScore: 1 of 10\nErrors: slow",
+            ("ok", 0.0, "slow"),
+        ),
+        (
+            "Outcome: ok\nScore: 1-2/10\nErrors: slow",
             ("ok", 0.0, "slow"),
         ),
         (

@@ -50,7 +50,7 @@ _SIMULATION_FIELD = re.compile(
 _NUMBER = r"(?:\d+\.?\d*|\.\d+)"
 _SCORE_VALUE = re.compile(
     rf"([-+]?{_NUMBER}(?:e[-+]?\d+)?)[\s*]*"
-    rf"(?:(?:/|out of)\s*({_NUMBER})|(%))?",
+    rf"(?:\(?\s*(?:/|out of)\s*({_NUMBER})|(%))?",
     re.IGNORECASE,
 )
 
@@ -95,9 +95,10 @@ def _parse_simulation(response: str) -> Tuple[str, float, str]:
     )
 
     score = -1.0
-    number = _SCORE_VALUE.match(score_text.lstrip("* "))
+    score_text = score_text.lstrip("* ")
+    number = _SCORE_VALUE.match(score_text)
 
-    if number:
+    if number and not re.search(r"\d", score_text[number.end() :]):
         amount, out_of, percent = number.groups()
         scale = float(out_of) if out_of else 100.0 if percent else 1.0
         if scale:
