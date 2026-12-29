@@ -1,33 +1,31 @@
 from swarms.structs.agent import Agent
-import pinecone
 import os
 from dotenv import load_dotenv
 from datetime import datetime
+from pinecone import Pinecone, ServerlessSpec
 from sentence_transformers import SentenceTransformer
 
 # Load environment variables
 load_dotenv()
 
 # Initialize Pinecone
-pinecone.init(
-    api_key=os.getenv("PINECONE_API_KEY"),
-    environment=os.getenv("PINECONE_ENVIRONMENT"),
-)
+pc = Pinecone(api_key=os.getenv("PINECONE_API_KEY"))
 
 # Initialize the embedding model
 embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
 
 # Create or get the index
 index_name = "financial-agent-memory"
-if index_name not in pinecone.list_indexes():
-    pinecone.create_index(
+if not pc.has_index(index_name):
+    pc.create_index(
         name=index_name,
-        dimension=768,  # Dimension for all-MiniLM-L6-v2
+        dimension=384,  # Dimension for all-MiniLM-L6-v2
         metric="cosine",
+        spec=ServerlessSpec(cloud="aws", region="us-east-1"),
     )
 
 # Get the index
-pinecone_index = pinecone.Index(index_name)
+pinecone_index = pc.Index(index_name)
 
 # Initialize the agent
 agent = Agent(

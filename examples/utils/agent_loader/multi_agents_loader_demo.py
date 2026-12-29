@@ -1,10 +1,14 @@
+from pathlib import Path
+
 from swarms import load_agents_from_markdown
+
+folder = Path(__file__).parent
 
 agents = load_agents_from_markdown(
     [
-        "market_researcher.md",
-        "financial_analyst.md",
-        "risk_analyst.md",
+        str(folder / "market_researcher.md"),
+        str(folder / "financial_analyst.md"),
+        str(folder / "risk_analyst.md"),
     ]
 )
 

@@ -1,4 +1,6 @@
 import logging
+from pathlib import Path
+
 from swarms.structs import Agent
 from swarms.prompts.logistics import (
     Quality_Control_Agent_Prompt,
@@ -10,7 +12,8 @@ logging.basicConfig(level=logging.DEBUG)
 # Image for analysis
 # factory_image="image.png"   # normal image of a factory
 
-factory_image = "image2.png"  # image of a burning factory
+# image of a burning factory
+factory_image = str(Path(__file__).parent / "burning_image.jpg")
 
 
 def security_analysis(danger_level: str) -> str:
