@@ -19,7 +19,7 @@ Workflow:
 """
 
 import re
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 from loguru import logger
 
@@ -43,75 +43,9 @@ Do not include any finance-related content.
 
 
 _SIMULATION_FIELD = re.compile(
-    r"^(?=.*[:#*])([\s\d.)(*#>•-]*)(outcome|score|errors)\b[\s*]*"
-    r"(?::(.*)|$)",
+    r"([\s\d.)(*#>•-]*(outcome|score|errors)\b[\s*]*):(.*)",
     re.IGNORECASE,
 )
-_NUMBER = r"(?:\d+\.?\d*|\.\d+)"
-_SCORE_VALUE = re.compile(
-    rf"([-+]?{_NUMBER}(?:e[-+]?\d+)?)[\s*]*"
-    rf"(?:\(?\s*(?:/|out of)\s*({_NUMBER})|(%))?",
-    re.IGNORECASE,
-)
-
-
-def _parse_simulation(response: str) -> Tuple[str, float, str]:
-    """Read the outcome, score and errors from a simulation reply.
-
-    A label may be numbered, bulleted, in bold or a heading. The first
-    value given for a label is kept. When a label has no value on its
-    own line, the lines up to the next label are its value.
-
-    Args:
-        response: The agent's reply to the simulation prompt.
-
-    Returns:
-        The outcome, the score and the errors. The score is 0.0 when
-        the reply has none between 0 and 1, counting a fraction or a
-        percentage on that scale.
-    """
-    fields: Dict[str, List[str]] = {}
-    unfinished: Optional[List[str]] = None
-
-    for line in str(response).splitlines():
-        label = _SIMULATION_FIELD.match(line)
-        name = label.group(2).lower() if label else ""
-
-        if label is None or name in fields:
-            if unfinished is not None:
-                unfinished.append(line.strip())
-            continue
-
-        value = (label.group(3) or "").strip()
-        if "*" in label.group(1):
-            value = value.strip("* ")
-
-        fields[name] = [value]
-        unfinished = None if value else fields[name]
-
-    outcome, score_text, error_info = (
-        "\n".join(fields.get(name, [])).strip()
-        for name in ("outcome", "score", "errors")
-    )
-
-    score = -1.0
-    score_text = score_text.lstrip("* ")
-    number = _SCORE_VALUE.match(score_text)
-
-    if number and not re.search(r"\d", score_text[number.end() :]):
-        amount, out_of, percent = number.groups()
-        scale = float(out_of) if out_of else 100.0 if percent else 1.0
-        if scale:
-            score = float(amount) / scale
-
-    if not 0 <= score <= 1:
-        logger.warning(
-            "No score between 0 and 1 in the simulation reply; "
-            "scoring the path 0.0"
-        )
-        score = 0.0
-
-    return outcome, score, error_info
 
 
 class IterativeReflectiveExpansion:
@@ -206,7 +140,39 @@ class IterativeReflectiveExpansion:
         self.conversation.add(
             role=self.agent.agent_name, content=response
         )
-        outcome, score, error_info = _parse_simulation(response)
+        outcome = ""
+        score: Optional[float] = None
+        error_info = ""
+
+        for line in str(response).rpartition(prompt)[2].splitlines():
+            field = _SIMULATION_FIELD.match(line)
+            if field is None:
+                continue
+
+            label, name, value = field.groups()
+            value = value.strip()
+            if "*" in label:
+                value = value.strip("* ")
+
+            if name.lower() == "outcome":
+                outcome = value
+            elif name.lower() == "errors":
+                error_info = value
+            else:
+                text = value.replace("*", "").replace("%", "/100")
+                text = text.lower().replace("out of", "/")
+                amount, _, out_of = text.partition("/")
+                try:
+                    number = float(amount) / float(out_of or 1)
+                except (ValueError, ZeroDivisionError):
+                    continue
+                if 0 <= number <= 1:
+                    score = number
+
+        if score is None:
+            logger.warning("Simulation reply has no readable score")
+            score = 0.0
+
         logger.debug(
             f"Simulated outcome: {outcome}, Score: {score}, Errors: {error_info}"
         )

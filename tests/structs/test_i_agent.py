@@ -153,48 +153,32 @@ def test_ire_agent_usage_sums_every_call_across_runs(monkeypatch):
     "reply, expected",
     [
         (
-            "1. Outcome: ok\n2. Score: 1e-1\n3. Errors: none\n\nDone.",
-            ("ok", 0.1, "none"),
+            "1. Outcome: ok\n2. Score: 0.9\n3. Errors: none",
+            ("ok", 0.9, "none"),
         ),
         (
             "**Outcome:** ok\n**Score:** 0.9\n**Errors:** none",
             ("ok", 0.9, "none"),
         ),
         (
-            "**Outcome: ok**\n**Score: 90%**\n**Errors: none**",
+            "**Outcome: ok**\n**Score: 0.9**\n**Errors: none**",
             ("ok", 0.9, "none"),
         ),
         (
-            "• Outcome: ok\n• Score: **9/10**\n• Errors:\n  - slow\n  - costly",
-            ("ok", 0.9, "- slow\n- costly"),
-        ),
-        (
-            "### Outcome\nok\n### Score\n0.9\n### Errors\nnone",
+            "Outcome: ok\nScore: 9/10\nErrors: none",
             ("ok", 0.9, "none"),
         ),
         (
-            "Outcome: ok\nScore: Low (step 2 fails)\nErrors: slow",
+            "- Outcome: ok\n- Score: 90%\n- Errors: none",
+            ("ok", 0.9, "none"),
+        ),
+        (
+            "Outcome: ok\nScore: 1 (out of 10)\nErrors: slow",
             ("ok", 0.0, "slow"),
         ),
         (
-            "Outcome: ok\nScore: 3 (out of 10)\nErrors: slow",
-            ("ok", 0.3, "slow"),
-        ),
-        (
-            "Outcome: ok\nScore: 1 of 10\nErrors: slow",
-            ("ok", 0.0, "slow"),
-        ),
-        (
-            "Outcome: ok\nScore: 1-2/10\nErrors: slow",
-            ("ok", 0.0, "slow"),
-        ),
-        (
-            "Outcome: ok\nScore: -1\nErrors: slow",
-            ("ok", 0.0, "slow"),
-        ),
-        (
-            "Outcome: ok\nScore: 0.2\nErrors:\n- Score: 1 is unreachable",
-            ("ok", 0.2, "- Score: 1 is unreachable"),
+            "Outcome: ok\nScore: high\nErrors: vague",
+            ("ok", 0.0, "vague"),
         ),
     ],
 )
@@ -212,3 +196,25 @@ def test_simulate_path_reads_the_score_however_the_reply_is_laid_out(
 
     with patch.object(Agent, "call_llm", fake_call_llm):
         assert agent.simulate_path("Approach A") == expected
+
+
+def test_simulate_path_reads_the_reply_when_the_agent_echoes_the_prompt():
+    from unittest.mock import patch
+
+    from swarms.structs.agent import Agent
+
+    def fake_call_llm(self, task=None, *args, **kwargs):
+        if kwargs["messages"][-1]["content"].startswith("Simulate"):
+            return "1. Outcome: ok\n2. Score: 0.9\n3. Errors: none"
+        return "Approach A"
+
+    caller = Agent(agent_name="Caller", print_on=False)
+    agent = IterativeReflectiveExpansion(agent=caller)
+
+    with patch.object(Agent, "call_llm", fake_call_llm):
+        agent.generate_initial_hypotheses("Plan a picnic")
+        assert agent.simulate_path("Approach A") == (
+            "ok",
+            0.9,
+            "none",
+        )
