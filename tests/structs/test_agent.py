@@ -712,8 +712,8 @@ class TestAgentToolUsage:
             assert name in str(tools)
 
     def test_tool_execution_and_error_recovery(self, model):
-        """A raising tool must not take the agent down, and retry_attempts
-        must carry the run past it."""
+        """A raising tool must not take the agent down: the run returns the
+        tool's error and does not call the model again."""
 
         def valid_tool(x: int) -> int:
             """Valid tool that works correctly"""
@@ -802,12 +802,13 @@ class TestAgentToolUsage:
             model_name="gpt-5.4",
             max_loops=1,
             tools=[tool_a, tool_b],
-            tool_choice=tool_choice,
+            llm_args={"tool_choice": tool_choice},
         )
 
         model.use_tool("tool_a", x=5)
         output = agent.run("Use tool_a with input 5")
         assert output.endswith("result:\n6")
+        assert tool_choice in str(model.requests[0]["tool_choice"])
 
     @pytest.mark.parametrize("tool, prompt, arguments", DOMAIN_TOOLS)
     def test_domain_tools_execute(
