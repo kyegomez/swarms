@@ -16,6 +16,7 @@ from swarms.utils.image_file_b64 import (
     save_base64_as_image,
 )
 from swarms.utils.llm_backend import acompletion, completion
+from swarms.utils.responses_api import can_convert, flatten_tools
 
 # Only a yes is remembered: RouteHub answers no while OpenRouter's model list is unreachable.
 _VISION_MODELS = set()
@@ -1002,34 +1003,20 @@ class LiteLLM:
             params: Completion parameters, changed in place.
         """
         match = _RESPONSES_ONLY_TOOL_MODELS.match(
-            self.model_name or ""
+            params["model"] or ""
         )
-        if match is None or llm_backend.BACKEND != "litellm":
+        if match is None or params.get("tools") is None:
+            return
+        # Calls that can't be converted keep RouteHub's 400.
+        if llm_backend.BACKEND == "routehub" and not (
+            params["tools"] and can_convert(params)
+        ):
             return
 
         params["model"] = f"openai/responses/{match.group(1)}"
         # The Responses API always reports usage and rejects this option.
         params.pop("stream_options", None)
-        params["tools"] = [
-            (
-                {"type": "function", **tool["function"]}
-                if isinstance(tool.get("function"), dict)
-                else tool
-            )
-            for tool in params["tools"]
-        ]
-
-        choice = params.get("tool_choice")
-        if isinstance(choice, dict) and isinstance(
-            choice.get("function"), dict
-        ):
-            name = choice["function"].get("name")
-            params["tools"] = [
-                tool
-                for tool in params["tools"]
-                if tool.get("name") == name
-            ]
-            params["tool_choice"] = "required"
+        flatten_tools(params)
 
     def _build_completion_params(
         self,
@@ -1103,7 +1090,6 @@ class LiteLLM:
                     "parallel_tool_calls": self.parallel_tool_calls,
                 }
             )
-            self._route_tools_through_responses_api(completion_params)
 
         if self.functions is not None:
             completion_params["functions"] = self.functions
@@ -1150,6 +1136,9 @@ class LiteLLM:
 
         # Merge init/runtime positional-dict args (highest priority)
         self._process_additional_args(completion_params, runtime_args)
+
+        if self.tools_list_dictionary is not None:
+            self._route_tools_through_responses_api(completion_params)
 
         return completion_params
 

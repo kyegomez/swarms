@@ -14,7 +14,13 @@ import importlib
 import importlib.util
 import os
 from types import ModuleType
-from typing import Any
+from typing import Any, Optional
+
+from swarms.utils.responses_api import (
+    can_convert,
+    chat_completion,
+    responses_request,
+)
 
 BACKENDS = ("routehub", "litellm")
 
@@ -75,6 +81,20 @@ def backend_module() -> ModuleType:
     return _module
 
 
+def _responses_params(kwargs: dict) -> Optional[dict]:
+    """Build a Responses API request, or None for other calls."""
+    model = str(kwargs.get("model"))
+    if (
+        BACKEND != "routehub"
+        or not model.startswith("openai/responses/")
+        or not can_convert(kwargs)
+    ):
+        return None
+
+    model = model.replace("responses/", "", 1)
+    return responses_request({**kwargs, "model": model})
+
+
 def completion(*args: Any, **kwargs: Any) -> Any:
     """Make a chat completion call.
 
@@ -85,6 +105,10 @@ def completion(*args: Any, **kwargs: Any) -> Any:
     Returns:
         Any: The response, or a stream of chunks when stream is on.
     """
+    request = _responses_params(kwargs)
+    if request is not None:
+        response = backend_module().responses(**request)
+        return chat_completion(response, request)
     return backend_module().completion(*args, **kwargs)
 
 
@@ -98,6 +122,10 @@ async def acompletion(*args: Any, **kwargs: Any) -> Any:
     Returns:
         Any: The response, or an async stream of chunks when stream is on.
     """
+    request = _responses_params(kwargs)
+    if request is not None:
+        response = await backend_module().aresponses(**request)
+        return chat_completion(response, request)
     return await backend_module().acompletion(*args, **kwargs)
 
 
