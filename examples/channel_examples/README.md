@@ -13,6 +13,7 @@ them.
 | [`http_channel/`](http_channel) | `HttpChannel` | Another server, reached over HTTP | 2 |
 | [`email/`](email) | `SmtpChannel`, `AgentMailChannel` | An email thread people can reply to | 2 |
 | [`message_board/`](message_board) | `MessageBoard` | Many threads in a SQLite database, worked by agents through tools | 4 |
+| [`threads/`](threads) | `Threads` | A feed of threads in memory, with text and image posts agents make through tools | 1 |
 
 Run any script from the repository root, for example:
 

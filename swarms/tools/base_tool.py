@@ -13,6 +13,7 @@ from swarms.tools.pydantic_to_json import (
     base_model_to_openai_function,
 )
 from swarms.tools.tool_parse_exec import parse_and_execute_json
+from swarms.utils.image_file_b64 import TextWithImages
 from swarms.utils.loguru_logger import initialize_logger
 
 logger = initialize_logger(log_folder="base_tool")
@@ -1291,6 +1292,11 @@ class BaseTool(BaseModel):
                     formatted_result = f"Function '{function_name}' result:\n{json.dumps(list(result), indent=2, ensure_ascii=False)}"
                 else:
                     formatted_result = f"Function '{function_name}' result:\n{str(result)}"
+
+                if isinstance(result, TextWithImages):
+                    formatted_result = TextWithImages(
+                        formatted_result, result.images
+                    )
 
                 formatted_results.append(formatted_result)
 

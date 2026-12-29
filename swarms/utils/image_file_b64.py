@@ -4,8 +4,24 @@ import socket
 import uuid
 from functools import lru_cache
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Sequence
 from urllib.parse import urljoin, urlparse
+
+
+class TextWithImages(str):
+    """Text a tool returns together with images the model should see.
+
+    Args:
+        text (str): The tool's text output.
+        images (Sequence[str]): Image URLs or data URIs.
+    """
+
+    def __new__(
+        cls, text: str, images: Sequence[str] = ()
+    ) -> "TextWithImages":
+        output = super().__new__(cls, text)
+        output.images = list(images)
+        return output
 
 
 def _ip_is_blocked(addr: ipaddress._BaseAddress) -> bool:
