@@ -1,4 +1,4 @@
-# Swarms 多智能体框架
+# Swarms 👾
 
 <p align="left">
   <a href="https://swarms.ai">
