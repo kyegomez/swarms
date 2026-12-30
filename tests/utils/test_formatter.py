@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from swarms.utils.formatter import Formatter
+from swarms.utils.formatter import Formatter, MarkdownOutputHandler
 
 
 def test_formatter():
@@ -232,6 +232,32 @@ def test_streaming_panel_raises_a_stream_error_after_showing_it():
     output = capture.get()
     assert "The capital of France is" in output
     assert "[Error: stream reset by peer]" in output
+
+
+@pytest.mark.parametrize(
+    "level",
+    [
+        "TRACE",
+        "DEBUG",
+        "INFO",
+        "SUCCESS",
+        "WARNING",
+        "ERROR",
+        "CRITICAL",
+    ],
+)
+def test_clean_output_strips_log_lines_but_keeps_table_rows(level):
+    clean = MarkdownOutputHandler(None)._clean_output
+    row = f"| {level} | disk is full | page someone |"
+    stamp = "2026-12-30 08:24:06"
+
+    assert row in clean(f"# Levels\n{row}\n{row}")
+    for prefix in (
+        f"{stamp} | {level: <8} | swarms.agent:run:12 - ",
+        f"{stamp}.123 | {level: <8} | swarms.agent:<module>:12 - ",
+        f"{stamp} | {level} | swarms.agent:run:12 | ",
+    ):
+        assert clean(f"# Answer\n{prefix}hello") == "# Answer\nhello"
 
 
 if __name__ == "__main__":
