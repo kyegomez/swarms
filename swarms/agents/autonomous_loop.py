@@ -248,7 +248,7 @@ class AutonomousAgentLoop:
         - A fallback model that starts with no budget left summarizes the plan it inherits
 
         **Phase 3: Summary**
-        - Generates a comprehensive final summary when all subtasks are complete
+        - Generates a comprehensive final summary when all subtasks are complete or a limit stops the run
         - Uses the `complete_task` tool or generates summary manually
         - Returns formatted output based on output_type configuration
 
@@ -282,7 +282,7 @@ class AutonomousAgentLoop:
 
         Note:
             - This method is automatically called when max_loops="auto" and interactive=False
-            - The method resets autonomous loop state at the start of each execution
+            - The method resets autonomous loop state at the start of each execution, but keeps the plan when the token budget is already spent
             - Tool execution results are automatically added to conversation memory
             - Progress visualization is shown if print_on=True
 

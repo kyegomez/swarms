@@ -254,7 +254,8 @@ class Agent:
             checked before every planning call and every subtask step. Once it is used up
             the run goes to the final summary, which reports it. A step in progress
             finishes, and the summary is one more model call, so a run ends somewhat over
-            the budget. Counts the usage providers report for this agent and for the
+            the budget, and sub-agents still working in the background are not stopped.
+            Counts the usage providers report for this agent and for the
             sub-agents and handoffs it reaches, at any depth; a model that reports none
             is not limited. Defaults to None, no limit.
         selected_tools (Union[str, List[str]]): Tools to enable for the autonomous looper when max_loops="auto".
@@ -3067,7 +3068,7 @@ Subtask Breakdown:
         streaming_callback: Optional[Callable[[str], Any]],
         messages: Optional[List[Dict[str, Any]]],
     ) -> tuple:
-        """Load skills, settle the streaming callback and read the channel before a run.
+        """Load skills, settle the streaming callback, reset the plan and token count, and read the channel before a run.
 
         Args:
             task: The task for this run.
