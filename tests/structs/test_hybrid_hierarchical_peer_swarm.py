@@ -52,3 +52,19 @@ def test_each_task_gets_its_own_conversation():
         ["a", "answer to a"],
         ["b", "answer to b"],
     ]
+
+
+def test_run_routes_on_the_routers_select_swarm_call():
+    """A real router Agent's select_swarm call picks the swarm."""
+    choice = Router().run("write it")
+    calls = [
+        {"function": {"name": "other", "arguments": "{}"}},
+        {"function": {"name": "select_swarm", "arguments": choice}},
+    ]
+    swarm = HybridHierarchicalClusterSwarm(swarms=[Writers()])
+    swarm.router_agent.call_llm = lambda *_, **__: calls
+
+    assert contents(swarm.run("task")) == [
+        "task",
+        "answer to write it",
+    ]

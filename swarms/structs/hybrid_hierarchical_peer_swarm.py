@@ -14,6 +14,7 @@ from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
 from swarms.utils.str_to_dict import str_to_dict
+from swarms.utils.tool_call_utils import normalize_tool_calls
 
 tools = [
     {
@@ -157,8 +158,13 @@ class HybridHierarchicalClusterSwarm:
         if isinstance(response, str):
             response = str_to_dict(response)
         else:
-            raise ValueError(
-                f"Invalid response from router agent: response must be a string. Got {type(response)}."
+            response = next(
+                (
+                    call["arguments"]
+                    for call in normalize_tool_calls(response)
+                    if call["name"] == "select_swarm"
+                ),
+                {},
             )
 
         swarm_name = response.get("swarm_name")
