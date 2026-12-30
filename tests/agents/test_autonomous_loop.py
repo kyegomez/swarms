@@ -36,6 +36,7 @@ import pytest
 
 from swarms import Agent
 from swarms.agents.autonomous_loop import AutonomousAgentLoop
+from swarms.schemas.agent_errors import AgentLLMError
 from swarms.structs.autonomous_loop_utils import (
     _BASH_MAX_LENGTH,
     _check_bash_command,
@@ -1660,11 +1661,155 @@ class TestIterationLimitsAreConfigurable:
             "max_planning_attempts",
             "max_subtask_iterations",
             "max_subtask_loops",
+            "max_run_tokens",
         ],
     )
     def test_a_budget_below_one_is_rejected(self, name):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="at least 1"):
             build_agent(**{name: 0})
+
+
+class TestRunTokenBudget:
+    """max_run_tokens ends the run with a summary that says so."""
+
+    def _script(self, agent, monkeypatch, responses, spender=None):
+        """Script the model so that every call uses 100 tokens."""
+        calls = script_llm(agent, monkeypatch, responses)
+        scripted = agent.call_llm
+
+        def fake_call_llm(task=None, *args, **kwargs):
+            (spender or agent)._usage["total_tokens"] += 100
+            return scripted(task, *args, **kwargs)
+
+        monkeypatch.setattr(agent, "call_llm", fake_call_llm)
+        return calls
+
+    @pytest.mark.parametrize("closing", ["text", "complete_task"])
+    def test_a_spent_budget_goes_to_the_summary(
+        self, monkeypatch, closing
+    ):
+        agent = build_agent(max_run_tokens=300)
+        summary = {
+            "text": "partial answer",
+            "complete_task": [
+                tool_call(
+                    "complete_task",
+                    task_id="main",
+                    summary="partial answer",
+                    success=False,
+                )
+            ],
+        }[closing]
+        turns = [
+            plan(("a", []), ("b", ["a"])),
+            "working",
+            "working",
+            summary,
+        ]
+
+        for _ in range(2):
+            calls = self._script(agent, monkeypatch, turns)
+            agent.run("demo")
+
+            report = str(
+                agent.short_memory.conversation_history[-1]["content"]
+            )
+            assert len(calls) == 4
+            assert "partial answer" in report
+            assert "Tokens Used: 400 (budget exhausted" in report
+            assert status_of(agent, "a") == "pending"
+            assert status_of(agent, "b") == "pending"
+
+    def test_a_budget_spent_on_planning_still_returns_a_summary(
+        self, monkeypatch
+    ):
+        agent = build_agent(max_run_tokens=200)
+        calls = self._script(
+            agent, monkeypatch, ["no plan", "no plan", "gave up"]
+        )
+
+        output = agent.run("demo")
+
+        assert len(calls) == 3
+        assert "budget exhausted" in output
+
+    def test_fallback_models_share_one_budget(self, monkeypatch):
+        agent = build_agent(
+            max_run_tokens=200, fallback_models=["gpt-5.4"]
+        )
+        calls = self._script(
+            agent,
+            monkeypatch,
+            [
+                plan(("a", [])),
+                AgentLLMError("provider down"),
+                "partial answer",
+            ],
+        )
+
+        output = agent.run("demo")
+
+        assert len(calls) == 3
+        assert "Tokens Used: 300 (budget exhausted" in output
+
+    @pytest.mark.parametrize("holder", ["sub_agents", "handoffs"])
+    def test_delegated_tokens_count(self, monkeypatch, holder):
+        helper = build_agent(agent_name="Helper", max_loops=1)
+        helper._usage["total_tokens"] = 5000
+        agent = build_agent(max_run_tokens=200)
+        setattr(
+            agent,
+            holder,
+            {
+                "sub_agents": {"id": {"agent": helper}},
+                "handoffs": [helper],
+            }[holder],
+        )
+        calls = self._script(
+            agent,
+            monkeypatch,
+            [plan(("a", [])), "working", "partial answer"],
+            spender=helper,
+        )
+
+        output = agent.run("demo")
+
+        assert len(calls) == 3
+        assert "Tokens Used: 300 (budget exhausted" in output
+
+    def test_a_model_without_usage_is_not_limited(self, monkeypatch):
+        agent = build_agent(max_run_tokens=1)
+        script_llm(
+            agent,
+            monkeypatch,
+            [
+                plan(("a", [])),
+                [
+                    tool_call(
+                        "subtask_done",
+                        task_id="a",
+                        summary="done",
+                        success=True,
+                    )
+                ],
+                "full answer",
+            ],
+        )
+        warnings = []
+        monkeypatch.setattr(
+            "swarms.agents.autonomous_loop.logger.warning",
+            warnings.append,
+        )
+
+        output = agent.run("demo")
+
+        assert status_of(agent, "a") == "completed"
+        assert "Tokens Used: not reported" in output
+        assert any("no token usage" in line for line in warnings)
+
+    def test_integer_loops_reject_the_budget(self):
+        with pytest.raises(ValueError, match="max_loops"):
+            build_agent(max_loops=3, max_run_tokens=100)
 
 
 class TestRunStreamUsesTheAutonomousLoop:

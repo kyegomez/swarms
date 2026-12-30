@@ -810,6 +810,8 @@ class ToolManager:
             if "summary" in subtask:
                 text += f"  Summary: {subtask['summary']}\n"
 
+        text += f"\n{agent._token_report()}\n"
+
         agent.short_memory.add(role=agent.agent_name, content=text)
         if agent.verbose:
             logger.info(
