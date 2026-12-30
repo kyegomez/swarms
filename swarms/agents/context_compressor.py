@@ -11,6 +11,7 @@ from typing import Any, Optional
 
 from loguru import logger
 
+from swarms.agents.llm_manager import may_send_api_key
 from swarms.utils.litellm_wrapper import (
     add_usage,
     usage_from_response,
@@ -62,8 +63,9 @@ class ContextCompressor:
             threshold (float): Fraction of ``context_length`` at which to
                 trigger compression (e.g. ``0.9`` fires at 90% full).
             summarizer_model (Optional[str]): Model used to produce the
-                summary. If ``None``, the agent's own ``model_name``,
-                ``llm_base_url`` and ``llm_api_key`` are used.
+                summary. If None, the agent's own model_name and
+                llm_base_url are used, with llm_api_key when
+                may_send_api_key allows it.
             summarizer_temperature (float): Temperature for the summary call.
             summarizer_max_tokens (int): Max tokens for the summary output.
         """
@@ -143,6 +145,8 @@ class ContextCompressor:
                 ("base_url", "llm_base_url"),
                 ("api_key", "llm_api_key"),
             ):
+                if key == "api_key" and not may_send_api_key(agent):
+                    continue
                 if getattr(agent, attr, None):
                     endpoint[key] = getattr(agent, attr)
         response = completion(

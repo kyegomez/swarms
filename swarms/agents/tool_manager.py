@@ -9,6 +9,7 @@ from loguru import logger
 from pydantic import BaseModel
 
 from swarms.agents.autonomous_loop import _format_tool_error
+from swarms.agents.llm_manager import may_send_api_key
 from swarms.prompts.handoffs_prompt import get_handoffs_prompt
 from swarms.schemas.agent_errors import AgentToolExecutionError
 from swarms.structs.autonomous_loop_utils import (
@@ -1245,7 +1246,9 @@ class ToolManager:
             tools_list_dictionary=None,
             parallel_tool_calls=False,
             base_url=agent.llm_base_url,
-            api_key=agent.llm_api_key,
+            api_key=(
+                agent.llm_api_key if may_send_api_key(agent) else None
+            ),
             usage_hook=partial(add_usage, agent._usage),
         )
 
