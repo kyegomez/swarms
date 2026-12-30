@@ -621,6 +621,9 @@ class AutonomousAgentLoop:
                         plan_created = True
                         break
 
+                except AgentLLMError:
+                    raise
+
                 except Exception as e:
                     if self.agent.verbose:
                         logger.error(
