@@ -6,6 +6,7 @@ import threading
 import time
 import uuid
 from contextlib import nullcontext
+from dataclasses import dataclass, field
 from functools import cached_property, lru_cache, partial
 from typing import (
     Any,
@@ -171,6 +172,22 @@ class _StreamClosed(BaseException):
     """
 
 
+@dataclass
+class _FinishedTurns:
+    """The part of a run a fallback model carries on from.
+
+    Attributes:
+        turns: The rows the run had added when its model call failed.
+        loops: Loops finished before the failure. Zero until a tool has
+            run, which starts the task over.
+        request_start: Index of the first history row to send.
+    """
+
+    turns: List[Dict[str, Any]] = field(default_factory=list)
+    loops: int = 0
+    request_start: int = 0
+
+
 # Credentials the agent keeps in memory but never saves or returns from to_dict.
 CREDENTIAL_ATTRIBUTES = (
     "llm_api_key",
@@ -208,7 +225,7 @@ class Agent:
         user_name (str): The user name
         long_term_memory (BaseVectorDatabase): The long term memory
         fallback_model_name (str): A single fallback model, folded into fallback_models
-        fallback_models (List[str]): Models to try, in order, when a model fails. An explicit model_name runs first; without one, the first entry is the primary. Every run starts at the primary
+        fallback_models (List[str]): Models to try, in order, when a model fails. With an integer max_loops, once a tool has run, the next model carries on from the finished turns. Otherwise it starts the task over. An explicit model_name runs first; without one, the first entry is the primary. Every run starts at the primary
         preset_stopping_token (bool): Use "<DONE>" as the stopping token.
         streaming_on (bool): Enable basic streaming with formatted panels
         stream (bool): Enable detailed token-by-token streaming with metadata (citations, tokens used, etc.)
@@ -1023,6 +1040,7 @@ class Agent:
         streaming_callback: Optional[Callable[[str], None]] = None,
         messages: Optional[List[Dict[str, Any]]] = None,
         *args,
+        finished: Optional[_FinishedTurns] = None,
         **kwargs,
     ) -> Any:
         """
@@ -1089,6 +1107,8 @@ class Agent:
                 to receive streaming tokens in real-time. Useful for dashboard integration
                 or real-time UI updates. Defaults to None.
             *args: Additional positional arguments passed to LLM calls. Used for extensibility.
+            finished (Optional[_FinishedTurns]): Turns an earlier model finished in
+                this run. Updated when a model call fails after a tool has run.
             **kwargs: Additional keyword arguments passed to LLM calls. Used for extensibility.
 
         Returns:
@@ -1132,6 +1152,7 @@ class Agent:
             ...     streaming_callback=on_token
             ... )
         """
+        finished = finished or _FinishedTurns()
         history_start = len(self.short_memory.conversation_history)
         try:
             if messages:
@@ -1143,7 +1164,7 @@ class Agent:
 
             self.short_memory.add(role=self.user_name, content=task)
 
-            if self.plan_enabled is True:
+            if self.plan_enabled is True and not finished.loops:
                 self.plan(task)
 
             # Set the loop count
@@ -1154,6 +1175,12 @@ class Agent:
 
             # Clear the short memory
             response = None
+
+            tools_ran = finished.loops > 0
+            if tools_ran:
+                loop_count = finished.loops
+                request_start = finished.request_start
+                self._resume_turns(history_start, finished.turns)
 
             # Autosave
             if self.autosave:
@@ -1249,6 +1276,14 @@ class Agent:
                         turn_results=turn_results,
                     )
 
+                except AgentLLMError:
+                    if tools_ran:
+                        rows = self.short_memory.conversation_history
+                        finished.turns = rows[history_start:]
+                        finished.loops = loop_count - 1
+                        finished.request_start = request_start
+                    raise
+
                 except AgentToolExecutionError as e:
                     # A tool failure is not a provider failure, re-running the model cannot fix it
                     self.short_memory.flush_tool_results(
@@ -1269,6 +1304,8 @@ class Agent:
                             f"{self.tool_retry_attempts} attempts: {e}"
                         ),
                     )
+
+                tools_ran = tools_ran or bool(turn_calls)
 
                 if self.autosave:
                     self._autosave_config_step(loop_count=loop_count)
@@ -1397,6 +1434,22 @@ class Agent:
             "{} error: {}", self.agent_name, error
         )
         raise error
+
+    def _resume_turns(
+        self, history_start: int, turns: List[Dict[str, Any]]
+    ) -> None:
+        """Replace the rows a restarted run added with the turns already finished.
+
+        Args:
+            history_start: Index of the first row the restarted run added.
+            turns: The rows to put back.
+        """
+        while (
+            len(self.short_memory.conversation_history)
+            > history_start
+        ):
+            self.short_memory.delete(-1)
+        self.short_memory.conversation_history.extend(turns)
 
     def _run_autonomous_loop(
         self,
@@ -1604,6 +1657,7 @@ Subtask Breakdown:
                 task, streaming_callback, messages
             )
 
+        finished = _FinishedTurns()
         if self.max_loops == "auto":
             streaming_callback = _threadsafe_callback(
                 streaming_callback
@@ -1624,6 +1678,7 @@ Subtask Breakdown:
                         streaming_callback,
                         messages,
                         *args,
+                        finished=finished,
                         **kwargs,
                     )
                     if self.channel is not None:
@@ -1651,6 +1706,7 @@ Subtask Breakdown:
         streaming_callback,
         messages,
         *args,
+        finished: Optional[_FinishedTurns] = None,
         **kwargs,
     ):
         """Await the task on the current model: the autonomous loop or a single pass.
@@ -1661,6 +1717,7 @@ Subtask Breakdown:
             imgs: Several image inputs.
             streaming_callback: Receives streamed tokens.
             messages: Prior turns the task continues from.
+            finished: Turns an earlier model finished in this run.
 
         Returns:
             Any: The run's output.
@@ -1685,6 +1742,7 @@ Subtask Breakdown:
             streaming_callback=streaming_callback,
             messages=messages,
             *args,
+            finished=finished,
             **kwargs,
         )
         return self._validated_output(output)
@@ -1697,6 +1755,7 @@ Subtask Breakdown:
         streaming_callback: Optional[Callable[[str], Any]] = None,
         messages: Optional[List[Dict[str, Any]]] = None,
         *args,
+        finished: Optional[_FinishedTurns] = None,
         **kwargs,
     ) -> Any:
         """
@@ -1710,6 +1769,7 @@ Subtask Breakdown:
                 function receiving streamed tokens.
             messages (Optional[List[Dict[str, Any]]]): Prior turns in chat format.
             *args: Passed through to the model call.
+            finished (Optional[_FinishedTurns]): Turns an earlier model finished in this run.
             **kwargs: Passed through to the model call.
 
         Returns:
@@ -1718,6 +1778,7 @@ Subtask Breakdown:
         Raises:
             AgentLLMError: If the model call fails. arun then tries the next fallback model.
         """
+        finished = finished or _FinishedTurns()
         history_start = len(self.short_memory.conversation_history)
         try:
             if messages:
@@ -1732,13 +1793,19 @@ Subtask Breakdown:
 
             self.short_memory.add(role=self.user_name, content=task)
 
-            if self.plan_enabled is True:
+            if self.plan_enabled is True and not finished.loops:
                 await self.aplan(task)
 
             loop_count = 0
             # A caller's messages stand in for the earlier history.
             request_start = 0 if messages is None else history_start
             response = None
+
+            tools_ran = finished.loops > 0
+            if tools_ran:
+                loop_count = finished.loops
+                request_start = finished.request_start
+                self._resume_turns(history_start, finished.turns)
 
             if self.autosave:
                 self.save()
@@ -1835,6 +1902,14 @@ Subtask Breakdown:
                         turn_results=turn_results,
                     )
 
+                except AgentLLMError:
+                    if tools_ran:
+                        rows = self.short_memory.conversation_history
+                        finished.turns = rows[history_start:]
+                        finished.loops = loop_count - 1
+                        finished.request_start = request_start
+                    raise
+
                 except AgentToolExecutionError as e:
                     # A tool failure is not a provider failure, re-running the model cannot fix it
                     self.short_memory.flush_tool_results(
@@ -1855,6 +1930,8 @@ Subtask Breakdown:
                             f"{self.tool_retry_attempts} attempts: {e}"
                         ),
                     )
+
+                tools_ran = tools_ran or bool(turn_calls)
 
                 if self.autosave:
                     self._autosave_config_step(loop_count=loop_count)
@@ -2931,6 +3008,7 @@ Subtask Breakdown:
             if task is None:
                 return None
 
+        finished = _FinishedTurns()
         task, streaming_callback, messages = self._prepare_run(
             task, streaming_callback, messages
         )
@@ -2950,6 +3028,7 @@ Subtask Breakdown:
                         streaming_callback,
                         messages,
                         *args,
+                        finished=finished,
                         **kwargs,
                     )
                     if self.channel is not None:
@@ -3083,6 +3162,7 @@ Subtask Breakdown:
         streaming_callback,
         messages,
         *args,
+        finished: Optional[_FinishedTurns] = None,
         **kwargs,
     ):
         """Run the task on the current model: the autonomous loop or a single pass.
@@ -3093,6 +3173,7 @@ Subtask Breakdown:
             imgs: Several image inputs.
             streaming_callback: Receives streamed tokens.
             messages: Prior turns the task continues from.
+            finished: Turns an earlier model finished in this run.
 
         Returns:
             Any: The run's output.
@@ -3116,6 +3197,7 @@ Subtask Breakdown:
             streaming_callback=streaming_callback,
             messages=messages,
             *args,
+            finished=finished,
             **kwargs,
         )
         return self._validated_output(output)
