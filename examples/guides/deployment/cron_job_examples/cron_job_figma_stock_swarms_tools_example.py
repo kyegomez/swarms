@@ -7,7 +7,7 @@ from swarms import Agent
 from swarms.prompts.finance_agent_sys_prompt import (
     FINANCIAL_AGENT_SYS_PROMPT,
 )
-from swarms_tools import yahoo_finance_api
+from swarms_tools.finance.yahoo_finance import yahoo_finance_api
 from loguru import logger
 import json
 

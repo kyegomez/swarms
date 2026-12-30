@@ -2,10 +2,8 @@ from swarms import Agent
 from swarms.prompts.finance_agent_sys_prompt import (
     FINANCIAL_AGENT_SYS_PROMPT,
 )
-from swarms_tools import (
-    coin_gecko_coin_api,
-    fetch_htx_data,
-)
+from swarms_tools.finance.coingecko_tool import coin_gecko_coin_api
+from swarms_tools.finance.htx_tool import fetch_htx_data
 
 
 # Initialize the agent
