@@ -218,6 +218,8 @@ agent = Agent(
 agent.run("Research the top 5 vector databases and write compare.md")
 ```
 
+A Python or MCP tool of yours that shares a name with a built-in replaces it, so a guarded `delete_file` runs instead of the built-in one. A few names are reserved: `create_plan`, `subtask_done` and `complete_task` always, `handoff_task` while `handoffs` is set, and `tool_search` while `dynamic_tools=True` (for any `max_loops`). Your tool with a reserved name is not offered to the model, and the agent logs a warning asking you to rename it.
+
 Restrict the built-in set with `selected_tools` (default `"all"`):
 
 ```python

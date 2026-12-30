@@ -333,8 +333,20 @@ class AutonomousAgentLoop:
                     "information. Consider think_tool=False."
                 )
 
-            if self.agent.tools_list_dictionary is None:
-                self.agent.tools_list_dictionary = []
+            own_names = self._own_tool_names()
+            replaced = [
+                t
+                for t in get_autonomous_planning_tools()
+                if t["function"]["name"] in own_names
+            ]
+            planning_tools = [
+                t for t in planning_tools if t not in replaced
+            ]
+            self.agent.tools_list_dictionary = [
+                t
+                for t in self.agent.tools_list_dictionary or []
+                if t not in replaced
+            ]
 
             # Only control tools stay; the rest load via tool_search.
             if self.agent.dynamic_tools:
@@ -474,6 +486,12 @@ class AutonomousAgentLoop:
                 }
             else:
                 planning_tool_handlers = all_planning_tool_handlers
+
+            planning_tool_handlers = {
+                name: handler
+                for name, handler in planning_tool_handlers.items()
+                if name not in own_names
+            }
 
             # Add handoff tool handler if handoffs are configured
             if exists(self.agent.handoffs):
@@ -658,7 +676,9 @@ class AutonomousAgentLoop:
                 # Schemas are named after the function, so tools already listed are not converted again.
                 unlisted_tools = [
                     tool
-                    for tool in self.agent.tools
+                    for tool in self.agent.tool_manager.without_reserved_names(
+                        self.agent.tools
+                    )
                     if getattr(tool, "__name__", None)
                     not in existing_tool_names
                 ]
@@ -1521,6 +1541,21 @@ class AutonomousAgentLoop:
                 f"{', '.join(prewarmed)}."
             )
         return message
+
+    def _own_tool_names(self) -> set:
+        """Name the tools that replace a built-in tool of the same name.
+
+        Returns:
+            set: Names of the agent's Python and MCP tools, without the
+            reserved names.
+        """
+        agent = self.agent
+        return self._mcp_tool_names() | {
+            getattr(tool, "__name__", None)
+            for tool in agent.tool_manager.without_reserved_names(
+                agent.tools
+            )
+        }
 
     def _mcp_tool_names(self) -> set:
         """Names of the tools the configured MCP servers expose."""

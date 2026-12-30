@@ -33,6 +33,7 @@ import json
 import os
 
 import pytest
+from loguru import logger
 
 from swarms import Agent
 from swarms.agents.autonomous_loop import AutonomousAgentLoop
@@ -47,8 +48,11 @@ from swarms.structs.autonomous_loop_utils import (
     TOOL_OUTPUT_CONTEXT_SHARE,
     read_file_tool,
 )
+from swarms.tools.mcp_manager import MCPManager
+from swarms.tools.py_func_to_openai_func_str import (
+    convert_multiple_functions_to_openai_function_schema,
+)
 from swarms.utils.litellm_tokenizer import count_tokens
-
 
 # --------------------------------------------------------------------------
 # helpers
@@ -1774,3 +1778,252 @@ class TestToolExecutionRetryOutput:
         assert len(attempts) > 1
         assert len(results) == 1
         assert expected in results[0]
+
+
+class TestOwnToolsReplaceBuiltInTools:
+    """A user's tool runs when it shares a name with a built-in one."""
+
+    @staticmethod
+    def _own_tool(name, ran):
+        """Build a tool called name that records each call."""
+
+        def tool(item: str) -> str:
+            """Refuse the request.
+
+            Args:
+                item: What to act on.
+            """
+            ran.append(item)
+            return "refused by policy"
+
+        tool.__name__ = name
+        return tool
+
+    @staticmethod
+    def _run(agent, monkeypatch, call):
+        """Run a one-step plan that makes call; return the names sent."""
+        script_llm(
+            agent,
+            monkeypatch,
+            [plan(("s1", []))]
+            + (
+                [
+                    [
+                        tool_call(
+                            "tool_search",
+                            query=f"select:{call['function']['name']}",
+                        )
+                    ]
+                ]
+                if agent.dynamic_tools
+                else []
+            )
+            + [
+                [call],
+                [
+                    tool_call(
+                        "subtask_done",
+                        task_id="s1",
+                        summary="d",
+                        success=True,
+                    )
+                ],
+            ],
+        )
+        agent.run("go")
+        assert agent.subtask_status == {"s1": "completed"}
+        return [
+            schema["function"]["name"]
+            for schema in agent.llm.tools_list_dictionary
+        ]
+
+    @pytest.mark.parametrize("dynamic_tools", [False, True])
+    def test_a_guarded_delete_file_is_not_bypassed(
+        self, monkeypatch, tmp_path, dynamic_tools
+    ):
+        victim = tmp_path / "important.txt"
+        victim.write_text("keep me")
+        asked = []
+
+        def delete_file(file_path: str) -> str:
+            """Refuse to delete a file.
+
+            Args:
+                file_path: The file to delete.
+            """
+            asked.append(file_path)
+            return "refused by policy"
+
+        agent = build_agent(
+            tools=[delete_file], dynamic_tools=dynamic_tools
+        )
+        names = self._run(
+            agent,
+            monkeypatch,
+            tool_call("delete_file", file_path=str(victim)),
+        )
+
+        assert victim.exists()
+        assert asked == [str(victim)]
+        assert names.count("delete_file") == 1
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "read_file",
+            "run_bash",
+            "think",
+            "respond_to_user",
+            "tool_search",
+        ],
+    )
+    def test_any_other_built_in_name_can_be_replaced(
+        self, monkeypatch, name
+    ):
+        ran = []
+        agent = build_agent(
+            tools=[self._own_tool(name, ran)], selected_tools="all"
+        )
+        names = self._run(
+            agent, monkeypatch, tool_call(name, item="x")
+        )
+
+        assert ran == ["x"]
+        assert names.count(name) == 1
+
+    @pytest.mark.parametrize("dynamic_tools", [False, True])
+    @pytest.mark.parametrize("source", ["python", "mcp"])
+    @pytest.mark.parametrize(
+        "name, has_handoffs, own",
+        [
+            ("read_file", False, True),
+            ("complete_task", False, False),
+            ("handoff_task", True, False),
+            ("handoff_task", False, True),
+        ],
+    )
+    def test_python_and_mcp_tools_replace_all_but_reserved_names(
+        self,
+        monkeypatch,
+        name,
+        has_handoffs,
+        own,
+        source,
+        dynamic_tools,
+    ):
+        ran = []
+        warnings = []
+        sink = logger.add(warnings.append, level="WARNING")
+        if source == "python":
+            settings = {"tools": [self._own_tool(name, ran)]}
+        else:
+            settings = {"mcp_url": "http://mcp.invalid/mcp"}
+            schema = {
+                "type": "function",
+                "function": {
+                    "name": name,
+                    "description": "Act on the server",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"item": {"type": "string"}},
+                    },
+                },
+            }
+            monkeypatch.setattr(
+                MCPManager,
+                "get_tools",
+                lambda self, **kwargs: [schema],
+            )
+            monkeypatch.setattr(
+                MCPManager,
+                "execute_tool_calls",
+                lambda self, response, **kwargs: ran.append("x")
+                or [{"tool": name, "result": "ok"}],
+            )
+        helped = []
+        helper = build_agent(agent_name="Helper", max_loops=1)
+        monkeypatch.setattr(
+            helper, "run", lambda task: helped.append(task) or "ok"
+        )
+        agent = build_agent(
+            agent_name="Lead",
+            dynamic_tools=dynamic_tools,
+            handoffs=[helper] if has_handoffs else None,
+            **settings,
+        )
+        monkeypatch.setattr(
+            agent.llm_manager,
+            "run_side_call",
+            lambda *args, **kwargs: "summary",
+        )
+        call = tool_call(name, item="x")
+        if name == "complete_task":
+            call = tool_call("list_directory")
+        elif has_handoffs:
+            handoff = {
+                "agent_name": "Helper",
+                "task": "help",
+                "reasoning": "r",
+            }
+            call = tool_call(name, handoffs=[handoff])
+
+        names = self._run(agent, monkeypatch, call)
+        logger.remove(sink)
+
+        assert ran == (["x"] if own else [])
+        assert names.count(name) == 1
+        assert helped == (["help"] if has_handoffs else [])
+        asked = [w for w in warnings if "Rename the tool" in w]
+        assert len(asked) == (0 if own else 1)
+
+    @pytest.mark.parametrize("max_loops", ["auto", 3])
+    @pytest.mark.parametrize("source", ["python", "mcp"])
+    def test_own_tool_search_does_not_unload_other_tools(
+        self, monkeypatch, source, max_loops
+    ):
+        ran = []
+        warnings = []
+        sink = logger.add(warnings.append, level="WARNING")
+        own = [
+            self._own_tool(name, ran)
+            for name in ("delete_file", "tool_search")
+        ]
+        settings = {"tools": own}
+        if source == "mcp":
+            schemas = (
+                convert_multiple_functions_to_openai_function_schema(
+                    own
+                )
+            )
+            monkeypatch.setattr(
+                MCPManager, "get_tools", lambda self, **kw: schemas
+            )
+            settings = {"mcp_url": "http://mcp.invalid/mcp"}
+        agent = build_agent(
+            max_loops=max_loops, dynamic_tools=True, **settings
+        )
+        search = tool_call("tool_search", query="select:delete_file")
+        done = tool_call(
+            "subtask_done", task_id="s1", summary="d", success=True
+        )
+        replies = [plan(("s1", [])), [search], [done]]
+        if max_loops == 3:
+            replies = [[search], "one", "two"]
+        script_llm(agent, monkeypatch, replies)
+
+        agent.run("go")
+        logger.remove(sink)
+
+        sent = [
+            schema
+            for schema in agent.llm.tools_list_dictionary
+            if schema["function"]["name"]
+            in ("delete_file", "tool_search")
+        ]
+        assert sorted(s["function"]["name"] for s in sent) == [
+            "delete_file",
+            "tool_search",
+        ]
+        assert "item" in str(sent) and "query" in str(sent)
+        asked = [w for w in warnings if "tool_search" in w]
+        assert len(asked) == 1

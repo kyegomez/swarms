@@ -12,6 +12,7 @@ from swarms.agents.autonomous_loop import _format_tool_error
 from swarms.prompts.handoffs_prompt import get_handoffs_prompt
 from swarms.schemas.agent_errors import AgentToolExecutionError
 from swarms.structs.autonomous_loop_utils import (
+    LOOP_CONTROL_TOOLS,
     get_autonomous_loop_tool_names,
 )
 from swarms.structs.ma_utils import check_duplicate_agent_names
@@ -87,6 +88,7 @@ class ToolManager:
 
     def __init__(self, agent: Any):
         self.agent = agent
+        self._reserved_names_warned: set = set()
 
     def setup_tools(self) -> BaseTool:
         """
@@ -109,6 +111,45 @@ class ToolManager:
         ):
             self.handle_tool_schema_ops()
         return agent.tool_struct
+
+    def without_reserved_names(
+        self, tools: Optional[List[Any]]
+    ) -> List[Any]:
+        """
+        Leave out tools whose name the agent keeps for a built-in tool.
+
+        These are tool_search with dynamic_tools on and, in the autonomous
+        loop, the loop-control names and handoff_task when the agent has
+        handoffs.
+
+        Args:
+            tools: Tool callables or OpenAI tool schemas.
+
+        Returns:
+            List[Any]: The tools the model may be offered, in order.
+        """
+        agent = self.agent
+        reserved = set()
+        if agent.dynamic_tools:
+            reserved.add(SEARCH_TOOL_NAME)
+        if agent.max_loops == "auto":
+            reserved |= LOOP_CONTROL_TOOLS
+            if exists(agent.handoffs):
+                reserved.add("handoff_task")
+
+        offered = []
+        for tool in tools or []:
+            name = _name(tool) or getattr(tool, "__name__", None)
+            if name not in reserved:
+                offered.append(tool)
+            elif name not in self._reserved_names_warned:
+                self._reserved_names_warned.add(name)
+                logger.warning(
+                    f"Agent '{agent.agent_name}': ignoring its tool "
+                    f"'{name}'. A built-in tool uses that name. "
+                    "Rename the tool to use it."
+                )
+        return offered
 
     def handle_tool_schema_ops(self) -> None:
         """
@@ -182,7 +223,7 @@ class ToolManager:
         for (
             schema
         ) in convert_multiple_functions_to_openai_function_schema(
-            agent.tools
+            self.without_reserved_names(agent.tools)
         ):
             name = schema.get("function", {}).get("name", "")
             if name not in seen:
@@ -245,7 +286,9 @@ class ToolManager:
         """
         agent = self.agent
         try:
-            tools = agent.mcp_manager.get_tools()
+            tools = self.without_reserved_names(
+                agent.mcp_manager.get_tools()
+            )
         except Exception as e:
             logger.error(
                 f"Error Adding MCP Tools to Agent: {agent.agent_name} Error: {e} Traceback: {traceback.format_exc()}"
@@ -272,7 +315,9 @@ class ToolManager:
             DynamicToolLoader: The loader, also stored on agent.tool_loader.
         """
         agent = self.agent
-        loader = DynamicToolLoader(tools=agent.tools or [])
+        loader = DynamicToolLoader(
+            tools=self.without_reserved_names(agent.tools)
+        )
 
         # Keep registered handoff and MCP schemas; drop deferred user tools and tool_search, which schemas() re-adds.
         dropped = set(loader.deferred_names) | {SEARCH_TOOL_NAME}
@@ -398,7 +443,9 @@ class ToolManager:
             if agent._mcp_schemas_cache is None:
                 try:
                     agent._mcp_schemas_cache = (
-                        agent.mcp_manager.get_tools()
+                        self.without_reserved_names(
+                            agent.mcp_manager.get_tools()
+                        )
                     )
                 except Exception as error:
                     logger.error(
