@@ -158,7 +158,10 @@ def test_every_recommended_provider_is_a_litellm_prefix():
     for model, entry in model_recommendations.items():
         provider = entry["provider"]
         assert provider in providers, model
-        resolved = llm_backend.get_llm_provider(f"{provider}/{model}")
+        # LiteLLM knows the bare names only from its online list.
+        if provider in ("openai", "anthropic"):
+            model = f"{provider}/{model}"
+        resolved = llm_backend.get_llm_provider(model)
         assert resolved[1] == provider, model
 
 
