@@ -752,5 +752,70 @@ def test_stop_many_does_not_wait_out_each_jobs_sleep():
     ), f"stop_many took {elapsed:.2f}s for 10 idle jobs"
 
 
+class GrowingAgent:
+    """An agent whose history grows on every run, like a real Agent.
+
+    Records how much history each tick saw. ``reset`` is the hook the job
+    clears between ticks. Stops its own job after ``ticks`` runs, the way
+    an agent can call ``job.stop()`` from inside a tick.
+    """
+
+    def __init__(self, ticks: int = 3):
+        self.ticks = ticks
+        self.history = []
+        self.history_size_per_tick = []
+        self.resets = 0
+        self.job = None
+
+    def reset(self):
+        self.resets += 1
+        self.history = []
+
+    def run(self, task: str = None, **kwargs):
+        self.history_size_per_tick.append(len(self.history))
+        self.history.append(task)
+        if len(self.history_size_per_tick) >= self.ticks:
+            self.job.stop()
+        return f"result-{task}"
+
+
+def test_cron_job_resets_agent_history_every_tick_by_default():
+    agent = GrowingAgent(ticks=3)
+    job = CronJob(agent=agent, interval="1second")
+    agent.job = job
+    run_until_it_stops(job, "Check the price.")
+    assert agent.resets == 3
+    assert agent.history_size_per_tick == [0, 0, 0]
+
+
+def test_cron_job_keep_agent_history_lets_history_grow():
+    agent = GrowingAgent(ticks=3)
+    job = CronJob(
+        agent=agent, interval="1second", keep_agent_history=True
+    )
+    agent.job = job
+    run_until_it_stops(job, "Check the price.")
+    assert agent.resets == 0
+    assert agent.history_size_per_tick == [0, 1, 2]
+
+
+def test_cron_job_agent_without_reset_still_runs_every_tick():
+    calls = []
+
+    def callback(output, task, metadata):
+        calls.append(metadata["execution_count"])
+        if metadata["execution_count"] >= 3:
+            job.stop()
+
+    # MockAgent has run() but no reset(): the job must still tick.
+    job = CronJob(
+        agent=MockAgent(calls_list=[]),
+        interval="1second",
+        callback=callback,
+    )
+    run_until_it_stops(job, "Check the price.")
+    assert len(calls) == 3
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

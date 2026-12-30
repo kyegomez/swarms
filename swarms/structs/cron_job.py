@@ -81,6 +81,7 @@ class CronJob:
         job_id: Optional[str] = None,
         callback: Optional[Callable[[Any, str, dict], Any]] = None,
         max_consecutive_errors: Optional[int] = None,
+        keep_agent_history: bool = False,
     ):
         """Initialize the CronJob wrapper.
 
@@ -98,6 +99,13 @@ class CronJob:
                      - task: The task that was executed
                      - metadata: Dictionary containing job_id, timestamp, execution_count, etc.
                      Returns: The customized output
+            keep_agent_history: When ``False`` (the default) the agent starts
+                every tick from a clean history, so a scheduled task does not
+                carry every earlier task and answer in its context. Set to
+                ``True`` for a job that needs its earlier runs, such as
+                "summarise anything new since the last check". Only agents
+                with a ``reset`` method can be cleared; a plain callable is
+                left untouched.
 
         Raises:
             CronJobConfigError: If the interval format is invalid
@@ -118,6 +126,7 @@ class CronJob:
         self.consecutive_errors = 0
         self.last_error = None
         self.max_consecutive_errors = max_consecutive_errors
+        self.keep_agent_history = keep_agent_history
         self._stopped_due_to_error = False
 
         logger.info(f"Initializing CronJob with ID: {self.job_id}")
@@ -382,6 +391,17 @@ class CronJob:
         """
         try:
             logger.debug(f"Executing task for job {self.job_id}")
+
+            # Start each tick from a clean history unless the job opted in:
+            # an Agent keeps every earlier task and answer between runs, so an
+            # unreset schedule grows its request on every tick.
+            if not self.keep_agent_history:
+                reset = getattr(self.agent, "reset", None)
+                if callable(reset):
+                    logger.debug(
+                        f"CronJob: {self.job_id} resetting agent history before tick"
+                    )
+                    reset()
 
             # Dispatch on having run(), not on Callable: a plain function is Callable too.
             runner = getattr(self.agent, "run", None)
