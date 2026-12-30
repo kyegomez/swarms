@@ -124,12 +124,37 @@ def conversation_to_data(conversation: Any) -> Any:
     return []
 
 
+def _claim_dir(path: str) -> str:
+    """
+    Create a directory that no other swarm has.
+
+    os.mkdir fails when the directory exists, so two threads or processes
+    can never both get the same one.
+
+    Args:
+        path (str): The directory wanted.
+
+    Returns:
+        str: The created path, which ends in a short UUID when the one
+            wanted was taken.
+    """
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    claimed = path
+    while True:
+        try:
+            os.mkdir(claimed)
+            return claimed
+        except FileExistsError:
+            claimed = f"{path}-{uuid.uuid4().hex[:12]}"
+
+
 class WorkspaceManager:
     """
     A swarm's autosave directory, created once and written to on demand.
 
     The directory is ``{WORKSPACE_DIR}/swarms/{ClassName}/{name}-{stamp}``,
-    created eagerly so ``dir`` is usable straight after construction.
+    created eagerly so ``dir`` is usable straight after construction. A short
+    UUID is added when another swarm already has that directory.
 
     Args:
         owner (Any): The swarm instance. Its class name and ``name``
@@ -246,14 +271,16 @@ class WorkspaceManager:
             )
             if self.subpath:
                 path = os.path.join(workspace_dir, *self.subpath)
+                os.makedirs(path, exist_ok=True)
             else:
-                path = os.path.join(
-                    workspace_dir,
-                    "swarms",
-                    sanitize_name(self.class_name),
-                    f"{sanitize_name(self.name)}-{stamp}",
+                path = _claim_dir(
+                    os.path.join(
+                        workspace_dir,
+                        "swarms",
+                        sanitize_name(self.class_name),
+                        f"{sanitize_name(self.name)}-{stamp}",
+                    )
                 )
-            os.makedirs(path, exist_ok=True)
 
             if self.verbose:
                 logger.info(f"Autosave enabled, writing to: {path}")

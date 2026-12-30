@@ -8,10 +8,12 @@ workspace. No network and no LLM: the manager only ever touches the disk.
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from threading import Barrier
 
 import pytest
 
+from swarms.utils import workspace_manager
 from swarms.utils.workspace_manager import (
     CONVERSATION_FILENAME,
     agent_dir_name,
@@ -154,6 +156,38 @@ class TestSetup:
         a = WorkspaceManager(FakeSwarm(), use_timestamp=False)
         b = WorkspaceManager(FakeSwarm(), use_timestamp=False)
         assert a.dir != b.dir
+
+    def test_swarms_built_in_the_same_second_keep_their_own_history(
+        self, monkeypatch
+    ):
+        class FrozenDatetime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2026, 12, 30, 9, 15, 0, tzinfo=tz)
+
+        monkeypatch.setattr(
+            workspace_manager, "datetime", FrozenDatetime
+        )
+        all_ready = Barrier(8, timeout=5)
+
+        def run_swarm(task):
+            all_ready.wait()
+            wm = WorkspaceManager(FakeSwarm())
+            wm.save_conversation(FakeConversation([task]))
+            return wm.dir
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            dirs = list(pool.map(run_swarm, range(8)))
+
+        saved = []
+        for directory in dirs:
+            path = os.path.join(directory, CONVERSATION_FILENAME)
+            with open(path) as f:
+                saved.extend(json.load(f))
+        assert saved == list(range(8))
+
+        names = {os.path.basename(directory) for directory in dirs}
+        assert "test-swarm-20261230_091500" in names
 
 
 class TestSaves:
