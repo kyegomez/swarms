@@ -29,6 +29,7 @@ Run:
     PYTHONPATH=. python3 -m pytest tests/agents/test_autonomous_loop.py -q -p no:randomly
 """
 
+import asyncio
 import json
 import os
 
@@ -1744,24 +1745,63 @@ class TestRunTokenBudget:
         assert len(calls) == 3
         assert "budget exhausted" in output
 
-    def test_fallback_models_share_one_budget(self, monkeypatch):
+    @pytest.mark.parametrize("use_arun", [False, True])
+    @pytest.mark.parametrize(
+        "steps, statuses, stopped_early",
+        [
+            (["a"], {"a": "completed"}, False),
+            (["a", "b"], {"a": "completed", "b": "pending"}, True),
+        ],
+        ids=["plan finished", "stopped partway"],
+    )
+    def test_a_fallback_model_keeps_the_plan_and_the_budget(
+        self, monkeypatch, steps, statuses, stopped_early, use_arun
+    ):
         agent = build_agent(
             max_run_tokens=200, fallback_models=["gpt-5.4"]
         )
+
+        def run(task):
+            return (
+                asyncio.run(agent.arun(task))
+                if use_arun
+                else agent.run(task)
+            )
+
+        done = {
+            step_id: [
+                tool_call(
+                    "subtask_done",
+                    task_id=step_id,
+                    summary="done",
+                    success=True,
+                )
+            ]
+            for step_id in "ax"
+        }
         calls = self._script(
             agent,
             monkeypatch,
             [
-                plan(("a", [])),
+                plan(*[(step_id, []) for step_id in steps]),
+                done["a"],
                 AgentLLMError("provider down"),
-                "partial answer",
+                "the answer",
             ],
         )
 
-        output = agent.run("demo")
+        output = run("demo")
 
-        assert len(calls) == 3
-        assert "Tokens Used: 300 (budget exhausted" in output
+        assert len(calls) == 4
+        assert agent.subtask_status == statuses
+        assert "Tokens Used: 400" in output
+        assert ("budget exhausted" in output) is stopped_early
+
+        self._script(
+            agent, monkeypatch, [plan(("x", [])), done["x"], "answer"]
+        )
+        run("another task")
+        assert agent.subtask_status == {"x": "completed"}
 
     @pytest.mark.parametrize("holder", ["sub_agents", "handoffs"])
     @pytest.mark.parametrize("depth", [1, 2])

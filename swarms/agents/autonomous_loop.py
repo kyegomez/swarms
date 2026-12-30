@@ -245,6 +245,7 @@ class AutonomousAgentLoop:
         - Each subtask has a maximum iteration limit (Agent.max_subtask_loops)
         - Overall execution has a maximum iteration limit (Agent.max_subtask_iterations)
         - Planning and execution stop early once Agent.max_run_tokens is used up
+        - A fallback model that starts with no budget left summarizes the plan it inherits
 
         **Phase 3: Summary**
         - Generates a comprehensive final summary when all subtasks are complete
@@ -300,9 +301,10 @@ class AutonomousAgentLoop:
             self._transcript.conversation_history.extend(
                 messages or []
             )
-            self.agent.autonomous_subtasks = []
-            self.agent.subtask_status = {}
-            self.agent.plan_created = False
+            if not self._token_budget_spent():
+                self.agent.autonomous_subtasks = []
+                self.agent.subtask_status = {}
+                self.agent.plan_created = False
             self.agent.think_call_count = 0
 
             self._say_user(task)

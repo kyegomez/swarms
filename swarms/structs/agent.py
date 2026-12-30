@@ -3093,6 +3093,9 @@ Subtask Breakdown:
 
         self._run_start_tokens = self._total_tokens()
         self._token_budget_exhausted = False
+        self.autonomous_subtasks = []
+        self.subtask_status = {}
+        self.plan_created = False
 
         # A caller passing messages manages the transcript, so only the answer is posted.
         if self.channel is not None and messages is None:
