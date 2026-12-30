@@ -165,12 +165,12 @@ def handle_init(args: argparse.Namespace) -> None:
         (
             "GOOGLE_API_KEY",
             "Google",
-            "gemini-3.8-flash, gemini-3.6-flash",
+            "gemini/gemini-3.8-flash, gemini/gemini-3.6-flash",
         ),
         (
             "GROQ_API_KEY",
             "Groq",
-            "llama-3.x, mixtral — fast inference",
+            "gpt-oss, qwen — fast inference",
         ),
         ("MISTRAL_API_KEY", "Mistral", "mistral-large, codestral"),
         (
@@ -179,7 +179,7 @@ def handle_init(args: argparse.Namespace) -> None:
             "llama, qwen — open weights",
         ),
         ("COHERE_API_KEY", "Cohere", "command-r-plus"),
-        ("XAI_API_KEY", "xAI / Grok", "grok-4, grok-beta"),
+        ("XAI_API_KEY", "xAI / Grok", "grok-4.7, grok-4.6"),
         (
             "OPENROUTER_API_KEY",
             "OpenRouter",
@@ -319,8 +319,7 @@ def handle_init(args: argparse.Namespace) -> None:
     env_lines += [
         "",
         "# ── Optional Settings ───────────────────────────────────────────────",
-        "# SWARMS_VERBOSE=false",
-        "# SWARMS_LOG_LEVEL=INFO",
+        "# SWARMS_LOG_FILES=false",
     ]
 
     if env_path.exists():
@@ -911,7 +910,7 @@ def handle_agent(args: argparse.Namespace) -> None:
             "  --description 'Advanced trading agent' \\\n"
             "  --system-prompt 'You are an expert trader...' \\\n"
             "  --task 'Analyze market trends' \\\n"
-            "  --model-name 'gpt-4' \\\n"
+            "  --model-name 'gpt-6-luna' \\\n"
             "  --temperature 0.1\n\n"
             "Note: --task is required. For an interactive agent, use `swarms chat`.",
         )
@@ -1160,7 +1159,7 @@ def run_autoswarm(
                 "This might be due to an API key issue or invalid model configuration.\n"
                 + "1. Check if your OpenAI API key is set correctly\n"
                 + "2. Verify the model name is valid\n"
-                + "3. Try running with --model gpt-4",
+                + "3. Try running with --model gpt-6-luna",
             )
         else:
             show_error(
