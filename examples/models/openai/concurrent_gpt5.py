@@ -1,5 +1,5 @@
 from swarms import Agent, ConcurrentWorkflow
-from swarms_tools import coin_gecko_coin_api
+from swarms_tools.finance.coingecko_tool import coin_gecko_coin_api
 
 # Create specialized agents for Solana, Bitcoin, Ethereum, Cardano, and Polkadot analysis using CoinGecko API
 
