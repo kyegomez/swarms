@@ -753,6 +753,7 @@ class TestFailedSubtaskRepair:
             "There is no other way.",
             plan(("fetch", []), ("report", ["fetch"])),
             plan(),
+            plan(("log", [])),
             [tool_call("create_plan", steps="not a list")],
             [
                 tool_call("lookup", query="x"),
@@ -769,6 +770,7 @@ class TestFailedSubtaskRepair:
             "text",
             "same plan",
             "empty plan",
+            "plan that only drops steps",
             "bad arguments",
             "other tools",
             "error",
@@ -797,8 +799,35 @@ class TestFailedSubtaskRepair:
         }
         assert len(requests) == 5
         assert "These subtasks failed" in requests[2][-1]["content"]
+        assert "Plan updated" not in str(requests[3])
         repair_turn = requests[3][len(requests[2]) :]
         assert "no result recorded" not in str(repair_turn)
+
+    def test_a_revision_that_raises_midway_is_undone(
+        self, monkeypatch
+    ):
+        broken = plan(("cache", []), ("report", ["cache"]))
+        arguments = json.loads(broken[0]["function"]["arguments"])
+        broken[0]["function"]["arguments"] = json.dumps(
+            {**arguments, "task_description": 42}
+        )
+
+        agent, requests = self._run(
+            monkeypatch,
+            [
+                plan(("fetch", []), ("report", ["fetch"])),
+                self._done("fetch", success=False),
+                broken,
+                "could not get the price",
+            ],
+            dynamic_tools=True,
+        )
+
+        assert len(requests) == 4
+        assert agent.subtask_status == {
+            "fetch": "failed",
+            "report": "skipped",
+        }
 
     def test_repair_turns_are_bounded(self, monkeypatch):
         chain = plan(("fetch", []), ("report", ["fetch"]))

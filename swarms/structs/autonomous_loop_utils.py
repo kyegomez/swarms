@@ -132,9 +132,9 @@ Current plan:
 {current_plan}
 
 If the goal can still be reached another way, call create_plan now with the revised plan:
-- Give each replacement a new step_id. A failed subtask is not run again.
-- List every pending subtask that should still run. Any you leave out is dropped.
-- Point the subtasks that depended on a failed one at its replacement instead.
+- Add a replacement step with a new step_id, or free a blocked subtask from its failed dependency. A revision that does neither is not applied.
+- A failed subtask is not run again, so point the subtasks that depended on it at its replacement.
+- List every pending subtask that should still run. An applied revision drops any you leave out.
 
 If there is no other way, say so without calling a tool. The subtasks that depend on the failed ones will then be skipped.
 """

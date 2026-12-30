@@ -1914,7 +1914,7 @@ class AutonomousAgentLoop:
     def _apply_repair(
         self, arguments: str, repair_exempt: Set[str]
     ) -> str:
-        """Run a create_plan call from a repair turn, undoing it if it repairs nothing.
+        """Run a create_plan call from a repair turn, undoing it if it fails or repairs nothing.
 
         Args:
             arguments: The call's arguments, as JSON.
@@ -1932,23 +1932,25 @@ class AutonomousAgentLoop:
         try:
             result = self._create_plan_tool(**json.loads(arguments))
         except Exception as error:
-            return _format_tool_error("create_plan", error)
-
-        added = agent.subtask_status.keys() - status_before.keys()
-        freed = any(
-            blockers_before.get(step_id) and not blockers
-            for step_id, blockers in self._pending_blockers().items()
-        )
-        if added or freed:
-            repair_exempt.update(added)
-            return result
+            result = _format_tool_error("create_plan", error)
+        else:
+            added = agent.subtask_status.keys() - status_before.keys()
+            freed = any(
+                blockers_before.get(step_id) and not blockers
+                for step_id, blockers in self._pending_blockers().items()
+            )
+            if added or freed:
+                repair_exempt.update(added)
+                return result
+            result = (
+                "Revision not applied, the plan is as it was before this "
+                "call. A revision is applied only if it adds a step or "
+                "frees a blocked one from its failed dependency."
+            )
 
         agent.autonomous_subtasks = plan_before
         agent.subtask_status = status_before
-        return (
-            "Plan unchanged: the revision adds no step and leaves every "
-            "blocked step blocked."
-        )
+        return result
 
     def _get_next_executable_subtask(
         self,
