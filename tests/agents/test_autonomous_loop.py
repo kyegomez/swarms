@@ -1530,19 +1530,11 @@ class TestToolsShareOneWorkingDir:
         restored.load(str(workspace / "state.json"))
         assert restored.working_dir == agent.working_dir
 
-    def test_the_model_is_told_the_folder(
-        self, monkeypatch, tmp_path
-    ):
-        agent = build_agent(
-            working_dir=str(tmp_path), selected_tools="all"
-        )
-        script_llm(agent, monkeypatch, [plan(("step1", []))])
-        agent.run("test task")
-
+    def test_every_description_names_the_same_folder(self):
         described = {
             tool["function"]["name"]
-            for tool in agent.tools_list_dictionary
-            if str(tmp_path) in json.dumps(tool)
+            for tool in get_autonomous_planning_tools()
+            if "the agent's working directory" in json.dumps(tool)
         }
         assert described == {
             "create_file",

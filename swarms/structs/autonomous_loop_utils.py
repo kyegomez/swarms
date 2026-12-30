@@ -31,7 +31,7 @@ import re as _re
 import subprocess
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from loguru import logger
 
@@ -159,21 +159,13 @@ def get_summary_prompt() -> str:
     )
 
 
-def get_autonomous_planning_tools(
-    working_dir: Optional[str] = None,
-) -> List[Dict[str, Any]]:
+def get_autonomous_planning_tools() -> List[Dict[str, Any]]:
     """
     Get tool definitions for autonomous planning and execution.
-
-    Args:
-        working_dir: Folder named in the file and shell tool descriptions.
-            None describes it as the agent's workspace directory.
 
     Returns:
         List of tool definition dictionaries
     """
-    folder = working_dir or "the agent's workspace directory"
-
     return [
         {
             "type": "function",
@@ -357,13 +349,13 @@ def get_autonomous_planning_tools(
             "type": "function",
             "function": {
                 "name": "create_file",
-                "description": f"Create a new file with the specified content. The file will be created in {folder} if a relative path is provided.",
+                "description": "Create a new file with the specified content. The file will be created in the agent's working directory if a relative path is provided.",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "file_path": {
                             "type": "string",
-                            "description": f"Path to the file to create (relative to {folder} or absolute)",
+                            "description": "Path to the file to create (relative to the agent's working directory or absolute)",
                         },
                         "content": {
                             "type": "string",
@@ -384,7 +376,7 @@ def get_autonomous_planning_tools(
                     "properties": {
                         "file_path": {
                             "type": "string",
-                            "description": f"Path to the file to update (relative to {folder} or absolute)",
+                            "description": "Path to the file to update (relative to the agent's working directory or absolute)",
                         },
                         "content": {
                             "type": "string",
@@ -410,7 +402,7 @@ def get_autonomous_planning_tools(
                     "properties": {
                         "file_path": {
                             "type": "string",
-                            "description": f"Path to the file to read (relative to {folder} or absolute)",
+                            "description": "Path to the file to read (relative to the agent's working directory or absolute)",
                         },
                     },
                     "required": ["file_path"],
@@ -427,7 +419,7 @@ def get_autonomous_planning_tools(
                     "properties": {
                         "directory_path": {
                             "type": "string",
-                            "description": f"Path to the directory to list (relative to {folder} or absolute). If empty, lists that directory.",
+                            "description": "Path to the directory to list (relative to the agent's working directory or absolute). If empty, lists that directory.",
                         },
                     },
                     "required": [],
@@ -444,7 +436,7 @@ def get_autonomous_planning_tools(
                     "properties": {
                         "file_path": {
                             "type": "string",
-                            "description": f"Path to the file to delete (relative to {folder} or absolute)",
+                            "description": "Path to the file to delete (relative to the agent's working directory or absolute)",
                         },
                     },
                     "required": ["file_path"],
@@ -455,7 +447,7 @@ def get_autonomous_planning_tools(
             "type": "function",
             "function": {
                 "name": "run_bash",
-                "description": f"Execute a bash/shell command on the terminal. Commands start in {folder}, where the file tools resolve relative paths. Use this to run system commands, scripts, or any shell operations. Returns stdout and stderr. Do not write files with redirects or heredocs; use create_file or update_file for that.",
+                "description": "Execute a bash/shell command on the terminal. Commands start in the agent's working directory, the same directory the file tools use for relative paths. Use this to run system commands, scripts, or any shell operations. Returns stdout and stderr. Do not write files with redirects or heredocs; use create_file or update_file for that.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -486,7 +478,7 @@ def get_autonomous_planning_tools(
                         },
                         "path": {
                             "type": "string",
-                            "description": f"File or directory to search in (relative to {folder} or absolute). Defaults to that directory.",
+                            "description": "File or directory to search in (relative to the agent's working directory or absolute). Defaults to that directory.",
                         },
                         "recursive": {
                             "type": "boolean",
@@ -527,7 +519,7 @@ def get_autonomous_planning_tools(
                         },
                         "path": {
                             "type": "string",
-                            "description": f"Directory to search in (relative to {folder} or absolute). Defaults to that directory.",
+                            "description": "Directory to search in (relative to the agent's working directory or absolute). Defaults to that directory.",
                         },
                     },
                     "required": ["pattern"],

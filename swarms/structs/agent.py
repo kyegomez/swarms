@@ -880,9 +880,8 @@ class Agent:
         Raises:
             NotADirectoryError: If that directory does not exist.
         """
-        if self.working_dir is not None:
-            path = os.path.expanduser(self.working_dir)
-        else:
+        path = self.working_dir
+        if path is None:
             path = self._get_agent_workspace_dir()
             if path:
                 os.makedirs(path, exist_ok=True)
