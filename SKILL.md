@@ -70,7 +70,7 @@ result = agent.run("Summarize the state of the semiconductor market.")
 | `temperature` | `float` | `0.5` | Sampling temperature |
 | `max_tokens` | `int` | model max | Output cap per call |
 | `top_p` | `float` | `None` | Nucleus sampling |
-| `context_length` | `int` | `None` | Token budget; triggers compression at 90% |
+| `context_length` | `int` | `None` | Token budget; triggers compression at 90%, or sooner to leave room for the tools and `max_tokens` |
 | `output_type` | `str` | `"str-all-except-first"` | Return shape — see below |
 | `streaming_on` | `bool` | `False` | Stream tokens to stdout |
 | `streaming_callback` | `Callable` | `None` | Stream tokens to your function |
@@ -249,7 +249,7 @@ agent.run("My project is called Helios. Remember that.")
 
 ### Context compression
 
-`context_compression=True` (default) fires at 90% of `context_length`, summarizing history in place so long sessions never hit the wall. Leave it on for anything long-running.
+`context_compression=True` (default) fires at 90% of `context_length`, or sooner when the history, the tool schemas and `max_tokens` no longer fit in it, summarizing history in place so long sessions never hit the wall. Leave it on for anything long-running.
 
 ### Conversation
 
