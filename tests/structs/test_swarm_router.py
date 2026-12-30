@@ -1695,10 +1695,9 @@ def _stub_completion(**params):
     """
     from types import SimpleNamespace
 
-    tools = {
-        t["function"]["name"]: t["function"]["parameters"]
-        for t in params.get("tools") or []
-    }
+    # The Responses API format has no nested function dict.
+    specs = [t.get("function", t) for t in params.get("tools") or []]
+    tools = {spec["name"]: spec["parameters"] for spec in specs}
     choice = params.get("tool_choice")
     content, tool_calls = _STUB_ANSWER, None
 
@@ -1712,6 +1711,10 @@ def _stub_completion(**params):
             for m in params.get("messages", [])
         )
         name = "complete_task" if planned else "create_plan"
+        tool_calls = [_stub_tool_call(name, tools[name])]
+        content = None
+    elif tools and choice in ("auto", "required"):
+        name = next(iter(tools))
         tool_calls = [_stub_tool_call(name, tools[name])]
         content = None
     elif params.get("response_format") is not None:
