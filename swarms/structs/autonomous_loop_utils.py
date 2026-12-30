@@ -31,7 +31,7 @@ import re as _re
 import subprocess
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from loguru import logger
 
@@ -159,13 +159,21 @@ def get_summary_prompt() -> str:
     )
 
 
-def get_autonomous_planning_tools() -> List[Dict[str, Any]]:
+def get_autonomous_planning_tools(
+    working_dir: Optional[str] = None,
+) -> List[Dict[str, Any]]:
     """
     Get tool definitions for autonomous planning and execution.
+
+    Args:
+        working_dir: Folder named in the file and shell tool descriptions.
+            None describes it as the agent's workspace directory.
 
     Returns:
         List of tool definition dictionaries
     """
+    folder = working_dir or "the agent's workspace directory"
+
     return [
         {
             "type": "function",
@@ -349,13 +357,13 @@ def get_autonomous_planning_tools() -> List[Dict[str, Any]]:
             "type": "function",
             "function": {
                 "name": "create_file",
-                "description": "Create a new file with the specified content. The file will be created in the agent's workspace directory if a relative path is provided.",
+                "description": f"Create a new file with the specified content. The file will be created in {folder} if a relative path is provided.",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "file_path": {
                             "type": "string",
-                            "description": "Path to the file to create (relative to workspace or absolute)",
+                            "description": f"Path to the file to create (relative to {folder} or absolute)",
                         },
                         "content": {
                             "type": "string",
@@ -376,7 +384,7 @@ def get_autonomous_planning_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "file_path": {
                             "type": "string",
-                            "description": "Path to the file to update (relative to workspace or absolute)",
+                            "description": f"Path to the file to update (relative to {folder} or absolute)",
                         },
                         "content": {
                             "type": "string",
@@ -402,7 +410,7 @@ def get_autonomous_planning_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "file_path": {
                             "type": "string",
-                            "description": "Path to the file to read (relative to workspace or absolute)",
+                            "description": f"Path to the file to read (relative to {folder} or absolute)",
                         },
                     },
                     "required": ["file_path"],
@@ -419,7 +427,7 @@ def get_autonomous_planning_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "directory_path": {
                             "type": "string",
-                            "description": "Path to the directory to list (relative to workspace or absolute). If empty, lists workspace root.",
+                            "description": f"Path to the directory to list (relative to {folder} or absolute). If empty, lists that directory.",
                         },
                     },
                     "required": [],
@@ -436,7 +444,7 @@ def get_autonomous_planning_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "file_path": {
                             "type": "string",
-                            "description": "Path to the file to delete (relative to workspace or absolute)",
+                            "description": f"Path to the file to delete (relative to {folder} or absolute)",
                         },
                     },
                     "required": ["file_path"],
@@ -447,7 +455,7 @@ def get_autonomous_planning_tools() -> List[Dict[str, Any]]:
             "type": "function",
             "function": {
                 "name": "run_bash",
-                "description": "Execute a bash/shell command on the terminal. Use this to run system commands, scripts, or any shell operations. Returns stdout and stderr. Do not write files with redirects or heredocs; use create_file or update_file for that.",
+                "description": f"Execute a bash/shell command on the terminal. Commands start in {folder}, where the file tools resolve relative paths. Use this to run system commands, scripts, or any shell operations. Returns stdout and stderr. Do not write files with redirects or heredocs; use create_file or update_file for that.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -478,7 +486,7 @@ def get_autonomous_planning_tools() -> List[Dict[str, Any]]:
                         },
                         "path": {
                             "type": "string",
-                            "description": "File or directory to search in (relative to workspace or absolute). Defaults to workspace root.",
+                            "description": f"File or directory to search in (relative to {folder} or absolute). Defaults to that directory.",
                         },
                         "recursive": {
                             "type": "boolean",
@@ -519,7 +527,7 @@ def get_autonomous_planning_tools() -> List[Dict[str, Any]]:
                         },
                         "path": {
                             "type": "string",
-                            "description": "Directory to search in (relative to workspace or absolute). Defaults to workspace root.",
+                            "description": f"Directory to search in (relative to {folder} or absolute). Defaults to that directory.",
                         },
                     },
                     "required": ["pattern"],
@@ -702,7 +710,7 @@ def create_file_tool(
 
     Args:
         agent: The agent instance
-        file_path: Path to the file (relative to workspace or absolute)
+        file_path: Path to the file (relative to the working directory or absolute)
         content: Content to write to the file
         **kwargs: Additional arguments
 
@@ -710,10 +718,9 @@ def create_file_tool(
         str: Path to the created file or error message
     """
     try:
-        # Resolve path - if relative, use agent workspace
         if not os.path.isabs(file_path):
-            workspace_dir = agent._get_agent_workspace_dir()
-            full_path = os.path.join(workspace_dir, file_path)
+            working_dir = agent._get_working_dir()
+            full_path = os.path.join(working_dir, file_path)
         else:
             full_path = file_path
 
@@ -760,7 +767,7 @@ def update_file_tool(
 
     Args:
         agent: The agent instance
-        file_path: Path to the file (relative to workspace or absolute)
+        file_path: Path to the file (relative to the working directory or absolute)
         content: New content to write
         mode: 'replace' to overwrite, 'append' to add to end
         **kwargs: Additional arguments
@@ -769,10 +776,9 @@ def update_file_tool(
         str: Success message or error message
     """
     try:
-        # Resolve path - if relative, use agent workspace
         if not os.path.isabs(file_path):
-            workspace_dir = agent._get_agent_workspace_dir()
-            full_path = os.path.join(workspace_dir, file_path)
+            working_dir = agent._get_working_dir()
+            full_path = os.path.join(working_dir, file_path)
         else:
             full_path = file_path
 
@@ -816,17 +822,16 @@ def read_file_tool(agent: Any, file_path: str, **kwargs) -> str:
 
     Args:
         agent: The agent instance
-        file_path: Path to the file (relative to workspace or absolute)
+        file_path: Path to the file (relative to the working directory or absolute)
         **kwargs: Additional arguments
 
     Returns:
         str: File contents or error message
     """
     try:
-        # Resolve path - if relative, use agent workspace
         if not os.path.isabs(file_path):
-            workspace_dir = agent._get_agent_workspace_dir()
-            full_path = os.path.join(workspace_dir, file_path)
+            working_dir = agent._get_working_dir()
+            full_path = os.path.join(working_dir, file_path)
         else:
             full_path = file_path
 
@@ -871,22 +876,19 @@ def list_directory_tool(
 
     Args:
         agent: The agent instance
-        directory_path: Path to the directory (relative to workspace or absolute). Empty string for workspace root.
+        directory_path: Path to the directory (relative to the working directory or absolute). Empty string for the working directory.
         **kwargs: Additional arguments
 
     Returns:
         str: Formatted list of directory contents
     """
     try:
-        # Resolve path - if relative or empty, use agent workspace
         if not directory_path or not os.path.isabs(directory_path):
-            workspace_dir = agent._get_agent_workspace_dir()
+            working_dir = agent._get_working_dir()
             if directory_path:
-                full_path = os.path.join(
-                    workspace_dir, directory_path
-                )
+                full_path = os.path.join(working_dir, directory_path)
             else:
-                full_path = workspace_dir
+                full_path = working_dir
         else:
             full_path = directory_path
 
@@ -940,17 +942,16 @@ def delete_file_tool(agent: Any, file_path: str, **kwargs) -> str:
 
     Args:
         agent: The agent instance
-        file_path: Path to the file (relative to workspace or absolute)
+        file_path: Path to the file (relative to the working directory or absolute)
         **kwargs: Additional arguments
 
     Returns:
         str: Success message or error message
     """
     try:
-        # Resolve path - if relative, use agent workspace
         if not os.path.isabs(file_path):
-            workspace_dir = agent._get_agent_workspace_dir()
-            full_path = os.path.join(workspace_dir, file_path)
+            working_dir = agent._get_working_dir()
+            full_path = os.path.join(working_dir, file_path)
         else:
             full_path = file_path
 
@@ -1086,7 +1087,7 @@ def run_bash_tool(
     agent: Any, command: str, timeout_seconds: int = 60, **kwargs
 ) -> str:
     """
-    Execute a bash/shell command on the terminal.
+    Execute a bash/shell command in the agent's working directory.
 
     Args:
         agent: The agent instance
@@ -1109,14 +1110,13 @@ def run_bash_tool(
         )
         return f"Error: {rejection}"
     try:
-        # Runs in the process cwd, not the agent workspace
         result = subprocess.run(
             command,
             shell=True,
             capture_output=True,
             text=True,
             timeout=timeout_seconds,
-            cwd=None,  # use process current working directory
+            cwd=agent._get_working_dir(),
             encoding="utf-8",
             errors="replace",
         )
@@ -1186,7 +1186,7 @@ def grep_tool(
     Args:
         agent: The agent instance
         pattern: Regex or literal pattern to search for
-        path: File or directory (relative to workspace or absolute). Defaults to workspace root.
+        path: File or directory (relative to the working directory or absolute). Defaults to the working directory.
         recursive: Search directories recursively (default True)
         case_insensitive: Case-insensitive matching (default False)
         include_line_numbers: Show line numbers (default True)
@@ -1200,11 +1200,11 @@ def grep_tool(
     try:
         # Resolve path
         if not path or not os.path.isabs(path):
-            workspace_dir = agent._get_agent_workspace_dir()
+            working_dir = agent._get_working_dir()
             full_path = (
-                os.path.join(workspace_dir, path)
+                os.path.join(working_dir, path)
                 if path
-                else workspace_dir
+                else working_dir
             )
         else:
             full_path = path
@@ -1286,8 +1286,8 @@ def glob_tool(
         agent: The agent instance
         pattern: Glob pattern matched against each path under the root,
             e.g. *.py or test_*.json. Matched recursively.
-        path: Directory to search (relative to workspace or absolute).
-            Defaults to the workspace root.
+        path: Directory to search (relative to the working directory or
+            absolute). Defaults to the working directory.
         **kwargs: Additional arguments
 
     Returns:
@@ -1299,17 +1299,17 @@ def glob_tool(
         "what changed" wants recency, and an alphabetical listing buries it.
 
         Paths come back joined onto path as given: relative to the
-        workspace when path is relative, absolute when it is absolute. That
-        is the form the other file tools accept back, so a result can be
-        passed straight to read_file without editing.
+        working directory when path is relative, absolute when it is
+        absolute. That is the form the other file tools accept back, so a
+        result can be passed straight to read_file without editing.
     """
     try:
         if not path or not os.path.isabs(path):
-            workspace_dir = agent._get_agent_workspace_dir()
+            working_dir = agent._get_working_dir()
             full_path = (
-                os.path.join(workspace_dir, path)
+                os.path.join(working_dir, path)
                 if path
-                else workspace_dir
+                else working_dir
             )
         else:
             full_path = path

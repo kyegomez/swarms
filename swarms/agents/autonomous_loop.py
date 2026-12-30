@@ -296,7 +296,9 @@ class AutonomousAgentLoop:
             self._say_user(task)
 
             # Add planning tools to tools_list_dictionary
-            planning_tools = get_autonomous_planning_tools()
+            planning_tools = get_autonomous_planning_tools(
+                self.agent.working_dir
+            )
 
             # Filter planning tools if selected_tools is not "all"
             if (

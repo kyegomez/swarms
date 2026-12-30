@@ -227,6 +227,10 @@ class Agent:
         workspace_dir (str, optional): Ignored - workspace directory is always read from
             the 'workspace_dir' environment variable. Defaults to 'agent_workspace' if
             the environment variable is not set.
+        working_dir (Optional[str]): Autonomous loop only. An existing directory where run_bash runs and
+            where the file tools resolve relative paths. A relative value is resolved once, on construction.
+            Defaults to None, the agent's own directory inside the workspace. Pass "." to work in the
+            directory the process runs in. It is not a sandbox: absolute paths and ".." still leave it.
         marketplace_prompt_id (str): The unique UUID identifier of a prompt from the Swarms marketplace.
             When provided, the agent will automatically fetch and load the prompt from the marketplace
             as the system prompt. This enables one-line prompt loading from the Swarms marketplace.
@@ -454,6 +458,7 @@ class Agent:
         persistent_memory: bool = False,
         messages: Optional[List[Dict[str, Any]]] = None,
         description: Optional[str] = None,
+        working_dir: Optional[str] = None,
         *args,
         **kwargs,
     ):
@@ -522,6 +527,9 @@ class Agent:
         self.workspace_dir = get_workspace_dir()
         # Built on first use, constructing an agent must not create a directory
         self._workspace = None
+        self.working_dir = working_dir
+        if working_dir is not None:
+            self.working_dir = self._get_working_dir()
         self.tags = tags
         self.use_cases = use_cases
         self.name = agent_name
@@ -860,6 +868,32 @@ class Agent:
             str: The full path to the agent-specific workspace directory.
         """
         return self.workspace.dir
+
+    def _get_working_dir(self) -> str:
+        """
+        Get the directory run_bash and the file tools work in.
+
+        Returns:
+            str: Absolute path of working_dir, or of the agent's workspace
+                directory when working_dir is None.
+
+        Raises:
+            NotADirectoryError: If that directory does not exist.
+        """
+        if self.working_dir is not None:
+            path = os.path.expanduser(self.working_dir)
+        else:
+            path = self._get_agent_workspace_dir()
+            if path:
+                os.makedirs(path, exist_ok=True)
+
+        if not path or not os.path.isdir(path):
+            raise NotADirectoryError(
+                f"The agent's working directory does not exist: {path!r}. "
+                "Set working_dir to an existing directory."
+            )
+
+        return os.path.abspath(path)
 
     def short_memory_init(self):
         # Keyed on agent_name, not self.id, which is a fresh uuid per run and would orphan MEMORY.md.
