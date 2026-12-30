@@ -181,9 +181,9 @@ class SwarmRouter(SerializableMixin):
             HeavySwarm, LLMCouncil,
             DebateWithJudge, RoundRobin, and PlannerWorkerSwarm.
         autosave (bool, optional): When True, save config.json on init
-            and state.json + metadata.json after each run to
-            workspace_dir/swarms/SwarmRouter/{name}-{timestamp}/. Defaults
-            to False.
+            and state.json + metadata.json after each run to the
+            router's own directory under workspace_dir/swarms/SwarmRouter/,
+            named as described in WorkspaceManager. Defaults to False.
         autosave_use_timestamp (bool, optional): If True use a timestamp in
             the autosave directory name; otherwise use a UUID. Defaults to
             True.
