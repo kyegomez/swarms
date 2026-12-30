@@ -42,10 +42,16 @@ from swarms.structs.autonomous_loop_utils import (
     MAX_PLANNING_ATTEMPTS,
     MAX_SUBTASK_ITERATIONS,
     MAX_SUBTASK_LOOPS,
+    create_file_tool,
+    delete_file_tool,
     get_autonomous_planning_tools,
     glob_tool,
+    grep_tool,
+    list_directory_tool,
     TOOL_OUTPUT_CONTEXT_SHARE,
     read_file_tool,
+    run_bash_tool,
+    update_file_tool,
 )
 from swarms.utils.litellm_tokenizer import count_tokens
 
@@ -1483,6 +1489,73 @@ class TestGlobTool:
             "pattern",
             "path",
         }
+
+
+class TestToolsShareOneWorkingDir:
+    """run_bash and the file tools must see the same folder (#1970)."""
+
+    @pytest.mark.parametrize("working_dir", [None, "project"])
+    def test_every_tool_uses_the_same_folder(
+        self, working_dir, monkeypatch, tmp_path
+    ):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("WORKSPACE_DIR", "workspace")
+        project = tmp_path / "project"
+        project.mkdir()
+
+        agent = build_agent(working_dir=working_dir)
+        workspace = tmp_path / agent._get_agent_workspace_dir()
+        root = project if working_dir else workspace
+        notes = root / "notes.md"
+
+        created = create_file_tool(agent, "notes.md", "from-tool")
+        assert "from-tool" in run_bash_tool(agent, "cat notes.md")
+        assert str(notes) in created
+        assert str(root) in run_bash_tool(agent, "pwd -P")
+
+        run_bash_tool(agent, "echo from-bash > notes.md")
+        assert "from-bash" in read_file_tool(agent, "notes.md")
+        assert "from-bash" in grep_tool(agent, "from-bash")
+        assert "notes.md" in list_directory_tool(agent)
+        assert glob_tool(agent, "*.md") == "notes.md"
+
+        update_file_tool(agent, "notes.md", "b")
+        assert notes.read_text() == "b"
+        delete_file_tool(agent, "notes.md")
+        assert not notes.exists()
+
+        agent.save("state")
+        assert (workspace / "state.json").exists()
+        restored = build_agent()
+        restored.load(str(workspace / "state.json"))
+        assert restored.working_dir == agent.working_dir
+
+    def test_every_description_names_the_same_folder(self):
+        described = {
+            tool["function"]["name"]
+            for tool in get_autonomous_planning_tools()
+            if "the agent's working directory" in json.dumps(tool)
+        }
+        assert described == {
+            "create_file",
+            "update_file",
+            "read_file",
+            "list_directory",
+            "delete_file",
+            "run_bash",
+            "grep",
+            "glob",
+        }
+
+    @pytest.mark.parametrize("bad", ["", "missing", "file.txt"])
+    def test_a_bad_working_dir_fails_on_construction(
+        self, bad, monkeypatch, tmp_path
+    ):
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "file.txt").write_text("x")
+
+        with pytest.raises(NotADirectoryError, match="working_dir"):
+            build_agent(working_dir=bad)
 
 
 class TestFinalSummaryShape:

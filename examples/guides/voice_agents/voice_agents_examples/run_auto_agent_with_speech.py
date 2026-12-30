@@ -9,6 +9,7 @@ agent = Agent(
     agent_description="Agent that can plan tasks and run bash commands on the terminal",
     model_name="anthropic/claude-sonnet-5-6",
     max_loops="auto",
+    working_dir=".",
     dynamic_context_window=True,
     selected_tools="all",
     top_p=None,

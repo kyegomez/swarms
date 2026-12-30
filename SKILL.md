@@ -230,7 +230,7 @@ agent = Agent(
 
 Inspect the full list at runtime with `agent.get_all_selected_tools()`.
 
-⚠️ **`run_bash` and `delete_file` are real.** In autonomous mode the agent can modify and delete files and execute shell commands. Scope `selected_tools` and set `WORKSPACE_DIR` deliberately.
+⚠️ **`run_bash` and `delete_file` are real.** In autonomous mode the agent can modify and delete files and execute shell commands. Scope `selected_tools` and set `working_dir` deliberately: `run_bash` runs there and the file tools resolve relative paths against it. It defaults to the agent's own directory under `WORKSPACE_DIR`, and it is not a sandbox.
 
 ---
 
