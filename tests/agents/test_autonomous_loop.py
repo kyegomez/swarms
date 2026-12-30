@@ -754,6 +754,21 @@ class TestFailedSubtaskRepair:
             plan(("fetch", []), ("report", ["fetch"])),
             plan(),
             plan(("log", [])),
+            plan(("report", ["cache"]), ("log", [])),
+            plan(("cache", []), ("report", ["cache", "log"])),
+            plan(
+                ("one", ["two"]),
+                ("two", ["one"]),
+                ("report", ["two"]),
+                ("log", []),
+            ),
+            [
+                tool_call(
+                    "create_plan",
+                    task_description="t",
+                    steps=[{"description": "a step without an id"}],
+                )
+            ],
             [tool_call("create_plan", steps="not a list")],
             [
                 tool_call("lookup", query="x"),
@@ -771,6 +786,10 @@ class TestFailedSubtaskRepair:
             "same plan",
             "empty plan",
             "plan that only drops steps",
+            "dependency that is not in the plan",
+            "dependency the plan leaves out",
+            "cycle",
+            "step without an id",
             "bad arguments",
             "other tools",
             "error",
@@ -829,11 +848,41 @@ class TestFailedSubtaskRepair:
             "report": "skipped",
         }
 
+    def test_a_refused_revision_says_why(self, monkeypatch):
+        panels = []
+        monkeypatch.setattr(
+            "swarms.agents.autonomous_loop.formatter.print_panel",
+            lambda content, title="": panels.append((title, content)),
+        )
+
+        _, requests = self._run(
+            monkeypatch,
+            [
+                plan(("fetch", []), ("report", ["fetch"])),
+                self._done("fetch", success=False),
+                plan(("report", ["cache"])),
+                "could not get the price",
+            ],
+            print_on=True,
+        )
+
+        refusals = [
+            content
+            for title, content in panels
+            if title == "Revision not applied"
+        ]
+        assert len(refusals) == 1
+        assert "report needs cache" in refusals[0]
+
     def test_repair_turns_are_bounded(self, monkeypatch):
         chain = plan(("fetch", []), ("report", ["fetch"]))
         failed = self._done("fetch", success=False)
         replacement = [
-            plan(("cache", []), ("report", ["cache"])),
+            plan(
+                ("load", ["cache"]),
+                ("cache", []),
+                ("report", ["load"]),
+            ),
             self._done("cache", success=False),
         ]
         cases = {
@@ -855,7 +904,7 @@ class TestFailedSubtaskRepair:
         }
 
         for name, (responses, overrides, expected) in cases.items():
-            _, requests = self._run(
+            agent, requests = self._run(
                 monkeypatch, responses, **overrides
             )
             repairs = [
@@ -865,6 +914,9 @@ class TestFailedSubtaskRepair:
             ]
             assert len(repairs) == expected, name
             assert len(requests) == len(responses), name
+            assert (
+                "pending" not in agent.subtask_status.values()
+            ), name
 
     def test_a_model_failure_moves_to_the_fallback_model(
         self, monkeypatch

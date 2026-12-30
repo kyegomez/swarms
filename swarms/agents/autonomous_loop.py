@@ -22,7 +22,16 @@ writes agent state through it, mirroring the existing
 """
 
 import json
-from typing import Any, Callable, Dict, List, Optional, Set, Union
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    List,
+    Optional,
+    Set,
+    Tuple,
+    Union,
+)
 
 from loguru import logger
 
@@ -1930,7 +1939,12 @@ class AutonomousAgentLoop:
         blockers_before = self._pending_blockers()
 
         try:
-            result = self._create_plan_tool(**json.loads(arguments))
+            revision = json.loads(arguments)
+            step_ids = [s.get("step_id") for s in revision["steps"]]
+            if not all(isinstance(i, str) and i for i in step_ids):
+                raise ValueError("every step needs a text step_id")
+            result = self._create_plan_tool(**revision)
+            ordered, stuck = self._order_plan(revision["steps"])
         except Exception as error:
             result = _format_tool_error("create_plan", error)
         else:
@@ -1939,18 +1953,74 @@ class AutonomousAgentLoop:
                 blockers_before.get(step_id) and not blockers
                 for step_id, blockers in self._pending_blockers().items()
             )
-            if added or freed:
+            if (added or freed) and not stuck:
                 repair_exempt.update(added)
+                agent.autonomous_subtasks = ordered
                 return result
+            reason = (
+                "these steps wait on dependencies that can never "
+                f"complete: {'; '.join(stuck)}"
+                if stuck
+                else "a revision must add a step or free a blocked one "
+                "from its failed dependency"
+            )
             result = (
                 "Revision not applied, the plan is as it was before this "
-                "call. A revision is applied only if it adds a step or "
-                "frees a blocked one from its failed dependency."
+                f"call: {reason}."
             )
 
         agent.autonomous_subtasks = plan_before
         agent.subtask_status = status_before
+        if agent.print_on:
+            formatter.print_panel(
+                result, title="Revision not applied"
+            )
+        if agent.verbose:
+            logger.warning(result)
         return result
+
+    def _order_plan(
+        self, steps: List[Dict[str, Any]]
+    ) -> Tuple[List[Dict[str, Any]], List[str]]:
+        """Put the revised plan in dependency order, so skips cascade in one pass.
+
+        Reads the dependencies as the model sent them, because create_plan
+        drops the ids it does not know.
+
+        Args:
+            steps: The steps of the create_plan call that was just run.
+
+        Returns:
+            Tuple[List[Dict[str, Any]], List[str]]: The ordered plan, and each
+            step left out because its dependencies never resolve.
+        """
+        needs = {
+            step["step_id"]: set(step.get("dependencies") or [])
+            - {step["step_id"]}
+            for step in steps
+        }
+        waiting = self.agent.autonomous_subtasks
+        ordered: List[Dict[str, Any]] = []
+        placed: Set[str] = set()
+
+        while ready := [
+            subtask
+            for subtask in waiting
+            if subtask["status"] != "pending"
+            or needs[subtask["step_id"]] <= placed
+        ]:
+            ordered.extend(ready)
+            placed.update(s["step_id"] for s in ready)
+            waiting = [
+                s for s in waiting if s["step_id"] not in placed
+            ]
+
+        stuck = [
+            f"{s['step_id']} needs "
+            f"{', '.join(sorted(map(str, needs[s['step_id']] - placed)))}"
+            for s in waiting
+        ]
+        return ordered, stuck
 
     def _get_next_executable_subtask(
         self,

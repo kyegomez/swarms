@@ -121,7 +121,7 @@ def get_repair_prompt(
     )
     current_plan = "\n".join(
         f"- {s['step_id']}: {s['status']} - {s['description']}"
-        f" (depends on: {', '.join(s.get('dependencies', [])) or 'nothing'})"
+        f" (depends on: {', '.join(map(str, s.get('dependencies', []))) or 'nothing'})"
         for s in all_subtasks
     )
 
@@ -134,7 +134,8 @@ Current plan:
 If the goal can still be reached another way, call create_plan now with the revised plan:
 - Add a replacement step with a new step_id, or free a blocked subtask from its failed dependency. A revision that does neither is not applied.
 - A failed subtask is not run again, so point the subtasks that depended on it at its replacement.
-- List every pending subtask that should still run. An applied revision drops any you leave out.
+- List every pending subtask that should still run, and every pending step they depend on. An applied revision drops any you leave out.
+- A revision is also not applied when a step in it waits on a dependency that can never complete.
 
 If there is no other way, say so without calling a tool. The subtasks that depend on the failed ones will then be skipped.
 """
