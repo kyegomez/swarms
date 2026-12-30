@@ -72,6 +72,7 @@ from swarms.structs.transforms import (
     TransformConfig,
     handle_transforms,
 )
+from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
     ContextThreadPoolExecutor,
     capture_error,
@@ -249,6 +250,14 @@ class Agent:
             LLM calls. Defaults to 100.
         max_subtask_loops (int): Autonomous loop only. Ceiling on iterations spent
             inside any one subtask before moving on. Defaults to 20.
+        max_run_tokens (Optional[int]): Autonomous loop only. Token budget for one run,
+            checked before every planning call and every subtask step. Once it is used up
+            the run goes to the final summary, which reports it. A step in progress
+            finishes, and the summary is one more model call, so a run ends somewhat over
+            the budget, and sub-agents still working in the background are not stopped.
+            Counts the usage providers report for this agent and for the
+            sub-agents and handoffs it reaches, at any depth; a model that reports none
+            is not limited. Defaults to None, no limit.
         selected_tools (Union[str, List[str]]): Tools to enable for the autonomous looper when max_loops="auto".
             Available tools: "create_plan", "think", "subtask_done", "complete_task", "respond_to_user",
             "create_file", "update_file", "read_file", "list_directory", "delete_file", "run_bash",
@@ -454,6 +463,7 @@ class Agent:
         persistent_memory: bool = False,
         messages: Optional[List[Dict[str, Any]]] = None,
         description: Optional[str] = None,
+        max_run_tokens: Optional[int] = None,
         *args,
         **kwargs,
     ):
@@ -583,9 +593,22 @@ class Agent:
                 raise ValueError(
                     f"{name} must be at least 1, got {value}"
                 )
+        if max_run_tokens is not None:
+            if self.max_loops != "auto":
+                raise ValueError(
+                    'max_run_tokens needs max_loops="auto"'
+                )
+            if max_run_tokens < 1:
+                raise ValueError(
+                    "max_run_tokens must be at least 1, "
+                    f"got {max_run_tokens}"
+                )
         self.max_planning_attempts = max_planning_attempts
         self.max_subtask_iterations = max_subtask_iterations
         self.max_subtask_loops = max_subtask_loops
+        self.max_run_tokens = max_run_tokens
+        self._run_start_tokens = 0
+        self._token_budget_exhausted = False
         self.reasoning_enabled = reasoning_enabled
         self.handoffs = handoffs
         self.capabilities = capabilities
@@ -1501,6 +1524,7 @@ class Agent:
             comprehensive_summary = f"""Task Execution Summary
 
 Original Task: {task if task is not None else 'N/A'}
+{self._token_report()}
 
 Subtask Breakdown:
 """
@@ -1538,6 +1562,13 @@ Subtask Breakdown:
         except Exception as e:
             if self.verbose:
                 logger.error(f"Error generating final summary: {e}")
+            last_message = (
+                self.short_memory.get_final_message_content()
+            )
+            self.short_memory.add(
+                role=self.agent_name,
+                content=f"{last_message}\n\n{self._token_report()}",
+            )
             # Return basic summary
             return history_output_formatter(
                 self.short_memory, type=self.output_type
@@ -3037,7 +3068,7 @@ Subtask Breakdown:
         streaming_callback: Optional[Callable[[str], Any]],
         messages: Optional[List[Dict[str, Any]]],
     ) -> tuple:
-        """Load skills, settle the streaming callback and read the channel before a run.
+        """Load skills, settle the streaming callback, reset the plan and token count, and read the channel before a run.
 
         Args:
             task: The task for this run.
@@ -3060,6 +3091,12 @@ Subtask Breakdown:
         # Side calls such as the tool summary stream to this run's callback too.
         self._run_streaming_callback = streaming_callback
         self.llm_manager.stream_mid_line = False
+
+        self._run_start_tokens = self._total_tokens()
+        self._token_budget_exhausted = False
+        self.autonomous_subtasks = []
+        self.subtask_status = {}
+        self.plan_created = False
 
         # A caller passing messages manages the transcript, so only the answer is posted.
         if self.channel is not None and messages is None:
@@ -3432,6 +3469,51 @@ Subtask Breakdown:
         provider reports usage in the final chunk.
         """
         return dict(self._usage)
+
+    def _total_tokens(self) -> int:
+        """Count the tokens this agent and everyone it delegates to have used.
+
+        Follows handoffs and sub-agents to any depth, counting each agent once.
+
+        Returns:
+            int: Tokens reported so far, over every run.
+        """
+        found: Dict[int, Any] = {}
+        queue: List[Any] = [self]
+        while queue:
+            item = queue.pop()
+            if isinstance(item, dict):
+                queue.extend(item.values())
+            elif isinstance(item, (list, tuple)):
+                queue.extend(item)
+            elif hasattr(item, "__dict__") and id(item) not in found:
+                found[id(item)] = item
+                queue.append(vars(item).get("handoffs"))
+                queue.append(vars(item).get("sub_agents"))
+
+        return total_usage(*found.values())["total_tokens"]
+
+    def _run_tokens(self) -> int:
+        """Count the tokens used since the current run started.
+
+        Returns:
+            int: Tokens reported so far in this run.
+        """
+        return self._total_tokens() - self._run_start_tokens
+
+    def _token_report(self) -> str:
+        """Describe the run's token use for the final summary.
+
+        Returns:
+            str: One line with the total, and the budget when it ended the run.
+        """
+        report = f"Tokens Used: {self._run_tokens() or 'not reported by the model'}"
+        if self._token_budget_exhausted:
+            report += (
+                f" (budget exhausted: max_run_tokens={self.max_run_tokens},"
+                " the run stopped early)"
+            )
+        return report
 
     def list_output_types(self):
         return OutputType

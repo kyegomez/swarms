@@ -205,6 +205,17 @@ class AutonomousAgentLoop:
         )
         return True
 
+    def _token_budget_spent(self) -> bool:
+        """Check this run's token use against the agent's max_run_tokens.
+
+        Returns:
+            bool: True once the budget is used up, False when none is set.
+        """
+        budget = self.agent.max_run_tokens
+        return (
+            budget is not None and self.agent._run_tokens() >= budget
+        )
+
     def _run_autonomous_loop(
         self,
         task: Optional[Union[str, Any]] = None,
@@ -233,9 +244,11 @@ class AutonomousAgentLoop:
         - Prevents infinite thinking loops with max_consecutive_thinks limit
         - Each subtask has a maximum iteration limit (Agent.max_subtask_loops)
         - Overall execution has a maximum iteration limit (Agent.max_subtask_iterations)
+        - Planning and execution stop early once Agent.max_run_tokens is used up
+        - A fallback model that starts with no budget left summarizes the plan it inherits
 
         **Phase 3: Summary**
-        - Generates a comprehensive final summary when all subtasks are complete
+        - Generates a comprehensive final summary when all subtasks are complete or a limit stops the run
         - Uses the `complete_task` tool or generates summary manually
         - Returns formatted output based on output_type configuration
 
@@ -269,7 +282,7 @@ class AutonomousAgentLoop:
 
         Note:
             - This method is automatically called when max_loops="auto" and interactive=False
-            - The method resets autonomous loop state at the start of each execution
+            - The method resets autonomous loop state at the start of each execution, but keeps the plan when the token budget is already spent
             - Tool execution results are automatically added to conversation memory
             - Progress visualization is shown if print_on=True
 
@@ -288,9 +301,10 @@ class AutonomousAgentLoop:
             self._transcript.conversation_history.extend(
                 messages or []
             )
-            self.agent.autonomous_subtasks = []
-            self.agent.subtask_status = {}
-            self.agent.plan_created = False
+            if not self._token_budget_spent():
+                self.agent.autonomous_subtasks = []
+                self.agent.subtask_status = {}
+                self.agent.plan_created = False
             self.agent.think_call_count = 0
 
             self._say_user(task)
@@ -498,6 +512,7 @@ class AutonomousAgentLoop:
             while (
                 not plan_created
                 and planning_attempts < max_planning_attempts
+                and not self._token_budget_spent()
             ):
                 planning_attempts += 1
                 try:
@@ -629,9 +644,19 @@ class AutonomousAgentLoop:
                     if planning_attempts >= max_planning_attempts:
                         raise
 
-            if not plan_created:
+            if not plan_created and not self._token_budget_spent():
                 raise Exception(
                     "Failed to create plan after maximum attempts"
+                )
+
+            if (
+                self.agent.max_run_tokens is not None
+                and self.agent._run_tokens() == 0
+            ):
+                logger.warning(
+                    f"{self.agent.model_name} reported no token usage, so "
+                    "max_run_tokens cannot stop this run. "
+                    "max_subtask_iterations still does."
                 )
 
             # Already in the catalog when dynamic_tools is on.
@@ -699,6 +724,19 @@ class AutonomousAgentLoop:
             total_iterations = 0
 
             while not self._all_subtasks_complete():
+                if self._token_budget_spent():
+                    self.agent._token_budget_exhausted = True
+                    note = (
+                        "Token budget exhausted: this run used "
+                        f"{self.agent._run_tokens()} tokens and "
+                        f"max_run_tokens is {self.agent.max_run_tokens}. "
+                        "No more work will be done. Say so in the final "
+                        "summary, and name what is unfinished."
+                    )
+                    logger.warning(note)
+                    self._say_user(note)
+                    break
+
                 if total_iterations >= max_subtask_iterations:
                     if self.agent.print_on:
                         formatter.print_panel(
@@ -758,6 +796,7 @@ class AutonomousAgentLoop:
                     not subtask_done
                     and subtask_iterations < max_subtask_loops
                     and total_iterations < max_subtask_iterations
+                    and not self._token_budget_spent()
                 ):
                     subtask_iterations += 1
                     total_iterations += 1
@@ -1271,7 +1310,10 @@ class AutonomousAgentLoop:
                         )
                         self._transcript.add("user", step_error)
 
-                if not subtask_done:
+                if (
+                    not subtask_done
+                    and not self._token_budget_spent()
+                ):
                     # Failed, not pending; pending would re-run it.
                     reason = (
                         f"Exhausted its {max_subtask_loops}-iteration budget "
@@ -1298,8 +1340,12 @@ class AutonomousAgentLoop:
 
             # Phase 3: Final Summary
             if self.agent.print_on:
+                subtasks = self.agent.autonomous_subtasks
+                completed = sum(
+                    s["status"] == "completed" for s in subtasks
+                )
                 formatter.print_panel(
-                    "All subtasks completed. Generating final summary...",
+                    f"{completed} of {len(subtasks)} subtasks completed. Generating final summary...",
                     title="Autonomous Loop: Summary Phase",
                 )
 
