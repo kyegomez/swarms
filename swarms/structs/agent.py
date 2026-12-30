@@ -254,9 +254,9 @@ class Agent:
             checked before every planning call and every subtask step. Once it is used up
             the run goes to the final summary, which reports it. A step in progress
             finishes, and the summary is one more model call, so a run ends somewhat over
-            the budget. Counts the usage providers report for this agent, its sub-agents
-            and its handoffs; a model that reports none is not limited. Defaults to None,
-            no limit.
+            the budget. Counts the usage providers report for this agent and for the
+            sub-agents and handoffs it reaches, at any depth; a model that reports none
+            is not limited. Defaults to None, no limit.
         selected_tools (Union[str, List[str]]): Tools to enable for the autonomous looper when max_loops="auto".
             Available tools: "create_plan", "think", "subtask_done", "complete_task", "respond_to_user",
             "create_file", "update_file", "read_file", "list_directory", "delete_file", "run_bash",
@@ -1561,6 +1561,13 @@ Subtask Breakdown:
         except Exception as e:
             if self.verbose:
                 logger.error(f"Error generating final summary: {e}")
+            last_message = (
+                self.short_memory.get_final_message_content()
+            )
+            self.short_memory.add(
+                role=self.agent_name,
+                content=f"{last_message}\n\n{self._token_report()}",
+            )
             # Return basic summary
             return history_output_formatter(
                 self.short_memory, type=self.output_type
@@ -3460,14 +3467,27 @@ Subtask Breakdown:
         return dict(self._usage)
 
     def _total_tokens(self) -> int:
-        """Count the tokens this agent and those it delegates to have used.
+        """Count the tokens this agent and everyone it delegates to have used.
+
+        Follows handoffs and sub-agents to any depth, counting each agent once.
 
         Returns:
             int: Tokens reported so far, over every run.
         """
-        return total_usage(
-            self, self.handoffs, getattr(self, "sub_agents", None)
-        )["total_tokens"]
+        found: Dict[int, Any] = {}
+        queue: List[Any] = [self]
+        while queue:
+            item = queue.pop()
+            if isinstance(item, dict):
+                queue.extend(item.values())
+            elif isinstance(item, (list, tuple)):
+                queue.extend(item)
+            elif hasattr(item, "__dict__") and id(item) not in found:
+                found[id(item)] = item
+                queue.append(vars(item).get("handoffs"))
+                queue.append(vars(item).get("sub_agents"))
+
+        return total_usage(*found.values())["total_tokens"]
 
     def _run_tokens(self) -> int:
         """Count the tokens used since the current run started.

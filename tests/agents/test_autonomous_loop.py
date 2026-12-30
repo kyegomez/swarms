@@ -1684,7 +1684,9 @@ class TestRunTokenBudget:
         monkeypatch.setattr(agent, "call_llm", fake_call_llm)
         return calls
 
-    @pytest.mark.parametrize("closing", ["text", "complete_task"])
+    @pytest.mark.parametrize(
+        "closing", ["text", "complete_task", "cut_off"]
+    )
     def test_a_spent_budget_goes_to_the_summary(
         self, monkeypatch, closing
     ):
@@ -1698,6 +1700,15 @@ class TestRunTokenBudget:
                     summary="partial answer",
                     success=False,
                 )
+            ],
+            "cut_off": [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "complete_task",
+                        "arguments": '{"summary": "partial answer',
+                    },
+                }
             ],
         }[closing]
         turns = [
@@ -1753,29 +1764,48 @@ class TestRunTokenBudget:
         assert "Tokens Used: 300 (budget exhausted" in output
 
     @pytest.mark.parametrize("holder", ["sub_agents", "handoffs"])
-    def test_delegated_tokens_count(self, monkeypatch, holder):
-        helper = build_agent(agent_name="Helper", max_loops=1)
-        helper._usage["total_tokens"] = 5000
+    @pytest.mark.parametrize("depth", [1, 2])
+    def test_delegated_tokens_count(self, monkeypatch, holder, depth):
         agent = build_agent(max_run_tokens=200)
-        setattr(
-            agent,
-            holder,
-            {
-                "sub_agents": {"id": {"agent": helper}},
-                "handoffs": [helper],
-            }[holder],
-        )
+        chain = [agent] + [
+            build_agent(agent_name=f"Helper-{level}", max_loops=1)
+            for level in range(depth)
+        ]
+        for parent, helper in zip(chain, chain[1:]):
+            if holder == "handoffs":
+                parent.handoffs = [helper]
+            else:
+                parent.sub_agents = {"id": {"agent": helper}}
+        spender = chain[-1]
+        spender.handoffs = [agent]
+        spender._usage["total_tokens"] = 5000
         calls = self._script(
             agent,
             monkeypatch,
             [plan(("a", [])), "working", "partial answer"],
-            spender=helper,
+            spender=spender,
         )
 
         output = agent.run("demo")
 
         assert len(calls) == 3
         assert "Tokens Used: 300 (budget exhausted" in output
+
+    def test_the_summary_panel_does_not_claim_completion(
+        self, monkeypatch
+    ):
+        agent = build_agent(max_run_tokens=100, print_on=True)
+        self._script(agent, monkeypatch, [plan(("a", [])), "answer"])
+        panels = []
+        monkeypatch.setattr(
+            "swarms.agents.autonomous_loop.formatter.print_panel",
+            lambda content, **kwargs: panels.append(content),
+        )
+
+        agent.run("demo")
+
+        assert not any("All subtasks completed" in p for p in panels)
+        assert any("0 of 1 subtasks completed" in p for p in panels)
 
     def test_a_model_without_usage_is_not_limited(self, monkeypatch):
         agent = build_agent(max_run_tokens=1)
