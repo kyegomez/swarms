@@ -36,6 +36,7 @@ import pytest
 
 from swarms import Agent
 from swarms.agents.autonomous_loop import AutonomousAgentLoop
+from swarms.schemas.agent_errors import AgentLLMError
 from swarms.structs.autonomous_loop_utils import (
     _BASH_MAX_LENGTH,
     _check_bash_command,
@@ -679,6 +680,182 @@ class TestModelFailureMovesToTheFallbackModel:
 
         assert "fallback answer" in str(output)
         assert calls.count("gpt-5.4-mini") == calls_before_failure + 1
+
+
+class TestFailedSubtaskRepair:
+    """A failed subtask gets one replanning turn before its dependents are skipped."""
+
+    def _done(self, step_id, success=True):
+        """Build a reply that closes one subtask."""
+        return [
+            tool_call(
+                "subtask_done",
+                task_id=step_id,
+                summary=f"{step_id} result",
+                success=success,
+            )
+        ]
+
+    def _run(self, monkeypatch, responses, **overrides):
+        """Run a script; return the agent and the messages of each request."""
+        agent = build_agent(**overrides)
+        script_llm(agent, monkeypatch, responses)
+        scripted = agent.call_llm
+        requests = []
+
+        def fake_call_llm(task=None, *args, **kwargs):
+            requests.append(kwargs.get("messages") or [])
+            return scripted(task, *args, **kwargs)
+
+        monkeypatch.setattr(agent, "call_llm", fake_call_llm)
+        agent.run("report the price")
+        return agent, requests
+
+    @pytest.mark.parametrize(
+        "failure, reason",
+        [
+            ("reported", "fetch result"),
+            ("exhausted", "Exhausted its 1-iteration budget"),
+        ],
+    )
+    def test_the_revised_plan_reaches_the_goal(
+        self, monkeypatch, failure, reason
+    ):
+        agent, requests = self._run(
+            monkeypatch,
+            [
+                plan(("fetch", []), ("report", ["fetch"])),
+                (
+                    self._done("fetch", success=False)
+                    if failure == "reported"
+                    else "still trying"
+                ),
+                plan(("cache", []), ("report", ["cache"])),
+                self._done("cache"),
+                self._done("report"),
+                "the price is 42",
+            ],
+            max_subtask_loops=1,
+        )
+
+        assert agent.subtask_status == {
+            "fetch": "failed",
+            "report": "completed",
+            "cache": "completed",
+        }
+        assert len(requests) == 6
+        assert reason in requests[2][-1]["content"]
+        assert "the price is 42" in history(agent)
+
+    @pytest.mark.parametrize(
+        "reply",
+        [
+            "There is no other way.",
+            plan(("fetch", []), ("report", ["fetch"])),
+            plan(),
+            [tool_call("create_plan", steps="not a list")],
+            [
+                tool_call("lookup", query="x"),
+                tool_call(
+                    "complete_task",
+                    task_id="main",
+                    summary="gave up",
+                    success=False,
+                ),
+            ],
+            RuntimeError("unreadable reply"),
+        ],
+        ids=[
+            "text",
+            "same plan",
+            "empty plan",
+            "bad arguments",
+            "other tools",
+            "error",
+        ],
+    )
+    def test_without_a_new_plan_the_dependents_are_skipped(
+        self, monkeypatch, reply
+    ):
+        agent, requests = self._run(
+            monkeypatch,
+            [
+                plan(
+                    ("fetch", []), ("report", ["fetch"]), ("log", [])
+                ),
+                self._done("fetch", success=False),
+                reply,
+                self._done("log"),
+                "could not get the price",
+            ],
+        )
+
+        assert agent.subtask_status == {
+            "fetch": "failed",
+            "report": "skipped",
+            "log": "completed",
+        }
+        assert len(requests) == 5
+        assert "These subtasks failed" in requests[2][-1]["content"]
+        repair_turn = requests[3][len(requests[2]) :]
+        assert "no result recorded" not in str(repair_turn)
+
+    def test_repair_turns_are_bounded(self, monkeypatch):
+        chain = plan(("fetch", []), ("report", ["fetch"]))
+        failed = self._done("fetch", success=False)
+        replacement = [
+            plan(("cache", []), ("report", ["cache"])),
+            self._done("cache", success=False),
+        ]
+        cases = {
+            "a failed replacement gets no second repair": (
+                [chain, failed, *replacement, "answer"],
+                {},
+                1,
+            ),
+            "nothing depends on the failed step": (
+                [plan(("fetch", [])), failed, "answer"],
+                {},
+                0,
+            ),
+            "no iteration is left to run a new plan": (
+                [chain, failed, "answer"],
+                {"max_subtask_iterations": 2},
+                0,
+            ),
+        }
+
+        for name, (responses, overrides, expected) in cases.items():
+            _, requests = self._run(
+                monkeypatch, responses, **overrides
+            )
+            repairs = [
+                messages
+                for messages in requests
+                if "These subtasks failed" in str(messages[-1:])
+            ]
+            assert len(repairs) == expected, name
+            assert len(requests) == len(responses), name
+
+    def test_a_model_failure_moves_to_the_fallback_model(
+        self, monkeypatch
+    ):
+        agent, requests = self._run(
+            monkeypatch,
+            [
+                plan(("fetch", []), ("report", ["fetch"])),
+                self._done("fetch", success=False),
+                AgentLLMError("provider down"),
+                plan(("fetch", [])),
+                self._done("fetch"),
+                "the price is 42",
+            ],
+            fallback_models=["gpt-5.4"],
+        )
+
+        assert "These subtasks failed" in requests[2][-1]["content"]
+        assert agent.model_name == "gpt-5.4"
+        assert status_of(agent, "fetch") == "completed"
 
 
 # --------------------------------------------------------------------------

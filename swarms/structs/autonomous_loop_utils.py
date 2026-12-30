@@ -101,6 +101,45 @@ Use the create_plan tool to break down this task into manageable subtasks. Each 
 """
 
 
+def get_repair_prompt(
+    failures: List[Dict[str, Any]],
+    all_subtasks: List[Dict[str, Any]],
+) -> str:
+    """
+    Get the prompt that asks the model to replan around failed subtasks.
+
+    Args:
+        failures: The failed subtasks that pending ones depend on
+        all_subtasks: List of all subtasks with their status
+
+    Returns:
+        str: Repair prompt
+    """
+    failed = "\n".join(
+        f"- {s['step_id']} ({s['description']}): {s.get('summary')}"
+        for s in failures
+    )
+    current_plan = "\n".join(
+        f"- {s['step_id']}: {s['status']} - {s['description']}"
+        f" (depends on: {', '.join(s.get('dependencies', [])) or 'nothing'})"
+        for s in all_subtasks
+    )
+
+    return f"""These subtasks failed, and pending subtasks depend on them:
+{failed}
+
+Current plan:
+{current_plan}
+
+If the goal can still be reached another way, call create_plan now with the revised plan:
+- Give each replacement a new step_id. A failed subtask is not run again.
+- List every pending subtask that should still run. Any you leave out is dropped.
+- Point the subtasks that depended on a failed one at its replacement instead.
+
+If there is no other way, say so without calling a tool. The subtasks that depend on the failed ones will then be skipped.
+"""
+
+
 def get_execution_prompt(
     subtask_id: str,
     subtask_desc: str,

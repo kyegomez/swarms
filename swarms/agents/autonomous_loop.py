@@ -22,7 +22,7 @@ writes agent state through it, mirroring the existing
 """
 
 import json
-from typing import Any, Callable, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, List, Optional, Set, Union
 
 from loguru import logger
 
@@ -41,6 +41,7 @@ from swarms.structs.autonomous_loop_utils import (
     get_autonomous_planning_tools,
     get_execution_prompt,
     get_planning_prompt,
+    get_repair_prompt,
     glob_tool,
     grep_tool,
     list_directory_tool,
@@ -228,6 +229,7 @@ class AutonomousAgentLoop:
 
         **Phase 2: Execution**
         - Executes each subtask in dependency order
+        - Asks the model once to replan around a failed subtask that others depend on
         - For each subtask, runs a thinking -> tool actions -> observation loop
         - Supports both planning tools (think, subtask_done, complete_task) and user-defined tools
         - Prevents infinite thinking loops with max_consecutive_thinks limit
@@ -697,6 +699,7 @@ class AutonomousAgentLoop:
 
             max_subtask_iterations = self.agent.max_subtask_iterations
             total_iterations = 0
+            repair_exempt: Set[str] = set()
 
             while not self._all_subtasks_complete():
                 if total_iterations >= max_subtask_iterations:
@@ -710,6 +713,19 @@ class AutonomousAgentLoop:
                             f"Maximum iterations ({max_subtask_iterations}) reached. Stopping execution."
                         )
                     break
+
+                if (
+                    total_iterations + 1 < max_subtask_iterations
+                    and self._repair_plan(
+                        repair_exempt,
+                        img,
+                        streaming_callback,
+                        *args,
+                        **kwargs,
+                    )
+                ):
+                    total_iterations += 1
+                    continue
 
                 # Get next executable subtask
                 current_subtask = self._get_next_executable_subtask()
@@ -1799,6 +1815,140 @@ class AutonomousAgentLoop:
         )
 
         return f"Subtask {task_id} marked as {'completed' if success else 'failed'}"
+
+    def _pending_blockers(self) -> Dict[str, Set[str]]:
+        """Map each pending step id to its failed or skipped dependencies.
+
+        Returns:
+            Dict[str, Set[str]]: The dead dependencies, empty for a step nothing blocks.
+        """
+        statuses = self.agent.subtask_status
+        return {
+            subtask["step_id"]: {
+                dependency
+                for dependency in subtask.get("dependencies", [])
+                if statuses.get(dependency) in ("failed", "skipped")
+            }
+            for subtask in self.agent.autonomous_subtasks
+            if subtask["status"] == "pending"
+        }
+
+    def _repair_plan(
+        self,
+        repair_exempt: Set[str],
+        img: Optional[str],
+        streaming_callback: Optional[Callable[[str], None]],
+        *args,
+        **kwargs,
+    ) -> bool:
+        """Give the model one turn to replan around failures that block pending steps.
+
+        Args:
+            repair_exempt: The step ids that get no repair turn. The failed
+                steps and any step the repair adds join it.
+            img: Optional image input for the model call.
+            streaming_callback: Receives streamed tokens.
+            *args: Passed through to the model call.
+            **kwargs: Passed through to the model call.
+
+        Returns:
+            bool: True when the model was asked, whatever it answered.
+
+        Raises:
+            AgentLLMError: If the model call fails, so run() can try the next fallback model.
+        """
+        agent = self.agent
+        blockers = set().union(*self._pending_blockers().values())
+        failures = [
+            subtask
+            for subtask in agent.autonomous_subtasks
+            if subtask["status"] == "failed"
+            and subtask["step_id"] in blockers - repair_exempt
+        ]
+        if not failures:
+            return False
+        repair_exempt.update(s["step_id"] for s in failures)
+
+        self._maybe_compress_context()
+        self._say_user(
+            get_repair_prompt(failures, agent.autonomous_subtasks)
+        )
+
+        try:
+            response = agent.call_llm(
+                task=None,
+                img=img,
+                current_loop=0,
+                streaming_callback=streaming_callback,
+                messages=self._transcript.to_messages(),
+                *args,
+                **kwargs,
+            )
+            response = agent.tool_manager.parse_llm_output(response)
+        except AgentLLMError:
+            raise
+        except Exception as error:
+            logger.warning(f"Could not repair the plan: {error}")
+            return True
+
+        agent.short_memory.add(
+            role=agent.agent_name, content=response
+        )
+
+        calls = self._record_assistant(response)
+        results: Dict[str, Any] = {}
+        for call in calls:
+            result = (
+                self._apply_repair(call["arguments"], repair_exempt)
+                if call["name"] == "create_plan"
+                else "Not run: this turn only accepts create_plan."
+            )
+            results[call["id"]] = result
+            agent.short_memory.add(
+                role="Tool Executor",
+                content=f"{call['name']} result: {result}",
+            )
+        self._flush_tool_results(calls, results)
+        return True
+
+    def _apply_repair(
+        self, arguments: str, repair_exempt: Set[str]
+    ) -> str:
+        """Run a create_plan call from a repair turn, undoing it if it repairs nothing.
+
+        Args:
+            arguments: The call's arguments, as JSON.
+            repair_exempt: The step ids that get no repair turn, updated
+                with the steps the revision adds.
+
+        Returns:
+            str: The tool result for the model.
+        """
+        agent = self.agent
+        plan_before = agent.autonomous_subtasks
+        status_before = dict(agent.subtask_status)
+        blockers_before = self._pending_blockers()
+
+        try:
+            result = self._create_plan_tool(**json.loads(arguments))
+        except Exception as error:
+            return _format_tool_error("create_plan", error)
+
+        added = agent.subtask_status.keys() - status_before.keys()
+        freed = any(
+            blockers_before.get(step_id) and not blockers
+            for step_id, blockers in self._pending_blockers().items()
+        )
+        if added or freed:
+            repair_exempt.update(added)
+            return result
+
+        agent.autonomous_subtasks = plan_before
+        agent.subtask_status = status_before
+        return (
+            "Plan unchanged: the revision adds no step and leaves every "
+            "blocked step blocked."
+        )
 
     def _get_next_executable_subtask(
         self,
