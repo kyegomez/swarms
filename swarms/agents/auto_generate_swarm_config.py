@@ -380,7 +380,7 @@ def write_autoswarm_file(
 
 def generate_swarm_config(
     task: str,
-    model_name: str = "gpt-5.4",
+    model_name: str = "claude-fable-5-2",
     *args,
     **kwargs,
 ):
@@ -393,7 +393,7 @@ def generate_swarm_config(
 
     Args:
         task (str): The task to be performed by the swarm.
-        model_name (str, optional): The name of the model to use for the agent. Defaults to "gpt-5.4".
+        model_name (str, optional): The name of the model to use for the agent. Defaults to "claude-fable-5-2".
         *args: Additional positional arguments to be passed to the agent's run method.
         **kwargs: Additional keyword arguments to be passed to the agent's run method.
 

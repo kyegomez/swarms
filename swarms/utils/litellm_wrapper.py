@@ -211,7 +211,7 @@ class LiteLLM:
     """Wrapper that calls language models through LiteLLM.
 
     Args:
-        model_name: LiteLLM model id. Defaults to gpt-5.4.
+        model_name: LiteLLM model id. Defaults to claude-sonnet-5-6.
         system_prompt: System message. Defaults to None.
         stream: Stream tokens as they arrive. Defaults to False.
         temperature: Sampling temperature. None uses the provider
@@ -254,7 +254,7 @@ class LiteLLM:
 
     def __init__(
         self,
-        model_name: str = "gpt-5.4",
+        model_name: str = "claude-sonnet-5-6",
         system_prompt: str = None,
         stream: bool = False,
         temperature: Optional[float] = None,

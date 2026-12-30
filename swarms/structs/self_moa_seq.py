@@ -26,7 +26,7 @@ class SelfMoASeq(SerializableMixin):
         self,
         name: str = "SelfMoASeq",
         description: str = "Self-MoA-Seq: Sequential Self-Mixture of Agents",
-        model_name: str = "gpt-5.4",
+        model_name: str = "claude-opus-5-6",
         temperature: Optional[float] = None,
         window_size: int = 6,
         reserved_slots: int = 3,
