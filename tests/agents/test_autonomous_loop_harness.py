@@ -1,6 +1,7 @@
 import json
 import threading
 import time
+from types import SimpleNamespace
 
 from swarms import Agent
 from swarms.agents.autonomous_loop import AgentEvent
@@ -308,3 +309,35 @@ class TestPermissionsHooksCompactionAndSessions:
         )
         assert any("First answer." in c for c in contents)
         assert any("Follow-up question." in c for c in contents)
+
+    def test_session_keeps_every_message_after_compaction(
+        self, monkeypatch, tmp_path
+    ):
+        session = tmp_path / "session.jsonl"
+        agent = _agent(
+            working_dir=str(tmp_path), session_path=str(session)
+        )
+        seen = _script(agent, monkeypatch, ["one", "two", "three"])
+        agent.run("first")
+
+        summaries = iter(["the summary"])
+        agent._context_compressor = SimpleNamespace(
+            maybe_compress=lambda _: next(summaries, None)
+        )
+        agent.run("second")
+        agent.run("third")
+
+        saved = session.read_text()
+        for text in ("first", "one", "second", "two", "third"):
+            assert f'"{text}"' in saved
+        contents = [m["content"] for m in seen[-1]]
+        assert "the summary" in contents[0]
+        assert contents[1:] == ["two", "third"]
+
+    def test_final_reply_is_printed(self, monkeypatch, capsys):
+        agent = _agent(print_on=True)
+        _script(agent, monkeypatch, ["The final reply."])
+
+        agent.run("question")
+
+        assert "The final reply." in capsys.readouterr().out

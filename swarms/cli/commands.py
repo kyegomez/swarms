@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from dotenv import set_key
+from loguru import logger
 from rich.markup import escape as rich_escape
 from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn
@@ -16,6 +17,10 @@ from rich.table import Table
 from swarms.agents.auto_chat_agent import auto_chat_agent
 from swarms.agents.auto_generate_swarm_config import (
     generate_swarm_config,
+)
+from swarms.agents.code_agent import (
+    create_code_agent,
+    run_code_session,
 )
 from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.cli.parser import DEFAULT_HEAVY_SWARM_MODEL
@@ -1052,6 +1057,75 @@ def handle_chat(args: argparse.Namespace) -> Optional[Agent]:
             "3. All parameters are properly formatted[/white]"
         )
         sys.exit(1)
+
+
+def _is_worth_showing(record: Dict[str, Any]) -> bool:
+    """Tell whether a log line belongs in a coding session.
+
+    A failed reply is logged twice with a traceback, and the session
+    already shows its error on one line.
+
+    Args:
+        record: The loguru record.
+
+    Returns:
+        bool: True for warnings from outside the agent class.
+    """
+    return (
+        record["level"].name == "WARNING"
+        and record["name"] != "swarms.structs.agent"
+    )
+
+
+def handle_code(args: argparse.Namespace) -> None:
+    """
+    Handle the code command: an interactive coding agent.
+
+    The agent works in the current directory and the session goes on
+    until the user ends it. Its history is saved in WORKSPACE_DIR.
+
+    Args:
+        args: Parsed command line arguments containing:
+            - model_name: Optional model name
+            - effort: Optional reasoning effort
+            - task: Optional first message
+    """
+    logger.remove()
+    logger.add(
+        sys.stderr,
+        level="WARNING",
+        format="{level}: {message}",
+        filter=_is_worth_showing,
+    )
+
+    agent = create_code_agent(
+        model_name=args.model_name or DEFAULT_MODEL_NAME,
+        effort=args.effort,
+    )
+
+    console.print(
+        f"\n[bold white]Swarms Code[/bold white]  [dim white]({agent.model_name}, "
+        f"effort: {args.effort or 'model default'}, max tokens: {agent.max_tokens:,})[/dim white]"
+    )
+    console.print(
+        f"  Folder:  {agent.working_dir}\n"
+        f"  History: {agent.session_path}\n"
+        "  The agent can edit files and run commands without asking.\n"
+        "  Ctrl+C stops a reply. Type exit to leave.",
+        style="dim white",
+        markup=False,
+        highlight=False,
+        soft_wrap=True,
+    )
+
+    run_code_session(agent, task=args.task)
+
+    console.print(
+        f"\nSession ended. History: {agent.session_path}",
+        markup=False,
+        highlight=False,
+        soft_wrap=True,
+    )
 
 
 def run_autoswarm(

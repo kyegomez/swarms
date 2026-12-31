@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 
 from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.cli.utils import check_swarms_version
+from swarms.utils.get_reasoning_efforts import REASONING_EFFORTS
 
 DEFAULT_HEAVY_SWARM_MODEL: str = DEFAULT_MODEL_NAME
 
@@ -20,6 +21,7 @@ COMMANDS: Dict[str, str] = {
     "load-markdown": "Load agents from markdown files with YAML frontmatter",
     "agent": "Create and run a custom agent",
     "chat": "Start an interactive chat agent",
+    "code": "Start an interactive coding agent in the current directory",
     "upgrade": "Update Swarms to the latest version",
     "autoswarm": "Generate and execute an autonomous swarm",
     "setup-check": "Run a comprehensive environment setup check",
@@ -36,6 +38,8 @@ HELP_EXAMPLES: List[str] = [
     "chat --model-name gpt-6-luna",
     "chat --model-name claude-opus-5-6",
     "chat --model-name gemini/gemini-3.6-flash",
+    "code",
+    "code --model-name claude-opus-5-6 --effort high",
     "agent --name 'MyAgent' --task 'Summarize this'",
     "autoswarm --task 'analyze data' --model gpt-4",
     "heavy-swarm --task 'complex analysis'",
@@ -194,6 +198,10 @@ def setup_argument_parser() -> argparse.ArgumentParser:
         "agent options",
         "chat reads only --name, --description, --system-prompt and --model-name.",
     )
+    code = parser.add_argument_group(
+        "code options",
+        "code also reads --model-name and --task.",
+    )
     heavy = parser.add_argument_group("heavy-swarm options")
     autoswarm = parser.add_argument_group("autoswarm options")
     init = parser.add_argument_group("init options")
@@ -273,7 +281,7 @@ def setup_argument_parser() -> argparse.ArgumentParser:
         "--task",
         type=str,
         metavar="TASK",
-        help="Task to run (agent, chat, autoswarm, llm-council, heavy-swarm)",
+        help="Task to run (agent, chat, code, autoswarm, llm-council, heavy-swarm)",
     )
     agent.add_argument(
         "--interactive",
@@ -376,6 +384,14 @@ def setup_argument_parser() -> argparse.ArgumentParser:
         type=str,
         metavar="ID",
         help="Fetch system prompt from Swarms marketplace using this prompt ID",
+    )
+    code.add_argument(
+        "--effort",
+        type=str.lower,
+        choices=[e for e in REASONING_EFFORTS if e != "None"],
+        default=None,
+        metavar="LEVEL",
+        help=f"Reasoning effort: {', '.join(e for e in REASONING_EFFORTS if e != 'None')}. Models support different levels (default: the model's own)",
     )
     heavy.add_argument(
         "--question-agent-model-name",

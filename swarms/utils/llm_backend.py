@@ -10,6 +10,7 @@ other name, such as get_model_info or AuthenticationError, is read from the
 chosen library on first access.
 """
 
+import functools
 import importlib
 import importlib.util
 import os
@@ -75,6 +76,72 @@ def backend_module() -> ModuleType:
     return _module
 
 
+@functools.cache
+def _fix_responses_stream() -> None:
+    """Make litellm read streamed Responses API tool calls correctly.
+
+    litellm 1.76.1 drops each tool's name, gives every call the same
+    index and ends the reply at its first finished item.
+    """
+    from litellm.completion_extras.litellm_responses_transformation import (
+        transformation,
+    )
+
+    iterator = (
+        transformation.OpenAiResponsesToChatCompletionStreamIterator
+    )
+    parse = iterator.chunk_parser
+
+    def chunk_parser(self: Any, chunk: dict) -> Any:
+        """Parse one stream event into a chat chunk."""
+        kind = chunk.get("type")
+        response = chunk.get("response") or {}
+
+        if kind in ("error", "response.failed"):
+            raise RuntimeError(
+                f"The model's reply failed: "
+                f"{response.get('error') or chunk.get('message')}"
+            )
+        if kind == "response.output_item.added":
+            name = (chunk.get("item") or {}).get("name")
+            chunk = {**chunk, "name": name}
+        elif kind == "response.output_item.done":
+            chunk = {"type": "ignored"}
+
+        parsed = parse(self, chunk)
+        if isinstance(parsed, dict) and parsed["tool_use"]:
+            parsed["tool_use"]["index"] = chunk["output_index"]
+        if kind in ("response.completed", "response.incomplete"):
+            parsed["is_finished"] = True
+            parsed["finish_reason"] = (
+                "stop" if kind == "response.completed" else "length"
+            )
+        return parsed
+
+    iterator.chunk_parser = chunk_parser
+
+
+def _module_for(model: Any) -> ModuleType:
+    """Pick the library for one chat call.
+
+    RouteHub's completion can't reach OpenAI's Responses API, so those
+    calls go through litellm on either backend.
+
+    Args:
+        model (Any): The model the call names.
+
+    Returns:
+        ModuleType: The routehub or litellm module.
+    """
+    if str(model).startswith("openai/responses/"):
+        litellm = importlib.import_module("litellm")
+        litellm.telemetry = False
+        litellm.suppress_debug_info = True
+        _fix_responses_stream()
+        return litellm
+    return backend_module()
+
+
 def completion(*args: Any, **kwargs: Any) -> Any:
     """Make a chat completion call.
 
@@ -85,7 +152,8 @@ def completion(*args: Any, **kwargs: Any) -> Any:
     Returns:
         Any: The response, or a stream of chunks when stream is on.
     """
-    return backend_module().completion(*args, **kwargs)
+    module = _module_for(kwargs.get("model"))
+    return module.completion(*args, **kwargs)
 
 
 async def acompletion(*args: Any, **kwargs: Any) -> Any:
@@ -98,7 +166,8 @@ async def acompletion(*args: Any, **kwargs: Any) -> Any:
     Returns:
         Any: The response, or an async stream of chunks when stream is on.
     """
-    return await backend_module().acompletion(*args, **kwargs)
+    module = _module_for(kwargs.get("model"))
+    return await module.acompletion(*args, **kwargs)
 
 
 def embedding(*args: Any, **kwargs: Any) -> Any:

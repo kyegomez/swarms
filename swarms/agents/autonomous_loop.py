@@ -45,6 +45,7 @@ from swarms.utils.history_output_formatter import (
 from swarms.utils.index import exists, format_data_structure
 
 ALWAYS_LOADED_TOOLS = frozenset({"todowrite", "todoread", "question"})
+SUMMARY_HEADER = "[Compressed Memory Summary]"
 
 
 @dataclass
@@ -151,7 +152,14 @@ class AutonomousAgentLoop:
             logger.warning(f"event_callback error ({kind}): {exc}")
 
     def _load_session(self) -> List[Dict[str, Any]]:
-        """Load prior transcript messages from JSONL session_path."""
+        """Load the saved messages the next request should carry.
+
+        The file keeps every message. A compaction summary stands in for
+        all messages before it, so loading starts at the last one.
+
+        Returns:
+            List[Dict[str, Any]]: The messages, oldest first.
+        """
         path = getattr(self.agent, "session_path", None)
         if not path or not os.path.isfile(path):
             return []
@@ -160,8 +168,14 @@ class AutonomousAgentLoop:
             with open(path, "r", encoding="utf-8") as f:
                 for line in f:
                     line = line.strip()
-                    if line:
-                        loaded.append(json.loads(line))
+                    if not line:
+                        continue
+                    message = json.loads(line)
+                    if str(message.get("content")).startswith(
+                        SUMMARY_HEADER
+                    ):
+                        loaded = []
+                    loaded.append(message)
         except Exception as exc:
             logger.warning(f"Could not load session {path}: {exc}")
         return loaded
@@ -228,9 +242,11 @@ class AutonomousAgentLoop:
         summary = compressor.maybe_compress(self.agent)
         if summary is None:
             return False
+        self._sync_session()
         self._transcript.clear()
+        self._persisted_count = 0
         self._say_user(
-            "[Compressed Memory Summary]\n"
+            f"{SUMMARY_HEADER}\n"
             "Earlier turns were compressed to stay within the "
             "context window. Progress so far:\n\n"
             f"{summary}",
@@ -568,6 +584,11 @@ class AutonomousAgentLoop:
             )
             self._transcript.conversation_history.extend(prior)
             self._persisted_count = len(prior)
+            # A failed run saved this task, so a retry must not repeat it.
+            if not messages and prior[-1:] == [
+                {"role": "user", "content": str(task)}
+            ]:
+                self._transcript.conversation_history.pop()
 
             handlers = self._setup_tools_and_handlers()
             if not self._transcript.conversation_history:
@@ -577,6 +598,8 @@ class AutonomousAgentLoop:
                 if project_ctx:
                     self._say_user(project_ctx, mirror=False)
             self._say_user(task)
+            # Saved before the first call, so a failed run keeps the message.
+            self._sync_session()
 
             last_text = ""
             for iteration in range(
@@ -613,6 +636,15 @@ class AutonomousAgentLoop:
                         )
                         self._sync_session()
                         self._emit("final", output=last_text)
+                        # Streaming already showed the reply.
+                        if not (
+                            self.agent.streaming_on
+                            or self.agent.stream
+                            or streaming_callback
+                        ):
+                            self.agent.pretty_print(
+                                last_text, loop_count=iteration
+                            )
                         return history_output_formatter(
                             self.agent.short_memory,
                             self.agent.output_type,

@@ -17,6 +17,7 @@ from swarms.cli.commands import (
     handle_agent,
     handle_autoswarm,
     handle_chat,
+    handle_code,
     handle_heavy_swarm,
     handle_init,
     handle_llm_council,
@@ -77,6 +78,7 @@ def route_command(args: argparse.Namespace) -> None:
         "load-markdown": handle_load_markdown,
         "agent": handle_agent,
         "chat": handle_chat,
+        "code": handle_code,
         "upgrade": lambda args: subprocess.run(
             [
                 sys.executable,

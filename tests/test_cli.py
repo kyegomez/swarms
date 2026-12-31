@@ -7,6 +7,7 @@ Run with: pytest tests/test_cli.py -v
 """
 
 import argparse
+import json
 import re
 import sys
 from unittest.mock import MagicMock, patch
@@ -14,6 +15,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
+from swarms.schemas.agent_errors import AgentLLMError
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -85,6 +87,7 @@ class TestSetupArgumentParser:
             "load-markdown",
             "agent",
             "chat",
+            "code",
             "upgrade",
             "autoswarm",
             "setup-check",
@@ -245,6 +248,12 @@ class TestRouteCommand:
     @patch("swarms.cli.main.handle_chat")
     def test_routes_chat(self, mock_handler):
         args = make_args(command="chat")
+        self.route_command(args)
+        mock_handler.assert_called_once_with(args)
+
+    @patch("swarms.cli.main.handle_code")
+    def test_routes_code(self, mock_handler):
+        args = make_args(command="code")
         self.route_command(args)
         mock_handler.assert_called_once_with(args)
 
@@ -981,3 +990,63 @@ def test_chat_uses_the_default_model(mock_chat):
     assert (
         mock_chat.call_args.kwargs["model_name"] == DEFAULT_MODEL_NAME
     )
+
+
+@pytest.mark.parametrize(
+    "flags, model, effort",
+    [
+        ([], DEFAULT_MODEL_NAME, None),
+        (
+            ["--model-name", "claude-opus-5-6", "--effort", "HIGH"],
+            "claude-opus-5-6",
+            "high",
+        ),
+    ],
+)
+def test_code_session_chats_until_exit_and_saves_history(
+    monkeypatch, tmp_path, flags, model, effort
+):
+    from swarms import Agent
+    from swarms.cli.commands import handle_code
+    from swarms.cli.parser import setup_argument_parser
+    from swarms.utils.formatter import formatter
+
+    monkeypatch.setattr("swarms.cli.commands.logger", MagicMock())
+    monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path / "ws"))
+    typed = iter(["", "fails", "stops", "second", "exit"])
+    monkeypatch.setattr(
+        formatter.console, "input", lambda *a, **k: next(typed)
+    )
+    calls = []
+
+    def fake_llm(agent, *args, messages=None, **kwargs):
+        calls.append((agent, [m["content"] for m in messages]))
+        if messages[-1]["content"] == "fails":
+            raise AgentLLMError("model is down")
+        if messages[-1]["content"] == "stops":
+            raise KeyboardInterrupt
+        return f"reply {len(calls)}"
+
+    monkeypatch.setattr(Agent, "call_llm", fake_llm)
+
+    handle_code(
+        setup_argument_parser().parse_args(
+            ["code", "--task", "first", *flags]
+        )
+    )
+
+    agent, last_request = calls[-1]
+    expected = ["first", "reply 1", "fails", "stops", "second"]
+    assert last_request[-5:] == expected
+    assert (agent.model_name, agent.reasoning_effort) == (
+        model,
+        effort,
+    )
+    assert agent.max_loops == "auto"
+    assert agent.streaming_on is True
+    assert agent.max_tokens == agent._default_max_tokens()
+
+    with open(agent.session_path) as file:
+        saved = [json.loads(line)["content"] for line in file]
+    assert saved[-6:] == [*expected, "reply 4"]
+    assert agent.session_path.startswith(str(tmp_path / "ws"))
