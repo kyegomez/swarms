@@ -5,44 +5,50 @@ This example shows how to configure which tools are available to the
 autonomous looper when max_loops="auto".
 
 Available tools:
-- create_plan: Create a detailed plan for completing a task
-- think: Analyze current situation and decide next actions
-- subtask_done: Mark a subtask as completed
-- complete_task: Mark the main task as complete
-- respond_to_user: Send messages to the user
-- create_file: Create new files
-- update_file: Update existing files
-- read_file: Read file contents
-- list_directory: List directory contents
-- delete_file: Delete files
-- run_bash: Execute bash/shell commands on the terminal
+- read: Read a file
+- write: Create or overwrite a file
+- edit: Replace exact text in a file
+- patch: Apply a unified diff
+- list: List a directory
+- glob: Find files by name pattern
+- grep: Search file contents
+- bash: Run shell commands (off by default)
+- lsp: Check diagnostics, list symbols or find references
+- webfetch: Read the text of a web page
+- websearch: Search the web
+- todowrite: Write the task checklist
+- todoread: Read the task checklist
+- question: Ask the user a clarifying question
+- skill: List or load local skills
+- create_sub_agent: Create sub-agents
+- assign_task: Give tasks to sub-agents
+- check_sub_agent_status: Check a sub-agent's tasks
+- cancel_sub_agent_tasks: Cancel a sub-agent's tasks
 """
 
 from swarms import Agent
 
-# Example 1: Agent with all autonomous looper tools (default behavior)
+# Example 1: Agent with all autonomous looper tools, bash included
 agent_full = Agent(
     agent_name="Full-Access-Agent",
     agent_description="Agent with access to all autonomous looper tools",
     model_name="gpt-6.3-astra",
     max_loops="auto",
     dynamic_context_window=True,
-    selected_tools="all",  # Default - all tools available
+    selected_tools="all",  # The default, None, leaves out bash
 )
 
-# Example 2: Agent with restricted tools (planning and thinking only)
+# Example 2: Agent with restricted tools (planning only)
 agent_planning_only = Agent(
     agent_name="Planning-Agent",
-    agent_description="Agent that can only plan and think, no file operations",
+    agent_description="Agent that can only plan, no file operations",
     model_name="gpt-6.3-astra",
     max_loops="auto",
     dynamic_context_window=True,
     selected_tools=[
-        "create_plan",
-        "think",
-        "subtask_done",
-        "complete_task",
-        "respond_to_user",
+        "todowrite",
+        "todoread",
+        "question",
     ],
 )
 
@@ -54,16 +60,13 @@ agent_file_ops = Agent(
     max_loops="auto",
     dynamic_context_window=True,
     selected_tools=[
-        "create_plan",
-        "think",
-        "subtask_done",
-        "complete_task",
-        "respond_to_user",
-        "create_file",
-        "update_file",
-        "read_file",
-        "list_directory",
-        "run_bash",
+        "todowrite",
+        "todoread",
+        "write",
+        "edit",
+        "read",
+        "list",
+        "bash",
     ],
 )
 
@@ -75,9 +78,8 @@ agent_minimal = Agent(
     max_loops="auto",
     dynamic_context_window=True,
     selected_tools=[
-        "create_plan",
-        "subtask_done",
-        "complete_task",
+        "todowrite",
+        "todoread",
     ],
 )
 

@@ -50,9 +50,7 @@ agent = Agent(
     reasoning_effort=None,
 )
 
-# Before the run only `tool_search` is offered for the user's tools. Once the
-# autonomous loop starts it adds its own tools to the catalog too, keeping just
-# the control tools (create_plan, subtask_done, complete_task, ...) always on.
+# The loop defers its tools too, except todowrite, todoread, question.
 print(
     f"exposed before the run: {[t['function']['name'] for t in agent.tools_list_dictionary]}"
 )
