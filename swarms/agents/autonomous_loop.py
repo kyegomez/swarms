@@ -54,6 +54,7 @@ from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
 from swarms.utils.index import exists, format_data_structure
+from swarms.utils.litellm_wrapper import TASK_TURN_KEY
 
 ALWAYS_LOADED_TOOLS = frozenset({"todowrite", "todoread", "question"})
 SUMMARY_HEADER = "[Compressed Memory Summary]"
@@ -311,27 +312,6 @@ class AutonomousAgentLoop:
         )
         self._emit("compaction", tier=2)
         return True
-
-    def _turns_note(self, left: int) -> List[Dict[str, Any]]:
-        """Tell the model how many turns are left once they run low.
-
-        Args:
-            left: Turns remaining after this one.
-
-        Returns:
-            List[Dict[str, Any]]: One user message, or nothing while more
-                than a fifth of the turns are left.
-        """
-        limit = self.agent.max_subtask_iterations
-        if left > limit // 5:
-            return []
-        note = TURNS_LOW_NOTE if left else LAST_TURN_NOTE
-        return [
-            {
-                "role": "user",
-                "content": note.format(left=left, limit=limit),
-            }
-        ]
 
     @contextmanager
     def _tools_off(self, off: bool) -> Iterator[None]:
@@ -724,6 +704,9 @@ class AutonomousAgentLoop:
             self._say_user(task)
             # Saved before the first call, so a failed run keeps the message.
             self._sync_session()
+            self._transcript.conversation_history[-1][
+                TASK_TURN_KEY
+            ] = True
 
             last_text = ""
             for iteration in range(
@@ -731,7 +714,20 @@ class AutonomousAgentLoop:
             ):
                 self._emit("turn_start", iteration=iteration)
                 self._maybe_compress_context()
-                left = self.agent.max_subtask_iterations - iteration
+                limit = self.agent.max_subtask_iterations
+                left = limit - iteration
+                if left and left == limit // 5:
+                    self._say_user(
+                        TURNS_LOW_NOTE.format(left=left, limit=limit),
+                        mirror=False,
+                    )
+                request = self._transcript.to_messages(
+                    task_turn=img is not None
+                )
+                if not left:
+                    request.append(
+                        {"role": "user", "content": LAST_TURN_NOTE}
+                    )
 
                 try:
                     with self._tools_off(not left):
@@ -740,10 +736,7 @@ class AutonomousAgentLoop:
                             img=img,
                             current_loop=iteration,
                             streaming_callback=streaming_callback,
-                            messages=[
-                                *self._transcript.to_messages(),
-                                *self._turns_note(left),
-                            ],
+                            messages=request,
                             *args,
                             **kwargs,
                         )
@@ -754,9 +747,7 @@ class AutonomousAgentLoop:
                         answer = (
                             parsed if isinstance(parsed, str) else ""
                         )
-                        notice = TURN_LIMIT_NOTICE.format(
-                            limit=iteration
-                        )
+                        notice = TURN_LIMIT_NOTICE.format(limit=limit)
                         parsed = f"{answer}\n\n{notice}".strip()
                     self.agent.short_memory.add(
                         role=self.agent.agent_name, content=parsed

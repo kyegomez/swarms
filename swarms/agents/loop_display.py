@@ -670,7 +670,7 @@ class LoopDisplay:
             self.add(Text(f"  {note}", style=FAINT))
         elif kind == "final":
             self._flush()
-            if data.get("limit_reached"):
+            if data.get("limit_reached") and self._streamed:
                 note = (
                     "Turn limit reached, the task may be unfinished"
                 )

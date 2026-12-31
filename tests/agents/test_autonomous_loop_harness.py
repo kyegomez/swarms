@@ -22,6 +22,7 @@ from swarms.tools.autonomous_loop_tools import (
     skill_tool,
     write_tool,
 )
+from swarms.utils.litellm_wrapper import TASK_TURN_KEY
 
 
 def _agent(**overrides):
@@ -344,19 +345,26 @@ class TestPermissionsHooksCompactionAndSessions:
             working_dir=str(tmp_path),
             max_subtask_iterations=5,
             output_type="final",
+            session_path=str(tmp_path / "session.jsonl"),
         )
         choices, notes, events = [], [], []
         agent.event_callback = events.append
 
         def fake(**kwargs):
             choices.append(agent.llm.tool_choice)
+            marked = [
+                message["content"]
+                for message in kwargs["messages"]
+                if message.get(TASK_TURN_KEY)
+            ]
+            assert marked == ["Look around."]
             notes.append(str(kwargs["messages"][-1]["content"]))
             if obeys and choices[-1] == "none":
                 return "Found nothing so far."
             return [_call("list", cid=f"c{len(choices)}")]
 
         monkeypatch.setattr(agent, "call_llm", fake)
-        output = agent.run("Look around.")
+        output = agent.run("Look around.", img="chart.png")
 
         notice = "[Turn limit of 5 reached, so the task may be unfinished.]"
         assert output == (
@@ -373,6 +381,9 @@ class TestPermissionsHooksCompactionAndSessions:
         ]
         assert "last turn" in notes[-1]
         assert events[-1].data["limit_reached"] is True
+        saved = (tmp_path / "session.jsonl").read_text()
+        assert TASK_TURN_KEY not in saved
+        assert "last turn" not in saved
 
     def test_final_reply_is_printed(self, monkeypatch, capsys):
         agent = _agent(print_on=True)
