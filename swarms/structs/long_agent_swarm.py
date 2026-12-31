@@ -44,9 +44,13 @@ class LongAgentSwarm:
     leader writes the answer from the summaries.
 
     The leader keeps its own tools and reads text taken from the document,
-    so give it no tools when the document is untrusted. A leader that uses
-    plan_enabled, transforms or context compression can also read its
-    earlier runs.
+    so give it no tools when the document is untrusted. A leader with
+    max_loops="auto" also has built-in file and web tools unless its
+    selected_tools is an empty list.
+
+    A leader that uses transforms or context compression can also read its
+    earlier runs. With max_loops="auto", compression is on by default and
+    the leader's todo list carries over between runs.
 
     Args:
         leader_agent: Writes the final answer from the members' summaries.
