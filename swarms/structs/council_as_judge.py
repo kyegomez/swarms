@@ -376,8 +376,13 @@ class CouncilAsAJudge:
             task (str): Task containing the response to evaluate
 
         Raises:
+            ValueError: If task is None, empty or only whitespace.
             EvaluationError: If evaluation process fails
         """
+        if Agent._task_missing(task):
+            raise ValueError(
+                "No task provided. Pass a non-empty task."
+            )
 
         try:
 
@@ -457,9 +462,15 @@ class CouncilAsAJudge:
                 once. Defaults to None, which runs every judge at once.
 
         Raises:
-            ValueError: If max_concurrency is less than 1
+            ValueError: If max_concurrency is less than 1, or task is
+                None, empty or only whitespace
             EvaluationError: If evaluation process fails
         """
+        if Agent._task_missing(task):
+            raise ValueError(
+                "No task provided. Pass a non-empty task."
+            )
+
         if max_concurrency is not None and max_concurrency < 1:
             raise ValueError("max_concurrency must be at least 1")
         semaphore = asyncio.Semaphore(

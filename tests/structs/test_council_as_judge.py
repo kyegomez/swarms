@@ -182,3 +182,41 @@ def test_judges_and_aggregator_use_the_default_model():
     ]
 
     assert {a.model_name for a in agents} == {DEFAULT_MODEL_NAME}
+
+
+@pytest.mark.parametrize("entry", ["run", "arun"])
+@pytest.mark.parametrize("task", ["", "  \n", None])
+def test_a_missing_task_raises_before_any_model_call(
+    monkeypatch, entry, task
+):
+    requests = []
+
+    def fake_completion(**params):
+        requests.append(params)
+        message = SimpleNamespace(
+            content="ok", tool_calls=None, reasoning_content=None
+        )
+        return SimpleNamespace(
+            choices=[
+                SimpleNamespace(message=message, finish_reason="stop")
+            ],
+            usage=None,
+        )
+
+    async def fake_acompletion(**params):
+        return fake_completion(**params)
+
+    monkeypatch.setattr(
+        litellm_wrapper, "completion", fake_completion
+    )
+    monkeypatch.setattr(
+        litellm_wrapper, "acompletion", fake_acompletion
+    )
+
+    council = CouncilAsAJudge(model_name="gpt-5.4-mini")
+    with pytest.raises(ValueError, match="No task provided"):
+        result = getattr(council, entry)(task)
+        if inspect.isawaitable(result):
+            asyncio.run(result)
+
+    assert requests == []
