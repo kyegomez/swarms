@@ -54,9 +54,22 @@ from swarms.utils.history_output_formatter import (
     history_output_formatter,
 )
 from swarms.utils.index import exists, format_data_structure
+from swarms.utils.litellm_wrapper import TASK_TURN_KEY
 
 ALWAYS_LOADED_TOOLS = frozenset({"todowrite", "todoread", "question"})
 SUMMARY_HEADER = "[Compressed Memory Summary]"
+
+TURNS_LOW_NOTE = (
+    "This run has {left} of {limit} turns left after this one. Start "
+    "nothing new, finish what matters most, and then give your answer."
+)
+LAST_TURN_NOTE = (
+    "This is the last turn of this run, and tools are off. Give your best "
+    "answer from what you have, and say what is unfinished or unchecked."
+)
+TURN_LIMIT_NOTICE = (
+    "[Turn limit of {limit} reached, so the task may be unfinished.]"
+)
 
 
 @dataclass
@@ -66,7 +79,8 @@ class AgentEvent:
     Args:
         kind: Event type such as turn_start, tool_start, tool_end,
             todo_update, compaction, or final.
-        data: Event payload dictionary.
+        data: Event payload dictionary. In a final event, limit_reached
+            is True when the turn limit ended the run.
     """
 
     kind: str
@@ -297,8 +311,33 @@ class AutonomousAgentLoop:
             f"{summary}",
             mirror=False,
         )
+        self._sync_session()
+        self._mark_task_turn()
         self._emit("compaction", tier=2)
         return True
+
+    def _mark_task_turn(self) -> None:
+        """Mark the last message as the one an image belongs to.
+
+        Call it after the message is saved, so the session file never
+        holds the mark.
+        """
+        row = self._transcript.conversation_history[-1]
+        row[TASK_TURN_KEY] = True
+
+    @contextmanager
+    def _tools_off(self, off: bool) -> Iterator[None]:
+        """Stop the model from calling tools while off is True."""
+        llm = self.agent.llm
+        if not off or not hasattr(llm, "tool_choice"):
+            yield
+            return
+        previous = llm.tool_choice
+        llm.tool_choice = "none"
+        try:
+            yield
+        finally:
+            llm.tool_choice = previous
 
     def _setup_tools_and_handlers(self) -> Dict[str, Callable]:
         """Register built-in, user, handoff, and dynamic tools."""
@@ -677,6 +716,7 @@ class AutonomousAgentLoop:
             self._say_user(task)
             # Saved before the first call, so a failed run keeps the message.
             self._sync_session()
+            self._mark_task_turn()
 
             last_text = ""
             for iteration in range(
@@ -684,20 +724,43 @@ class AutonomousAgentLoop:
             ):
                 self._emit("turn_start", iteration=iteration)
                 self._maybe_compress_context()
+                limit = self.agent.max_subtask_iterations
+                left = limit - iteration
+                if left and left == limit // 5:
+                    self._sync_session()
+                    self._say_user(
+                        TURNS_LOW_NOTE.format(left=left, limit=limit),
+                        mirror=False,
+                    )
+                    self._persisted_count += 1
+                request = self._transcript.to_messages(
+                    task_turn=img is not None
+                )
+                if not left:
+                    request.append(
+                        {"role": "user", "content": LAST_TURN_NOTE}
+                    )
 
                 try:
-                    raw = self.agent.call_llm(
-                        task=None,
-                        img=img,
-                        current_loop=iteration,
-                        streaming_callback=streaming_callback,
-                        messages=self._transcript.to_messages(),
-                        *args,
-                        **kwargs,
-                    )
+                    with self._tools_off(not left):
+                        raw = self.agent.call_llm(
+                            task=None,
+                            img=img,
+                            current_loop=iteration,
+                            streaming_callback=streaming_callback,
+                            messages=request,
+                            *args,
+                            **kwargs,
+                        )
                     parsed = self.agent.tool_manager.parse_llm_output(
                         raw
                     )
+                    if not left:
+                        answer = (
+                            parsed if isinstance(parsed, str) else ""
+                        )
+                        notice = TURN_LIMIT_NOTICE.format(limit=limit)
+                        parsed = f"{answer}\n\n{notice}".strip()
                     self.agent.short_memory.add(
                         role=self.agent.agent_name, content=parsed
                     )
@@ -717,7 +780,11 @@ class AutonomousAgentLoop:
                             self.agent.stream or streaming_callback
                         ):
                             self.display.reply(last_text)
-                        self._emit("final", output=last_text)
+                        self._emit(
+                            "final",
+                            output=last_text,
+                            limit_reached=not left,
+                        )
                         return history_output_formatter(
                             self.agent.short_memory,
                             self.agent.output_type,
@@ -748,7 +815,7 @@ class AutonomousAgentLoop:
                     self._transcript.add("user", err)
 
             self._sync_session()
-            self._emit("final", output=last_text)
+            self._emit("final", output=last_text, limit_reached=True)
             return history_output_formatter(
                 self.agent.short_memory, self.agent.output_type
             )

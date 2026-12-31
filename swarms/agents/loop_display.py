@@ -589,6 +589,7 @@ class LoopDisplay:
         self.pending_kind = "content"
         self.context_tokens = 0
         self._streamed = False
+        self._replied = False
         self._after_line = False
         self._live: Optional[Live] = None
 
@@ -654,6 +655,7 @@ class LoopDisplay:
         if kind == "turn_start":
             self.status = "Thinking"
             self._streamed = False
+            self._replied = False
         elif kind == "tool_start":
             self._flush()
             line = headline(
@@ -670,6 +672,11 @@ class LoopDisplay:
             self.add(Text(f"  {note}", style=FAINT))
         elif kind == "final":
             self._flush()
+            if data.get("limit_reached") and not self._replied:
+                note = (
+                    "Turn limit reached, the task may be unfinished"
+                )
+                self.add(Text(f"  {note}", style=FAINT))
             self.add(self._closing_line())
 
     def _show_tool(self, data: Dict[str, Any]) -> None:
@@ -759,6 +766,7 @@ class LoopDisplay:
         """
         self._flush()
         if text.strip() and not self._streamed:
+            self._replied = True
             self.add(self.text_view(text, "content"))
 
     def _flush(self) -> None:

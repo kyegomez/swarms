@@ -242,7 +242,8 @@ class Agent:
             prompt is adjusted to match so the model is not told to call a tool it lacks.
         max_subtask_iterations (int): Autonomous loop only. Ceiling on execution
             iterations across the whole run, which is also its worst-case number of
-            LLM calls. Defaults to 100.
+            LLM calls. The last one runs with tools off to give a final answer,
+            and the result then says the limit was reached. Defaults to 100.
         selected_tools (Union[str, List[str]]): Tools to enable for the autonomous looper when max_loops="auto".
             Available tools: "read", "write", "edit", "patch", "list", "glob", "grep", "bash", "lsp",
             "webfetch", "websearch", "todowrite", "todoread", "question", "skill",

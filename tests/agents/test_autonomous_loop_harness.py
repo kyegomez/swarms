@@ -3,6 +3,8 @@ import threading
 import time
 from types import SimpleNamespace
 
+import pytest
+
 from swarms import Agent
 from swarms.agents.autonomous_loop import AgentEvent
 from swarms.agents.context_compressor import ContextCompressor
@@ -20,6 +22,7 @@ from swarms.tools.autonomous_loop_tools import (
     skill_tool,
     write_tool,
 )
+from swarms.utils.litellm_wrapper import TASK_TURN_KEY
 
 
 def _agent(**overrides):
@@ -333,6 +336,94 @@ class TestPermissionsHooksCompactionAndSessions:
         contents = [m["content"] for m in seen[-1]]
         assert "the summary" in contents[0]
         assert contents[1:] == ["two", "third"]
+
+    @pytest.mark.parametrize("obeys", [True, False])
+    def test_the_last_turn_is_an_answer_not_a_tool_result(
+        self, monkeypatch, tmp_path, obeys
+    ):
+        agent = _agent(
+            working_dir=str(tmp_path),
+            max_subtask_iterations=5,
+            output_type="final",
+            session_path=str(tmp_path / "session.jsonl"),
+        )
+        choices, notes, events = [], [], []
+        agent.event_callback = events.append
+
+        def fake(**kwargs):
+            choices.append(agent.llm.tool_choice)
+            marked = [
+                message["content"]
+                for message in kwargs["messages"]
+                if message.get(TASK_TURN_KEY)
+            ]
+            assert marked == ["Look around."]
+            notes.append(str(kwargs["messages"][-1]["content"]))
+            if obeys and choices[-1] == "none":
+                return "Found nothing so far."
+            return [_call("list", cid=f"c{len(choices)}")]
+
+        monkeypatch.setattr(agent, "call_llm", fake)
+        output = agent.run("Look around.", img="chart.png")
+
+        notice = "[Turn limit of 5 reached, so the task may be unfinished.]"
+        assert output == (
+            f"Found nothing so far.\n\n{notice}" if obeys else notice
+        )
+        assert choices == ["auto"] * 4 + ["none"]
+        assert agent.llm.tool_choice == "auto"
+        assert ["turns left" in note for note in notes] == [
+            False,
+            False,
+            False,
+            True,
+            False,
+        ]
+        assert "last turn" in notes[-1]
+        assert events[-1].data["limit_reached"] is True
+        saved = (tmp_path / "session.jsonl").read_text()
+        assert TASK_TURN_KEY not in saved
+        assert "last turn" not in saved
+        assert "turns left" not in saved
+        assert "Turn limit of 5 reached" in saved
+
+    @pytest.mark.parametrize("streamed", [True, False])
+    def test_the_terminal_shows_the_limit_once(
+        self, monkeypatch, capsys, streamed
+    ):
+        agent = _agent(print_on=True, max_subtask_iterations=1)
+        _script(agent, monkeypatch, ["Partial."])
+        callback = (lambda token: None) if streamed else None
+        agent.run("question", streaming_callback=callback)
+        shown = " ".join(capsys.readouterr().out.split())
+        assert shown.count("may be unfinished") == 1
+
+    def test_an_image_stays_in_place_after_compaction(
+        self, monkeypatch, tmp_path
+    ):
+        session = tmp_path / "session.jsonl"
+        agent = _agent(
+            session_path=str(session), max_subtask_iterations=5
+        )
+        summaries = iter([None, "the summary"])
+        agent._context_compressor = SimpleNamespace(
+            maybe_compress=lambda _: next(summaries, None)
+        )
+        seen = _script(
+            agent, monkeypatch, [[_call("todoread")]] * 4 + ["ok"]
+        )
+        agent.run("Look.", img="chart.png")
+
+        marked = [
+            [m["content"] for m in request if m.get(TASK_TURN_KEY)]
+            for request in seen
+        ]
+        assert marked[0] == ["Look."]
+        assert all(
+            len(row) == 1 and "the summary" in row[0]
+            for row in marked[1:]
+        )
+        assert TASK_TURN_KEY not in session.read_text()
 
     def test_final_reply_is_printed(self, monkeypatch, capsys):
         agent = _agent(print_on=True)
