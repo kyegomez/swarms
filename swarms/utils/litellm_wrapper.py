@@ -1004,7 +1004,7 @@ class LiteLLM:
         match = _RESPONSES_ONLY_TOOL_MODELS.match(
             self.model_name or ""
         )
-        if match is None or llm_backend.BACKEND != "litellm":
+        if match is None:
             return
 
         params["model"] = f"openai/responses/{match.group(1)}"
@@ -1030,6 +1030,27 @@ class LiteLLM:
                 if tool.get("name") == name
             ]
             params["tool_choice"] = "required"
+
+    @staticmethod
+    def _keep_effort_on_responses_api(params: dict) -> None:
+        """Stop litellm dropping reasoning_effort on the Responses API.
+
+        litellm maps no level above high there, so those become high.
+
+        Args:
+            params: Completion parameters, changed in place.
+        """
+        if not params["model"].startswith("openai/responses/"):
+            return
+
+        params["allowed_openai_params"] = ["reasoning_effort"]
+        effort = params["reasoning_effort"]
+        if effort in ("xhigh", "ultra", "max"):
+            logger.warning(
+                f"litellm cannot send effort {effort!r} to "
+                f"{params['model']}, using 'high'"
+            )
+            params["reasoning_effort"] = "high"
 
     def _build_completion_params(
         self,
@@ -1125,6 +1146,7 @@ class LiteLLM:
             completion_params["reasoning_effort"] = (
                 self.reasoning_effort
             )
+            self._keep_effort_on_responses_api(completion_params)
             # litellm maps reasoning_effort to a thinking budget that max_tokens must exceed.
             self._apply_anthropic_thinking_constraints(
                 completion_params, threshold=16000, target=16000

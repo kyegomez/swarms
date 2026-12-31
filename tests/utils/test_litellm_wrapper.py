@@ -759,7 +759,12 @@ def test_prepare_messages_adds_the_continue_turn_when_needed(
             "openrouter/openai/gpt-6-sol",
             False,
         ),
-        ("routehub", "gpt-6.2-sol", "gpt-6.2-sol", False),
+        (
+            "routehub",
+            "gpt-6.2-astra",
+            "openai/responses/gpt-6.2-astra",
+            True,
+        ),
     ],
 )
 def test_sol_and_astra_tool_calls_go_to_the_responses_api(
@@ -790,3 +795,28 @@ def test_sol_and_astra_tool_calls_go_to_the_responses_api(
         for tool in params["tools"]
     ] == (["search"] if flattened else ["search", "lookup"])
     assert ("stream_options" in params) is not flattened
+
+
+@pytest.mark.parametrize(
+    "model_name, effort, sent, allowed",
+    [
+        ("gpt-6.2-sol", "low", "low", ["reasoning_effort"]),
+        ("gpt-6.2-sol", "max", "high", ["reasoning_effort"]),
+        ("gpt-5.4", "max", "max", None),
+    ],
+)
+def test_effort_reaches_the_responses_api(
+    monkeypatch, model_name, effort, sent, allowed
+):
+    monkeypatch.setattr(llm_backend, "BACKEND", "litellm")
+    tool = {"type": "function", "function": {"name": "f"}}
+    llm = LiteLLM(
+        model_name=model_name,
+        reasoning_effort=effort,
+        tools_list_dictionary=[tool],
+    )
+
+    params = llm._build_completion_params(task=SIMPLE_TASK)
+
+    assert params["reasoning_effort"] == sent
+    assert params.get("allowed_openai_params") == allowed

@@ -255,5 +255,45 @@ class TestUnknownModelWarning:
         assert opened == []
 
 
+def test_responses_calls_use_litellm_under_routehub(monkeypatch):
+    routehub = SimpleNamespace(completion=lambda **_: "routehub")
+    _use_backend(monkeypatch, "routehub", _module=routehub)
+    monkeypatch.setattr("litellm.completion", lambda **_: "litellm")
+
+    for model, library in (
+        ("openai/responses/gpt-6.2-astra", "litellm"),
+        ("gpt-5.4", "routehub"),
+    ):
+        assert llm_backend.completion(model=model) == library
+
+
+def test_streamed_responses_calls_keep_their_tool_names():
+    from litellm.completion_extras.litellm_responses_transformation.transformation import (
+        OpenAiResponsesToChatCompletionStreamIterator as Iterator,
+    )
+
+    llm_backend._fix_responses_stream()
+    parse = Iterator(iter([]), sync_stream=True).chunk_parser
+
+    def event(kind, **fields):
+        return parse({"type": f"response.{kind}", **fields})
+
+    for index, name in ((1, "read"), (2, "write")):
+        item = {"type": "function_call", "call_id": "c", "name": name}
+        added = event(
+            "output_item.added", output_index=index, item=item
+        )
+        assert added["tool_use"]["index"] == index
+        assert added["tool_use"]["function"]["name"] == name
+        done = event(
+            "output_item.done", output_index=index, item=item
+        )
+        assert done["is_finished"] is False
+
+    assert event("completed", response={})["is_finished"] is True
+    with pytest.raises(RuntimeError, match="overloaded"):
+        event("failed", response={"error": "overloaded"})
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
