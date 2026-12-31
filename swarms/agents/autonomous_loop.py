@@ -79,7 +79,8 @@ class AgentEvent:
     Args:
         kind: Event type such as turn_start, tool_start, tool_end,
             todo_update, compaction, or final.
-        data: Event payload dictionary.
+        data: Event payload dictionary. In a final event, limit_reached
+            is True when the turn limit ended the run.
     """
 
     kind: str
