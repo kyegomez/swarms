@@ -66,7 +66,7 @@ class ContextCompressor:
         """Replace oversized older tool results with compact stubs.
 
         Args:
-            messages: Mutable list of chat message dictionaries.
+            messages: Mutable list of chat messages or transcript rows.
             keep_recent: Number of trailing messages left untouched.
             max_chars: Character threshold above which old tool outputs
                 are pruned.
@@ -77,16 +77,20 @@ class ContextCompressor:
         cutoff = max(0, len(messages) - keep_recent)
         pruned = False
         for msg in messages[:cutoff]:
-            if msg.get("role") != "tool":
-                continue
-            content = msg.get("content")
-            if isinstance(content, str) and len(content) > max_chars:
-                msg["content"] = (
-                    content[:200]
-                    + f"\n... (pruned {len(content)} chars of older "
-                    "tool output)"
-                )
-                pruned = True
+            if msg.get("role") == "tool":
+                outputs, keys = msg, ["content"]
+            else:
+                outputs = msg.get("tool_results") or {}
+                keys = list(outputs)
+            for key in keys:
+                text = outputs.get(key)
+                if isinstance(text, str) and len(text) > max_chars:
+                    outputs[key] = (
+                        text[:200]
+                        + f"\n... (pruned {len(text)} chars of "
+                        "older tool output)"
+                    )
+                    pruned = True
         return pruned
 
     def usage_ratio(self, agent: Any) -> float:

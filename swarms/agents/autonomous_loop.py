@@ -211,6 +211,25 @@ class AutonomousAgentLoop:
                 role=self.agent.user_name, content=content
             )
 
+    def _request_usage(self) -> float:
+        """Estimate how full the next request makes the context window.
+
+        Returns:
+            float: Message text and tool calls as a share of
+                context_length, at about four bytes per token.
+        """
+        size = 0
+        for message in self._transcript.to_messages():
+            content = message.get("content") or ""
+            if isinstance(content, list):
+                # Image parts are skipped: base64 is not billed as text.
+                content = "".join(
+                    part.get("text") or "" for part in content
+                )
+            text = f"{content}{message.get('tool_calls', '')}"
+            size += len(text.encode(errors="replace"))
+        return size / 4 / self.agent.context_length
+
     def _maybe_compress_context(self) -> bool:
         """Run two-tier context compaction when nearing context_length.
 
@@ -221,8 +240,10 @@ class AutonomousAgentLoop:
         if compressor is None:
             return False
         prune = getattr(compressor, "prune_tool_outputs", None)
-        if prune is not None and prune(
-            self._transcript.conversation_history
+        if (
+            prune is not None
+            and self._request_usage() >= compressor.threshold / 2
+            and prune(self._transcript.conversation_history)
         ):
             self._emit("compaction", tier=1)
         summary = compressor.maybe_compress(self.agent)
