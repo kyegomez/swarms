@@ -1117,10 +1117,11 @@ class Agent:
         """
         history_start = len(self.short_memory.conversation_history)
         try:
-            # Transforms and compression read short_memory alone.
+            # Transforms, compression and MCP summaries read short_memory alone.
             copied = bool(messages) and (
                 self.transforms is not None
                 or self._context_compressor is not None
+                or self.mcp_enabled
             )
             if copied:
                 self.short_memory.add_messages(messages)
@@ -1599,10 +1600,11 @@ class Agent:
         """
         history_start = len(self.short_memory.conversation_history)
         try:
-            # Transforms and compression read short_memory alone.
+            # Transforms, compression and MCP summaries read short_memory alone.
             copied = bool(messages) and (
                 self.transforms is not None
                 or self._context_compressor is not None
+                or self.mcp_enabled
             )
             if copied:
                 self.short_memory.add_messages(messages)
@@ -2691,7 +2693,7 @@ class Agent:
                 e.g. ``[{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]``.
                 They are sent ahead of the task as the context it continues from.
                 They are kept in the agent's conversation only with transforms,
-                context compression or max_loops="auto".
+                context compression, an MCP server or max_loops="auto".
                 Defaults to the agent's own messages, or to the channel when one is set.
             *args: Additional positional arguments for extensibility.
             **kwargs: Additional keyword arguments passed to LLM/tool execution.

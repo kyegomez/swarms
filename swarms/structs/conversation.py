@@ -616,6 +616,25 @@ class Conversation:
             for role, content in zip(roles, contents)
         ]
 
+    @staticmethod
+    def _check_message(message: Any) -> None:
+        """Check that a caller's message is a dict with a role.
+
+        Args:
+            message (Any): The message to check.
+
+        Raises:
+            ValueError: If the message is not a dict or has no role.
+        """
+        if not isinstance(message, dict):
+            raise ValueError(
+                f"Each message must be a dict with 'role' and 'content', got {type(message).__name__}."
+            )
+        if "role" not in message:
+            raise ValueError(
+                f"Message is missing a 'role' key: {message}"
+            )
+
     def add_messages(self, messages: List[Dict[str, Any]]):
         """Add chat-format messages to the conversation history, in order.
 
@@ -630,14 +649,7 @@ class Conversation:
         """
         added = []
         for message in messages:
-            if not isinstance(message, dict):
-                raise ValueError(
-                    f"Each message must be a dict with 'role' and 'content', got {type(message).__name__}."
-                )
-            if "role" not in message:
-                raise ValueError(
-                    f"Message is missing a 'role' key: {message}"
-                )
+            self._check_message(message)
 
             extra = {
                 key: value
@@ -670,7 +682,13 @@ class Conversation:
 
         Returns:
             List[Dict[str, Any]]: Chat messages, each tool call followed by its result.
+
+        Raises:
+            ValueError: If a prefix row is not a dict or has no role.
         """
+        for row in prefix:
+            self._check_message(row)
+
         messages = []
         for row in [*prefix, *self.conversation_history[start:]]:
             role, content = row.get("role"), row.get("content")
