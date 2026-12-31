@@ -875,6 +875,25 @@ class TestCLIUtils:
         passed, _, message = check_swarms_api_key()
         assert passed and expected in message
 
+    def test_torch_and_transformers_are_not_required(self):
+        from swarms.cli.utils import check_dependencies
+
+        absent = {"torch": None, "transformers": None}
+        with patch.dict(sys.modules, absent):
+            assert check_dependencies()[0]
+
+    def test_setup_check_says_how_to_install_missing_packages(
+        self, monkeypatch, capsys
+    ):
+        from swarms.cli.utils import run_setup_check
+
+        monkeypatch.setitem(sys.modules, "networkx", None)
+        run_setup_check()
+
+        out = capsys.readouterr().out
+        assert "Missing dependencies: networkx" in out
+        assert "pip install -U swarms" in out
+
 
 # ===========================================================================
 # 12. show_ascii_art smoke test

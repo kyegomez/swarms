@@ -302,7 +302,15 @@ def check_dependencies() -> Tuple[bool, str, str]:
     Returns:
         Tuple containing (success, status_icon, message)
     """
-    required_deps = ["torch", "transformers", "litellm", "rich"]
+    required_deps = [
+        "httpx",
+        "litellm",
+        "mcp",
+        "networkx",
+        "pydantic",
+        "rich",
+        "yaml",
+    ]
     missing_deps = []
 
     for dep in required_deps:
@@ -431,7 +439,7 @@ def run_setup_check(verbose: bool = False):
                     )
                 elif "Dependencies" in check_name:
                     recommendations.append(
-                        "Install missing dependencies: pip install -r requirements.txt"
+                        "Install missing dependencies: pip install -U swarms"
                     )
 
         if recommendations:
