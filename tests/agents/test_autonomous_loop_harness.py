@@ -374,7 +374,7 @@ class TestPermissionsHooksCompactionAndSessions:
 
         for _ in range(2):
             agent = resume(persistent_memory=True)
-            agent.run("next")
+            agent.run("\n  next\n")
             assert remembered(agent) == [1, 1, 1]
 
     def test_session_keeps_every_message_after_compaction(

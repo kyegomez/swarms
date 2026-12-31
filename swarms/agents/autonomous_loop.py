@@ -23,7 +23,10 @@ from swarms.schemas.agent_errors import (
     AgentLLMError,
     AgentToolExecutionError,
 )
-from swarms.structs.conversation import Conversation
+from swarms.structs.conversation import (
+    _MEMORY_HEADER,
+    Conversation,
+)
 from swarms.tools.autonomous_loop_tools import (
     READ_ONLY_TOOLS,
     assign_task_tool,
@@ -231,6 +234,7 @@ class AutonomousAgentLoop:
 
         Compaction measures and summarizes short_memory, so messages kept
         only in the transcript would be neither counted nor summarized.
+        A MEMORY.md restored by persistent_memory is taken to hold them.
 
         Args:
             rows: The session's messages, oldest first.
@@ -242,17 +246,11 @@ class AutonomousAgentLoop:
             return
         self._remembered = (path, memory)
 
-        if self.agent.persistent_memory:
-            restored = "".join(
-                str(row["content"])
-                for row in memory.conversation_history
-                if row["role"] != "System"
-            )
-            if all(
-                str(row.get("content")) in restored
-                for row in rows[-2:]
-            ):
-                return
+        if any(
+            str(row["content"]).startswith(_MEMORY_HEADER)
+            for row in memory.conversation_history
+        ):
+            return
 
         names = {
             "user": self.agent.user_name,
