@@ -153,15 +153,34 @@ print(result)
 | `output_type` | str | `"str-all-except-first"` | How to format returned output |
 | `mcp_url` | str | `None` | MCP server URL to load tools from |
 | `handoffs` | list | `None` | Agents this agent can hand off to |
-| `plan_enabled` | bool | `False` | Generate a plan before execution |
 | `autosave` | bool | `False` | Save agent state to disk after each run |
 
 ### Autonomous loop (`max_loops="auto"`)
 
-When `max_loops="auto"` the agent runs a plan→execute→reflect loop until it decides it is done. It automatically gets access to:
-- A `think` tool, when `think_tool=True` (off by default)
-- A `grep` tool for searching files (v12)
-- Bash / file tools if configured
+With `max_loops="auto"` the agent repeats model call → tool calls → tool results. The run ends when the model replies without calling a tool, or after `max_subtask_iterations` turns. It has 19 built-in tools:
+
+| Group | Tools |
+|---|---|
+| Files | `read`, `write`, `edit`, `patch`, `list`, `glob`, `grep` |
+| Shell and code | `bash`, `lsp` |
+| Web | `webfetch`, `websearch` |
+| Task tracking | `todowrite`, `todoread` |
+| Interaction | `question`, `skill` |
+| Delegation | `create_sub_agent`, `assign_task`, `check_sub_agent_status`, `cancel_sub_agent_tasks` |
+
+These parameters apply only to this mode:
+
+| Parameter | Type | Default | Purpose |
+|---|---|---|---|
+| `selected_tools` | str \| list[str] | `None` | Built-in tools to enable. `None` is every tool except `bash`, `"all"` adds `bash`, and a list enables only the names in it. Your own `tools` are not filtered |
+| `max_subtask_iterations` | int | `100` | Most turns in one run |
+| `working_dir` | str | `None` | Base folder for relative paths and `bash`. A new transcript starts with its git branch and `AGENTS.md` / `CLAUDE.md`, when it has them. When unset, files go to the agent's workspace folder and `bash` runs in the process's folder |
+| `permission_handler` | Callable | `None` | Called with a built-in tool's name and arguments. `"allow"` runs it; anything else blocks it |
+| `hooks` | dict | `None` | Run around built-in tools only. `pre_tool_use(name, args)` can return new arguments; `post_tool_use(name, args, result)` can return text to add to the result |
+| `event_callback` | Callable | `None` | Receives `turn_start`, `tool_start`, `tool_end`, `todo_update`, `compaction` and `final` events. The tool events cover built-in tools only |
+| `session_path` | str | `None` | JSONL file the transcript is saved to and resumed from |
+
+`examples/single_agent/capabilities/autonomy/autonomous_agents/direct_mode_example.py` shows the last five in use.
 
 ```python
 agent = Agent(
@@ -1345,7 +1364,7 @@ from swarms.structs.agent import Agent
 from swarms import Agent
 ```
 
-**Don't set `max_loops="auto"` without a clear stopping condition** — the agent will loop until it decides it is done or hits a resource limit. Prefer explicit `max_loops=N` for production tasks.
+**Don't set `max_loops="auto"` without a clear stopping condition** — the agent keeps calling tools until it replies without calling one or reaches `max_subtask_iterations` (100 turns by default). Prefer explicit `max_loops=N` for production tasks.
 
 **Don't give all agents the same `agent_name`** — `persistent_memory` and `MEMORY.md` are keyed on `agent_name`. Duplicate names cause agents to share and corrupt each other's memory.
 

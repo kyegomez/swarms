@@ -17,7 +17,7 @@ This skill can lag the library. When a signature here disagrees with the install
 
 ## Golden rules
 
-1. **Import from the top level**: `from swarms import Agent`, never `from swarms.structs.agent import Agent`. The one common exception is `PlannerWorkerSwarm` (see below).
+1. **Import from the top level**: `from swarms import Agent`, never `from swarms.structs.agent import Agent`.
 2. **Every agent needs a unique `agent_name`** — memory files and swarm routing key on it.
 3. **Default to `max_loops=1`.** Use a specific integer for production. Use `"auto"` only for genuinely open-ended work.
 4. **Pass `tools=None`, not `tools=[]`.** An empty list breaks schema generation.
@@ -64,13 +64,13 @@ result = agent.run("Summarize the state of the semiconductor market.")
 | `agent_name` | `str` | `"swarm-worker-01"` | Unique identity; keys memory + routing |
 | `agent_description` | `str` | generic | How orchestrators decide to route to it |
 | `system_prompt` | `str` | built-in | Persona and instructions |
-| `model_name` | `str` | `"gpt-5.4"` | Any LiteLLM model string |
+| `model_name` | `str` | `"gpt-6.2-sol"` | Any LiteLLM model string |
 | `max_loops` | `int \| "auto"` | `1` | Iterations, or autonomous mode |
 | `tools` | `list[Callable]` | `None` | Python functions the agent may call |
-| `temperature` | `float` | `0.5` | Sampling temperature |
-| `max_tokens` | `int` | model max | Output cap per call |
+| `temperature` | `float` | `None` | Sampling temperature; not sent when unset |
+| `max_tokens` | `int` | `16384` | Output cap per call; `None` uses the model's limit |
 | `top_p` | `float` | `None` | Nucleus sampling |
-| `context_length` | `int` | `None` | Token budget; triggers compression at 90% |
+| `context_length` | `int` | `128000` | Token budget; triggers compression at 90%. `None` uses the model's input window |
 | `output_type` | `str` | `"str-all-except-first"` | Return shape — see below |
 | `streaming_on` | `bool` | `False` | Stream tokens to stdout |
 | `streaming_callback` | `Callable` | `None` | Stream tokens to your function |
@@ -84,8 +84,7 @@ result = agent.run("Summarize the state of the semiconductor market.")
 | `mcp_url` / `mcp_urls` | `str` / `list[str]` | `None` | MCP servers to load tools from |
 | `handoffs` | `list[Agent]` | `None` | Agents this one may delegate to |
 | `persistent_memory` | `bool` | `False` | Read/write `MEMORY.md` across restarts |
-| `context_compression` | `bool` | `True` | Auto-summarize near the context limit |
-| `plan_enabled` | `bool` | `False` | Plan before executing |
+| `context_compression` | `bool` | `None` | Auto-summarize near the context limit. `None` turns it on only for `max_loops="auto"` |
 | `mode` | `str` | `"standard"` | `"standard"`, `"fast"`, `"interactive"` |
 | `fallback_models` | `list[str]` | `None` | Models to try if the primary fails |
 
@@ -196,13 +195,15 @@ triage.run("My invoice is wrong and the app won't load.")
 
 # Part 3 — Autonomous mode (`max_loops="auto"`)
 
-The agent runs plan → execute → reflect until it decides it is finished, with **16 built-in tools** available:
+The agent repeats model call → tool calls → tool results. The run ends when the model replies without calling a tool, or after `max_subtask_iterations` turns. It has **19 built-in tools**:
 
 | Group | Tools |
 |---|---|
-| Planning | `create_plan`, `think`, `subtask_done`, `complete_task`, `respond_to_user` |
-| Files | `create_file`, `update_file`, `read_file`, `list_directory`, `delete_file` |
-| System | `run_bash`, `grep` |
+| Files | `read`, `write`, `edit`, `patch`, `list`, `glob`, `grep` |
+| Shell and code | `bash`, `lsp` |
+| Web | `webfetch`, `websearch` |
+| Task tracking | `todowrite`, `todoread` |
+| Interaction | `question`, `skill` |
 | Delegation | `create_sub_agent`, `assign_task`, `check_sub_agent_status`, `cancel_sub_agent_tasks` |
 
 ```python
@@ -218,19 +219,34 @@ agent = Agent(
 agent.run("Research the top 5 vector databases and write compare.md")
 ```
 
-Restrict the built-in set with `selected_tools` (default `"all"`):
+These parameters apply only to this mode:
+
+| Parameter | Type | Default | Purpose |
+|---|---|---|---|
+| `selected_tools` | `str \| list[str]` | `None` | Built-in tools to enable. `None` is every tool except `bash`, `"all"` adds `bash`, and a list enables only the names in it. Your own `tools` are not filtered |
+| `max_subtask_iterations` | `int` | `100` | Most turns in one run |
+| `working_dir` | `str` | `None` | Base folder for relative paths and `bash`. A new transcript starts with its git branch and `AGENTS.md` / `CLAUDE.md`, when it has them. When unset, files go to the agent's workspace folder and `bash` runs in the process's folder |
+| `permission_handler` | `Callable` | `None` | Called with a built-in tool's name and arguments. `"allow"` runs it; anything else blocks it |
+| `hooks` | `dict` | `None` | Run around built-in tools only. `pre_tool_use(name, args)` can return new arguments; `post_tool_use(name, args, result)` can return text to add to the result |
+| `event_callback` | `Callable` | `None` | Receives `turn_start`, `tool_start`, `tool_end`, `todo_update`, `compaction` and `final` events. The tool events cover built-in tools only |
+| `session_path` | `str` | `None` | JSONL file the transcript is saved to and resumed from |
+
+`examples/single_agent/capabilities/autonomy/autonomous_agents/direct_mode_example.py` shows the last five in use.
+
+A read-only agent:
 
 ```python
 agent = Agent(
     agent_name="ReadOnly",
     max_loops="auto",
-    selected_tools=["create_plan", "think", "read_file", "grep", "complete_task"],
+    working_dir="path/to/repo",
+    selected_tools=["read", "list", "glob", "grep"],
 )
 ```
 
-Inspect the full list at runtime with `agent.get_all_selected_tools()`.
+List the tools an agent can call with `agent.list_tools()`.
 
-⚠️ **`run_bash` and `delete_file` are real.** In autonomous mode the agent can modify and delete files and execute shell commands. Scope `selected_tools` and set `WORKSPACE_DIR` deliberately.
+⚠️ **`write`, `edit`, `patch` and `bash` are real.** The first three are on by default. They change files, and `bash` runs shell commands, with your process's permissions. Scope `selected_tools`, and set `working_dir` or `WORKSPACE_DIR` deliberately. Neither is a sandbox: absolute paths reach outside them. `permission_handler` can block this agent's own calls to built-in tools.
 
 ---
 
@@ -249,7 +265,7 @@ agent.run("My project is called Helios. Remember that.")
 
 ### Context compression
 
-`context_compression=True` (default) fires at 90% of `context_length`, summarizing history in place so long sessions never hit the wall. Leave it on for anything long-running.
+`context_compression` summarizes the history in place at 90% of `context_length`, to keep long sessions inside the window. It is on by default only for `max_loops="auto"`. Pass `True` for a long run with an integer `max_loops`.
 
 ### Conversation
 
@@ -512,10 +528,10 @@ swarm.run("Analyze the implications of AGI on global labour markets.")
 
 ## PlannerWorkerSwarm
 
-A planner decomposes the task and workers execute; a judge checks completion each cycle. **Not exported at the top level:**
+A planner decomposes the task and workers execute; a judge checks completion each cycle.
 
 ```python
-from swarms.structs.planner_worker_swarm import PlannerWorkerSwarm
+from swarms import PlannerWorkerSwarm
 
 swarm = PlannerWorkerSwarm(
     agents=workers,                    # workers only — the planner is built internally
@@ -601,12 +617,11 @@ agent = loader.load_agent_from_markdown("agents/researcher.md")
 | `CouncilAsAJudge(agents=..., judge=...)` | Model-name kwargs | It takes no `agents` or `judge` argument |
 | `DebateWithJudge(agents=[p, c], judge=j)` | `pro_agent=`, `con_agent=`, `judge_agent=` | Those kwarg names don't exist |
 | `HeavySwarm(num_agents=4, model_name=...)` | `question_agent_model_name=`, `worker_model_name=` | Those kwarg names don't exist |
-| `from swarms import PlannerWorkerSwarm` | `from swarms.structs.planner_worker_swarm import ...` | Not exported at the top level |
 | `swarm_type="AutoSwarmBuilder"` | Use the class directly | Not one of the 16 router types |
 | `GraphWorkflow.add_node(Node(...))` | `add_node(agent)` | It takes the agent itself |
 | Building agents inside a loop | Build once, reuse | Construction is expensive |
-| `context_compression=False` on long runs | Leave it `True` | The run will hit the context wall |
-| Bare `max_loops="auto"` in production | Integer `max_loops` | Autonomous runs have no natural stopping point |
+| `context_compression=False` on long runs | `None` for `"auto"`, `True` for an integer | The run will hit the context wall |
+| Bare `max_loops="auto"` in production | Integer `max_loops`, or a lower `max_subtask_iterations` | A run can take 100 turns before it is stopped |
 
 ## Production configuration
 
@@ -631,7 +646,7 @@ agent = Agent(
 - `verbose=True` — full internal logging
 - `show_tool_execution_output=True` — raw tool returns
 - `output_type="all"` — the complete conversation instead of just the final message
-- `agent.get_all_selected_tools()` — the autonomous tool roster
+- `agent.list_tools()` — every tool the agent can call, built-ins included
 - `agent.short_memory.return_history_as_string()` — dump the conversation
 
 ---
