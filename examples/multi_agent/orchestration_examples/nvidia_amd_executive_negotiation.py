@@ -40,6 +40,7 @@ jensen_huang = Agent(
     - Minimal premium on acquisition
     - Complete executive control""",
     model_name="gpt-5.4",
+    output_type="final",
 )
 
 lisa_su = Agent(
@@ -73,6 +74,7 @@ lisa_su = Agent(
     - Employee retention guarantees
     - Leadership role in combined entity""",
     model_name="gpt-5.4",
+    output_type="final",
 )
 
 nvidia_counsel = Agent(
@@ -106,6 +108,7 @@ nvidia_counsel = Agent(
     - Full NVIDIA control
     - Limited liability exposure""",
     model_name="gpt-5.4",
+    output_type="final",
 )
 
 amd_counsel = Agent(
@@ -139,6 +142,7 @@ amd_counsel = Agent(
     - Significant breakup fee
     - Robust regulatory provisions""",
     model_name="gpt-5.4",
+    output_type="final",
 )
 
 antitrust_expert = Agent(
@@ -172,6 +176,7 @@ antitrust_expert = Agent(
     - Innovation guarantees
     - Market access provisions""",
     model_name="gpt-5.4",
+    output_type="final",
 )
 
 # Initialize the high-conflict negotiation session
