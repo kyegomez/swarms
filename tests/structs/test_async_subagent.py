@@ -14,7 +14,7 @@ from swarms.structs.async_subagent import (
     SubagentTask,
     TaskStatus,
 )
-from swarms.structs.autonomous_loop_utils import (
+from swarms.tools.autonomous_loop_tools import (
     create_sub_agent_tool,
     assign_task_tool,
     check_sub_agent_status_tool,

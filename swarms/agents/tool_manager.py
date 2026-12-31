@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from swarms.agents.autonomous_loop import _format_tool_error
 from swarms.prompts.handoffs_prompt import get_handoffs_prompt
 from swarms.schemas.agent_errors import AgentToolExecutionError
-from swarms.structs.autonomous_loop_utils import (
+from swarms.tools.autonomous_loop_tools import (
     get_autonomous_loop_tool_names,
 )
 from swarms.structs.ma_utils import check_duplicate_agent_names
@@ -726,96 +726,6 @@ class ToolManager:
                     f"[Handoff] Delegated tasks to {len(handoffs)} agent(s): {delegated}\nSuccessfully executed handoff_task function.",
                     loop_count,
                 )
-
-    def handle_complete_task(self, response: Any) -> Optional[str]:
-        """
-        Run the first complete_task call in a final summary response.
-
-        Args:
-            response: The parsed final summary response.
-
-        Returns:
-            Optional[str]: The completion summary, or None if complete_task was not called.
-        """
-        if not isinstance(response, list):
-            return None
-
-        for call in response:
-            if _name(call) != "complete_task":
-                continue
-            arguments = _arguments(call)
-            self.visualize_function_call("complete_task", arguments)
-
-            result = self.complete_task_tool(**arguments)
-            self.agent.short_memory.add(
-                role="Tool Executor",
-                content=f"complete_task result: {result}",
-            )
-            if self.agent.print_on:
-                formatter.print_panel(
-                    result, title="Task Completion Summary"
-                )
-            return result
-
-        return None
-
-    def complete_task_tool(
-        self,
-        task_id: str,
-        summary: str,
-        success: bool,
-        results: Optional[str] = None,
-        lessons_learned: Optional[str] = None,
-        **kwargs,
-    ) -> str:
-        """
-        Mark the main task complete and record a summary of every subtask.
-
-        Args:
-            task_id: Identifier of the main task.
-            summary: Summary of the whole task.
-            success: Whether the task succeeded.
-            results: Detailed results, if any.
-            lessons_learned: Insights from the run, if any.
-
-        Returns:
-            str: The completion summary, also added to memory.
-        """
-        agent = self.agent
-        if agent.verbose:
-            logger.info(f"Completing main task {task_id}: {summary}")
-            incomplete = [
-                s["step_id"]
-                for s in agent.autonomous_subtasks
-                if s["status"] not in ["completed", "failed"]
-            ]
-            if incomplete:
-                logger.warning(
-                    f"Attempting to complete task but {len(incomplete)} subtasks are not done: {incomplete}"
-                )
-
-        text = (
-            f"Task Completion Summary\n\nTask ID: {task_id}\n"
-            f"Status: {'Success' if success else 'Failed'}\n"
-            f"Summary: {summary}\n"
-        )
-        if results:
-            text += f"\nResults:\n{results}\n"
-        if lessons_learned:
-            text += f"\nLessons Learned:\n{lessons_learned}\n"
-
-        text += "\nSubtask Breakdown:\n"
-        for subtask in agent.autonomous_subtasks:
-            text += f"- {subtask['step_id']}: {subtask.get('status', 'unknown')} - {subtask.get('description', '')}\n"
-            if "summary" in subtask:
-                text += f"  Summary: {subtask['summary']}\n"
-
-        agent.short_memory.add(role=agent.agent_name, content=text)
-        if agent.verbose:
-            logger.info(
-                "Main task marked as completed with comprehensive summary"
-            )
-        return text
 
     def execute_tools(self, response: Any, loop_count: int) -> None:
         """

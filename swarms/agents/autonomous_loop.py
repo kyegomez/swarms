@@ -1,28 +1,9 @@
-"""
-Autonomous execution loop for :class:`~swarms.structs.agent.Agent`.
-
-When an agent is constructed with ``max_loops="auto"`` it does not run a fixed
-number of iterations. Instead it plans, executes its plan subtask by subtask,
-and decides for itself when the work is finished. That behaviour lives here
-rather than on ``Agent`` so the agent class stays readable: this is roughly a
-fifth of what ``agent.py`` used to be, and none of it is reachable unless
-``max_loops == "auto"``.
-
-The loop owns three phases:
-
-1. **Plan** -- ask the model to produce a subtask list via the ``create_plan`` tool.
-2. **Execute** -- walk the subtasks, dispatching tool calls until each is marked
-   done via ``subtask_done``.
-3. **Summarize** -- hand back a final answer (delegated to
-   ``Agent._generate_final_summary``).
-
-``AutonomousAgentLoop`` holds a back-reference to its owning agent and reads and
-writes agent state through it, mirroring the existing
-:class:`~swarms.agents.llm_manager.LLMManager` arrangement.
-"""
-
 import json
-from typing import Any, Callable, Dict, List, Optional, Union
+import os
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from loguru import logger
 
@@ -31,95 +12,178 @@ from swarms.schemas.agent_errors import (
     AgentLLMError,
     AgentToolExecutionError,
 )
-from swarms.structs.autonomous_loop_utils import (
+from swarms.structs.conversation import Conversation
+from swarms.tools.autonomous_loop_tools import (
+    READ_ONLY_TOOLS,
     assign_task_tool,
+    bash_tool,
     cancel_sub_agent_tasks_tool,
     check_sub_agent_status_tool,
-    create_file_tool,
     create_sub_agent_tool,
-    delete_file_tool,
+    edit_tool,
     get_autonomous_planning_tools,
-    get_execution_prompt,
-    get_planning_prompt,
     glob_tool,
     grep_tool,
-    list_directory_tool,
-    read_file_tool,
-    respond_to_user_tool,
-    run_bash_tool,
-    update_file_tool,
+    list_tool,
+    lsp_tool,
+    patch_tool,
+    question_tool,
+    read_tool,
+    skill_tool,
+    webfetch_tool,
+    websearch_tool,
+    write_tool,
 )
-from swarms.structs.conversation import Conversation
 from swarms.tools.dynamic_tool_loader import SEARCH_TOOL_NAME
 from swarms.tools.handoffs_tool_schema import get_handoff_tool_schema
 from swarms.tools.py_func_to_openai_func_str import (
     convert_multiple_functions_to_openai_function_schema,
 )
-from swarms.utils.formatter import formatter
+from swarms.utils.history_output_formatter import (
+    history_output_formatter,
+)
 from swarms.utils.index import exists, format_data_structure
+
+ALWAYS_LOADED_TOOLS = frozenset({"todowrite", "todoread", "question"})
+
+
+@dataclass
+class AgentEvent:
+    """Structured event emitted during an autonomous agent run.
+
+    Args:
+        kind: Event type such as turn_start, tool_start, tool_end,
+            todo_update, compaction, or final.
+        data: Event payload dictionary.
+    """
+
+    kind: str
+    data: Dict[str, Any] = field(default_factory=dict)
 
 
 def _format_tool_error(function_name: str, error: Exception) -> str:
-    """
-    Render a tool failure as text the model can act on.
+    """Render a tool failure as actionable text for the model.
 
-    Tool errors are fed back into the conversation as the tool's result so the
-    model can correct itself on the next turn. Swallowing them means the next
-    iteration rebuilds an identical prompt and the model re-emits the identical
-    failing call until the iteration budget is gone.
+    Args:
+        function_name: Name of the tool that failed.
+        error: Exception raised during argument parsing or execution.
+
+    Returns:
+        str: Error message fed back as the tool result.
     """
     return (
         f"ERROR: {function_name} failed with "
         f"{type(error).__name__}: {error}. "
-        "Review the arguments and either retry with a correction or take a "
-        "different approach. Do not repeat the same call unchanged."
+        "Review the arguments and either retry with a correction or "
+        "take a different approach. Do not repeat the same call "
+        "unchanged."
     )
 
 
-# Enough for a typical plan without pulling in the whole catalog.
-PREWARM_TOOL_LIMIT = 8
+def _load_project_context(
+    working_dir: Optional[str],
+) -> Optional[str]:
+    """Discover repo instructions and git branch for working_dir.
 
-# Pre-warm matches must score at least this fraction of the best match.
-PREWARM_MIN_SCORE_RATIO = 0.6
+    Args:
+        working_dir: Project root directory, if configured.
 
-# Never deferred: searching for subtask_done would stall the loop.
-ALWAYS_LOADED_TOOLS = frozenset(
-    {
-        "create_plan",
-        "think",
-        "subtask_done",
-        "complete_task",
-        "respond_to_user",
-    }
-)
+    Returns:
+        Optional[str]: Context block to inject, or None.
+    """
+    if not working_dir or not os.path.isdir(working_dir):
+        return None
+
+    parts = [f"Working directory: {working_dir}"]
+    try:
+        branch = subprocess.run(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=working_dir,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if branch.returncode == 0 and branch.stdout.strip():
+            parts.append(f"Git branch: {branch.stdout.strip()}")
+    except Exception:
+        pass
+
+    for filename in ("AGENTS.md", "CLAUDE.md"):
+        path = os.path.join(working_dir, filename)
+        if os.path.isfile(path):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    text = f.read(8000).strip()
+                if text:
+                    parts.append(f"[{filename}]\n{text}")
+            except Exception:
+                pass
+    return "\n\n".join(parts)
 
 
 class AutonomousAgentLoop:
-    """
-    Plan-execute-summarize loop used when ``max_loops="auto"``.
+    """Direct tool-use execution loop used when max_loops is auto.
+
+    Runs a flat model -> tools -> results loop until the model replies
+    with plain text (no tool calls) or hits max_subtask_iterations.
 
     Args:
-        agent: The owning :class:`~swarms.structs.agent.Agent`. All agent
-            configuration and state is read and written through this
-            reference.
-
-    Example:
-        >>> agent = Agent(agent_name="Researcher", max_loops="auto")
-        >>> agent.run("Compare the top 3 vector databases")  # routes here
+        agent: The owning Agent instance.
     """
 
     def __init__(self, agent: Any):
         self.agent = agent
-        # The real body sent to the model; short_memory mirrors it.
         self._transcript = Conversation()
-        # Removed before the next append, so runs do not stack copies.
         self._applied_handoff_block: Optional[str] = None
-        # The client this loop last built, and the inputs it was built from.
         self._built_llm: Any = None
         self._built_llm_signature: Optional[str] = None
+        self._persisted_count: int = 0
+        self.todos: List[Dict[str, str]] = []
+
+    def _emit(self, kind: str, **data: Any) -> None:
+        """Emit a typed AgentEvent to event_callback if configured."""
+        callback = getattr(self.agent, "event_callback", None)
+        if callback is None:
+            return
+        try:
+            callback(AgentEvent(kind=kind, data=data))
+        except Exception as exc:
+            logger.warning(f"event_callback error ({kind}): {exc}")
+
+    def _load_session(self) -> List[Dict[str, Any]]:
+        """Load prior transcript messages from JSONL session_path."""
+        path = getattr(self.agent, "session_path", None)
+        if not path or not os.path.isfile(path):
+            return []
+        loaded: List[Dict[str, Any]] = []
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if line:
+                        loaded.append(json.loads(line))
+        except Exception as exc:
+            logger.warning(f"Could not load session {path}: {exc}")
+        return loaded
+
+    def _sync_session(self) -> None:
+        """Append new transcript messages to JSONL session_path."""
+        path = getattr(self.agent, "session_path", None)
+        if not path:
+            return
+        history = self._transcript.conversation_history
+        if len(history) <= self._persisted_count:
+            return
+        parent = os.path.dirname(path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as f:
+            for msg in history[self._persisted_count :]:
+                f.write(json.dumps(msg, default=str) + "\n")
+        self._persisted_count = len(history)
 
     def _refresh_llm(self) -> None:
-        """Rebuild the agent's client when its tools, prompt or model changed."""
+        """Rebuild the LLM client when tools, prompt, or model change."""
         if self.agent.llm is None:
             return
         signature = json.dumps(
@@ -140,61 +204,30 @@ class AutonomousAgentLoop:
         self._built_llm_signature = signature
 
     def _say_user(self, content: str, mirror: bool = True) -> None:
-        """Add a user turn to the transcript (and to short_memory)."""
+        """Append a user message to the transcript and short_memory."""
         self._transcript.add("user", str(content))
         if mirror:
             self.agent.short_memory.add(
                 role=self.agent.user_name, content=content
             )
 
-    def _record_assistant(self, parsed: Any) -> List[Dict[str, Any]]:
-        """Add the model's turn; return the tool calls it made."""
-        return self._transcript.record_assistant(parsed)
-
-    def _flush_tool_results(
-        self, calls: List[Dict[str, Any]], results: Dict[str, Any]
-    ) -> None:
-        """Answer every tool call in the preceding assistant turn."""
-        self._transcript.flush_tool_results(calls, results)
-
-    def _map_batch_results(
-        self,
-        tool_calls: List[Dict[str, Any]],
-        output: Any,
-        results: Dict[str, Any],
-    ) -> None:
-        """Attribute a batched tool execution back to individual call ids."""
-        self._transcript.map_batch_results(
-            tool_calls,
-            output,
-            results,
-            formatter=format_data_structure,
-        )
-
     def _maybe_compress_context(self) -> bool:
-        """Compress the conversation when it nears the context limit.
-
-        ``ContextCompressor`` measures and compacts
-        ``agent.short_memory``, but the request body actually sent to
-        the model is ``self._transcript`` — so after a compaction the
-        transcript is rebuilt around the summary. Compressing only the
-        mirror would leave the payload growing unbounded, which is the
-        failure the compressor exists to prevent.
+        """Run two-tier context compaction when nearing context_length.
 
         Returns:
-            bool: True when a compression ran and the transcript was
-            re-seeded. The caller must then restore whatever immediate
-            instruction the model needs (e.g. the prompt for the
-            subtask in flight).
+            bool: True when Tier 2 full compaction rebuilt the transcript.
         """
         compressor = getattr(self.agent, "_context_compressor", None)
         if compressor is None:
             return False
+        prune = getattr(compressor, "prune_tool_outputs", None)
+        if prune is not None and prune(
+            self._transcript.conversation_history
+        ):
+            self._emit("compaction", tier=1)
         summary = compressor.maybe_compress(self.agent)
         if summary is None:
             return False
-
-        # compact() already re-seeded short_memory, do not mirror the summary twice
         self._transcript.clear()
         self._say_user(
             "[Compressed Memory Summary]\n"
@@ -203,7 +236,308 @@ class AutonomousAgentLoop:
             f"{summary}",
             mirror=False,
         )
+        self._emit("compaction", tier=2)
         return True
+
+    def _setup_tools_and_handlers(self) -> Dict[str, Callable]:
+        """Register built-in, user, handoff, and dynamic tools."""
+        loop_tools = get_autonomous_planning_tools()
+
+        if (
+            self.agent.selected_tools != "all"
+            and self.agent.selected_tools is not None
+        ):
+            loop_tools = [
+                t
+                for t in loop_tools
+                if t.get("function", {}).get("name", "")
+                in self.agent.selected_tools
+            ]
+
+        if self.agent.tools_list_dictionary is None:
+            self.agent.tools_list_dictionary = []
+
+        if self.agent.dynamic_tools:
+            control = [
+                t
+                for t in loop_tools
+                if t.get("function", {}).get("name")
+                in ALWAYS_LOADED_TOOLS
+            ]
+            deferred = [t for t in loop_tools if t not in control]
+            self.agent.tool_manager.setup_dynamic_tools(
+                always_loaded=control
+            )
+            self.agent.tool_manager.defer_tool_schemas(deferred)
+            loop_tools = []
+
+        existing = {
+            t["function"].get("name", "")
+            for t in self.agent.tools_list_dictionary
+            if isinstance(t, dict) and "function" in t
+        }
+        for tool in loop_tools:
+            name = tool.get("function", {}).get("name", "")
+            if name not in existing:
+                self.agent.tools_list_dictionary.append(tool)
+                existing.add(name)
+
+        if exists(self.agent.tools) and not self.agent.dynamic_tools:
+            unlisted = [
+                t
+                for t in self.agent.tools
+                if getattr(t, "__name__", None) not in existing
+            ]
+            for schema in (
+                convert_multiple_functions_to_openai_function_schema(
+                    unlisted
+                )
+                if unlisted
+                else []
+            ):
+                name = schema.get("function", {}).get("name", "")
+                if name not in existing:
+                    self.agent.tools_list_dictionary.append(schema)
+                    existing.add(name)
+
+        if exists(self.agent.handoffs):
+            for tool in get_handoff_tool_schema():
+                name = tool.get("function", {}).get("name", "")
+                if name not in existing:
+                    self.agent.tools_list_dictionary.append(tool)
+                    existing.add(name)
+            registry = self.agent.tool_manager.get_agent_registry()
+            if registry:
+                block = "\n\n" + get_handoffs_prompt(
+                    list(registry.values())
+                )
+                prev = self._applied_handoff_block
+                if prev and prev in self.agent.system_prompt:
+                    self.agent.system_prompt = (
+                        self.agent.system_prompt.replace(prev, "", 1)
+                    )
+                if block not in self.agent.system_prompt:
+                    self.agent.system_prompt += block
+                self._applied_handoff_block = block
+
+        self._refresh_llm()
+
+        all_handlers: Dict[str, Callable] = {
+            SEARCH_TOOL_NAME: self.agent.tool_manager.tool_search_tool,
+            "read": lambda **kw: read_tool(self.agent, **kw),
+            "write": lambda **kw: write_tool(self.agent, **kw),
+            "edit": lambda **kw: edit_tool(self.agent, **kw),
+            "patch": lambda **kw: patch_tool(self.agent, **kw),
+            "list": lambda **kw: list_tool(self.agent, **kw),
+            "glob": lambda **kw: glob_tool(self.agent, **kw),
+            "grep": lambda **kw: grep_tool(self.agent, **kw),
+            "bash": lambda **kw: bash_tool(self.agent, **kw),
+            "lsp": lambda **kw: lsp_tool(self.agent, **kw),
+            "webfetch": lambda **kw: webfetch_tool(self.agent, **kw),
+            "websearch": lambda **kw: websearch_tool(
+                self.agent, **kw
+            ),
+            "todowrite": self._todowrite_tool,
+            "todoread": self._todoread_tool,
+            "question": lambda **kw: question_tool(self.agent, **kw),
+            "skill": lambda **kw: skill_tool(self.agent, **kw),
+            "create_sub_agent": lambda **kw: create_sub_agent_tool(
+                self.agent, **kw
+            ),
+            "assign_task": lambda **kw: assign_task_tool(
+                self.agent, **kw
+            ),
+            "check_sub_agent_status": (
+                lambda **kw: check_sub_agent_status_tool(
+                    self.agent, **kw
+                )
+            ),
+            "cancel_sub_agent_tasks": (
+                lambda **kw: cancel_sub_agent_tasks_tool(
+                    self.agent, **kw
+                )
+            ),
+        }
+
+        if (
+            self.agent.selected_tools != "all"
+            and self.agent.selected_tools is not None
+        ):
+            handlers = {
+                k: v
+                for k, v in all_handlers.items()
+                if k in self.agent.selected_tools
+                or (
+                    k == SEARCH_TOOL_NAME and self.agent.dynamic_tools
+                )
+            }
+        else:
+            handlers = all_handlers
+
+        if exists(self.agent.handoffs):
+            handlers["handoff_task"] = (
+                self.agent.tool_manager.handoff_task_tool
+            )
+        return handlers
+
+    def _invoke_builtin(
+        self,
+        handlers: Dict[str, Callable],
+        name: str,
+        arguments: Dict[str, Any],
+    ) -> Tuple[str, bool]:
+        """Run permission check, hooks, and handler for one tool."""
+        perm = getattr(self.agent, "permission_handler", None)
+        if perm is not None:
+            decision = perm(name, arguments)
+            if decision != "allow":
+                reason = (
+                    decision
+                    if isinstance(decision, str)
+                    and decision != "deny"
+                    else f"Permission denied for tool {name}."
+                )
+                return f"ERROR: {reason}", True
+
+        hooks = getattr(self.agent, "hooks", None) or {}
+        pre = hooks.get("pre_tool_use")
+        if pre is not None:
+            updated = pre(name, arguments)
+            if isinstance(updated, dict):
+                arguments = updated
+
+        self._emit("tool_start", name=name, arguments=arguments)
+        self.agent.tool_manager.visualize_function_call(
+            name, arguments
+        )
+
+        failed = False
+        try:
+            result = handlers[name](**arguments)
+        except Exception as err:
+            failed = True
+            result = _format_tool_error(name, err)
+
+        post = hooks.get("post_tool_use")
+        if post is not None and not failed:
+            extra = post(name, arguments, result)
+            if isinstance(extra, str) and extra:
+                result = f"{result}\n{extra}"
+
+        self._emit(
+            "tool_end", name=name, failed=failed, result=str(result)
+        )
+        return result, failed
+
+    def _dispatch_turn_tools(
+        self,
+        response: List[Dict[str, Any]],
+        handlers: Dict[str, Callable],
+        turn_results: Dict[str, Any],
+        current_loop: int,
+    ) -> None:
+        """Dispatch all tool calls in a model turn.
+
+        Read-only built-in calls run concurrently when >= 2 are present;
+        mutating calls run serially in order.
+        """
+        parsed_builtins: List[
+            Tuple[Dict[str, Any], str, Dict[str, Any]]
+        ] = []
+        regular_calls: List[Dict[str, Any]] = []
+
+        for call in response:
+            if not isinstance(call, dict):
+                continue
+            fn = call.get("function", {})
+            name = fn.get("name")
+            if not name:
+                continue
+            if name not in handlers:
+                regular_calls.append(call)
+                continue
+            try:
+                args = json.loads(fn.get("arguments", "{}"))
+            except (json.JSONDecodeError, TypeError) as err:
+                note = _format_tool_error(name, err)
+                self.agent.short_memory.add(
+                    role="Tool Executor", content=note
+                )
+                turn_results[call.get("id", "")] = note
+                continue
+            parsed_builtins.append((call, name, args))
+
+        readonly = [
+            item
+            for item in parsed_builtins
+            if item[1] in READ_ONLY_TOOLS
+        ]
+        parallel_out: Dict[str, Tuple[str, bool]] = {}
+        if len(readonly) >= 2:
+            with ThreadPoolExecutor(
+                max_workers=min(8, len(readonly))
+            ) as pool:
+                futs = {
+                    call.get("id", f"ro_{idx}"): pool.submit(
+                        self._invoke_builtin, handlers, name, args
+                    )
+                    for idx, (call, name, args) in enumerate(readonly)
+                }
+                for key, fut in futs.items():
+                    parallel_out[key] = fut.result()
+
+        for call, name, args in parsed_builtins:
+            cid = call.get("id", "")
+            result, _ = (
+                parallel_out[cid]
+                if cid in parallel_out
+                else self._invoke_builtin(handlers, name, args)
+            )
+            self.agent.short_memory.add(
+                role="Tool Executor",
+                content=f"{name} result: {result}",
+            )
+            turn_results[cid] = result
+
+        if regular_calls:
+            mcp_calls, regular_calls = self._split_mcp_calls(
+                regular_calls
+            )
+            if mcp_calls:
+                self._execute_mcp_calls(
+                    mcp_calls, turn_results, current_loop
+                )
+
+        if regular_calls and exists(self.agent.tools):
+            try:
+                out = self.agent.tool_struct.execute_function_calls_from_api_response(
+                    regular_calls
+                )
+                self.agent.short_memory.add(
+                    role="Tool Executor",
+                    content=format_data_structure(out),
+                )
+                self._transcript.map_batch_results(
+                    regular_calls,
+                    out,
+                    turn_results,
+                    formatter=format_data_structure,
+                )
+            except Exception:
+                try:
+                    out = (
+                        self.agent.tool_manager.tool_execution_retry(
+                            regular_calls, current_loop
+                        )
+                    )
+                except AgentToolExecutionError as retry_err:
+                    out = f"tool execution failed: {retry_err}"
+                self._transcript.map_batch_results(
+                    regular_calls,
+                    out,
+                    turn_results,
+                    formatter=format_data_structure,
+                )
 
     def _run_autonomous_loop(
         self,
@@ -214,1341 +548,156 @@ class AutonomousAgentLoop:
         *args,
         **kwargs,
     ) -> Any:
-        """
-        Execute the autonomous loop structure: plan -> execute subtasks -> summary.
-
-        This method implements the optimized autonomous looping when max_loops="auto"
-        and interactive=False. It follows a three-phase structure:
-
-        **Phase 1: Planning**
-        - Creates a detailed plan using the `create_plan` tool
-        - Breaks down the task into subtasks with dependencies, priorities, and step IDs
-        - Supports handoff delegation during planning if handoffs are configured
-        - Maximum planning attempts are controlled by Agent.max_planning_attempts
-
-        **Phase 2: Execution**
-        - Executes each subtask in dependency order
-        - For each subtask, runs a thinking -> tool actions -> observation loop
-        - Supports both planning tools (think, subtask_done, complete_task) and user-defined tools
-        - Prevents infinite thinking loops with max_consecutive_thinks limit
-        - Each subtask has a maximum iteration limit (Agent.max_subtask_loops)
-        - Overall execution has a maximum iteration limit (Agent.max_subtask_iterations)
-
-        **Phase 3: Summary**
-        - Generates a comprehensive final summary when all subtasks are complete
-        - Uses the `complete_task` tool or generates summary manually
-        - Returns formatted output based on output_type configuration
-
-        The method automatically integrates:
-        - Planning tools (create_plan, think, subtask_done, complete_task, file operations)
-        - Handoff tools (if handoffs are configured)
-        - User-defined tools (added after planning phase)
-        - MCP tools (if configured)
+        """Run the autonomous direct tool-use loop.
 
         Args:
-            task (Optional[Union[str, Any]]): The task or prompt for the agent to process.
-                This is the main objective that will be broken down into subtasks.
-            img (Optional[str]): Optional image path or data to be processed during execution.
-            streaming_callback (Optional[Callable[[str], None]]): Optional callback function
-                to receive streaming tokens in real-time. Useful for dashboard integration.
-            messages (Optional[List[Dict[str, Any]]]): Prior turns in chat format. When
-                given, the loop's transcript starts from them instead of empty; the agent
-                has already recorded them in ``short_memory``.
-            *args: Additional positional arguments passed to LLM calls.
-            **kwargs: Additional keyword arguments passed to LLM calls.
+            task: User task prompt.
+            img: Optional image input.
+            streaming_callback: Optional token streaming callback.
+            messages: Optional prior chat messages to seed transcript.
+            *args: Extra positional arguments forwarded to call_llm.
+            **kwargs: Extra keyword arguments forwarded to call_llm.
 
         Returns:
-            Any: The agent's output with comprehensive summary. Format depends on output_type:
-                - "final": Returns comprehensive task completion summary
-                - Other types: Returns formatted conversation history based on output_type
-
-        Raises:
-            AgentLLMError: If a model call fails, so run() can try the next fallback model.
-            Exception: If planning phase fails after maximum attempts.
-            Exception: If execution exceeds maximum iteration limits.
-
-        Note:
-            - This method is automatically called when max_loops="auto" and interactive=False
-            - The method resets autonomous loop state at the start of each execution
-            - Tool execution results are automatically added to conversation memory
-            - Progress visualization is shown if print_on=True
-
-        Examples:
-            >>> agent = Agent(max_loops="auto", interactive=False)
-            >>> result = agent.run("Build a web application with authentication")
-            >>> # The agent will:
-            >>> # 1. Create a plan with subtasks
-            >>> # 2. Execute each subtask with tool calls
-            >>> # 3. Generate a comprehensive summary
+            Any: Final formatted agent response.
         """
         try:
-
-            # Cleared before seeding, or the opening turn is lost.
             self._transcript.clear()
-            self._transcript.conversation_history.extend(
-                messages or []
+            prior = (
+                list(messages) if messages else self._load_session()
             )
-            self.agent.autonomous_subtasks = []
-            self.agent.subtask_status = {}
-            self.agent.plan_created = False
-            self.agent.think_call_count = 0
+            self._transcript.conversation_history.extend(prior)
+            self._persisted_count = len(prior)
 
+            handlers = self._setup_tools_and_handlers()
+            if not self._transcript.conversation_history:
+                project_ctx = _load_project_context(
+                    getattr(self.agent, "working_dir", None)
+                )
+                if project_ctx:
+                    self._say_user(project_ctx, mirror=False)
             self._say_user(task)
 
-            # Add planning tools to tools_list_dictionary
-            planning_tools = get_autonomous_planning_tools()
-
-            # Filter planning tools if selected_tools is not "all"
-            if (
-                self.agent.selected_tools != "all"
-                and self.agent.selected_tools is not None
+            last_text = ""
+            for iteration in range(
+                1, self.agent.max_subtask_iterations + 1
             ):
-                logger.info(
-                    f"Filtering autonomous looper tools to: {self.agent.selected_tools}"
-                )
-                filtered_tools = []
-                for tool in planning_tools:
-                    tool_name = tool.get("function", {}).get(
-                        "name", ""
-                    )
-                    if tool_name in self.agent.selected_tools:
-                        filtered_tools.append(tool)
-                planning_tools = filtered_tools
-                logger.info(
-                    f"Filtered to {len(planning_tools)} tools: {[t.get('function', {}).get('name', '') for t in planning_tools]}"
-                )
+                self._emit("turn_start", iteration=iteration)
+                self._maybe_compress_context()
 
-            # Opt-in; the old thinking_tokens check was always true.
-            if not getattr(self.agent, "think_tool", False):
-                planning_tools = [
-                    t
-                    for t in planning_tools
-                    if t.get("function", {}).get("name") != "think"
-                ]
-            elif self.agent.thinking_tokens:
-                logger.info(
-                    "think_tool=True alongside thinking_tokens="
-                    f"{self.agent.thinking_tokens}: the model reasons natively, "
-                    "so the think tool adds a round-trip without adding "
-                    "information. Consider think_tool=False."
-                )
-
-            if self.agent.tools_list_dictionary is None:
-                self.agent.tools_list_dictionary = []
-
-            # Only control tools stay; the rest load via tool_search.
-            if self.agent.dynamic_tools:
-                control = [
-                    t
-                    for t in planning_tools
-                    if t.get("function", {}).get("name")
-                    in ALWAYS_LOADED_TOOLS
-                ]
-                deferred = [
-                    t for t in planning_tools if t not in control
-                ]
-                self.agent.tool_manager.setup_dynamic_tools(
-                    always_loaded=control
-                )
-                self.agent.tool_manager.defer_tool_schemas(deferred)
-                planning_tools = []
-
-            # Get existing tool names to avoid duplicates
-            existing_tool_names = set()
-            if self.agent.tools_list_dictionary:
-                for tool in self.agent.tools_list_dictionary:
-                    if isinstance(tool, dict) and "function" in tool:
-                        existing_tool_names.add(
-                            tool["function"].get("name", "")
-                        )
-
-            # Add planning tools (avoid duplicates)
-            for tool in planning_tools:
-                tool_name = tool.get("function", {}).get("name", "")
-                if tool_name not in existing_tool_names:
-                    self.agent.tools_list_dictionary.append(tool)
-                    existing_tool_names.add(tool_name)
-
-            # Add handoff tool if handoffs are configured (avoid duplicates)
-            if exists(self.agent.handoffs):
-                handoff_tool_schema = get_handoff_tool_schema()
-                for tool in handoff_tool_schema:
-                    tool_name = tool.get("function", {}).get(
-                        "name", ""
-                    )
-                    if tool_name not in existing_tool_names:
-                        self.agent.tools_list_dictionary.append(tool)
-                        existing_tool_names.add(tool_name)
-
-                # Removed first, so a changed roster cannot go stale.
-                agent_registry = (
-                    self.agent.tool_manager.get_agent_registry()
-                )
-                if agent_registry:
-                    handoff_prompt = get_handoffs_prompt(
-                        list(agent_registry.values())
-                    )
-                    handoff_block = "\n\n" + handoff_prompt
-
-                    previous_block = self._applied_handoff_block
-                    if (
-                        previous_block
-                        and previous_block in self.agent.system_prompt
-                    ):
-                        self.agent.system_prompt = (
-                            self.agent.system_prompt.replace(
-                                previous_block, "", 1
-                            )
-                        )
-
-                    # Left alone if present for another reason.
-                    if handoff_block not in self.agent.system_prompt:
-                        self.agent.system_prompt += handoff_block
-
-                    self._applied_handoff_block = handoff_block
-
-            self._refresh_llm()
-
-            # Register planning tool handlers
-            all_planning_tool_handlers = {
-                SEARCH_TOOL_NAME: self.agent.tool_manager.tool_search_tool,
-                "create_plan": self._create_plan_tool,
-                "think": self._think_tool,
-                "subtask_done": self._subtask_done_tool,
-                "complete_task": self.agent.tool_manager.complete_task_tool,
-                "respond_to_user": lambda **kwargs: respond_to_user_tool(
-                    self.agent, **kwargs
-                ),
-                "create_file": lambda **kwargs: create_file_tool(
-                    self.agent, **kwargs
-                ),
-                "update_file": lambda **kwargs: update_file_tool(
-                    self.agent, **kwargs
-                ),
-                "read_file": lambda **kwargs: read_file_tool(
-                    self.agent, **kwargs
-                ),
-                "list_directory": lambda **kwargs: list_directory_tool(
-                    self.agent, **kwargs
-                ),
-                "delete_file": lambda **kwargs: delete_file_tool(
-                    self.agent, **kwargs
-                ),
-                "run_bash": lambda **kwargs: run_bash_tool(
-                    self.agent, **kwargs
-                ),
-                "grep": lambda **kwargs: grep_tool(
-                    self.agent, **kwargs
-                ),
-                "glob": lambda **kwargs: glob_tool(
-                    self.agent, **kwargs
-                ),
-                "create_sub_agent": lambda **kwargs: create_sub_agent_tool(
-                    self.agent, **kwargs
-                ),
-                "assign_task": lambda **kwargs: assign_task_tool(
-                    self.agent, **kwargs
-                ),
-                "check_sub_agent_status": lambda **kwargs: check_sub_agent_status_tool(
-                    self.agent, **kwargs
-                ),
-                "cancel_sub_agent_tasks": lambda **kwargs: cancel_sub_agent_tasks_tool(
-                    self.agent, **kwargs
-                ),
-            }
-
-            # Filter tool handlers if selected_tools is not "all"
-            if (
-                self.agent.selected_tools != "all"
-                and self.agent.selected_tools is not None
-            ):
-                planning_tool_handlers = {
-                    k: v
-                    for k, v in all_planning_tool_handlers.items()
-                    if k in self.agent.selected_tools
-                    # The loader always shows the model tool_search.
-                    or (
-                        k == SEARCH_TOOL_NAME
-                        and self.agent.dynamic_tools
-                    )
-                }
-            else:
-                planning_tool_handlers = all_planning_tool_handlers
-
-            # Add handoff tool handler if handoffs are configured
-            if exists(self.agent.handoffs):
-                planning_tool_handlers["handoff_task"] = (
-                    self.agent.tool_manager.handoff_task_tool
-                )
-
-            # Phase 1: Planning
-            if self.agent.print_on:
-                formatter.print_panel(
-                    f"Starting planning phase for task:\n\n{task}",
-                    title="Autonomous Loop: Planning Phase",
-                )
-
-            planning_prompt = get_planning_prompt(task)
-            self._say_user(planning_prompt)
-
-            plan_created = False
-            planning_attempts = 0
-            max_planning_attempts = self.agent.max_planning_attempts
-
-            while (
-                not plan_created
-                and planning_attempts < max_planning_attempts
-            ):
-                planning_attempts += 1
                 try:
-                    response = self.agent.call_llm(
+                    raw = self.agent.call_llm(
                         task=None,
                         img=img,
-                        current_loop=0,
+                        current_loop=iteration,
                         streaming_callback=streaming_callback,
                         messages=self._transcript.to_messages(),
                         *args,
                         **kwargs,
                     )
-
-                    response = (
-                        self.agent.tool_manager.parse_llm_output(
-                            response
-                        )
+                    parsed = self.agent.tool_manager.parse_llm_output(
+                        raw
                     )
                     self.agent.short_memory.add(
-                        role=self.agent.agent_name, content=response
+                        role=self.agent.agent_name, content=parsed
                     )
-                    planning_calls = self._record_assistant(response)
-                    planning_results: Dict[str, Any] = {}
-
-                    # Check if response contains create_plan or handoff_task tool call
-                    if isinstance(response, list):
-                        for tool_call in response:
-                            if isinstance(tool_call, dict):
-                                function_name = tool_call.get(
-                                    "function", {}
-                                ).get("name")
-
-                                if function_name == "create_plan":
-                                    # Execute create_plan tool
-                                    arguments = json.loads(
-                                        tool_call["function"][
-                                            "arguments"
-                                        ]
-                                    )
-
-                                    # Visualize function call
-                                    self.agent.tool_manager.visualize_function_call(
-                                        "create_plan", arguments
-                                    )
-
-                                    result = planning_tool_handlers[
-                                        "create_plan"
-                                    ](**arguments)
-
-                                    # Add result to memory
-                                    self.agent.short_memory.add(
-                                        role="Tool Executor",
-                                        content=f"create_plan result: {result}",
-                                    )
-                                    planning_results[
-                                        tool_call.get("id", "")
-                                    ] = result
-
-                                elif (
-                                    function_name == "handoff_task"
-                                    and exists(self.agent.handoffs)
-                                ):
-                                    # Handle handoff tool call in planning phase
-                                    arguments = json.loads(
-                                        tool_call["function"][
-                                            "arguments"
-                                        ]
-                                    )
-                                    handoffs_list = arguments.get(
-                                        "handoffs", []
-                                    )
-
-                                    # Visualize handoff tool call
-                                    if self.agent.print_on:
-                                        self.agent.tool_manager.visualize_handoff_call(
-                                            handoffs_list, tool_call
-                                        )
-
-                                    result = self.agent.tool_manager.handoff_task_tool(
-                                        handoffs=handoffs_list
-                                    )
-
-                                    # Add result to memory
-                                    self.agent.short_memory.add(
-                                        role="Tool Executor",
-                                        content=f"handoff_task result: {result}",
-                                    )
-                                    planning_results[
-                                        tool_call.get("id", "")
-                                    ] = result
-
-                                # Show plan creation result
-                                if self.agent.print_on:
-                                    plan_summary = f"Plan created with {len(self.agent.autonomous_subtasks)} subtasks:\n\n"
-                                    for i, subtask in enumerate(
-                                        self.agent.autonomous_subtasks,
-                                        1,
-                                    ):
-                                        plan_summary += f"{i}. {subtask['step_id']}: {subtask['description']}\n"
-                                        plan_summary += f"   Priority: {subtask['priority']}\n"
-                                        if subtask.get(
-                                            "dependencies"
-                                        ):
-                                            plan_summary += f"   Dependencies: {', '.join(subtask['dependencies'])}\n"
-
-                                    formatter.print_panel(
-                                        plan_summary,
-                                        title="Plan Created",
-                                    )
-
-                                plan_created = True
-                                break
-
-                    # Answer every tool_call before the next request.
-                    self._flush_tool_results(
-                        planning_calls, planning_results
+                    turn_calls = self._transcript.record_assistant(
+                        parsed
                     )
 
-                    # Also check if plan was created via tool execution
-                    if self.agent.plan_created:
-                        plan_created = True
-                        break
-
-                except Exception as e:
-                    if self.agent.verbose:
-                        logger.error(
-                            f"Error in planning phase (attempt {planning_attempts}): {e}"
+                    if not turn_calls:
+                        last_text = (
+                            parsed
+                            if isinstance(parsed, str)
+                            else format_data_structure(parsed)
                         )
-                    if planning_attempts >= max_planning_attempts:
-                        raise
+                        self._sync_session()
+                        self._emit("final", output=last_text)
+                        return history_output_formatter(
+                            self.agent.short_memory,
+                            self.agent.output_type,
+                        )
 
-            if not plan_created:
-                raise Exception(
-                    "Failed to create plan after maximum attempts"
-                )
-
-            # Already in the catalog when dynamic_tools is on.
-            if (
-                exists(self.agent.tools)
-                and not self.agent.dynamic_tools
-            ):
-                # Get existing tool names to avoid duplicates
-                existing_tool_names = set()
-                if self.agent.tools_list_dictionary:
-                    for tool in self.agent.tools_list_dictionary:
-                        if (
-                            isinstance(tool, dict)
-                            and "function" in tool
-                        ):
-                            existing_tool_names.add(
-                                tool["function"].get("name", "")
-                            )
-
-                # Add user tools to tools_list_dictionary (avoid duplicates)
-                if self.agent.tools_list_dictionary is None:
-                    self.agent.tools_list_dictionary = []
-
-                # Schemas are named after the function, so tools already listed are not converted again.
-                unlisted_tools = [
-                    tool
-                    for tool in self.agent.tools
-                    if getattr(tool, "__name__", None)
-                    not in existing_tool_names
-                ]
-                user_tools = (
-                    convert_multiple_functions_to_openai_function_schema(
-                        unlisted_tools
+                    turn_results: Dict[str, Any] = {}
+                    self._dispatch_turn_tools(
+                        parsed if isinstance(parsed, list) else [],
+                        handlers,
+                        turn_results,
+                        iteration,
                     )
-                    if unlisted_tools
-                    else []
-                )
-
-                tools_added = 0
-                for tool in user_tools:
-                    tool_name = tool.get("function", {}).get(
-                        "name", ""
+                    self._transcript.flush_tool_results(
+                        turn_calls, turn_results
                     )
-                    if tool_name not in existing_tool_names:
-                        self.agent.tools_list_dictionary.append(tool)
-                        existing_tool_names.add(tool_name)
-                        tools_added += 1
-
-                self._refresh_llm()
-
-                if self.agent.print_on and tools_added > 0:
-                    formatter.print_panel(
-                        f"Integrated {tools_added} user tools into autonomous loop",
-                        title="Tools Integration",
+                    self._sync_session()
+                except AgentLLMError:
+                    raise
+                except Exception as exc:
+                    err = (
+                        f"ERROR: the previous step failed with "
+                        f"{type(exc).__name__}: {exc}. Adjust your "
+                        "approach before retrying."
                     )
-
-            # Phase 2: Execution - For each subtask
-            if self.agent.print_on:
-                formatter.print_panel(
-                    f"Starting execution phase with {len(self.agent.autonomous_subtasks)} subtasks",
-                    title="Autonomous Loop: Execution Phase",
-                )
-
-            max_subtask_iterations = self.agent.max_subtask_iterations
-            total_iterations = 0
-
-            while not self._all_subtasks_complete():
-                if total_iterations >= max_subtask_iterations:
-                    if self.agent.print_on:
-                        formatter.print_panel(
-                            f"Maximum iterations ({max_subtask_iterations}) reached. Stopping execution.",
-                            title="Execution Limit Reached",
-                        )
-                    if self.agent.verbose:
-                        logger.warning(
-                            f"Maximum iterations ({max_subtask_iterations}) reached. Stopping execution."
-                        )
-                    break
-
-                # Get next executable subtask
-                current_subtask = self._get_next_executable_subtask()
-                if current_subtask is None:
-                    # All subtasks are done or blocked
-                    if self._all_subtasks_complete():
-                        break
-                    else:
-                        if self.agent.verbose:
-                            logger.warning(
-                                "No executable subtasks found, but not all are complete"
-                            )
-                        break
-
-                subtask_id = current_subtask["step_id"]
-                subtask_desc = current_subtask["description"]
-                subtask_priority = current_subtask.get(
-                    "priority", "medium"
-                )
-
-                # Show subtask start
-                if self.agent.print_on:
-                    progress = f"{sum(1 for s in self.agent.autonomous_subtasks if s['status'] in ['completed', 'failed', 'skipped'])}/{len(self.agent.autonomous_subtasks)}"
-                    formatter.print_panel(
-                        f"Subtask: {subtask_id}\nDescription: {subtask_desc}\nPriority: {subtask_priority}\nProgress: {progress} subtasks completed",
-                        title=f"Executing Subtask: {subtask_id}",
+                    self.agent.short_memory.add(
+                        role="Tool Executor", content=err
                     )
+                    self._transcript.add("user", err)
 
-                # Subtask execution loop: thinking -> tool actions -> observation
-                subtask_iterations = 0
-                max_subtask_loops = self.agent.max_subtask_loops
-                subtask_done = False
-
-                # Consecutive across the subtask, not one response.
-                self.agent.think_call_count = 0
-
-                # Once only, or the model reads duplicates as a rerun.
-                execution_prompt = get_execution_prompt(
-                    subtask_id,
-                    subtask_desc,
-                    self.agent.autonomous_subtasks,
-                )
-                self._say_user(execution_prompt)
-
-                while (
-                    not subtask_done
-                    and subtask_iterations < max_subtask_loops
-                    and total_iterations < max_subtask_iterations
-                ):
-                    subtask_iterations += 1
-                    total_iterations += 1
-
-                    # Every tool call is answered here, so replacing the transcript orphans nothing
-                    if self._maybe_compress_context():
-                        # The rebuilt transcript holds only the summary, restore the subtask
-                        self._say_user(execution_prompt)
-
-                    try:
-                        response = self.agent.call_llm(
-                            task=None,
-                            img=img,
-                            current_loop=subtask_iterations,
-                            streaming_callback=streaming_callback,
-                            messages=self._transcript.to_messages(),
-                            *args,
-                            **kwargs,
-                        )
-
-                        response = (
-                            self.agent.tool_manager.parse_llm_output(
-                                response
-                            )
-                        )
-                        self.agent.short_memory.add(
-                            role=self.agent.agent_name,
-                            content=response,
-                        )
-
-                        # Answer every call before the next request.
-                        turn_calls = self._record_assistant(response)
-                        turn_results: Dict[str, Any] = {}
-
-                        # Handle tool calls
-                        if isinstance(response, list):
-                            regular_tool_calls = []
-                            # Set, not returned, so later calls run.
-                            task_complete = False
-
-                            for tool_call in response:
-                                if isinstance(
-                                    tool_call, dict
-                                ) and tool_call.get(
-                                    "function", {}
-                                ).get(
-                                    "name"
-                                ):
-                                    function_name = tool_call[
-                                        "function"
-                                    ]["name"]
-                                    try:
-                                        arguments = json.loads(
-                                            tool_call["function"][
-                                                "arguments"
-                                            ]
-                                        )
-                                    except (
-                                        json.JSONDecodeError,
-                                        TypeError,
-                                    ) as parse_error:
-                                        # Report back, do not abort.
-                                        parse_note = (
-                                            _format_tool_error(
-                                                function_name,
-                                                parse_error,
-                                            )
-                                        )
-                                        self.agent.short_memory.add(
-                                            role="Tool Executor",
-                                            content=parse_note,
-                                        )
-                                        turn_results[
-                                            tool_call.get("id", "")
-                                        ] = parse_note
-                                        if self.agent.verbose:
-                                            logger.warning(
-                                                f"Could not parse arguments for {function_name}: {parse_error}"
-                                            )
-                                        continue
-
-                                    # Handle planning tools and handoff tool
-                                    if (
-                                        function_name
-                                        in planning_tool_handlers
-                                    ):
-                                        # A raise is not a completion.
-                                        tool_failed = False
-
-                                        # Special handling for handoff_task tool
-                                        if (
-                                            function_name
-                                            == "handoff_task"
-                                        ):
-                                            # Visualize handoff tool call
-                                            handoffs_list = (
-                                                arguments.get(
-                                                    "handoffs", []
-                                                )
-                                            )
-                                            if self.agent.print_on:
-                                                self.agent.tool_manager.visualize_handoff_call(
-                                                    handoffs_list,
-                                                    tool_call,
-                                                )
-
-                                            try:
-                                                result = self.agent.tool_manager.handoff_task_tool(
-                                                    handoffs=handoffs_list
-                                                )
-                                            except (
-                                                Exception
-                                            ) as tool_error:
-                                                tool_failed = True
-                                                result = _format_tool_error(
-                                                    function_name,
-                                                    tool_error,
-                                                )
-                                        else:
-                                            # Shown post-execution.
-                                            if function_name not in (
-                                                "subtask_done",
-                                                "complete_task",
-                                            ):
-                                                self.agent.tool_manager.visualize_function_call(
-                                                    function_name,
-                                                    arguments,
-                                                )
-
-                                            try:
-                                                result = planning_tool_handlers[
-                                                    function_name
-                                                ](
-                                                    **arguments
-                                                )
-                                            except (
-                                                Exception
-                                            ) as tool_error:
-                                                tool_failed = True
-                                                result = _format_tool_error(
-                                                    function_name,
-                                                    tool_error,
-                                                )
-
-                                        # Add result to memory
-                                        self.agent.short_memory.add(
-                                            role="Tool Executor",
-                                            content=f"{function_name} result: {result}",
-                                        )
-                                        turn_results[
-                                            tool_call.get("id", "")
-                                        ] = result
-
-                                        # Non-think breaks the streak.
-                                        if function_name != "think":
-                                            self.agent.think_call_count = (
-                                                0
-                                            )
-
-                                        if tool_failed:
-                                            if self.agent.print_on:
-                                                formatter.print_panel(
-                                                    result,
-                                                    title=f"Tool Error: {function_name}",
-                                                )
-                                            if self.agent.verbose:
-                                                logger.warning(result)
-
-                                        # Visualize result for important tools
-                                        if function_name in [
-                                            "subtask_done",
-                                            "complete_task",
-                                        ]:
-                                            self.agent.tool_manager.visualize_function_call(
-                                                function_name,
-                                                arguments,
-                                                result,
-                                            )
-
-                                        # A failure completes nothing.
-                                        if (
-                                            function_name
-                                            == "subtask_done"
-                                            and not tool_failed
-                                        ):
-                                            if (
-                                                arguments.get(
-                                                    "task_id"
-                                                )
-                                                == subtask_id
-                                            ):
-                                                subtask_done = True
-                                                # Show subtask completion
-                                                if (
-                                                    self.agent.print_on
-                                                ):
-                                                    status = (
-                                                        "completed"
-                                                        if arguments.get(
-                                                            "success"
-                                                        )
-                                                        else "failed"
-                                                    )
-                                                    formatter.print_panel(
-                                                        f"Subtask {subtask_id} marked as {status}\n\nSummary: {arguments.get('summary', 'N/A')}",
-                                                        title=f"Subtask {status.title()}: {subtask_id}",
-                                                    )
-
-                                        # Deferred until calls finish.
-                                        if (
-                                            function_name
-                                            == "complete_task"
-                                            and not tool_failed
-                                        ):
-                                            task_complete = True
-                                    else:
-                                        # Collect regular tool calls for batch visualization and execution
-                                        regular_tool_calls.append(
-                                            tool_call
-                                        )
-
-                            # MCP resolves elsewhere; split first.
-                            if regular_tool_calls:
-                                (
-                                    mcp_calls,
-                                    regular_tool_calls,
-                                ) = self._split_mcp_calls(
-                                    regular_tool_calls
-                                )
-                                if mcp_calls:
-                                    self._execute_mcp_calls(
-                                        mcp_calls,
-                                        turn_results,
-                                        subtask_iterations,
-                                    )
-
-                            if regular_tool_calls and exists(
-                                self.agent.tools
-                            ):
-                                # Visualize all regular tool calls first
-                                if self.agent.print_on:
-                                    for (
-                                        tool_call
-                                    ) in regular_tool_calls:
-                                        func_name = tool_call.get(
-                                            "function", {}
-                                        ).get("name", "Unknown")
-                                        func_args = {}
-                                        try:
-                                            func_args = json.loads(
-                                                tool_call.get(
-                                                    "function", {}
-                                                ).get(
-                                                    "arguments", "{}"
-                                                )
-                                            )
-                                        except (
-                                            json.JSONDecodeError,
-                                            AttributeError,
-                                        ):
-                                            pass
-                                        self.agent.tool_manager.visualize_function_call(
-                                            func_name, func_args
-                                        )
-
-                                # Execute all regular tools together
-                                try:
-                                    tool_output = self.agent.tool_struct.execute_function_calls_from_api_response(
-                                        regular_tool_calls
-                                    )
-
-                                    # Add to memory
-                                    self.agent.short_memory.add(
-                                        role="Tool Executor",
-                                        content=format_data_structure(
-                                            tool_output
-                                        ),
-                                    )
-                                    self._map_batch_results(
-                                        regular_tool_calls,
-                                        tool_output,
-                                        turn_results,
-                                    )
-
-                                    # Display tool execution results using formatter
-                                    if self.agent.print_on:
-                                        tool_names = [
-                                            tc.get(
-                                                "function", {}
-                                            ).get("name", "Unknown")
-                                            for tc in regular_tool_calls
-                                        ]
-                                        tool_display = f"Tools Executed: {', '.join(tool_names)}\n\n"
-                                        tool_display += f"Output:\n{format_data_structure(tool_output)}"
-
-                                        formatter.print_panel(
-                                            tool_display,
-                                            title="Tool Execution Results",
-                                        )
-
-                                    # Handle tool call summary if enabled
-                                    if (
-                                        self.agent.tool_call_summary
-                                        is True
-                                    ):
-                                        temp_llm = (
-                                            self.agent.tool_manager.temp_llm_instance_for_tool_summary()
-                                        )
-                                        tool_response = self.agent.llm_manager.run_side_call(
-                                            temp_llm,
-                                            f"""
-                                            Please analyze and summarize the following tool execution output in a clear and concise way. 
-                                            Focus on the key information and insights that would be most relevant to the user's original request.
-                                            If there are any errors or issues, highlight them prominently.
-                                            
-                                            Tool Output:
-                                            {tool_output}
-                                            """,
-                                        )
-                                        self.agent.short_memory.add(
-                                            role=self.agent.agent_name,
-                                            content=tool_response,
-                                        )
-
-                                except Exception as e:
-                                    # Fallback to tool_execution_retry if direct execution fails
-                                    if self.agent.verbose:
-                                        logger.warning(
-                                            f"Direct tool execution failed, using retry mechanism: {e}"
-                                        )
-                                    try:
-                                        tool_output = self.agent.tool_manager.tool_execution_retry(
-                                            regular_tool_calls,
-                                            subtask_iterations,
-                                        )
-                                    except (
-                                        AgentToolExecutionError
-                                    ) as retry_error:
-                                        tool_output = f"tool execution failed: {retry_error}"
-                                    self._map_batch_results(
-                                        regular_tool_calls,
-                                        tool_output,
-                                        turn_results,
-                                    )
-
-                            self._flush_tool_results(
-                                turn_calls, turn_results
-                            )
-
-                            if task_complete:
-                                return self.agent._generate_final_summary(
-                                    streaming_callback=streaming_callback,
-                                    messages=self._transcript.to_messages(),
-                                    task=task,
-                                )
-                        else:
-                            # Handle regular tool execution
-                            if exists(self.agent.tools):
-                                # Visualize tool calls before execution
-                                if (
-                                    isinstance(response, list)
-                                    and self.agent.print_on
-                                ):
-                                    for tool_call in response:
-                                        if isinstance(
-                                            tool_call, dict
-                                        ):
-                                            func_name = tool_call.get(
-                                                "function", {}
-                                            ).get("name", "Unknown")
-                                            func_args = {}
-                                            try:
-                                                func_args = json.loads(
-                                                    tool_call.get(
-                                                        "function", {}
-                                                    ).get(
-                                                        "arguments",
-                                                        "{}",
-                                                    )
-                                                )
-                                            except (
-                                                json.JSONDecodeError,
-                                                AttributeError,
-                                            ):
-                                                pass
-
-                                            # Only visualize if it's not a planning tool
-                                            if (
-                                                func_name
-                                                not in planning_tool_handlers
-                                            ):
-                                                self.agent.tool_manager.visualize_function_call(
-                                                    func_name,
-                                                    func_args,
-                                                )
-
-                                # Execute tools and capture output for display
-                                try:
-                                    tool_output = self.agent.tool_struct.execute_function_calls_from_api_response(
-                                        response
-                                    )
-
-                                    # Add to memory
-                                    self.agent.short_memory.add(
-                                        role="Tool Executor",
-                                        content=format_data_structure(
-                                            tool_output
-                                        ),
-                                    )
-
-                                    # Display tool execution results using formatter
-                                    if self.agent.print_on:
-                                        tool_display = f"Tool Output:\n{format_data_structure(tool_output)}"
-                                        formatter.print_panel(
-                                            tool_display,
-                                            title="Tool Execution Results",
-                                        )
-
-                                    # Handle tool call summary if enabled
-                                    if (
-                                        self.agent.tool_call_summary
-                                        is True
-                                    ):
-                                        temp_llm = (
-                                            self.agent.tool_manager.temp_llm_instance_for_tool_summary()
-                                        )
-                                        tool_response = self.agent.llm_manager.run_side_call(
-                                            temp_llm,
-                                            f"""
-                                            Please analyze and summarize the following tool execution output in a clear and concise way. 
-                                            Focus on the key information and insights that would be most relevant to the user's original request.
-                                            If there are any errors or issues, highlight them prominently.
-                                            
-                                            Tool Output:
-                                            {tool_output}
-                                            """,
-                                        )
-                                        self.agent.short_memory.add(
-                                            role=self.agent.agent_name,
-                                            content=tool_response,
-                                        )
-
-                                except Exception as e:
-                                    # Fallback to tool_execution_retry if direct execution fails
-                                    if self.agent.verbose:
-                                        logger.warning(
-                                            f"Direct tool execution failed, using retry mechanism: {e}"
-                                        )
-                                    self.agent.tool_manager.tool_execution_retry(
-                                        response, subtask_iterations
-                                    )
-
-                            self._flush_tool_results(
-                                turn_calls, turn_results
-                            )
-
-                        # Check if subtask status changed
-                        if (
-                            subtask_id in self.agent.subtask_status
-                            and self.agent.subtask_status[subtask_id]
-                            in ["completed", "failed"]
-                        ):
-                            subtask_done = True
-
-                        # Prevent infinite thinking loops
-                        if (
-                            self.agent.think_call_count
-                            >= self.agent.max_consecutive_thinks
-                        ):
-                            if self.agent.print_on:
-                                formatter.print_panel(
-                                    f"Too many consecutive think calls ({self.agent.think_call_count}). Forcing action.",
-                                    title="Loop Prevention",
-                                )
-                            if self.agent.verbose:
-                                logger.warning(
-                                    f"Too many consecutive think calls ({self.agent.think_call_count}). Forcing action."
-                                )
-                            # Into the transcript, or it is unseen.
-                            nudge = (
-                                "You have called `think` "
-                                f"{self.agent.think_call_count} times in a row "
-                                "without acting. Stop analysing. Take concrete "
-                                "action now using the available tools, and call "
-                                "subtask_done when the work is finished."
-                            )
-                            self.agent.short_memory.add(
-                                role="system", content=nudge
-                            )
-                            self._transcript.add("user", nudge)
-
-                            # Give the nudge a chance before refiring.
-                            self.agent.think_call_count = 0
-
-                    except AgentLLMError:
-                        raise
-
-                    except Exception as e:
-                        if self.agent.verbose:
-                            logger.error(
-                                f"Error in subtask execution loop: {e}"
-                            )
-                        # Without this the next prompt is identical.
-                        step_error = (
-                            f"ERROR: the previous step failed with "
-                            f"{type(e).__name__}: {e}. Adjust your "
-                            "approach before retrying."
-                        )
-                        self.agent.short_memory.add(
-                            role="Tool Executor", content=step_error
-                        )
-                        self._transcript.add("user", step_error)
-
-                if not subtask_done:
-                    # Failed, not pending; pending would re-run it.
-                    reason = (
-                        f"Exhausted its {max_subtask_loops}-iteration budget "
-                        "without completing."
-                    )
-                    self.agent.subtask_status[subtask_id] = "failed"
-                    for subtask in self.agent.autonomous_subtasks:
-                        if subtask["step_id"] == subtask_id:
-                            subtask["status"] = "failed"
-                            subtask.setdefault("summary", reason)
-                            break
-
-                    if self.agent.print_on:
-                        formatter.print_panel(
-                            f"Subtask {subtask_id} not completed after "
-                            f"{max_subtask_loops} iterations - marking failed.",
-                            title="Subtask Timeout",
-                        )
-                    if self.agent.verbose:
-                        logger.warning(
-                            f"Subtask {subtask_id} not completed after "
-                            f"{max_subtask_loops} iterations - marking failed."
-                        )
-
-            # Phase 3: Final Summary
-            if self.agent.print_on:
-                formatter.print_panel(
-                    "All subtasks completed. Generating final summary...",
-                    title="Autonomous Loop: Summary Phase",
-                )
-
-            return self.agent._generate_final_summary(
-                streaming_callback=streaming_callback,
-                task=task,
+            self._sync_session()
+            self._emit("final", output=last_text)
+            return history_output_formatter(
+                self.agent.short_memory, self.agent.output_type
             )
-
         except Exception as error:
             self.agent._handle_run_error(error)
 
-    def _create_plan_tool(
-        self, task_description: str, steps: List[Dict], **kwargs
+    def _todowrite_tool(
+        self, todos: List[Dict[str, str]], **kwargs
     ) -> str:
-        """
-        Create a detailed plan for task execution.
-
-        This tool is used by the autonomous loop to break down a complex task into
-        manageable subtasks with dependencies, priorities, and execution order.
-
-        **Plan Structure:**
-        Each step in the plan must contain:
-        - step_id (str): Unique identifier for the subtask
-        - description (str): Detailed description of what needs to be done
-        - priority (str, optional): Priority level (e.g., "high", "medium", "low")
-        - dependencies (List[str], optional): List of step_ids that must complete first
-
-        **Plan Storage:**
-        The plan is stored in:
-        - self.agent.autonomous_subtasks: List of all subtasks with their details
-        - self.agent.subtask_status: Dictionary mapping step_id to status ("pending", "completed", "failed")
-        - self.agent.plan_created: Boolean flag indicating plan creation
-
-        **Execution Order:**
-        Subtasks are executed based on:
-        1. Dependencies: Tasks with unmet dependencies are blocked
-        2. Priority: Higher priority tasks are preferred when multiple are available
-        3. Creation order: Used as tiebreaker
-
-        Args:
-            task_description (str): High-level description of the overall task to be completed.
-                This provides context for the subtask planning.
-            steps (List[Dict]): List of step dictionaries, each containing:
-                - step_id (str): Unique identifier for the subtask (required)
-                - description (str): What needs to be accomplished (required)
-                - priority (str): Priority level, e.g., "high", "medium", "low" (optional)
-                - dependencies (List[str]): List of step_ids that must complete first (optional)
-            **kwargs: Additional arguments (currently unused, reserved for future use).
-
-        Returns:
-            str: Confirmation message indicating successful plan creation with the number
-                of subtasks created. Format: "Plan created successfully with {n} subtasks"
-
-        Note:
-            - Called during the planning phase, and again at any point during
-              execution when the model revises the plan.
-            - The call is idempotent, not destructive. Steps are merged by
-              ``step_id``: work that already finished keeps its status and
-              summary, still-pending steps are updated in place, unmentioned
-              steps that already finished are retained as history, and
-              unmentioned steps that are still pending are dropped. Only a
-              first call on an empty plan starts from scratch.
-            - If verbose=True, plan creation is logged with step details
-
-        Examples:
-            >>> steps = [
-            ...     {
-            ...         "step_id": "step1",
-            ...         "description": "Set up project structure",
-            ...         "priority": "high",
-            ...         "dependencies": []
-            ...     },
-            ...     {
-            ...         "step_id": "step2",
-            ...         "description": "Implement authentication",
-            ...         "priority": "high",
-            ...         "dependencies": ["step1"]
-            ...     }
-            ... ]
-            >>> result = agent._create_plan_tool(
-            ...     "Build a web application",
-            ...     steps
-            ... )
-            >>> # Returns: "Plan created successfully with 2 subtasks"
-        """
-        if self.agent.verbose:
-            logger.info(f"Creating plan for task: {task_description}")
-
-        existing = {
-            subtask["step_id"]: subtask
-            for subtask in self.agent.autonomous_subtasks
-        }
-        is_revision = bool(existing)
-
-        incoming: Dict[str, Dict[str, Any]] = {}
-        incoming_order: List[str] = []
-        known_step_ids = {step.get("step_id", "") for step in steps}
-        # Finished work stays a valid dependency target.
-        known_step_ids |= set(existing)
-
-        for step in steps:
-            step_id = step.get("step_id", "")
-
-            # Model-generated ids; drop bad ones, do not deadlock.
-            declared = step.get("dependencies", []) or []
-            dependencies = [
-                dep
-                for dep in declared
-                if dep in known_step_ids and dep != step_id
-            ]
-            dangling = [
-                dep for dep in declared if dep not in dependencies
-            ]
-            if dangling:
-                logger.warning(
-                    f"Subtask {step_id!r} declares unknown or self-referential "
-                    f"dependencies {dangling} - dropping them. Known step ids: "
-                    f"{sorted(known_step_ids)}"
-                )
-
-            incoming[step_id] = {
-                "step_id": step_id,
-                "description": step.get("description", ""),
-                "priority": step.get("priority", "medium"),
-                "dependencies": dependencies,
-                "status": "pending",
-            }
-            incoming_order.append(step_id)
-
-        # Keep existing order, append new work at the end.
-        merged: List[Dict[str, Any]] = []
-        added, updated, removed, retained = [], [], [], []
-
-        for subtask in self.agent.autonomous_subtasks:
-            step_id = subtask["step_id"]
-            terminal = subtask["status"] in (
-                "completed",
-                "failed",
-                "skipped",
-            )
-            if step_id in incoming:
-                if terminal:
-                    # Finished work is not re-opened by a revision.
-                    merged.append(subtask)
-                    retained.append(step_id)
-                else:
-                    merged.append(incoming[step_id])
-                    updated.append(step_id)
-            elif terminal:
-                # Not restated, but it happened - keep it as history.
-                merged.append(subtask)
-                retained.append(step_id)
-            else:
-                removed.append(step_id)
-                self.agent.subtask_status.pop(step_id, None)
-
-        for step_id in incoming_order:
-            if step_id not in existing:
-                merged.append(incoming[step_id])
-                added.append(step_id)
-
-        self.agent.autonomous_subtasks = merged
-        for subtask in merged:
-            self.agent.subtask_status.setdefault(
-                subtask["step_id"], subtask["status"]
-            )
-            if subtask["status"] == "pending":
-                self.agent.subtask_status[subtask["step_id"]] = (
-                    "pending"
-                )
-
-        self.agent.plan_created = True
-
-        if not is_revision:
-            if self.agent.verbose:
-                logger.info(
-                    f"Plan created with {len(merged)} steps: "
-                    f"{[s['step_id'] for s in merged]}"
-                )
-            message = f"Plan created successfully with {len(merged)} subtasks"
-            prewarmed = self._prewarm_tools_from_plan(
-                task_description, steps
-            )
-            if prewarmed:
-                message += (
-                    f". Pre-loaded the tools this plan implies: "
-                    f"{', '.join(prewarmed)}. They are callable from your "
-                    "next turn - do not search for them again."
-                )
-            return message
-
-        # Reports the change, not the whole plan.
-        diff_parts = []
-        if added:
-            diff_parts.append(f"added {added}")
-        if updated:
-            diff_parts.append(f"updated {updated}")
-        if removed:
-            diff_parts.append(f"removed {removed}")
-        if retained:
-            diff_parts.append(f"kept finished {retained}")
-        summary = "; ".join(diff_parts) or "no changes"
-
-        if self.agent.print_on:
-            formatter.print_panel(summary, title="Plan Revised")
-        if self.agent.verbose:
-            logger.info(f"Plan revised: {summary}")
-
-        message = (
-            f"Plan updated ({summary}). The plan now has "
-            f"{len(merged)} subtasks."
+        """Replace the active todo checklist and emit todo_update."""
+        self.todos = list(todos)
+        self._emit("todo_update", todos=self.todos)
+        done = sum(
+            1 for t in self.todos if t.get("status") == "completed"
         )
-        prewarmed = self._prewarm_tools_from_plan(
-            task_description, steps
+        return (
+            f"Updated todo list ({done}/{len(self.todos)} completed)."
         )
-        if prewarmed:
-            message += (
-                f" Pre-loaded for the new steps: "
-                f"{', '.join(prewarmed)}."
-            )
-        return message
+
+    def _todoread_tool(self, **kwargs) -> str:
+        """Return the active todo checklist as formatted lines."""
+        if not self.todos:
+            return "(todo list is empty)"
+        return "\n".join(
+            f"- [{t.get('status', 'pending')}] {t.get('id', '')}: "
+            f"{t.get('content', '')}"
+            for t in self.todos
+        )
 
     def _mcp_tool_names(self) -> set:
-        """Names of the tools the configured MCP servers expose."""
+        """Return the set of tool names exposed by MCP servers."""
         agent = self.agent
         if not getattr(agent, "mcp_enabled", False):
             return set()
-
-        # Use the loader's cache to avoid a call per turn.
         schemas = getattr(agent, "_mcp_schemas_cache", None)
         if schemas is None:
             try:
                 schemas = agent.tool_manager.add_mcp_tools_to_memory()
-            except Exception as error:
-                logger.error(f"Could not list MCP tools: {error}")
+            except Exception as exc:
+                logger.error(f"Could not list MCP tools: {exc}")
                 return set()
-
         return {
-            schema.get("function", {}).get("name")
-            for schema in (schemas or [])
-            if isinstance(schema, dict)
+            s.get("function", {}).get("name")
+            for s in (schemas or [])
+            if isinstance(s, dict)
         }
 
-    def _split_mcp_calls(self, tool_calls: List[Dict[str, Any]]):
-        """Partition tool calls into (mcp_calls, everything_else)."""
+    def _split_mcp_calls(
+        self, tool_calls: List[Dict[str, Any]]
+    ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        """Partition tool calls into (mcp_calls, regular_calls)."""
         mcp_names = self._mcp_tool_names()
         if not mcp_names:
             return [], tool_calls
-
         mcp_calls, others = [], []
         for call in tool_calls:
             name = (
@@ -1565,320 +714,24 @@ class AutonomousAgentLoop:
         results: Dict[str, Any],
         current_loop: int,
     ) -> None:
-        """
-        Run MCP tool calls through the agent's MCP manager.
-
-        Failures become the tool's result rather than propagating, so the model
-        sees what went wrong and the transcript keeps one result per call id.
-        """
+        """Execute MCP tool calls and record one result per call id."""
         for call in mcp_calls:
             name = call.get("function", {}).get("name", "unknown")
             if self.agent.print_on:
                 self.agent.tool_manager.visualize_function_call(
                     name, {}
                 )
-
             try:
                 self.agent.tool_manager.mcp_tool_handling(
                     response=[call], current_loop=current_loop
                 )
-                outcome = f"{name} executed via MCP. See the tool output above."
-            except Exception as error:
-                outcome = _format_tool_error(name, error)
-                if self.agent.verbose:
-                    logger.error(outcome)
-
+                outcome = (
+                    f"{name} executed via MCP. See the tool output "
+                    "above."
+                )
+            except Exception as err:
+                outcome = _format_tool_error(name, err)
             self.agent.short_memory.add(
                 role="Tool Executor", content=f"{name}: {outcome}"
             )
             results[call.get("id", "")] = outcome
-
-    def _prewarm_tools_from_plan(
-        self, task_description: str, steps: List[Dict]
-    ) -> List[str]:
-        """
-        Load the tools a plan implies, before any subtask starts.
-
-        With ``dynamic_tools`` the model otherwise discovers tools one subtask
-        at a time, because ``get_execution_prompt`` deliberately scopes each
-        turn to a single subtask - so it cannot know what later steps need and
-        searches again for each one, at a full round-trip each.
-
-        The plan is the best statement of what the whole run needs and it
-        exists before any subtask starts, so it is used as the query here.
-        This costs no extra turn: it happens inside the ``create_plan`` call
-        that just succeeded. If it misses nothing breaks - the model can still
-        search mid-run exactly as before.
-
-        Returns:
-            Names of tools newly loaded, for reporting back to the model.
-        """
-        agent = self.agent
-        if not getattr(agent, "dynamic_tools", False):
-            return []
-        if getattr(agent, "tool_loader", None) is None:
-            return []
-
-        query = " ".join(
-            [task_description or ""]
-            + [str(step.get("description", "")) for step in steps]
-        )
-        before = set(agent.tool_loader.loaded_names)
-        agent.tool_manager.tool_search_tool(
-            query=query,
-            max_results=PREWARM_TOOL_LIMIT,
-            # Speculative, so relevance must beat an explicit search.
-            min_score_ratio=PREWARM_MIN_SCORE_RATIO,
-        )
-        return [
-            name
-            for name in agent.tool_loader.loaded_names
-            if name not in before
-        ]
-
-    def _think_tool(
-        self,
-        current_state: str,
-        analysis: str,
-        next_actions: List[str],
-        confidence: float,
-        **kwargs,
-    ) -> str:
-        """
-        Analyze current situation and plan next actions.
-
-        This tool allows the agent to pause and think about the current state of
-        task execution, analyze the situation, and plan the next steps. It's used
-        in the autonomous loop to enable reflective reasoning before taking action.
-
-        **Thinking Process:**
-        1. Agent analyzes the current state of execution
-        2. Provides reasoning about the situation
-        3. Lists potential next actions
-        4. Assigns a confidence level to the analysis
-
-        **Loop Prevention:**
-        The method tracks consecutive think calls using self.agent.think_call_count.
-        If too many consecutive think calls occur (exceeds max_consecutive_thinks),
-        the autonomous loop will force action to prevent infinite thinking loops.
-
-        **Memory Integration:**
-        The thinking result is added to conversation memory with format:
-        "[THINKING] {analysis}\nNext actions: {actions}\nConfidence: {confidence}"
-
-        Args:
-            current_state (str): Description of the current state of task execution.
-                This should include what has been accomplished and what remains.
-            analysis (str): The agent's analysis of the current situation. Should include
-                observations, insights, and reasoning about the current state.
-            next_actions (List[str]): List of potential next actions to take. Each action
-                should be a clear, actionable step the agent can take.
-            confidence (float): Confidence level in the analysis, ranging from 0.0 to 1.0.
-                Higher values indicate greater confidence in the analysis and planned actions.
-            **kwargs: Additional arguments (currently unused, reserved for future use).
-
-        Returns:
-            str: Formatted analysis result string containing:
-                - Analysis confirmation
-                - Confidence level
-                - List of next actions
-
-        Note:
-            - This method increments self.agent.think_call_count to track consecutive calls
-            - Thinking results are automatically added to conversation memory
-            - If verbose=True, thinking details are logged
-            - Excessive thinking is prevented by max_consecutive_thinks limit
-
-        Examples:
-            >>> result = agent._think_tool(
-            ...     current_state="Completed step 1, working on step 2",
-            ...     analysis="Step 2 requires additional data from step 1",
-            ...     next_actions=["Retrieve data from step 1", "Process the data"],
-            ...     confidence=0.85
-            ... )
-            >>> # Returns formatted analysis with confidence and actions
-        """
-        # Increment think call count
-        self.agent.think_call_count += 1
-
-        if self.agent.verbose:
-            logger.info(f"Thinking: {analysis}")
-            logger.info(f"Next actions: {next_actions}")
-            logger.info(f"Confidence: {confidence}")
-
-        result = f"Analysis complete. Confidence: {confidence}. Next actions: {', '.join(next_actions)}"
-
-        # Add to memory
-        self.agent.short_memory.add(
-            role=self.agent.agent_name,
-            content=f"[THINKING] {analysis}\nNext actions: {', '.join(next_actions)}\nConfidence: {confidence}",
-        )
-
-        return result
-
-    def _subtask_done_tool(
-        self, task_id: str, summary: str, success: bool, **kwargs
-    ) -> str:
-        """
-        Mark a subtask as completed and move to the next task in the plan.
-
-        This tool is used in the autonomous loop to signal that a subtask has been
-        completed (either successfully or with failure). It updates the subtask
-        status, stores a summary, and allows the loop to proceed to the next subtask.
-
-        **Status Updates:**
-        - Updates self.agent.subtask_status[task_id] to "completed" or "failed"
-        - Updates the corresponding subtask in self.agent.autonomous_subtasks
-        - Stores the summary in the subtask dictionary
-        - Resets think_call_count to allow fresh thinking for next subtask
-
-        **Memory Integration:**
-        The completion is added to conversation memory with format:
-        "[SUBTASK DONE] {task_id}: {summary} (Success: {success})"
-
-        Args:
-            task_id (str): The unique identifier (step_id) of the subtask being completed.
-                Must match a step_id from the plan created by _create_plan_tool.
-            summary (str): A summary of what was accomplished in this subtask. Should
-                include key results, findings, or outcomes.
-            success (bool): Whether the subtask was completed successfully.
-                - True: Subtask completed as intended
-                - False: Subtask failed but execution continues
-            **kwargs: Additional arguments (currently unused, reserved for future use).
-
-        Returns:
-            str: Confirmation message indicating the subtask status. Format:
-                "Subtask {task_id} marked as {completed/failed}"
-
-        Note:
-            - This method is called automatically by the autonomous loop when a subtask finishes
-            - The task_id must exist in autonomous_subtasks
-            - Failed subtasks don't block execution but are tracked for final summary
-            - Think call count is reset to prevent carryover thinking loops
-            - If verbose=True, subtask completion is logged
-
-        Examples:
-            >>> result = agent._subtask_done_tool(
-            ...     task_id="step1",
-            ...     summary="Created project structure with 5 directories",
-            ...     success=True
-            ... )
-            >>> # Returns: "Subtask step1 marked as completed"
-            >>> # Updates status and allows loop to proceed to next subtask
-        """
-        if self.agent.verbose:
-            logger.info(f"Completing subtask {task_id}: {summary}")
-
-        # Update subtask status
-        if task_id in self.agent.subtask_status:
-            self.agent.subtask_status[task_id] = (
-                "completed" if success else "failed"
-            )
-
-        # Update subtask in list
-        for subtask in self.agent.autonomous_subtasks:
-            if subtask["step_id"] == task_id:
-                subtask["status"] = (
-                    "completed" if success else "failed"
-                )
-                subtask["summary"] = summary
-                break
-
-        # Reset think call count when subtask is done
-        self.agent.think_call_count = 0
-
-        if self.agent.verbose:
-            logger.info(
-                f"Subtask {task_id} marked as {'completed' if success else 'failed'}. Moving to next subtask."
-            )
-
-        # Add to memory
-        self.agent.short_memory.add(
-            role=self.agent.agent_name,
-            content=f"[SUBTASK DONE] {task_id}: {summary} (Success: {success})",
-        )
-
-        return f"Subtask {task_id} marked as {'completed' if success else 'failed'}"
-
-    def _get_next_executable_subtask(
-        self,
-    ) -> Optional[Dict[str, Any]]:
-        """
-        Get the next executable subtask based on dependencies and status.
-
-        Returns:
-            Dictionary of the next subtask or None if all are done
-        """
-        if not self.agent.autonomous_subtasks:
-            return None
-
-        # Find subtasks that are pending and have all dependencies completed
-        for subtask in self.agent.autonomous_subtasks:
-            if subtask["status"] != "pending":
-                continue
-
-            dependencies = subtask.get("dependencies", [])
-            if not dependencies:
-                return subtask
-
-            statuses = [
-                self.agent.subtask_status.get(dep)
-                for dep in dependencies
-            ]
-
-            # Only completed unblocks; failed and unknown do not.
-            if all(status == "completed" for status in statuses):
-                return subtask
-
-            # Unreachable: skip so the run can terminate.
-            blockers = [
-                dep
-                for dep, status in zip(dependencies, statuses)
-                if status in ("failed", "skipped")
-            ]
-            if blockers:
-                self._skip_subtask(subtask, blockers)
-
-        return None
-
-    def _skip_subtask(
-        self, subtask: Dict[str, Any], blockers: List[str]
-    ) -> None:
-        """
-        Mark a subtask as skipped because a dependency it needs cannot complete.
-
-        Args:
-            subtask: The subtask being skipped.
-            blockers: The dependency step_ids that failed or were skipped.
-        """
-        step_id = subtask["step_id"]
-        reason = (
-            f"Skipped: depends on {', '.join(blockers)}, which did not "
-            "complete successfully."
-        )
-
-        subtask["status"] = "skipped"
-        subtask["summary"] = reason
-        self.agent.subtask_status[step_id] = "skipped"
-
-        if self.agent.print_on:
-            formatter.print_panel(
-                reason, title=f"Subtask Skipped: {step_id}"
-            )
-        if self.agent.verbose:
-            logger.warning(f"Subtask {step_id} skipped. {reason}")
-
-    def _all_subtasks_complete(self) -> bool:
-        """
-        Check if all subtasks are completed.
-
-        Returns:
-            bool: True if all subtasks are completed or failed
-        """
-        if not self.agent.autonomous_subtasks:
-            return False
-
-        return all(
-            subtask["status"] in ["completed", "failed", "skipped"]
-            for subtask in self.agent.autonomous_subtasks
-        )
