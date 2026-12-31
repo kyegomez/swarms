@@ -234,12 +234,6 @@ class Agent:
             Each subdirectory should contain a SKILL.md file with YAML frontmatter (name, description)
             and markdown instructions. Skills are auto-loaded into system prompt for context-aware activation.
             Example: skills_dir="./skills" loads from ./skills/*/SKILL.md
-        think_tool (bool): Whether the autonomous looper (max_loops="auto") offers the
-            `think` tool. Defaults to False. A `think` call spends a full round-trip to
-            produce reasoning the model could emit inline alongside its actions, so it is
-            off unless asked for. Enable it for models that do not reason natively, or
-            when an explicit analysis step is worth the extra turn. When False, the system
-            prompt is adjusted to match so the model is not told to call a tool it lacks.
         max_subtask_iterations (int): Autonomous loop only. Ceiling on execution
             iterations across the whole run, which is also its worst-case number of
             LLM calls. Defaults to 100.
@@ -428,7 +422,6 @@ class Agent:
         show_tool_execution_output: bool = True,
         reasoning_effort: Optional[ReasoningEffort] = None,
         thinking_tokens: int = 1024,
-        think_tool: bool = False,
         max_subtask_iterations: int = MAX_SUBTASK_ITERATIONS,
         dynamic_tools: bool = False,
         reasoning_enabled: bool = False,
@@ -572,7 +565,6 @@ class Agent:
         self._usage = empty_usage()
         self._mcp_schemas_cache: Optional[List[dict]] = None
 
-        self.think_tool = think_tool
         if max_subtask_iterations < 1:
             raise ValueError(
                 "max_subtask_iterations must be at least 1, "
@@ -612,9 +604,8 @@ class Agent:
             self.max_tokens = self._default_max_tokens()
 
         if self.max_loops == "auto":
-            # Without these the prompt describes tools the model lacks
+            # Without this the prompt describes tools the model lacks
             autonomous_prompt = get_autonomous_agent_prompt(
-                include_think_tool=self.think_tool,
                 selected_tools=self.selected_tools,
             )
             self.system_prompt = (
