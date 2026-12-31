@@ -4,16 +4,21 @@ Venezuela Market Opportunity Analysis
 
 This example demonstrates an autonomous agent specializing in the research
 and analysis of top energy oil stocks best positioned to benefit from Venezuela's
-emerging market dynamics. The agent utilizes the plan-think-act-continue
-autonomous loop system for comprehensive, multi-phase investment research.
+emerging market dynamics. It runs with max_loops="auto", where the agent decides
+for itself when the task is done.
 
-Key phases:
-- Plan Phase: Agent creates a structured research and analysis roadmap
-- Think Phase: Agent reasons and strategizes about selection and evaluation criteria
-- Act Phase: Agent gathers, assesses, and synthesizes relevant market data
-- Continue Phase: Agent reviews findings, adjusts approach, and provides investment recommendations
+How a run works:
+- Each turn, the model calls tools, such as web search, and reads the results
+- It can keep a to-do list to track the steps of a longer task
+- The run ends when the model replies without calling a tool
+- max_subtask_iterations limits the number of turns (100 by default)
 
-The agent leverages max_loops="auto" for maximum independence and systematic intelligence.
+The agent's reply on the last turn is its report. output_type="final" returns that
+report alone, without the messages and tool results that led to it.
+
+Run:
+    export OPENAI_API_KEY=sk-...
+    python examples/guides/changelog_890/02_autonomous_agent_loop.py
 """
 
 from swarms import Agent
@@ -33,7 +38,8 @@ Break down the assignment into clear stages using structured planning:
 - Synthesize findings into a prioritized list of actionable investment recommendations
 - Justify your picks with data-driven analysis and clearly explain your reasoning at each stage.
 
-Follow a plan-think-act-continue process to ensure thorough, logical, and structured results.
+Search for current sources before you draw conclusions, and name them in your report.
+Give the full report in your last message, once the research is done.
 """
 
 # Define the research task for the agent
@@ -56,6 +62,8 @@ agent = Agent(
     system_prompt=energy_research_system_prompt,
     model_name="gpt-5.4",
     max_loops="auto",
+    max_subtask_iterations=50,
+    output_type="final",
 )
 
 # Run the research task using the task variable
