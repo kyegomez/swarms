@@ -310,8 +310,19 @@ class AutonomousAgentLoop:
             f"{summary}",
             mirror=False,
         )
+        self._sync_session()
+        self._mark_task_turn()
         self._emit("compaction", tier=2)
         return True
+
+    def _mark_task_turn(self) -> None:
+        """Mark the last message as the one an image belongs to.
+
+        Call it after the message is saved, so the session file never
+        holds the mark.
+        """
+        row = self._transcript.conversation_history[-1]
+        row[TASK_TURN_KEY] = True
 
     @contextmanager
     def _tools_off(self, off: bool) -> Iterator[None]:
@@ -704,9 +715,7 @@ class AutonomousAgentLoop:
             self._say_user(task)
             # Saved before the first call, so a failed run keeps the message.
             self._sync_session()
-            self._transcript.conversation_history[-1][
-                TASK_TURN_KEY
-            ] = True
+            self._mark_task_turn()
 
             last_text = ""
             for iteration in range(
@@ -717,10 +726,12 @@ class AutonomousAgentLoop:
                 limit = self.agent.max_subtask_iterations
                 left = limit - iteration
                 if left and left == limit // 5:
+                    self._sync_session()
                     self._say_user(
                         TURNS_LOW_NOTE.format(left=left, limit=limit),
                         mirror=False,
                     )
+                    self._persisted_count += 1
                 request = self._transcript.to_messages(
                     task_turn=img is not None
                 )

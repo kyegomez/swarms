@@ -384,6 +384,46 @@ class TestPermissionsHooksCompactionAndSessions:
         saved = (tmp_path / "session.jsonl").read_text()
         assert TASK_TURN_KEY not in saved
         assert "last turn" not in saved
+        assert "turns left" not in saved
+        assert "Turn limit of 5 reached" in saved
+
+    @pytest.mark.parametrize("streamed", [True, False])
+    def test_the_terminal_shows_the_limit_once(
+        self, monkeypatch, capsys, streamed
+    ):
+        agent = _agent(print_on=True, max_subtask_iterations=1)
+        _script(agent, monkeypatch, ["Partial."])
+        callback = (lambda token: None) if streamed else None
+        agent.run("question", streaming_callback=callback)
+        shown = " ".join(capsys.readouterr().out.split())
+        assert shown.count("may be unfinished") == 1
+
+    def test_an_image_stays_in_place_after_compaction(
+        self, monkeypatch, tmp_path
+    ):
+        session = tmp_path / "session.jsonl"
+        agent = _agent(
+            session_path=str(session), max_subtask_iterations=5
+        )
+        summaries = iter([None, "the summary"])
+        agent._context_compressor = SimpleNamespace(
+            maybe_compress=lambda _: next(summaries, None)
+        )
+        seen = _script(
+            agent, monkeypatch, [[_call("todoread")]] * 4 + ["ok"]
+        )
+        agent.run("Look.", img="chart.png")
+
+        marked = [
+            [m["content"] for m in request if m.get(TASK_TURN_KEY)]
+            for request in seen
+        ]
+        assert marked[0] == ["Look."]
+        assert all(
+            len(row) == 1 and "the summary" in row[0]
+            for row in marked[1:]
+        )
+        assert TASK_TURN_KEY not in session.read_text()
 
     def test_final_reply_is_printed(self, monkeypatch, capsys):
         agent = _agent(print_on=True)
