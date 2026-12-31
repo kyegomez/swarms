@@ -3,6 +3,8 @@ import threading
 import time
 from types import SimpleNamespace
 
+import pytest
+
 from swarms import Agent
 from swarms.agents.autonomous_loop import AgentEvent
 from swarms.agents.context_compressor import ContextCompressor
@@ -333,6 +335,44 @@ class TestPermissionsHooksCompactionAndSessions:
         contents = [m["content"] for m in seen[-1]]
         assert "the summary" in contents[0]
         assert contents[1:] == ["two", "third"]
+
+    @pytest.mark.parametrize("obeys", [True, False])
+    def test_the_last_turn_is_an_answer_not_a_tool_result(
+        self, monkeypatch, tmp_path, obeys
+    ):
+        agent = _agent(
+            working_dir=str(tmp_path),
+            max_subtask_iterations=5,
+            output_type="final",
+        )
+        choices, notes, events = [], [], []
+        agent.event_callback = events.append
+
+        def fake(**kwargs):
+            choices.append(agent.llm.tool_choice)
+            notes.append(str(kwargs["messages"][-1]["content"]))
+            if obeys and choices[-1] == "none":
+                return "Found nothing so far."
+            return [_call("list", cid=f"c{len(choices)}")]
+
+        monkeypatch.setattr(agent, "call_llm", fake)
+        output = agent.run("Look around.")
+
+        notice = "[Turn limit of 5 reached, so the task may be unfinished.]"
+        assert output == (
+            f"Found nothing so far.\n\n{notice}" if obeys else notice
+        )
+        assert choices == ["auto"] * 4 + ["none"]
+        assert agent.llm.tool_choice == "auto"
+        assert ["turns left" in note for note in notes] == [
+            False,
+            False,
+            False,
+            True,
+            False,
+        ]
+        assert "last turn" in notes[-1]
+        assert events[-1].data["limit_reached"] is True
 
     def test_final_reply_is_printed(self, monkeypatch, capsys):
         agent = _agent(print_on=True)

@@ -58,6 +58,18 @@ from swarms.utils.index import exists, format_data_structure
 ALWAYS_LOADED_TOOLS = frozenset({"todowrite", "todoread", "question"})
 SUMMARY_HEADER = "[Compressed Memory Summary]"
 
+TURNS_LOW_NOTE = (
+    "This run has {left} of {limit} turns left after this one. Start "
+    "nothing new, finish what matters most, and then give your answer."
+)
+LAST_TURN_NOTE = (
+    "This is the last turn of this run, and tools are off. Give your best "
+    "answer from what you have, and say what is unfinished or unchecked."
+)
+TURN_LIMIT_NOTICE = (
+    "[Turn limit of {limit} reached, so the task may be unfinished.]"
+)
+
 
 @dataclass
 class AgentEvent:
@@ -299,6 +311,41 @@ class AutonomousAgentLoop:
         )
         self._emit("compaction", tier=2)
         return True
+
+    def _turns_note(self, left: int) -> List[Dict[str, Any]]:
+        """Tell the model how many turns are left once they run low.
+
+        Args:
+            left: Turns remaining after this one.
+
+        Returns:
+            List[Dict[str, Any]]: One user message, or nothing while more
+                than a fifth of the turns are left.
+        """
+        limit = self.agent.max_subtask_iterations
+        if left > limit // 5:
+            return []
+        note = TURNS_LOW_NOTE if left else LAST_TURN_NOTE
+        return [
+            {
+                "role": "user",
+                "content": note.format(left=left, limit=limit),
+            }
+        ]
+
+    @contextmanager
+    def _tools_off(self, off: bool) -> Iterator[None]:
+        """Stop the model from calling tools while off is True."""
+        llm = self.agent.llm
+        if not off or not hasattr(llm, "tool_choice"):
+            yield
+            return
+        previous = llm.tool_choice
+        llm.tool_choice = "none"
+        try:
+            yield
+        finally:
+            llm.tool_choice = previous
 
     def _setup_tools_and_handlers(self) -> Dict[str, Callable]:
         """Register built-in, user, handoff, and dynamic tools."""
@@ -684,20 +731,33 @@ class AutonomousAgentLoop:
             ):
                 self._emit("turn_start", iteration=iteration)
                 self._maybe_compress_context()
+                left = self.agent.max_subtask_iterations - iteration
 
                 try:
-                    raw = self.agent.call_llm(
-                        task=None,
-                        img=img,
-                        current_loop=iteration,
-                        streaming_callback=streaming_callback,
-                        messages=self._transcript.to_messages(),
-                        *args,
-                        **kwargs,
-                    )
+                    with self._tools_off(not left):
+                        raw = self.agent.call_llm(
+                            task=None,
+                            img=img,
+                            current_loop=iteration,
+                            streaming_callback=streaming_callback,
+                            messages=[
+                                *self._transcript.to_messages(),
+                                *self._turns_note(left),
+                            ],
+                            *args,
+                            **kwargs,
+                        )
                     parsed = self.agent.tool_manager.parse_llm_output(
                         raw
                     )
+                    if not left:
+                        answer = (
+                            parsed if isinstance(parsed, str) else ""
+                        )
+                        notice = TURN_LIMIT_NOTICE.format(
+                            limit=iteration
+                        )
+                        parsed = f"{answer}\n\n{notice}".strip()
                     self.agent.short_memory.add(
                         role=self.agent.agent_name, content=parsed
                     )
@@ -717,7 +777,11 @@ class AutonomousAgentLoop:
                             self.agent.stream or streaming_callback
                         ):
                             self.display.reply(last_text)
-                        self._emit("final", output=last_text)
+                        self._emit(
+                            "final",
+                            output=last_text,
+                            limit_reached=not left,
+                        )
                         return history_output_formatter(
                             self.agent.short_memory,
                             self.agent.output_type,
@@ -748,7 +812,7 @@ class AutonomousAgentLoop:
                     self._transcript.add("user", err)
 
             self._sync_session()
-            self._emit("final", output=last_text)
+            self._emit("final", output=last_text, limit_reached=True)
             return history_output_formatter(
                 self.agent.short_memory, self.agent.output_type
             )
