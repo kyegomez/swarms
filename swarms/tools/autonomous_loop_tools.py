@@ -866,6 +866,7 @@ def bash_tool(
         result = subprocess.run(
             command,
             shell=True,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=timeout_seconds,
@@ -1066,6 +1067,12 @@ def websearch_tool(
         return f"Error searching web for {query!r}: {e}"
 
 
+def _loop_display(agent: Any) -> Any:
+    """Return the display showing the agent's run, if there is one."""
+    loop = getattr(agent, "_autonomous_loop", None)
+    return getattr(loop, "display", None)
+
+
 def question_tool(
     agent: Any,
     question: str,
@@ -1089,11 +1096,10 @@ def question_tool(
             f"  {idx}. {o}" for idx, o in enumerate(options, 1)
         )
         formatted = f"{question}\n{opts}"
-    if agent.print_on:
-        from swarms.utils.formatter import formatter
-
-        formatter.print_panel(formatted, title="Question for User")
     if getattr(agent, "interactive", False):
+        display = _loop_display(agent)
+        if display is not None:
+            return display.ask(formatted)
         return input(f"{formatted}\n> ")
     return f"Question presented to user: {formatted}"
 
@@ -1151,6 +1157,7 @@ def create_sub_agent_tool(
         from swarms.structs.agent import Agent
 
         parent_tools = list(getattr(agent, "tools", None) or [])
+        display = _loop_display(agent)
         created = []
         for spec in agents:
             name = spec.get("agent_name")
@@ -1170,7 +1177,9 @@ def create_sub_agent_tool(
                 "model_name": agent.model_name,
                 "tools": parent_tools,
                 "output_type": "final",
-                "print_on": getattr(agent, "print_on", False),
+                # The parent's display shows what a sub-agent does.
+                "print_on": False,
+                "event_callback": display and display.child(name),
                 "verbose": agent.verbose,
                 "working_dir": getattr(agent, "working_dir", None),
             }

@@ -959,7 +959,7 @@ class LLMManager:
         current_loop: int,
         streaming_callback: Optional[Callable[[str], None]],
     ) -> Any:
-        """Send every streamed part to the callback, the live panel, or nowhere when printing is off.
+        """Send every streamed part to the callback, the autonomous loop's display, the live panel, or nowhere when printing is off.
 
         Args:
             streaming_response: The raw chunk stream from the model.
@@ -970,12 +970,21 @@ class LLMManager:
             Any: The assembled tool calls if the model made any, else the reply text.
         """
         tool_calls_out: list = []
+        loop = getattr(self.agent, "_autonomous_loop", None)
+        display = getattr(loop, "display", None)
 
         # A callback (e.g. a ConcurrentWorkflow dashboard) takes precedence over the panel
         if streaming_callback is not None:
             complete_response = self._collect_stream(
                 streaming_response, streaming_callback, tool_calls_out
             )
+        elif display is not None:
+            content_out: list = []
+            for kind, text, _ in self.stream_parts(
+                streaming_response, tool_calls_out, content_out
+            ):
+                display.stream(kind, text)
+            complete_response = "".join(content_out)
         elif self.agent.print_on is False:
             complete_response = self._collect_stream(
                 streaming_response, tool_calls_out=tool_calls_out
