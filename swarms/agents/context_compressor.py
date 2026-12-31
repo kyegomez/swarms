@@ -1,13 +1,4 @@
-"""
-Context window compression for autonomous (``max_loops="auto"``) agent runs.
-
-When an agent's conversation history approaches its context window limit,
-this module summarizes the accumulated history and replaces it with a dense
-summary, preserving the system prompt and keeping the agent within its token
-budget for an unbounded run.
-"""
-
-from typing import Any, Optional
+from typing import Any, Dict, List, Optional
 
 from loguru import logger
 
@@ -18,17 +9,14 @@ from swarms.utils.litellm_wrapper import (
 from swarms.utils.llm_backend import completion
 
 COMPRESSION_SYSTEM_PROMPT = """
-You are a conversation compression expert. Your job is to produce a faithful, dense summary of an ongoing agent conversation so that the agent can continue its work without losing critical context.
+You are a conversation compression expert. Produce a faithful, dense summary of an ongoing agent conversation so the agent can continue without losing critical context.
 
 Requirements:
-- Preserve every concrete fact, decision, constraint, tool result, and open question.
-- Preserve the original task and any user-provided instructions.
-- Preserve the latest intermediate conclusions the agent has reached.
-- Preserve any error messages, failed attempts, and retry context.
-- Drop conversational filler, redundant restatements, and verbose chain-of-thought.
-- Output ONLY the summary body. No preamble. No meta commentary.
+- Preserve every concrete fact, decision, constraint, tool result, file path, and open question.
+- Preserve the original task, user instructions, errors, and failed attempts.
+- Drop conversational filler and redundant restatements.
+- Output ONLY the summary body. No preamble.
 """
-
 
 COMPRESSION_USER_TEMPLATE = """Compress the following agent conversation into a dense summary that the agent can use as its new working memory:
 
@@ -40,14 +28,17 @@ Produce the compressed memory now."""
 
 
 class ContextCompressor:
-    """
-    Monitors an agent's short-term memory token usage during
-    ``max_loops="auto"`` runs and compresses the history into a summary when
-    usage crosses a configurable fraction of the context window.
+    """Two-tier context compressor for autonomous agent runs.
 
-    The agent's ``system_prompt`` is preserved because it is stored on the
-    ``Conversation`` object outside of ``conversation_history``; only the
-    turn-by-turn transcript is collapsed into a summary message.
+    Tier 1 prunes oversized older tool outputs in place without an LLM
+    call. Tier 2 summarizes full history when token usage crosses the
+    configured fraction of context_length.
+
+    Args:
+        threshold: Fraction of context_length triggering compression.
+        summarizer_model: Optional override model for summarization.
+        summarizer_temperature: Optional temperature for summarization.
+        summarizer_max_tokens: Maximum summary output tokens.
     """
 
     def __init__(
@@ -57,16 +48,6 @@ class ContextCompressor:
         summarizer_temperature: Optional[float] = None,
         summarizer_max_tokens: int = 4000,
     ):
-        """
-        Args:
-            threshold (float): Fraction of ``context_length`` at which to
-                trigger compression (e.g. ``0.9`` fires at 90% full).
-            summarizer_model (Optional[str]): Model used to produce the
-                summary. If ``None``, the agent's own ``model_name``,
-                ``llm_base_url`` and ``llm_api_key`` are used.
-            summarizer_temperature (float): Temperature for the summary call.
-            summarizer_max_tokens (int): Max tokens for the summary output.
-        """
         if not 0.0 < threshold <= 1.0:
             raise ValueError(
                 f"threshold must be in (0, 1], got {threshold}"
@@ -76,28 +57,51 @@ class ContextCompressor:
         self.summarizer_temperature = summarizer_temperature
         self.summarizer_max_tokens = summarizer_max_tokens
 
+    def prune_tool_outputs(
+        self,
+        messages: List[Dict[str, Any]],
+        keep_recent: int = 4,
+        max_chars: int = 500,
+    ) -> bool:
+        """Replace oversized older tool results with compact stubs.
+
+        Args:
+            messages: Mutable list of chat message dictionaries.
+            keep_recent: Number of trailing messages left untouched.
+            max_chars: Character threshold above which old tool outputs
+                are pruned.
+
+        Returns:
+            bool: True if at least one tool output was pruned.
+        """
+        cutoff = max(0, len(messages) - keep_recent)
+        pruned = False
+        for msg in messages[:cutoff]:
+            if msg.get("role") != "tool":
+                continue
+            content = msg.get("content")
+            if isinstance(content, str) and len(content) > max_chars:
+                msg["content"] = (
+                    content[:200]
+                    + f"\n... (pruned {len(content)} chars of older "
+                    "tool output)"
+                )
+                pruned = True
+        return pruned
+
     def usage_ratio(self, agent: Any) -> float:
-        """Return current token usage as a fraction of the context window."""
+        """Return current token usage as a fraction of context_length."""
         context_length = getattr(agent, "context_length", None)
         if not context_length:
             return 0.0
-        # Counts are cached per message, so only messages added since the last check are tokenized.
         tokens = agent.short_memory.count_history_tokens()
         return tokens / float(context_length)
 
     def should_compress(self, agent: Any) -> bool:
-        """True once usage has crossed the threshold.
-
-        Loop-mode gating (auto vs integer) is now handled by the agent's
-        ``context_compression`` flag at construction; this method just
-        measures the token budget. Tokens are only counted once the
-        history's size in bytes could reach the threshold.
-        """
+        """Return True once history usage crosses threshold."""
         context_length = getattr(agent, "context_length", None)
         if not context_length:
             return False
-
-        # A token is never shorter than one byte, so a history under the budget in bytes cannot exceed it in tokens.
         history = getattr(
             agent.short_memory, "conversation_history", None
         )
@@ -107,35 +111,28 @@ class ContextCompressor:
             < self.threshold * context_length
         ):
             return False
-
         return self.usage_ratio(agent) >= self.threshold
 
     @staticmethod
     def _history_bytes(history: list) -> int:
-        """
-        Upper bound on the UTF-8 size of the formatted history.
-
-        Args:
-            history: The conversation's message dicts.
-
-        Returns:
-            int: Bytes in the history as the agent formats it, or slightly more.
-        """
+        """Return an upper bound on the UTF-8 byte size of history."""
         return sum(
             len(
-                f"[{message.get('timestamp')}] {message.get('role')}: "
-                f"{message.get('content')}\n\n".encode()
+                f"[{m.get('timestamp')}] {m.get('role')}: "
+                f"{m.get('content')}\n\n".encode()
             )
-            for message in history
+            for m in history
         )
 
     def _summarize(self, agent: Any, history: str) -> str:
+        """Call the summarizer model and return the summary text."""
         model = self.summarizer_model or getattr(
             agent, "model_name", None
         )
         if not model:
             raise ValueError(
-                "No summarizer_model configured and agent has no model_name"
+                "No summarizer_model configured and agent has no "
+                "model_name"
             )
         endpoint = {}
         if self.summarizer_model is None:
@@ -161,7 +158,6 @@ class ContextCompressor:
             ],
             temperature=self.summarizer_temperature,
             max_tokens=self.summarizer_max_tokens,
-            # RouteHub reads this per call; litellm otherwise inherits it from the last agent built.
             drop_params=True,
             **endpoint,
         )
@@ -176,31 +172,23 @@ class ContextCompressor:
                 f"Summarizer {model} returned no text "
                 f"(finish_reason="
                 f"{getattr(choice, 'finish_reason', None)}), "
-                f"keeping the uncompressed history"
+                "keeping the uncompressed history"
             )
         return summary
 
     def compress(self, agent: Any) -> Optional[str]:
-        """
-        Summarize the full conversation history and replace it in the
-        agent's ``short_memory``. Returns the summary string, or ``None`` if
-        there is nothing to compress.
-        """
+        """Summarize history and compact agent.short_memory."""
         history = agent.short_memory.return_history_as_string()
         if not history.strip():
             return None
 
-        prior_tokens = agent.short_memory.count_history_tokens()
-        agent_name = getattr(agent, "agent_name", "agent")
+        prior = agent.short_memory.count_history_tokens()
+        name = getattr(agent, "agent_name", "agent")
         logger.info(
-            f"[ContextCompressor] Triggering compression for "
-            f"'{agent_name}' at {prior_tokens} / "
-            f"{agent.context_length} tokens"
+            f"[ContextCompressor] Compressing '{name}' at "
+            f"{prior} / {agent.context_length} tokens"
         )
-
         summary = self._summarize(agent, history)
-
-        # Conversation.compact() also wipes and re-seeds MEMORY.md, which would otherwise grow unbounded.
         summary_content = (
             "[Compressed Memory Summary]\n"
             "The following is a compressed summary of earlier "
@@ -211,23 +199,16 @@ class ContextCompressor:
         agent.short_memory.compact(
             summary=summary_content, summary_role="user"
         )
-
-        new_tokens = agent.short_memory.count_history_tokens()
-        logger.info(
-            f"[ContextCompressor] Compressed {prior_tokens} -> "
-            f"{new_tokens} tokens for '{agent_name}'"
-        )
         return summary
 
     def maybe_compress(self, agent: Any) -> Optional[str]:
-        """Compress only if conditions are met. Returns the summary or None."""
+        """Compress when over threshold; swallow errors and return None."""
         if not self.should_compress(agent):
             return None
         try:
             return self.compress(agent)
-        except Exception as e:
+        except Exception as exc:
             logger.error(
-                f"[ContextCompressor] Compression failed: {e}. "
-                f"Continuing without compression."
+                f"[ContextCompressor] Compression failed: {exc}."
             )
             return None

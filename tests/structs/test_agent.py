@@ -2066,7 +2066,7 @@ class TestListTools:
         assert agent.list_tools() == ["_weather", "tool_search"]
 
     def test_autonomous_loop_tools_follow_local_tools(self):
-        from swarms.structs.autonomous_loop_utils import (
+        from swarms.tools.autonomous_loop_tools import (
             get_autonomous_loop_tool_names,
         )
 
@@ -2078,7 +2078,7 @@ class TestListTools:
         loop_tools = [
             name
             for name in get_autonomous_loop_tool_names()
-            if name not in ("think", "run_bash")
+            if name != "bash"
         ]
         assert agent.list_tools() == ["_weather", *loop_tools]
 

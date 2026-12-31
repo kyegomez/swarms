@@ -7,7 +7,7 @@ shell commands to complete the task.
 """
 
 from swarms import Agent
-from swarms.structs.autonomous_loop_utils import (
+from swarms.tools.autonomous_loop_tools import (
     get_autonomous_loop_tool_names,
 )
 

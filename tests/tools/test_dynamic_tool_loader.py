@@ -423,10 +423,9 @@ class TestAutonomousLoopIntegration:
 
         first_turn = seen[0]
         for control in (
-            "create_plan",
-            "subtask_done",
-            "complete_task",
-            "respond_to_user",
+            "todowrite",
+            "todoread",
+            "question",
         ):
             assert control in first_turn, f"{control} was deferred"
         assert SEARCH_TOOL_NAME in first_turn
@@ -451,9 +450,9 @@ class TestAutonomousLoopIntegration:
 
         deferred = agent.tool_loader.deferred_names
         for worker in (
-            "create_file",
-            "read_file",
-            "run_bash",
+            "write",
+            "read",
+            "bash",
             "grep",
         ):
             assert worker in deferred, f"{worker} was exposed eagerly"
@@ -489,61 +488,25 @@ class TestAutonomousLoopIntegration:
             agent,
             monkeypatch,
             [
-                # plan
-                [
-                    tool_call(
-                        "create_plan",
-                        task_description="t",
-                        steps=[
-                            {
-                                "step_id": "s1",
-                                "description": "proceed as needed",
-                                "priority": "high",
-                                "dependencies": [],
-                            }
-                        ],
-                    )
-                ],
-                # the file tools are not loaded yet, so search for them
                 [
                     tool_call(
                         SEARCH_TOOL_NAME, query="create write file"
                     )
                 ],
-                # now callable
                 [
                     tool_call(
-                        "create_file",
+                        "write",
                         file_path=str(target),
                         content="payload",
                     )
                 ],
-                [
-                    tool_call(
-                        "subtask_done",
-                        task_id="s1",
-                        summary="done",
-                        success=True,
-                    )
-                ],
-                [
-                    tool_call(
-                        "complete_task",
-                        task_id="m",
-                        summary="d",
-                        success=True,
-                    )
-                ],
+                "done",
             ],
         )
         agent.run("proceed")
 
-        assert (
-            "create_file" not in seen[1]
-        ), "precondition: it was deferred, not pre-warmed"
-        assert (
-            "create_file" in seen[2]
-        ), "the search did not expose it"
+        assert "write" not in seen[0]
+        assert "write" in seen[1]
         assert target.exists(), "the loaded tool never ran"
         assert target.read_text() == "payload"
 
@@ -626,154 +589,6 @@ class TestRelevanceThreshold:
         assert loader.search(query, limit=10) == loader.search(
             query, limit=10, min_score_ratio=0.0
         )
-
-
-class TestPlanPrewarming:
-    """The plan pre-loads the tools it implies, at no extra turn."""
-
-    def _auto(self, **kwargs):
-        return build(max_loops="auto", dynamic_tools=True, **kwargs)
-
-    def _plan_call(self, *descriptions):
-        return tool_call(
-            "create_plan",
-            task_description=" ".join(descriptions),
-            steps=[
-                {
-                    "step_id": f"s{i}",
-                    "description": d,
-                    "priority": "high",
-                    "dependencies": [],
-                }
-                for i, d in enumerate(descriptions)
-            ],
-        )
-
-    def test_planning_loads_the_tools_the_plan_implies(
-        self, monkeypatch
-    ):
-        agent = self._auto(tools=[get_weather])
-        seen = script(
-            agent,
-            monkeypatch,
-            [
-                [
-                    self._plan_call(
-                        "Get the current weather for Tokyo"
-                    )
-                ],
-                [
-                    tool_call(
-                        "complete_task",
-                        task_id="m",
-                        summary="d",
-                        success=True,
-                    )
-                ],
-            ],
-        )
-        agent.run("weather?")
-
-        assert (
-            "get_weather" not in seen[0]
-        ), "precondition: it was deferred"
-        assert (
-            "get_weather" in agent.tool_loader.loaded_names
-        ), "planning did not pre-load the tool the plan implies"
-        assert (
-            "get_weather" in seen[1]
-        ), "the pre-loaded tool was not sent on the next turn"
-
-    def test_prewarming_does_not_load_the_whole_catalog(
-        self, monkeypatch
-    ):
-        """The saving is the point; a greedy pre-warm would undo it."""
-        agent = self._auto(tools=[get_weather])
-        script(
-            agent,
-            monkeypatch,
-            [
-                [
-                    self._plan_call(
-                        "Get the current weather for Tokyo"
-                    )
-                ],
-                [
-                    tool_call(
-                        "complete_task",
-                        task_id="m",
-                        summary="d",
-                        success=True,
-                    )
-                ],
-            ],
-        )
-        agent.run("weather?")
-
-        loaded = agent.tool_loader.loaded_names
-        assert len(loaded) <= 3, f"pre-warm loaded too much: {loaded}"
-        assert len(agent.tool_loader.deferred_names) > 5
-
-    def test_the_model_is_told_what_was_preloaded(self, monkeypatch):
-        """Otherwise it searches again for tools it already has."""
-        agent = self._auto(tools=[get_weather])
-        script(
-            agent,
-            monkeypatch,
-            [
-                [
-                    self._plan_call(
-                        "Get the current weather for Tokyo"
-                    )
-                ],
-                [
-                    tool_call(
-                        "complete_task",
-                        task_id="m",
-                        summary="d",
-                        success=True,
-                    )
-                ],
-            ],
-        )
-        agent.run("weather?")
-
-        results = [
-            str(m["content"])
-            for m in agent.autonomous_loop._transcript.to_messages()
-            if m["role"] == "tool"
-        ]
-        assert any(
-            "Pre-loaded" in r for r in results
-        ), "the plan result did not report what it pre-loaded"
-
-    def test_prewarming_is_skipped_without_dynamic_tools(
-        self, monkeypatch
-    ):
-        agent = build(
-            max_loops="auto", tools=[get_weather], dynamic_tools=False
-        )
-        script(
-            agent,
-            monkeypatch,
-            [
-                [
-                    self._plan_call(
-                        "Get the current weather for Tokyo"
-                    )
-                ],
-                [
-                    tool_call(
-                        "complete_task",
-                        task_id="m",
-                        summary="d",
-                        success=True,
-                    )
-                ],
-            ],
-        )
-        agent.run("weather?")
-        assert agent.tool_loader is None
 
 
 class TestDoesNotClobberOtherTools:
@@ -878,32 +693,16 @@ class TestNoDuplicateSchemas:
                 [
                     [
                         tool_call(
-                            "create_plan",
-                            task_description="t",
-                            steps=[
-                                {"step_id": "s1", "description": "d"}
-                            ],
-                        )
-                    ],
-                    [
-                        tool_call(
                             SEARCH_TOOL_NAME,
-                            query="select:read_file",
+                            query="select:read",
                         )
                     ],
-                    [
-                        tool_call(
-                            "complete_task",
-                            task_id="m",
-                            summary="d",
-                            success=True,
-                        )
-                    ],
+                    "done",
                 ],
             )
             agent.run("demo")
 
-        assert "read_file" in seen[-1]
+        assert "read" in seen[-1]
         for listed in seen:
             assert len(listed) == len(set(listed)), listed
 
@@ -950,46 +749,24 @@ class TestSelectedToolsInteraction:
             max_loops="auto",
             dynamic_tools=True,
             selected_tools=[
-                "create_plan",
-                "complete_task",
-                "read_file",
+                "todowrite",
+                "read",
             ],
         )
         seen = script(
             agent,
             monkeypatch,
             [
-                [
-                    tool_call(
-                        "create_plan",
-                        task_description="t",
-                        steps=[
-                            {
-                                "step_id": "s1",
-                                "description": "proceed as needed",
-                                "priority": "high",
-                                "dependencies": [],
-                            }
-                        ],
-                    )
-                ],
                 [tool_call(SEARCH_TOOL_NAME, query="read file")],
-                [
-                    tool_call(
-                        "complete_task",
-                        task_id="m",
-                        summary="d",
-                        success=True,
-                    )
-                ],
+                "done",
             ],
         )
         agent.run("demo")
 
-        assert "read_file" not in seen[1]
-        assert "read_file" in seen[2], "tool_search had no handler"
-        assert "run_bash" not in agent.tool_loader.deferred_names
-        assert "run_bash" not in exposed(agent)
+        assert "read" not in seen[0]
+        assert "read" in seen[1], "tool_search had no handler"
+        assert "bash" not in agent.tool_loader.deferred_names
+        assert "bash" not in exposed(agent)
 
 
 MCP_SCHEMAS = [

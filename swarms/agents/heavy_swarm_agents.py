@@ -39,11 +39,9 @@ SwarmVariant = Literal["default", "medium", "heavy"]
 
 # Loop-control tools only; a worker's own tools come from worker_tools.
 WORKER_LOOP_TOOLS: List[str] = [
-    "create_plan",
-    "think",
-    "subtask_done",
-    "complete_task",
-    "respond_to_user",
+    "todowrite",
+    "todoread",
+    "question",
 ]
 
 

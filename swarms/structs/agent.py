@@ -53,11 +53,10 @@ from swarms.schemas.mcp_schemas import (
     MCPOAuthConfig,
 )
 from swarms.structs.autonomous_loop_utils import (
-    MAX_PLANNING_ATTEMPTS,
     MAX_SUBTASK_ITERATIONS,
-    MAX_SUBTASK_LOOPS,
+)
+from swarms.tools.autonomous_loop_tools import (
     get_autonomous_loop_tool_names,
-    get_summary_prompt,
 )
 from swarms.structs.comms_channel import CommsChannel
 from swarms.structs.context_utils import agent_answer
@@ -221,7 +220,6 @@ class Agent:
         output_schema (Optional[Type[BaseModel]]): A Pydantic model sent to the provider as response_format. run and arun then return a validated instance of it instead of output_type's format, or raise AgentOutputSchemaError. Not supported with max_loops="auto". Defaults to None.
         list_base_models (List[BaseModel]): The list of base models
         rules (str): The rules
-        planning_prompt (str): The planning prompt
         max_tokens (Optional[int]): The most tokens per response. Defaults to 16384. None looks up the model's own output limit.
         temperature (Optional[float]): Sampling temperature. Defaults to None, which sends none and leaves the provider's default.
         workspace_dir (str, optional): Ignored - workspace directory is always read from
@@ -242,19 +240,15 @@ class Agent:
             off unless asked for. Enable it for models that do not reason natively, or
             when an explicit analysis step is worth the extra turn. When False, the system
             prompt is adjusted to match so the model is not told to call a tool it lacks.
-        max_planning_attempts (int): Autonomous loop (max_loops="auto") only. How many
-            times to ask the model for a plan before giving up. Defaults to 5.
         max_subtask_iterations (int): Autonomous loop only. Ceiling on execution
             iterations across the whole run, which is also its worst-case number of
             LLM calls. Defaults to 100.
-        max_subtask_loops (int): Autonomous loop only. Ceiling on iterations spent
-            inside any one subtask before moving on. Defaults to 20.
         selected_tools (Union[str, List[str]]): Tools to enable for the autonomous looper when max_loops="auto".
-            Available tools: "create_plan", "think", "subtask_done", "complete_task", "respond_to_user",
-            "create_file", "update_file", "read_file", "list_directory", "delete_file", "run_bash",
-            "create_sub_agent", "assign_task".
-            Defaults to None, which enables every tool except run_bash. Pass "all" to enable every tool,
-            run_bash included, or a list of tool names to enable only those. run_bash executes shell
+            Available tools: "read", "write", "edit", "patch", "list", "glob", "grep", "bash", "lsp",
+            "webfetch", "websearch", "todowrite", "todoread", "question", "skill",
+            "create_sub_agent", "assign_task", "check_sub_agent_status", "cancel_sub_agent_tasks".
+            Defaults to None, which enables every tool except bash. Pass "all" to enable every tool,
+            bash included, or a list of tool names to enable only those. bash executes shell
             commands with the process's permissions, so it is offered only when asked for.
         prompt_caching (bool): Enable provider-side prompt caching. When True, ephemeral
             cache_control breakpoints are added to the stable prefix of each request (system
@@ -393,12 +387,10 @@ class Agent:
         output_schema: Optional[Type[BaseModel]] = None,
         list_base_models: Optional[List[BaseModel]] = None,
         rules: str = None,  # type: ignore
-        planning_prompt: Optional[str] = None,
         max_tokens: Optional[int] = 16384,
         temperature: Optional[float] = None,
         tags: Optional[List[str]] = None,
         auto_generate_prompt: bool = False,
-        plan_enabled: bool = False,
         model_name: Optional[str] = None,
         llm_args: dict = None,
         prompt_caching: bool = False,
@@ -437,9 +429,7 @@ class Agent:
         reasoning_effort: Optional[ReasoningEffort] = None,
         thinking_tokens: int = 1024,
         think_tool: bool = False,
-        max_planning_attempts: int = MAX_PLANNING_ATTEMPTS,
         max_subtask_iterations: int = MAX_SUBTASK_ITERATIONS,
-        max_subtask_loops: int = MAX_SUBTASK_LOOPS,
         dynamic_tools: bool = False,
         reasoning_enabled: bool = False,
         handoffs: Optional[Union[Sequence[Callable], Any]] = None,
@@ -454,6 +444,13 @@ class Agent:
         persistent_memory: bool = False,
         messages: Optional[List[Dict[str, Any]]] = None,
         description: Optional[str] = None,
+        working_dir: Optional[str] = None,
+        permission_handler: Optional[
+            Callable[[str, Dict[str, Any]], str]
+        ] = None,
+        hooks: Optional[Dict[str, Callable]] = None,
+        event_callback: Optional[Callable[[Any], None]] = None,
+        session_path: Optional[str] = None,
         *args,
         **kwargs,
     ):
@@ -463,11 +460,11 @@ class Agent:
             self.skills = SkillsManager(skills_dir=skills_dir)
         self._skills_prompt = ""
         if selected_tools is None:
-            # run_bash executes shell commands, so it runs only when named or with "all".
+            # bash executes shell commands, so it runs only when named or with "all".
             selected_tools = [
                 name
                 for name in get_autonomous_loop_tool_names()
-                if name != "run_bash"
+                if name != "bash"
             ] + [SEARCH_TOOL_NAME]
         self.selected_tools = selected_tools
         self.llm = llm
@@ -514,12 +511,16 @@ class Agent:
             )
         self.output_schema = output_schema
         self.list_base_models = list_base_models
-        self.planning_prompt = planning_prompt
         self.rules = rules
         self.max_tokens = max_tokens
         self.temperature = temperature
         # The environment wins over the argument, with a default when unset
         self.workspace_dir = get_workspace_dir()
+        self.working_dir = working_dir
+        self.permission_handler = permission_handler
+        self.hooks = hooks
+        self.event_callback = event_callback
+        self.session_path = session_path
         # Built on first use, constructing an agent must not create a directory
         self._workspace = None
         self.tags = tags
@@ -527,7 +528,6 @@ class Agent:
         self.name = agent_name
         self.description = agent_description
         self.auto_generate_prompt = auto_generate_prompt
-        self.plan_enabled = plan_enabled
         self.model_name = (
             model_name or kwargs.get("model") or DEFAULT_MODEL_NAME
         )
@@ -573,19 +573,12 @@ class Agent:
         self._mcp_schemas_cache: Optional[List[dict]] = None
 
         self.think_tool = think_tool
-        # A budget below 1 would silently make the phase it bounds do nothing.
-        for name, value in (
-            ("max_planning_attempts", max_planning_attempts),
-            ("max_subtask_iterations", max_subtask_iterations),
-            ("max_subtask_loops", max_subtask_loops),
-        ):
-            if value < 1:
-                raise ValueError(
-                    f"{name} must be at least 1, got {value}"
-                )
-        self.max_planning_attempts = max_planning_attempts
+        if max_subtask_iterations < 1:
+            raise ValueError(
+                "max_subtask_iterations must be at least 1, "
+                f"got {max_subtask_iterations}"
+            )
         self.max_subtask_iterations = max_subtask_iterations
-        self.max_subtask_loops = max_subtask_loops
         self.reasoning_enabled = reasoning_enabled
         self.handoffs = handoffs
         self.capabilities = capabilities
@@ -636,17 +629,6 @@ class Agent:
         self.messages = messages
 
         self.context_compression = context_compression
-
-        # Initialize autonomous loop tracking structures
-        self.autonomous_subtasks = []  # List of subtasks from plan
-        self.subtask_status = {}  # Track status of each subtask
-        self.plan_created = False  # Whether a plan has been created
-        self.think_call_count = (
-            0  # Track consecutive think calls to prevent loops
-        )
-        self.max_consecutive_thinks = (
-            2  # Maximum consecutive think calls
-        )
 
         # Async subagent support
         self._subagent_registry = None
@@ -1143,9 +1125,6 @@ class Agent:
 
             self.short_memory.add(role=self.user_name, content=task)
 
-            if self.plan_enabled is True:
-                self.plan(task)
-
             # Set the loop count
             loop_count = 0
 
@@ -1435,114 +1414,6 @@ class Agent:
             **kwargs,
         )
 
-    def _generate_final_summary(
-        self,
-        streaming_callback: Optional[Callable[[str], None]] = None,
-        messages: Optional[List[dict]] = None,
-        task: Optional[Union[str, Any]] = None,
-    ) -> Any:
-        """
-        Generate a comprehensive final summary of the autonomous task execution.
-
-        Args:
-            streaming_callback: Optional callback receiving streaming tokens.
-            messages: The autonomous loop's structured transcript. When given,
-                the summary is requested against the real conversation - with
-                its tool calls and tool results intact - rather than against a
-                flattened string rendering of it.
-            task: The task this run was given, shown as the original task
-                in the fallback summary.
-
-        Returns:
-            Any: The conversation shaped by output_type.
-
-        Raises:
-            AgentLLMError: If the summary call fails, so run() can try the next fallback model.
-        """
-        summary_prompt = get_summary_prompt()
-        self.short_memory.add(
-            role=self.user_name, content=summary_prompt
-        )
-
-        try:
-            if messages is not None:
-                call_kwargs = {
-                    "task": None,
-                    "messages": messages
-                    + [{"role": "user", "content": summary_prompt}],
-                }
-            else:
-                call_kwargs = {
-                    "task": self.short_memory.return_history_as_string()
-                }
-
-            response = self.call_llm(
-                current_loop=0,
-                streaming_callback=streaming_callback,
-                **call_kwargs,
-            )
-
-            response = self.tool_manager.parse_llm_output(response)
-
-            # Add LLM response to memory
-            self.short_memory.add(
-                role=self.agent_name, content=str(response)
-            )
-
-            if (
-                self.tool_manager.handle_complete_task(response)
-                is not None
-            ):
-                return history_output_formatter(
-                    self.short_memory, type=self.output_type
-                )
-
-            # If complete_task wasn't called, generate summary manually
-            comprehensive_summary = f"""Task Execution Summary
-
-Original Task: {task if task is not None else 'N/A'}
-
-Subtask Breakdown:
-"""
-            for subtask in self.autonomous_subtasks:
-                comprehensive_summary += (
-                    f"\n{subtask['step_id']}: {subtask['status']}\n"
-                )
-                comprehensive_summary += (
-                    f"  Description: {subtask['description']}\n"
-                )
-                if "summary" in subtask:
-                    comprehensive_summary += (
-                        f"  Summary: {subtask['summary']}\n"
-                    )
-
-            comprehensive_summary += f"\nFinal Response:\n{response}"
-
-            self.short_memory.add(
-                role=self.agent_name, content=comprehensive_summary
-            )
-
-            if self.print_on:
-                formatter.print_panel(
-                    comprehensive_summary,
-                    title="Task Execution Summary",
-                )
-
-            return history_output_formatter(
-                self.short_memory, type=self.output_type
-            )
-
-        except AgentLLMError:
-            raise
-
-        except Exception as e:
-            if self.verbose:
-                logger.error(f"Error generating final summary: {e}")
-            # Return basic summary
-            return history_output_formatter(
-                self.short_memory, type=self.output_type
-            )
-
     @trace_run(
         "Agent.run",
         input_params=("task", "img", "imgs"),
@@ -1731,9 +1602,6 @@ Subtask Breakdown:
             self.check_model_supports_utilities(img=img)
 
             self.short_memory.add(role=self.user_name, content=task)
-
-            if self.plan_enabled is True:
-                await self.aplan(task)
 
             loop_count = 0
             # A caller's messages stand in for the earlier history.
@@ -1974,89 +1842,6 @@ Subtask Breakdown:
         return self.short_memory.add(
             role=self.agent_name, content=message
         )
-
-    def plan(self, task: str, *args, **kwargs) -> None:
-        """
-        Create a strategic plan for executing the given task.
-
-        This method generates a step-by-step plan by combining the conversation
-        history, planning prompt, and current task. The plan is then added to
-        the agent's short-term memory for reference during execution.
-
-        Args:
-            task (str): The task to create a plan for
-            *args: Additional positional arguments passed to the LLM
-            **kwargs: Additional keyword arguments passed to the LLM
-
-        Returns:
-            None: The plan is stored in memory rather than returned
-
-        Raises:
-            Exception: If planning fails, the original exception is re-raised
-        """
-        try:
-            # Get the current conversation history
-            history = self.short_memory.get_str()
-
-            plan_prompt = f"Create a comprehensive step-by-step plan to complete the following task: \n\n {task}"
-
-            # Construct the planning prompt by combining history, planning prompt, and task
-            if exists(self.planning_prompt):
-                planning_prompt = f"{history}\n\n{self.planning_prompt}\n\nTask: {task}"
-            else:
-                planning_prompt = (
-                    f"{history}\n\n{plan_prompt}\n\nTask: {task}"
-                )
-
-            # Generate the plan using the LLM
-            plan = self.llm.run(task=planning_prompt, *args, **kwargs)
-
-            # Store the generated plan in short-term memory
-            self.short_memory.add(role=self.agent_name, content=plan)
-
-            return None
-
-        except Exception as error:
-            logger.error(
-                f"Failed to create plan for task '{task}': {error}"
-            )
-            raise error
-
-    async def aplan(self, task: str, *args, **kwargs) -> None:
-        """
-        Await a step-by-step plan for the task and add it to short-term memory.
-
-        Args:
-            task (str): The task to create a plan for.
-            *args: Passed through to the model call.
-            **kwargs: Passed through to the model call.
-
-        Raises:
-            Exception: If planning fails, the original exception is re-raised.
-        """
-        try:
-            history = self.short_memory.get_str()
-            prompt = (
-                self.planning_prompt
-                if exists(self.planning_prompt)
-                else f"Create a comprehensive step-by-step plan to complete the following task: \n\n {task}"
-            )
-            planning_prompt = f"{history}\n\n{prompt}\n\nTask: {task}"
-
-            if hasattr(self.llm, "arun"):
-                plan = await self.llm.arun(
-                    planning_prompt, *args, **kwargs
-                )
-            else:
-                plan = await asyncio.to_thread(
-                    self.llm.run, planning_prompt, *args, **kwargs
-                )
-            self.short_memory.add(role=self.agent_name, content=plan)
-        except Exception as error:
-            logger.error(
-                f"Failed to create plan for task '{task}': {error}"
-            )
-            raise error
 
     def run_concurrent_tasks(self, tasks: List[str], *args, **kwargs):
         """
@@ -2492,10 +2277,6 @@ Subtask Breakdown:
         """
         self.short_memory = self.short_memory_init()
         self.tool_manager.handle_tool_schema_ops()
-        self.autonomous_subtasks = []
-        self.subtask_status = {}
-        self.plan_created = False
-        self.think_call_count = 0
 
     def send_agent_message(
         self, agent_name: str, message: str, *args, **kwargs
