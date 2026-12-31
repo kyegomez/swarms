@@ -111,7 +111,7 @@ agent.run("What are the key benefits of using a multi-agent system?")
 
 ### Autonomous Agent with `max_loops="auto"`
 
-Setting `max_loops="auto"` lets the agent decide for itself when the task is complete. It keeps reasoning and acting until it reaches a stopping condition, rather than halting after a fixed number of iterations. This is the recommended mode for open-ended, multi-step tasks where the number of steps isn't known in advance.
+Setting `max_loops="auto"` lets the agent decide for itself when the task is complete. Each turn, the model calls tools and reads their results. The run ends when the model replies without calling a tool, or after `max_subtask_iterations` turns (100 by default). This is the recommended mode for open-ended, multi-step tasks where the number of steps isn't known in advance.
 
 ```python
 from swarms import Agent
@@ -121,16 +121,17 @@ agent = Agent(
     agent_description="An autonomous agent that conducts multi-step research independently.",
     system_prompt=(
         "You are an autonomous research agent. Break down complex tasks into steps, "
-        "execute each step thoroughly, and signal completion only when the full task is done."
+        "execute each step thoroughly, and give your answer only when the full task is done."
     ),
     model_name="gpt-5.4",
-    max_loops="auto",       # Agent decides when it's done; no fixed iteration cap
+    max_loops="auto",       # Agent decides when it's done
+    max_subtask_iterations=50,  # Stop after this many turns at most (default 100)
     autosave=True,
     verbose=True,
 )
 
-# The agent will keep looping (planning, executing, and reflecting) until it
-# determines the task is fully complete.
+# The agent calls tools and reads their results until it replies with its
+# answer, or until it reaches the turn limit.
 result = agent.run(
     "Research the current state of quantum computing, identify the top three "
     "hardware approaches, and summarize the key challenges each faces."
@@ -139,6 +140,20 @@ print(result)
 ```
 
 Use `max_loops="auto"` for open-ended research, iterative refinement, or any task where the number of steps depends on intermediate results. Use a fixed `max_loops` value for latency- or cost-sensitive production pipelines and tasks with a well-defined number of steps.
+
+### Swarms Code: an Interactive Coding Agent
+
+`swarms code` starts an agent in the current directory that runs on the same autonomous loop. It can read and edit your files and run shell commands **without asking first**, so start it in a project you have under version control.
+
+```bash
+# Start a session in the current folder
+$ swarms code
+
+# Choose the model and reasoning effort, and send a first message
+$ swarms code --model-name claude-opus-5-6 --effort high --task "Add tests for utils.py"
+```
+
+Press Ctrl+C to stop a reply, and type `exit` to leave. The session history is saved in your `WORKSPACE_DIR`.
 
 ## MCP Integration
 
