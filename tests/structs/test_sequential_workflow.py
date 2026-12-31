@@ -901,3 +901,72 @@ def test_member_channels_are_detached_in_favour_of_the_workflows(
         "A",
         "B",
     ]
+
+
+def test_run_rejects_empty_or_missing_task_before_any_model_call():
+    """run(""), run("  ") and run(None) are refused like Agent.run.
+
+    Previously a blank task reached the pipeline, so every agent made a
+    paid model call and got back a normal-looking result.
+    """
+    wf = _make_workflow()
+    with patch.object(wf.agent_rearrange, "run") as pipeline:
+        for bad_task in ("", "   ", "\n\t ", None):
+            with pytest.raises(
+                ValueError, match="Task must be a non-empty string"
+            ):
+                wf.run(bad_task)
+    pipeline.assert_not_called()
+
+
+async def test_run_async_rejects_whitespace_only_task():
+    """run_async treated a whitespace-only task as valid input."""
+    wf = _make_workflow()
+    with patch.object(wf.agent_rearrange, "run_async") as pipeline:
+        for bad_task in ("", "   ", "\n\t ", None):
+            with pytest.raises(
+                ValueError, match="Task must be a non-empty string"
+            ):
+                await wf.run_async(bad_task)
+    pipeline.assert_not_called()
+
+
+async def test_batch_entry_points_reject_blank_tasks():
+    """run_batched and run_concurrent accepted blank elements."""
+    wf = _make_workflow()
+    with patch.object(wf.agent_rearrange, "_clone_for_task") as clone:
+        for bad_tasks in ([""], ["   "], ["ok", ""], [None]):
+            with pytest.raises(
+                ValueError,
+                match="Tasks must be a non-empty list of non-empty strings",
+            ):
+                wf.run_batched(bad_tasks)
+            with pytest.raises(
+                ValueError,
+                match="Tasks must be a non-empty list of non-empty strings",
+            ):
+                await wf.run_concurrent(bad_tasks)
+    clone.assert_not_called()
+
+
+async def test_stream_entries_reject_blank_tasks():
+    """run_stream and arun_stream forward to the pipeline unchecked."""
+    wf = _make_workflow()
+    with (
+        patch.object(wf.agent_rearrange, "run_stream") as pipeline,
+        pytest.raises(
+            ValueError, match="Task must be a non-empty string"
+        ),
+    ):
+        list(wf.run_stream(""))
+    pipeline.assert_not_called()
+
+    with (
+        patch.object(wf.agent_rearrange, "arun_stream") as pipeline,
+        pytest.raises(
+            ValueError, match="Task must be a non-empty string"
+        ),
+    ):
+        async for _ in wf.arun_stream("   "):
+            pass
+    pipeline.assert_not_called()

@@ -309,6 +309,19 @@ class SequentialWorkflow:
             getattr(self.agent_rearrange, "conversation", None)
         )
 
+    @staticmethod
+    def _validate_task(task: Any) -> None:
+        """Reject an empty, whitespace-only or non-string task.
+
+        Args:
+            task (Any): The task handed to a workflow entry point.
+
+        Raises:
+            ValueError: If task is not a non-empty string.
+        """
+        if not isinstance(task, str) or not task.strip():
+            raise ValueError("Task must be a non-empty string")
+
     @trace_run(
         "SequentialWorkflow.run",
         input_params=("task", "img", "imgs"),
@@ -344,8 +357,11 @@ class SequentialWorkflow:
             The final result after processing through all agents.
 
         Raises:
+            ValueError: If task is not a non-empty string.
             Exception: If any error occurs during task execution.
         """
+        self._validate_task(task)
+
         try:
             # Ensure imgs is annotated since it's a list; otherwise type inference assumes Dict[str, str].
 
@@ -402,11 +418,15 @@ class SequentialWorkflow:
             str | dict: Plain token strings, or event dicts when
             ``with_events=True``.
 
+        Raises:
+            ValueError: If task is not a non-empty string.
+
         Example::
 
             for token in workflow.run_stream("Analyse NVDA"):
                 print(token, end="", flush=True)
         """
+        self._validate_task(task)
         if with_events:
             for evt in self.agent_rearrange.run_stream(
                 task=task, img=img, with_events=True, **kwargs
@@ -437,7 +457,11 @@ class SequentialWorkflow:
         Yields:
             str | dict: Plain token strings, or event dicts when
             ``with_events=True``.
+
+        Raises:
+            ValueError: If task is not a non-empty string.
         """
+        self._validate_task(task)
         if with_events:
             async for evt in self.agent_rearrange.arun_stream(
                 task=task, img=img, with_events=True, **kwargs
@@ -477,14 +501,14 @@ class SequentialWorkflow:
             List[str]: A list of final results after processing through all agents.
 
         Raises:
-            ValueError: If tasks is None, empty, or contains non-string elements.
+            ValueError: If tasks is None, empty, or contains a non-string or blank element.
             Exception: If any error occurs during task execution.
         """
         if not tasks or not all(
-            isinstance(task, str) for task in tasks
+            isinstance(task, str) and task.strip() for task in tasks
         ):
             raise ValueError(
-                "Tasks must be a non-empty list of strings"
+                "Tasks must be a non-empty list of non-empty strings"
             )
 
         try:
@@ -510,11 +534,10 @@ class SequentialWorkflow:
             str: The final result after processing through all agents.
 
         Raises:
-            ValueError: If task is None or not a string.
+            ValueError: If task is not a non-empty string.
             Exception: If any error occurs during task execution.
         """
-        if not task or not isinstance(task, str):
-            raise ValueError("Task must be a non-empty string")
+        self._validate_task(task)
 
         try:
             return await self.agent_rearrange.run_async(task)
@@ -535,14 +558,14 @@ class SequentialWorkflow:
             List[str]: A list of final results after processing through all agents.
 
         Raises:
-            ValueError: If tasks is None, empty, or contains non-string elements.
+            ValueError: If tasks is None, empty, or contains a non-string or blank element.
             Exception: If any error occurs during task execution.
         """
         if not tasks or not all(
-            isinstance(task, str) for task in tasks
+            isinstance(task, str) and task.strip() for task in tasks
         ):
             raise ValueError(
-                "Tasks must be a non-empty list of strings"
+                "Tasks must be a non-empty list of non-empty strings"
             )
 
         try:
