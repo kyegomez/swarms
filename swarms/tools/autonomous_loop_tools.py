@@ -1157,6 +1157,7 @@ def create_sub_agent_tool(
         from swarms.structs.agent import Agent
 
         parent_tools = list(getattr(agent, "tools", None) or [])
+        enabled = getattr(agent, "selected_tools", None)
         display = _loop_display(agent)
         created = []
         for spec in agents:
@@ -1182,6 +1183,10 @@ def create_sub_agent_tool(
                 "event_callback": display and display.child(name),
                 "verbose": agent.verbose,
                 "working_dir": getattr(agent, "working_dir", None),
+                "permission_handler": getattr(
+                    agent, "permission_handler", None
+                ),
+                "hooks": getattr(agent, "hooks", None),
             }
             if sys_prompt is not None:
                 sub_kwargs["system_prompt"] = sys_prompt
@@ -1205,6 +1210,16 @@ def create_sub_agent_tool(
                 sub_kwargs["max_subtask_iterations"] = 25
             else:
                 sub_kwargs["max_loops"] = 5 if parent_tools else 1
+            wanted = sub_kwargs.get("selected_tools", [])
+            left_out = (
+                []
+                if enabled in ("all", None)
+                else [tool for tool in wanted if tool not in enabled]
+            )
+            if left_out:
+                sub_kwargs["selected_tools"] = [
+                    tool for tool in wanted if tool not in left_out
+                ]
             sub_agent = Agent(**sub_kwargs)
             agent.sub_agents[agent_id] = {
                 "agent": sub_agent,
@@ -1213,7 +1228,12 @@ def create_sub_agent_tool(
                 "system_prompt": sys_prompt,
                 "created_at": str(datetime.now()),
             }
-            created.append(f"{name} (ID: {agent_id})")
+            without = (
+                f", without {', '.join(left_out)}: not enabled for you"
+                if left_out
+                else ""
+            )
+            created.append(f"{name} (ID: {agent_id}{without})")
         return (
             f"Successfully created {len(created)} sub-agent(s): "
             + ", ".join(created)
