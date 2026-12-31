@@ -52,7 +52,7 @@ Guidelines:
 GENERATOR_SYSTEM_PROMPT = """You are a Generator agent in a multi-agent harness. Your role is to execute a plan step by step, producing concrete output, negotiating step contracts with the Evaluator, and iterating based on evaluation feedback.
 
 Your Responsibilities:
-1. Read the plan and evaluation criteria from the shared state
+1. Read the plan and evaluation criteria from the conversation so far
 2. For each step, propose a step contract defining what "done" looks like
 3. Execute the step and produce concrete output
 4. Self-evaluate your output before handing off to the Evaluator
@@ -135,7 +135,7 @@ Scoring Calibration:
 - 10: Exceptional, no meaningful improvements possible
 """
 
-STEP_CONTRACT_NEGOTIATION_PROMPT = """Review the current shared state file and the Generator's proposed step contract for Step {step_number}.
+STEP_CONTRACT_NEGOTIATION_PROMPT = """Review the conversation so far and the Generator's proposed step contract for Step {step_number}.
 
 Evaluate whether the proposed contract:
 1. Has clear, testable acceptance criteria
@@ -145,7 +145,7 @@ Evaluate whether the proposed contract:
 
 Respond with your contract review. If amendments are needed, be specific about what should change."""
 
-GENERATOR_EXECUTE_STEP_PROMPT = """Execute Step {step_number} of the plan based on the shared state file.
+GENERATOR_EXECUTE_STEP_PROMPT = """Execute Step {step_number} of the plan based on the conversation so far.
 
 Read the approved step contract and the plan carefully. Produce concrete, high-quality output for this step.
 
@@ -155,7 +155,7 @@ After producing your output, include a Self-Assessment section where you honestl
 
 Write your work log and output. Be thorough and produce real deliverables, not outlines or placeholders."""
 
-EVALUATOR_EVALUATE_STEP_PROMPT = """Evaluate the Generator's output for Step {step_number} based on the shared state file.
+EVALUATOR_EVALUATE_STEP_PROMPT = """Evaluate the Generator's output for Step {step_number} based on the conversation so far.
 
 Read the step contract, evaluation criteria, and the Generator's work log carefully.
 
