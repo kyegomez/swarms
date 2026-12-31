@@ -5,6 +5,7 @@ from typing import Callable, List, Optional
 from loguru import logger
 from pydantic import BaseModel, Field
 
+from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import (
     batched_run,
@@ -371,7 +372,15 @@ class MultiAgentRouter:
 
         Returns:
             dict: A dictionary containing the routing result, including the selected agent, reasoning, and response.
+
+        Raises:
+            ValueError: If task is None, empty or only whitespace.
         """
+        if Agent._task_missing(task):
+            raise ValueError(
+                "No task provided. Pass a non-empty task."
+            )
+
         try:
             self.conversation.add(role="user", content=task)
 
