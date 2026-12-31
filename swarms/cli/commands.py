@@ -1092,7 +1092,8 @@ def handle_code(args: argparse.Namespace) -> None:
     """
     logger.remove()
     logger.add(
-        sys.stderr,
+        # Looked up per message, as the full-screen view replaces it.
+        lambda message: sys.stderr.write(message),
         level="WARNING",
         format="{level}: {message}",
         filter=_is_worth_showing,

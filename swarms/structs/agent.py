@@ -1405,14 +1405,15 @@ class Agent:
         Returns:
             The agent's final answer once it determines the task is complete.
         """
-        return self.autonomous_loop._run_autonomous_loop(
-            task=task,
-            img=img,
-            streaming_callback=streaming_callback,
-            messages=messages,
-            *args,
-            **kwargs,
-        )
+        with self.autonomous_loop.shown(streaming_callback):
+            return self.autonomous_loop._run_autonomous_loop(
+                task=task,
+                img=img,
+                streaming_callback=streaming_callback,
+                messages=messages,
+                *args,
+                **kwargs,
+            )
 
     @trace_run(
         "Agent.run",

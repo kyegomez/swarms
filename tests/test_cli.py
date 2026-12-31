@@ -1044,6 +1044,7 @@ def test_code_session_chats_until_exit_and_saves_history(
     )
     assert agent.max_loops == "auto"
     assert agent.streaming_on is True
+    assert agent.selected_tools == "all"
     assert agent.max_tokens == agent._default_max_tokens()
 
     with open(agent.session_path) as file:

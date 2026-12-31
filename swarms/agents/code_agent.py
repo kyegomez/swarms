@@ -1,7 +1,10 @@
 import os
+import subprocess
+from importlib.metadata import PackageNotFoundError, version
 from typing import Optional
 
 from swarms.agents.auto_chat_agent import EXIT_COMMANDS
+from swarms.agents.code_screen import CodeScreen, can_show_screen
 from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 from swarms.structs.agent import Agent
 from swarms.utils.formatter import formatter
@@ -38,9 +41,9 @@ def create_code_agent(
 ) -> Agent:
     """Build the agent behind swarms code.
 
-    It works in the current directory, streams its replies, answers
-    with up to the model's own output limit and saves its history in
-    WORKSPACE_DIR.
+    It works in the current directory, can run shell commands, streams
+    its replies, answers with up to the model's own output limit and
+    saves its history in WORKSPACE_DIR.
 
     Args:
         model_name: The model to use.
@@ -58,6 +61,8 @@ def create_code_agent(
         max_tokens=None,
         interactive=True,
         streaming_on=True,
+        # Includes bash, which other agents leave off by default.
+        selected_tools="all",
         working_dir=os.getcwd(),
     )
     agent.session_path = os.path.abspath(
@@ -67,18 +72,80 @@ def create_code_agent(
     return agent
 
 
+def _git_branch(folder: str) -> str:
+    """Return the folder's git branch, or an empty string."""
+    try:
+        found = subprocess.run(
+            ["git", "branch", "--show-current"],
+            cwd=folder,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return found.stdout.strip()
+
+
+def _swarms_version() -> str:
+    """Return the installed Swarms version, or an empty string."""
+    try:
+        return f"v{version('swarms')}"
+    except PackageNotFoundError:
+        return ""
+
+
+def _run_on_screen(agent: Agent, task: Optional[str]) -> None:
+    """Run the session in the full-screen view.
+
+    Args:
+        agent: The agent to talk to.
+        task: The first message. None waits for it.
+    """
+    screen = CodeScreen(
+        agent,
+        effort=agent.reasoning_effort,
+        version=_swarms_version(),
+        branch=_git_branch(agent.working_dir),
+    )
+    agent.autonomous_loop.display = screen
+
+    with screen:
+        screen.note(
+            "Swarms Code can edit files and run commands here"
+        )
+        screen.note("without asking. Type exit to leave.")
+        task = task or screen.read_message()
+
+        while task is not None:
+            screen.show_message(task)
+            try:
+                agent.run(task)
+            except KeyboardInterrupt:
+                screen.note("Stopped.", color="yellow")
+            except Exception as error:
+                screen.show_error(f"Error: {error}")
+
+            task = screen.read_message()
+
+
 def run_code_session(
     agent: Agent, task: Optional[str] = None
 ) -> None:
     """Chat with the agent until the user ends the session.
 
-    A failed or interrupted turn returns to the prompt, so the session
-    and its history carry on.
+    It fills the terminal when it can, and prints line by line when
+    input or output is piped. A failed or interrupted turn returns to
+    the prompt, so the session and its history carry on.
 
     Args:
         agent: The agent to talk to.
         task: The first message. None asks for it.
     """
+    if can_show_screen():
+        _run_on_screen(agent, (task or "").strip() or None)
+        return
+
     task = (task or "").strip() or _read_task()
 
     while task is not None:

@@ -2,11 +2,22 @@ import json
 import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterator,
+    List,
+    Optional,
+    Tuple,
+    Union,
+)
 
 from loguru import logger
 
+from swarms.agents.loop_display import LoopDisplay
 from swarms.prompts.handoffs_prompt import get_handoffs_prompt
 from swarms.schemas.agent_errors import (
     AgentLLMError,
@@ -140,9 +151,43 @@ class AutonomousAgentLoop:
         self._built_llm_signature: Optional[str] = None
         self._persisted_count: int = 0
         self.todos: List[Dict[str, str]] = []
+        self.display: Optional[LoopDisplay] = None
+
+    @contextmanager
+    def shown(
+        self, streaming_callback: Optional[Callable] = None
+    ) -> Iterator[None]:
+        """Show the run in the terminal while printing is on.
+
+        Args:
+            streaming_callback: The run's token callback. When set, it
+                shows the reply and only tool use is displayed.
+        """
+        if not self.agent.print_on:
+            yield
+            return
+
+        previous = self.display
+        self.display = previous or LoopDisplay(self.agent)
+        # The display replaces the panels print_on turns on elsewhere.
+        self.agent.print_on = False
+        self.display.begin(
+            live=not (streaming_callback or self.agent.stream)
+        )
+        try:
+            yield
+        finally:
+            self.display.finish()
+            self.display = previous
+            self.agent.print_on = True
 
     def _emit(self, kind: str, **data: Any) -> None:
-        """Emit a typed AgentEvent to event_callback if configured."""
+        """Send an event to the display and the event_callback."""
+        if self.display is not None:
+            try:
+                self.display.on_event(kind, data)
+            except Exception as exc:
+                logger.warning(f"Could not show {kind}: {exc}")
         callback = getattr(self.agent, "event_callback", None)
         if callback is None:
             return
@@ -423,9 +468,6 @@ class AutonomousAgentLoop:
                 arguments = updated
 
         self._emit("tool_start", name=name, arguments=arguments)
-        self.agent.tool_manager.visualize_function_call(
-            name, arguments
-        )
 
         failed = False
         try:
@@ -441,9 +483,32 @@ class AutonomousAgentLoop:
                 result = f"{result}\n{extra}"
 
         self._emit(
-            "tool_end", name=name, failed=failed, result=str(result)
+            "tool_end",
+            name=name,
+            arguments=arguments,
+            failed=failed,
+            result=str(result),
         )
         return result, failed
+
+    def _emit_call(
+        self,
+        kind: str,
+        call: Dict[str, Any],
+        **data: Any,
+    ) -> None:
+        """Emit a tool event for a call made in the model's format."""
+        function = call.get("function", {})
+        try:
+            arguments = json.loads(function.get("arguments") or "{}")
+        except (json.JSONDecodeError, TypeError):
+            arguments = {}
+        self._emit(
+            kind,
+            name=function.get("name", "unknown"),
+            arguments=arguments,
+            **data,
+        )
 
     def _dispatch_turn_tools(
         self,
@@ -525,6 +590,9 @@ class AutonomousAgentLoop:
                 )
 
         if regular_calls and exists(self.agent.tools):
+            for call in regular_calls:
+                self._emit_call("tool_start", call)
+            failed = False
             try:
                 out = self.agent.tool_struct.execute_function_calls_from_api_response(
                     regular_calls
@@ -547,12 +615,21 @@ class AutonomousAgentLoop:
                         )
                     )
                 except AgentToolExecutionError as retry_err:
+                    failed = True
                     out = f"tool execution failed: {retry_err}"
                 self._transcript.map_batch_results(
                     regular_calls,
                     out,
                     turn_results,
                     formatter=format_data_structure,
+                )
+            for call in regular_calls:
+                result = turn_results.get(call.get("id", ""), "")
+                self._emit_call(
+                    "tool_end",
+                    call,
+                    failed=failed,
+                    result=str(result),
                 )
 
     def _run_autonomous_loop(
@@ -635,16 +712,12 @@ class AutonomousAgentLoop:
                             else format_data_structure(parsed)
                         )
                         self._sync_session()
-                        self._emit("final", output=last_text)
-                        # Streaming already showed the reply.
-                        if not (
-                            self.agent.streaming_on
-                            or self.agent.stream
-                            or streaming_callback
+                        # A callback or stream=True already showed it.
+                        if self.display is not None and not (
+                            self.agent.stream or streaming_callback
                         ):
-                            self.agent.pretty_print(
-                                last_text, loop_count=iteration
-                            )
+                            self.display.reply(last_text)
+                        self._emit("final", output=last_text)
                         return history_output_formatter(
                             self.agent.short_memory,
                             self.agent.output_type,
@@ -749,10 +822,8 @@ class AutonomousAgentLoop:
         """Execute MCP tool calls and record one result per call id."""
         for call in mcp_calls:
             name = call.get("function", {}).get("name", "unknown")
-            if self.agent.print_on:
-                self.agent.tool_manager.visualize_function_call(
-                    name, {}
-                )
+            self._emit_call("tool_start", call)
+            failed = False
             try:
                 self.agent.tool_manager.mcp_tool_handling(
                     response=[call], current_loop=current_loop
@@ -762,7 +833,14 @@ class AutonomousAgentLoop:
                     "above."
                 )
             except Exception as err:
+                failed = True
                 outcome = _format_tool_error(name, err)
+            self._emit_call(
+                "tool_end",
+                call,
+                failed=failed,
+                result=outcome if failed else "",
+            )
             self.agent.short_memory.add(
                 role="Tool Executor", content=f"{name}: {outcome}"
             )
