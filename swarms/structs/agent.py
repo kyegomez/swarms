@@ -612,9 +612,10 @@ class Agent:
             self.max_tokens = self._default_max_tokens()
 
         if self.max_loops == "auto":
-            # Without this the prompt tells the model to call a think tool it lacks
+            # Without these the prompt describes tools the model lacks
             autonomous_prompt = get_autonomous_agent_prompt(
-                include_think_tool=self.think_tool
+                include_think_tool=self.think_tool,
+                selected_tools=self.selected_tools,
             )
             self.system_prompt = (
                 f"{self.system_prompt}\n\n{autonomous_prompt}"

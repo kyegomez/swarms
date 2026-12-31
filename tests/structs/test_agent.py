@@ -1107,8 +1107,17 @@ def test_system_prompt_defaults_follow_max_loops():
     from swarms.prompts.autonomous_agent_prompt import (
         get_autonomous_agent_prompt,
     )
+    from swarms.tools.autonomous_loop_tools import (
+        get_autonomous_loop_tool_names,
+    )
 
-    auto = get_autonomous_agent_prompt(include_think_tool=False)
+    auto = get_autonomous_agent_prompt(
+        selected_tools=[
+            name
+            for name in get_autonomous_loop_tool_names()
+            if name != "bash"
+        ]
+    )
     for options, expected in (
         ({"max_loops": 1}, ""),
         ({"max_loops": 3}, ""),
