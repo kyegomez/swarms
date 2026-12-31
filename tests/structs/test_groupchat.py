@@ -486,6 +486,15 @@ class TestRunSurface:
         assert "hello again" in result
         assert "hello" in contents(chat)
 
+    @pytest.mark.parametrize("task", ["", "  \n", None])
+    def test_a_missing_task_raises_before_any_bid(self, task):
+        agents = [ScriptedAgent("A"), ScriptedAgent("B")]
+
+        with pytest.raises(ValueError, match="No task provided"):
+            make_chat(agents).run(task)
+
+        assert [agent.calls for agent in agents] == [0, 0]
+
     def test_run_batch_returns_one_result_per_task(self):
         chat = make_chat([ScriptedAgent("A"), ScriptedAgent("B")])
         results = chat.run_batch(["first", "second"])
