@@ -1156,7 +1156,11 @@ class ToolManager:
             parallel_tool_calls=False,
             base_url=agent.llm_base_url,
             api_key=agent.llm_api_key,
-            usage_hook=partial(add_usage, agent._usage),
+            usage_hook=partial(
+                add_usage,
+                agent._usage,
+                per_call=agent._usage_per_call,
+            ),
         )
 
     def visualize_function_call(

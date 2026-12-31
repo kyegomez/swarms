@@ -96,16 +96,24 @@ def empty_usage() -> dict:
     }
 
 
-def add_usage(total: dict, call_usage: dict) -> None:
+def add_usage(
+    total: dict,
+    call_usage: dict,
+    per_call: Optional[List[dict]] = None,
+) -> None:
     """Add token counts to a running total, in place.
 
     Args:
         total: The running total to update.
         call_usage: Token counts to add. A missing or None count adds 0,
             and keys that total lacks are ignored.
+        per_call: A list to append a copy of call_usage to, or None.
     """
     for key in total:
         total[key] += call_usage.get(key) or 0
+
+    if per_call is not None:
+        per_call.append(dict(call_usage))
 
 
 def _field(obj: any, name: str, default: any = None) -> any:

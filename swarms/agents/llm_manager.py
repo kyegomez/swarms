@@ -297,7 +297,11 @@ class LLMManager:
                 "prompt_caching": agent.prompt_caching,
                 "cache_config": agent.cache_config,
                 # The agent keeps the running total, so a rebuilt LLM does not reset it.
-                "usage_hook": partial(add_usage, agent._usage),
+                "usage_hook": partial(
+                    add_usage,
+                    agent._usage,
+                    per_call=agent._usage_per_call,
+                ),
                 # Omitting these sends custom-endpoint traffic to the default provider instead.
                 "base_url": agent.llm_base_url,
                 "api_key": agent.llm_api_key,
