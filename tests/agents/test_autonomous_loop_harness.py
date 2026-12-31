@@ -59,8 +59,8 @@ def _script(agent, monkeypatch, responses):
     return seen
 
 
-class TestOpenCodeToolset:
-    def test_exact_opencode_plus_subagent_tool_names(self):
+class TestAutonomousLoopToolset:
+    def test_exact_autonomous_loop_plus_subagent_tool_names(self):
         expected = {
             "read",
             "write",

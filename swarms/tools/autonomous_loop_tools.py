@@ -102,7 +102,7 @@ def _resolve_path(agent: Any, path: str = "") -> str:
 
 
 def get_autonomous_planning_tools() -> List[Dict[str, Any]]:
-    """Return OpenAI tool schemas matching OpenCode plus sub-agent tools.
+    """Return OpenAI tool schemas for the autonomous loop and sub-agents.
 
     Returns:
         List[Dict[str, Any]]: List of tool schema dictionaries.

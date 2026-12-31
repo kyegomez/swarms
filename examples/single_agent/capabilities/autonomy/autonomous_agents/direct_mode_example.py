@@ -63,7 +63,7 @@ def on_event(event: Any) -> None:
 
 agent = Agent(
     agent_name="Swarms-Coder",
-    agent_description="Autonomous coding agent using OpenCode toolset.",
+    agent_description="Autonomous coding agent using the built-in toolset.",
     model_name="gpt-5.4",
     max_loops="auto",
     working_dir=os.getcwd(),
