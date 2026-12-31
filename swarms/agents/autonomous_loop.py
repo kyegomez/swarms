@@ -150,6 +150,7 @@ class AutonomousAgentLoop:
         self._built_llm: Any = None
         self._built_llm_signature: Optional[str] = None
         self._persisted_count: int = 0
+        self._known_session: Optional[str] = None
         self.todos: List[Dict[str, str]] = []
         self.display: Optional[LoopDisplay] = None
 
@@ -224,6 +225,39 @@ class AutonomousAgentLoop:
         except Exception as exc:
             logger.warning(f"Could not load session {path}: {exc}")
         return loaded
+
+    def _remember_session(self) -> None:
+        """Copy a resumed session into short_memory.
+
+        Compaction measures and summarizes short_memory, so messages kept
+        only in the transcript would be neither counted nor summarized.
+        With persistent_memory on, MEMORY.md has already restored them.
+        """
+        path = getattr(self.agent, "session_path", None)
+        if (
+            path == self._known_session
+            or self.agent.persistent_memory
+        ):
+            return
+        self._known_session = path
+
+        memory = self.agent.short_memory
+        names = {
+            "user": self.agent.user_name,
+            "assistant": self.agent.agent_name,
+        }
+        for row in self._transcript.conversation_history:
+            memory.add(
+                role=names.get(row["role"], row["role"]),
+                content=row.get("content"),
+            )
+            results = row.get("tool_results") or {}
+            for call in row.get("tool_calls") or []:
+                name = call["function"]["name"]
+                memory.add(
+                    role="Tool Executor",
+                    content=f"{name} result: {results.get(call['id'])}",
+                )
 
     def _sync_session(self) -> None:
         """Append new transcript messages to JSONL session_path."""
@@ -666,6 +700,8 @@ class AutonomousAgentLoop:
                 {"role": "user", "content": str(task)}
             ]:
                 self._transcript.conversation_history.pop()
+            if not messages:
+                self._remember_session()
 
             handlers = self._setup_tools_and_handlers()
             if not self._transcript.conversation_history:

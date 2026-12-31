@@ -334,6 +334,43 @@ class TestPermissionsHooksCompactionAndSessions:
         assert "the summary" in contents[0]
         assert contents[1:] == ["two", "third"]
 
+    def test_a_resumed_session_is_counted_and_summarized(
+        self, monkeypatch, tmp_path
+    ):
+        session = str(tmp_path / "session.jsonl")
+        (tmp_path / "code.txt").write_text("The code is 4471.")
+        summarized = []
+
+        def summarize(self, agent, history):
+            summarized.append(history)
+            return "The code is 4471."
+
+        monkeypatch.setattr(
+            ContextCompressor, "_summarize", summarize
+        )
+        first = _agent(
+            working_dir=str(tmp_path), session_path=session
+        )
+        read = [_call("read", file_path="code.txt")]
+        _script(first, monkeypatch, [read, "word " * 5000])
+        first.run("Read the code.")
+
+        second = _agent(
+            session_path=session,
+            context_compression=True,
+            context_length=6000,
+        )
+        seen = _script(second, monkeypatch, ["ok", "ok"])
+        second.run("Next question.")
+        second.run("Last question.")
+
+        assert len(summarized) == 1
+        for text in ("Read the code.", "4471", "Next question."):
+            assert summarized[0].count(text) == 1
+        contents = [m["content"] for m in seen[-1]]
+        assert "4471" in contents[0]
+        assert contents[1:] == ["ok", "Last question."]
+
     def test_final_reply_is_printed(self, monkeypatch, capsys):
         agent = _agent(print_on=True)
         _script(agent, monkeypatch, ["The final reply."])
