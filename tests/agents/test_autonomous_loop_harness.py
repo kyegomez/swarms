@@ -347,6 +347,36 @@ class TestPermissionsHooksCompactionAndSessions:
         assert "4471" in contents[0]
         assert contents[1:] == ["ok", "Last question."]
 
+    def test_a_session_is_remembered_once_per_memory(
+        self, monkeypatch, tmp_path
+    ):
+        monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path))
+
+        def resume(**kwargs):
+            agent = _agent(
+                session_path=str(tmp_path / "session.jsonl"), **kwargs
+            )
+            _script(agent, monkeypatch, [])
+            return agent
+
+        def remembered(agent):
+            history = agent.short_memory.return_history_as_string()
+            return [history.count(f"question {n}") for n in "123"]
+
+        agent = resume()
+        agent.run("question 1")
+        agent.reset()
+        agent.run(
+            "question 2", messages=[{"role": "user", "content": "Hi"}]
+        )
+        agent.run("question 3")
+        assert remembered(agent) == [1, 1, 1]
+
+        for _ in range(2):
+            agent = resume(persistent_memory=True)
+            agent.run("next")
+            assert remembered(agent) == [1, 1, 1]
+
     def test_session_keeps_every_message_after_compaction(
         self, monkeypatch, tmp_path
     ):

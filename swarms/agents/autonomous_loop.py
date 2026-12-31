@@ -150,7 +150,7 @@ class AutonomousAgentLoop:
         self._built_llm: Any = None
         self._built_llm_signature: Optional[str] = None
         self._persisted_count: int = 0
-        self._known_session: Optional[str] = None
+        self._remembered: Optional[Tuple[str, Conversation]] = None
         self.todos: List[Dict[str, str]] = []
         self.display: Optional[LoopDisplay] = None
 
@@ -226,27 +226,39 @@ class AutonomousAgentLoop:
             logger.warning(f"Could not load session {path}: {exc}")
         return loaded
 
-    def _remember_session(self) -> None:
-        """Copy a resumed session into short_memory.
+    def _remember_session(self, rows: List[Dict[str, Any]]) -> None:
+        """Copy a resumed session into short_memory, once.
 
         Compaction measures and summarizes short_memory, so messages kept
         only in the transcript would be neither counted nor summarized.
-        With persistent_memory on, MEMORY.md has already restored them.
+
+        Args:
+            rows: The session's messages, oldest first.
         """
         path = getattr(self.agent, "session_path", None)
-        if (
-            path == self._known_session
-            or self.agent.persistent_memory
-        ):
-            return
-        self._known_session = path
-
         memory = self.agent.short_memory
+        known, holder = self._remembered or (None, None)
+        if known == path and holder is memory:
+            return
+        self._remembered = (path, memory)
+
+        if self.agent.persistent_memory:
+            restored = "".join(
+                str(row["content"])
+                for row in memory.conversation_history
+                if row["role"] != "System"
+            )
+            if all(
+                str(row.get("content")) in restored
+                for row in rows[-2:]
+            ):
+                return
+
         names = {
             "user": self.agent.user_name,
             "assistant": self.agent.agent_name,
         }
-        for row in self._transcript.conversation_history:
+        for row in rows:
             memory.add(
                 role=names.get(row["role"], row["role"]),
                 content=row.get("content"),
@@ -690,9 +702,8 @@ class AutonomousAgentLoop:
         """
         try:
             self._transcript.clear()
-            prior = (
-                list(messages) if messages else self._load_session()
-            )
+            session = self._load_session()
+            prior = list(messages) if messages else session
             self._transcript.conversation_history.extend(prior)
             self._persisted_count = len(prior)
             # A failed run saved this task, so a retry must not repeat it.
@@ -700,8 +711,11 @@ class AutonomousAgentLoop:
                 {"role": "user", "content": str(task)}
             ]:
                 self._transcript.conversation_history.pop()
-            if not messages:
-                self._remember_session()
+            self._remember_session(
+                session
+                if messages
+                else list(self._transcript.conversation_history)
+            )
 
             handlers = self._setup_tools_and_handlers()
             if not self._transcript.conversation_history:
