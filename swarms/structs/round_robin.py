@@ -218,8 +218,14 @@ class RoundRobinSwarm(SerializableMixin):
                 format specified by `output_type`.
 
         Raises:
+            ValueError: If task is None, empty or only whitespace.
             Exception: If an exception occurs during task execution.
         """
+        if Agent._task_missing(task):
+            raise ValueError(
+                "No task provided. Pass a non-empty task."
+            )
+
         try:
             self.conversation.clear()
             self.conversation.add(role="User", content=task)

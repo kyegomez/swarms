@@ -147,3 +147,22 @@ def test_rejects_two_agents_with_one_name():
         RoundRobinSwarm(agents=[shared, _Named("R")])
 
     RoundRobinSwarm(agents=[shared, shared])
+
+
+@pytest.mark.parametrize("task", ["", "  \n", None])
+def test_a_missing_task_raises_before_any_agent_runs(task):
+    calls = []
+
+    class _Named:
+        def __init__(self, name):
+            self.agent_name = name
+
+        def run(self, *args, **kwargs):
+            calls.append(self.agent_name)
+            return "answer"
+
+    swarm = RoundRobinSwarm(agents=[_Named("A"), _Named("B")])
+    with pytest.raises(ValueError, match="No task provided"):
+        swarm.run(task)
+
+    assert calls == []
