@@ -289,7 +289,13 @@ class MajorityVoting:
         Returns:
             List[Any]: The majority vote.
 
+        Raises:
+            ValueError: If task is None, empty, or whitespace-only.
         """
+        if Agent._task_missing(task):
+            raise ValueError(
+                "No task provided. Pass a non-empty task."
+            )
 
         # A reused instance would otherwise carry the previous task's votes
         self.conversation.reset()
@@ -388,8 +394,13 @@ class MajorityVoting:
             Any: The conversation formatted by output_type, as run returns.
 
         Raises:
-            ValueError: If max_concurrency is less than 1.
+            ValueError: If task is None, empty, or whitespace-only, or
+                if max_concurrency is less than 1.
         """
+        if Agent._task_missing(task):
+            raise ValueError(
+                "No task provided. Pass a non-empty task."
+            )
         if max_concurrency is not None and max_concurrency < 1:
             raise ValueError("max_concurrency must be at least 1")
         semaphore = asyncio.Semaphore(

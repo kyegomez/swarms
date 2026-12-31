@@ -1,4 +1,6 @@
 import asyncio
+from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -9,6 +11,7 @@ from swarms.structs.majority_voting import (
     MajorityVoting,
     default_consensus_agent,
 )
+from swarms.utils.workspace_utils import get_workspace_dir
 
 
 def test_majority_voting_basic_execution():
@@ -557,3 +560,83 @@ def test_consensus_request_goes_to_the_configured_model(
 
 def test_default_consensus_agent_runs_on_the_same_default_model():
     assert default_consensus_agent().model_name == "claude-sonnet-5-6"
+
+
+class _StubModel:
+    """Offline model stub that records sync and async calls."""
+
+    def __init__(self, calls: list[tuple[str, Any]]) -> None:
+        self.calls = calls
+
+    def run(self, task: Any = None, *args: Any, **kwargs: Any) -> str:
+        self.calls.append(("run", task))
+        return "stub-answer"
+
+    async def arun(
+        self, task: Any = None, *args: Any, **kwargs: Any
+    ) -> str:
+        self.calls.append(("arun", task))
+        return "stub-answer"
+
+
+@pytest.mark.parametrize("task", ["", "   ", "\t\n ", None])
+def test_majority_voting_rejects_missing_task(
+    task: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Missing tasks raise ValueError without calling any model."""
+    monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path))
+    get_workspace_dir.cache_clear()
+    try:
+        calls: list[tuple[str, Any]] = []
+        model = _StubModel(calls)
+        agents = [
+            Agent(
+                agent_name=name,
+                llm=model,
+                max_loops=1,
+                print_on=False,
+                autosave=False,
+            )
+            for name in ("Voter-A", "Voter-B")
+        ]
+        agents[0].short_memory.add(role="user", content="prior")
+        mv = MajorityVoting(
+            agents=agents,
+            autosave=True,
+            additional_consensus_agent_kwargs={
+                "llm": model,
+                "autosave": False,
+            },
+        )
+        mv.conversation.add(role="user", content="keep")
+
+        streamed: list[tuple[str, str, bool]] = []
+
+        def on_stream(
+            agent_name: str, chunk: str, is_final: bool
+        ) -> None:
+            streamed.append((agent_name, chunk, is_final))
+
+        with pytest.raises(ValueError, match="No task provided"):
+            mv.run(task, streaming_callback=on_stream)
+        with pytest.raises(ValueError, match="No task provided"):
+            asyncio.run(mv.arun(task))
+        with pytest.raises(ValueError, match="No task provided"):
+            mv.batch_run([task])
+
+        assert calls == []
+        assert streamed == []
+        assert mv.consensus_agent.streaming_on is False
+        assert [
+            (m["role"], m["content"])
+            for m in mv.conversation.conversation_history
+        ] == [("user", "keep")]
+        assert any(
+            m["content"] == "prior"
+            for m in agents[0].short_memory.conversation_history
+        )
+        assert not (
+            Path(mv.swarm_workspace_dir) / "conversation_history.json"
+        ).exists()
+    finally:
+        get_workspace_dir.cache_clear()
