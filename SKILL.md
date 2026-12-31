@@ -620,7 +620,7 @@ agent = loader.load_agent_from_markdown("agents/researcher.md")
 | `swarm_type="AutoSwarmBuilder"` | Use the class directly | Not one of the 16 router types |
 | `GraphWorkflow.add_node(Node(...))` | `add_node(agent)` | It takes the agent itself |
 | Building agents inside a loop | Build once, reuse | Construction is expensive |
-| `context_compression=False` on long runs | `None` for `"auto"`, `True` for an integer | The run will hit the context wall |
+| `context_compression=False` on long runs | `None` for `"auto"`, `True` for an integer | The run can hit the context wall |
 | Bare `max_loops="auto"` in production | Integer `max_loops`, or a lower `max_subtask_iterations` | A run can take 100 turns before it is stopped |
 
 ## Production configuration
