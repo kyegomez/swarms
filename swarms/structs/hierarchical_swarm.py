@@ -598,6 +598,13 @@ class HierarchicalSwarm:
                 print("\nEnter your task for the hierarchical swarm:")
                 task = input("> ").strip()
 
+            if task is None or (
+                isinstance(task, str) and not task.strip()
+            ):
+                raise ValueError(
+                    "No task provided. Pass a non-empty task."
+                )
+
             self.conversation.reset()
             self._delivered = {}
             reset_agents((self.director, *self._helpers.values()))

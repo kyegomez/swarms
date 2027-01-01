@@ -836,6 +836,12 @@ class AgentRearrange(SerializableMixin):
             TypeError: An extra positional argument was passed.
         """
         try:
+            if task is None or (
+                isinstance(task, str) and not task.strip()
+            ):
+                raise ValueError(
+                    "No task provided. Pass a non-empty task."
+                )
             self.validate_flow()
 
             out = self._run(
@@ -1157,6 +1163,12 @@ class AgentRearrange(SerializableMixin):
             ValueError: The flow is invalid. Raised before any agent
                 streams.
         """
+        if task is None or (
+            isinstance(task, str) and not task.strip()
+        ):
+            raise ValueError(
+                "No task provided. Pass a non-empty task."
+            )
         self.validate_flow()
 
         # A reused instance would otherwise carry the previous task's transcript

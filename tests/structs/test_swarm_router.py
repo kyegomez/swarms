@@ -203,9 +203,8 @@ def test_run_with_empty_task():
 
     router = SwarmRouter(agents=sample_agents, verbose=False)
 
-    # Empty task is allowed, router will pass it to the swarm
-    result = router.run("")
-    assert result is not None
+    with pytest.raises(ValueError):
+        router.run("")
 
 
 def test_run_with_none_task():
@@ -214,9 +213,8 @@ def test_run_with_none_task():
 
     router = SwarmRouter(agents=sample_agents, verbose=False)
 
-    # None task is allowed, router will pass it to the swarm
-    result = router.run(None)
-    assert result is not None
+    with pytest.raises(ValueError):
+        router.run(None)
 
 
 # ============================================================================

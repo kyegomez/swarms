@@ -25,6 +25,29 @@ def test_structures_reject_agents_that_share_a_name(build):
         build(twins)
 
 
+@pytest.mark.parametrize("task", ["", "   ", None])
+@pytest.mark.parametrize(
+    "name, method, opts",
+    [
+        ("AgentRearrange", "run", {"flow": "A -> B"}),
+        ("AgentRearrange", "run_stream", {"flow": "A -> B"}),
+        ("HierarchicalSwarm", "run", {}),
+    ],
+)
+def test_missing_task_raises_before_any_agent_runs(
+    name, method, opts, task
+):
+    ran = []
+    team = [
+        SimpleNamespace(agent_name=n, run=lambda **_: ran.append(1))
+        for n in "AB"
+    ]
+    swarm = getattr(swarms, name)(agents=team, **opts)
+    with pytest.raises(ValueError, match="No task provided"):
+        list(getattr(swarm, method)(task))
+    assert ran == []
+
+
 def test_list_all_agents_survives_a_none_system_prompt():
     solo = SimpleNamespace(agent_name="Solo", system_prompt=None)
 
