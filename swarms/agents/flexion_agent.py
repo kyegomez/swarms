@@ -1,6 +1,6 @@
 import time
 from datetime import datetime
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Tuple, Union
 
 from loguru import logger
 
@@ -469,18 +469,23 @@ class ReflexionAgent:
         }
 
     def run(
-        self, tasks: List[str], include_intermediates: bool = False
+        self,
+        tasks: Union[str, List[str]],
+        include_intermediates: bool = False,
     ) -> List[Any]:
         """
-        Execute the Reflexion process for a list of tasks.
+        Execute the Reflexion process for one task or a list of tasks.
 
         Args:
-            tasks (List[str]): List of tasks to process
+            tasks (Union[str, List[str]]): One task, or a list of tasks to process
             include_intermediates (bool): Whether to include intermediate iterations in results
 
         Returns:
             List[Any]: Final responses or complete iteration history
         """
+        if isinstance(tasks, str):
+            tasks = [tasks]
+
         all_results = []
 
         for task_idx, task in enumerate(tasks):
