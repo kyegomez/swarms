@@ -137,6 +137,24 @@ class TestAutonomousLoopToolset:
         )
         assert "no skills" in skill_tool(agent).lower()
 
+    def test_edit_keeps_the_files_line_endings(self, tmp_path):
+        agent = _agent(working_dir=str(tmp_path))
+        path = tmp_path / "notes.txt"
+        crlf = b"a\r\nb\r\na\r\n\r\nb\r\n"
+        mostly_lf = b"a\r\nb\rc\nd\ne\n"
+
+        for before, old, new, after in (
+            (crlf, "a\nb", "A\nB", b"A\r\nB\r\na\r\n\r\nb\r\n"),
+            (crlf, "a\n\nb", "\\1\nx", b"a\r\nb\r\n\\1\r\nx\r\n"),
+            (b"a\nb(\n", "b(", "B\r\nx", b"a\nB\nx\n"),
+            (mostly_lf, "d", "d\nx", b"a\r\nb\rc\nd\nx\ne\n"),
+            (mostly_lf, "b\nc", "x", b"a\r\nx\nd\ne\n"),
+        ):
+            path.write_bytes(before)
+            result = edit_tool(agent, "notes.txt", old, new)
+            assert path.read_bytes() == after
+            assert "\r" not in result
+
 
 class TestDirectLoopParallelAndSubagents:
     def test_direct_loop_stops_naturally_and_tracks_todos(
