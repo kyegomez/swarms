@@ -326,11 +326,18 @@ class ModelRouter:
             True, otherwise the formatted router output containing
             only the chosen model name and rationale.
         """
+        # Each call routes one task; the output holds only this choice
+        self.conversation.clear()
         self.conversation.add(role="user", content=task)
 
         model_router_output = ModelOutput.model_validate_json(
             self.model_caller.run(task)
         )
+        if model_router_output.model not in model_recommendations:
+            raise ValueError(
+                f"Router chose {model_router_output.model!r}, which is not "
+                "one of the recommended models."
+            )
 
         self.conversation.add(
             role="assistant",

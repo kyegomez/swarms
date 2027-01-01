@@ -28,6 +28,9 @@ def _route_reply(
     )
 
 
+MODEL_FOR = {"a": "gpt-6-luna", "b": "claude-sonnet-5-6"}
+
+
 def test_run_returns_model_name_by_default_without_running_chosen_model(
     monkeypatch,
 ):
@@ -96,7 +99,7 @@ def test_batch_run_handles_empty_sequential_and_concurrent_modes(
         if concurrent_mode:
             both_running.wait()
         return _route_reply(
-            model=f"model-for-{task}",
+            model=MODEL_FOR[task],
             rationale=f"fit for {task}",
         )
 
@@ -107,16 +110,35 @@ def test_batch_run_handles_empty_sequential_and_concurrent_modes(
 
     concurrent_mode = False
     assert router.batch_run(["a", "b"], concurrent=False) == [
-        "model-for-a",
-        "model-for-b",
+        "gpt-6-luna",
+        "claude-sonnet-5-6",
     ]
 
     concurrent_mode = True
     assert router.batch_run(["a", "b"], concurrent=True) == [
-        "model-for-a",
-        "model-for-b",
+        "gpt-6-luna",
+        "claude-sonnet-5-6",
     ]
 
+
+
+def test_each_run_returns_only_its_own_choice(monkeypatch):
+    monkeypatch.setattr(
+        LiteLLM, "run", lambda self, task: _route_reply(rationale=task)
+    )
+    router = ModelRouter(return_model_name=False, output_type="str")
+    router.run("FIRST TASK")
+    second = router.run("SECOND TASK")
+    assert "SECOND TASK" in second
+    assert "FIRST TASK" not in second
+
+
+def test_run_rejects_a_model_outside_the_recommendations(monkeypatch):
+    monkeypatch.setattr(
+        LiteLLM, "run", lambda self, task: _route_reply(model="nope-model")
+    )
+    with pytest.raises(RuntimeError, match="nope-model"):
+        ModelRouter().run("task")
 
 def test_usage_tracks_routing_calls(monkeypatch):
     def fake_run(self, task):
