@@ -684,6 +684,9 @@ class AutonomousAgentLoop:
             self._say_user(task)
             # Saved before the first call, so a failed run keeps the message.
             self._sync_session()
+            if self.agent.autosave:
+                self.agent.save()
+                self.agent._autosave_config_step(loop_count=0)
 
             last_text = ""
             for iteration in range(
@@ -759,6 +762,10 @@ class AutonomousAgentLoop:
                         role="Tool Executor", content=err
                     )
                     self._transcript.add("user", err)
+                finally:
+                    self.agent._autosave_config_step(
+                        loop_count=iteration
+                    )
 
             self._sync_session()
             self._emit("final", output=last_text)

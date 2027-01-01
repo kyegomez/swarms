@@ -1411,7 +1411,7 @@ class Agent:
             The agent's final answer once it determines the task is complete.
         """
         with self.autonomous_loop.shown(streaming_callback):
-            return self.autonomous_loop._run_autonomous_loop(
+            output = self.autonomous_loop._run_autonomous_loop(
                 task=task,
                 img=img,
                 streaming_callback=streaming_callback,
@@ -1419,6 +1419,10 @@ class Agent:
                 *args,
                 **kwargs,
             )
+
+        if self.autosave:
+            self.save()
+        return output
 
     @trace_run(
         "Agent.run",

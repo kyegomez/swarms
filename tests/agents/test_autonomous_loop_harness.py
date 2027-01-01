@@ -420,6 +420,30 @@ class TestPermissionsHooksCompactionAndSessions:
         assert "the summary" in contents[0]
         assert contents[1:] == ["two", "third"]
 
+    def test_autosave_writes_during_and_after_a_run(
+        self, monkeypatch, tmp_path
+    ):
+        monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path))
+        agent = _agent(autosave=True)
+        loops_saved = []
+
+        def saved(name):
+            return json.loads(next(tmp_path.rglob(name)).read_text())
+
+        def fake(*args, **kwargs):
+            metadata = saved("config.json")["_autosave_metadata"]
+            loops_saved.append(metadata["loop_count"])
+            if len(loops_saved) == 1:
+                return [_call("todoread")]
+            return "final reply"
+
+        monkeypatch.setattr(agent, "call_llm", fake)
+        agent.run("the task")
+
+        assert loops_saved == [0, 1]
+        history = str(saved("*_state.json")["short_memory"])
+        assert "the task" in history and "final reply" in history
+
     def test_final_reply_is_printed(self, monkeypatch, capsys):
         agent = _agent(print_on=True)
         _script(agent, monkeypatch, ["The final reply."])
