@@ -612,7 +612,15 @@ def list_tool(agent: Any, path: str = "", **kwargs) -> str:
         for item in sorted(os.listdir(full_path)):
             item_path = os.path.join(full_path, item)
             is_dir = os.path.isdir(item_path)
-            size = 0 if is_dir else os.path.getsize(item_path)
+            # Measure the link itself when its target can't be reached.
+            follow = os.path.exists(item_path)
+            size = (
+                0
+                if is_dir
+                else os.stat(
+                    item_path, follow_symlinks=follow
+                ).st_size
+            )
             kind = "DIR" if is_dir else "FILE"
             items.append(f"{kind:4} {item:50} {size:>10} bytes")
         body = "\n".join(items) if items else "Directory is empty"

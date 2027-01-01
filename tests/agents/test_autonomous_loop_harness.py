@@ -118,6 +118,20 @@ class TestAutonomousLoopToolset:
         assert "Successfully applied" in patch_tool(agent, diff_patch)
         assert "return 3" in read_tool(agent, "sample.py")
 
+    def test_list_keeps_a_folder_with_a_dangling_link(self, tmp_path):
+        (tmp_path / "real.txt").write_text("x" * 1000)
+        dangling = tmp_path / "dangling"
+        try:
+            (tmp_path / "link").symlink_to("real.txt")
+            dangling.symlink_to("missing")
+        except OSError:
+            pytest.skip("this system refuses to create symlinks")
+
+        listing = list_tool(_agent(working_dir=str(tmp_path)))
+        size = dangling.lstat().st_size
+        assert f"FILE {'dangling':50} {size:>10} bytes" in listing
+        assert listing.count("1000 bytes") == 2
+
     def test_glob_skips_ignored_dirs_and_bash_uses_working_dir(
         self, tmp_path
     ):
