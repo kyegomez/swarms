@@ -99,6 +99,8 @@ def test_public_urls_are_allowed(url):
         "::1",
         "fe80::1",
         "::ffff:127.0.0.1",  # IPv4-mapped loopback
+        "100.100.100.200",
+        "fec0::1",
     ],
 )
 def test_ip_is_blocked_true(ip):

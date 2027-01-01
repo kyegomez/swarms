@@ -31,7 +31,7 @@ def _ip_is_blocked(addr: ipaddress._BaseAddress) -> bool:
         addr (ipaddress._BaseAddress): The address to check.
 
     Returns:
-        bool: True for loopback, private, link-local, reserved,
+        bool: True for loopback, private, shared, link-local, reserved,
             unspecified, or multicast addresses.
     """
     mapped = getattr(addr, "ipv4_mapped", None)
@@ -42,7 +42,8 @@ def _ip_is_blocked(addr: ipaddress._BaseAddress) -> bool:
         addr = sixtofour
 
     return (
-        addr.is_private
+        not addr.is_global
+        or getattr(addr, "is_site_local", False)
         or addr.is_loopback
         or addr.is_link_local
         or addr.is_reserved
