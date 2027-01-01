@@ -5,6 +5,7 @@ import pytest
 
 from swarms import Agent
 from swarms.agents.autonomous_loop import AutonomousAgentLoop
+from swarms.agents.loop_display import _result_note
 from swarms.schemas.agent_errors import AgentLLMError
 from swarms.structs.autonomous_loop_utils import (
     TOOL_OUTPUT_CONTEXT_SHARE,
@@ -12,6 +13,7 @@ from swarms.structs.autonomous_loop_utils import (
 from swarms.tools.autonomous_loop_tools import (
     _BASH_MAX_LENGTH,
     _check_bash_command,
+    bash_tool,
     get_autonomous_planning_tools,
     glob_tool,
     read_tool,
@@ -96,6 +98,36 @@ class TestToolOutputIsCapped:
         assert (
             count_tokens(output, model=agent.model_name)
             <= budget + 50
+        )
+        assert output.rstrip().endswith("tokens)")
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "seq 1 9000; echo 'FAILED: 1 test'; exit 1",
+            "seq 1 9000; echo 'FAILED: 1 test' >&2; exit 1",
+        ],
+    )
+    def test_bash_keeps_the_start_and_the_end(self, command):
+        agent = build_agent(context_length=8000)
+        budget = int(agent.context_length * TOOL_OUTPUT_CONTEXT_SHARE)
+
+        output = bash_tool(agent, command)
+        start, _, end = output.partition("output truncated")
+        assert start.startswith("Command exited with code 1\n")
+        assert "\n1\n2\n3\n" in start
+        assert end.endswith("FAILED: 1 test")
+        assert (
+            count_tokens(output, model=agent.model_name)
+            <= budget + 50
+        )
+        note = _result_note("bash", {"command": command}, output)
+        assert note == "long output, cut short"
+
+    def test_bash_leaves_short_output_as_it_is(self):
+        output = bash_tool(build_agent(), "echo one; echo two")
+        assert output == (
+            "Command exited with code 0\nstdout:\none\ntwo"
         )
 
 

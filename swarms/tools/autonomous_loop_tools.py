@@ -855,6 +855,8 @@ def bash_tool(
 ) -> str:
     """Execute a shell command in the agent's working directory.
 
+    Long output keeps its start and its end, where errors usually are.
+
     Args:
         agent: The owning agent instance.
         command: Shell command to run.
@@ -893,6 +895,7 @@ def bash_tool(
             msg.strip(),
             context_window=agent.context_length,
             model_name=agent.model_name,
+            keep_end=True,
         )
     except subprocess.TimeoutExpired:
         return f"Error: Command timed out after {timeout_seconds} seconds"

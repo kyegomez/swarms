@@ -216,7 +216,7 @@ def _result_note(
         str: The summary, empty when a count would be misleading.
     """
     lines = result.splitlines()
-    if "... (output truncated: showing the first" in result:
+    if "... (output truncated: " in result:
         return "long output, cut short"
     if name == "read":
         part = re.match(r"Showing (lines \d+-\d+ of \d+):", result)
