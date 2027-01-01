@@ -25,6 +25,34 @@ from swarms.utils.litellm_tokenizer import count_tokens
 from swarms.utils.litellm_wrapper import TASK_TURN_KEY
 
 
+def _with_valid_arguments(call: Any) -> Any:
+    """Replace tool call arguments that are not a JSON object with an empty one.
+
+    A reply cut off by the token limit leaves half-written arguments, and
+    some providers refuse every later request that carries them.
+
+    Args:
+        call (Any): A tool call in chat form.
+
+    Returns:
+        Any: The call itself, or a copy whose arguments are an empty object.
+    """
+    function = (
+        call.get("function") if isinstance(call, dict) else None
+    )
+    if not isinstance(function, dict):
+        return call
+    arguments = function.get("arguments")
+    if isinstance(arguments, dict):
+        return call
+    try:
+        if isinstance(json.loads(arguments), dict):
+            return call
+    except (TypeError, ValueError):
+        pass
+    return {**call, "function": {**function, "arguments": "{}"}}
+
+
 def get_conversation_dir():
     """Get the directory for storing conversation logs.
 
@@ -669,11 +697,21 @@ class Conversation:
             task_turn (bool): Keep the mark on the user's task turn, so the model wrapper puts images there. Defaults to False.
 
         Returns:
-            List[Dict[str, Any]]: Chat messages, each tool call followed by its result.
+            List[Dict[str, Any]]: Chat messages, each tool call followed by its result. Rows already in chat form pass through. Call arguments that are not a JSON object are sent as an empty one, and the history keeps the original.
         """
         messages = []
         for row in [*prefix, *self.conversation_history[start:]]:
             role, content = row.get("role"), row.get("content")
+            calls = row.get("tool_calls") or (
+                row.get("metadata") or {}
+            ).get("tool_calls")
+            if calls:
+                row = {
+                    **row,
+                    "tool_calls": [
+                        _with_valid_arguments(call) for call in calls
+                    ],
+                }
             if "tool_results" in row:
                 messages.append(
                     {
@@ -695,7 +733,6 @@ class Conversation:
                 )
                 messages.extend(self._tool_image_messages(row))
             elif role in ("system", "user", "assistant", "tool"):
-                # Rows already in chat form, such as a caller's messages, pass through as given.
                 fields = {**(row.get("metadata") or {}), **row}
                 messages.append(
                     {
