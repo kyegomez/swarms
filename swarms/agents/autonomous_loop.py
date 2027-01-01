@@ -201,7 +201,8 @@ class AutonomousAgentLoop:
         """Load the saved messages the next request should carry.
 
         The file keeps every message. A compaction summary stands in for
-        all messages before it, so loading starts at the last one.
+        all messages before it, so loading starts at the last one. A line
+        that can't be read, such as one cut off by a crash, is skipped.
 
         Returns:
             List[Dict[str, Any]]: The messages, oldest first.
@@ -211,15 +212,19 @@ class AutonomousAgentLoop:
             return []
         loaded: List[Dict[str, Any]] = []
         try:
-            with open(path, "r", encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
+            with open(path, "rb") as f:
+                for number, line in enumerate(f, start=1):
+                    if not line.strip():
                         continue
-                    message = json.loads(line)
-                    if str(message.get("content")).startswith(
-                        SUMMARY_HEADER
-                    ):
+                    try:
+                        message = json.loads(line)
+                        content = str(message.get("content"))
+                    except (ValueError, AttributeError) as exc:
+                        logger.warning(
+                            f"Skipped line {number} of session {path}: {exc}"
+                        )
+                        continue
+                    if content.startswith(SUMMARY_HEADER):
                         loaded = []
                     loaded.append(message)
         except Exception as exc:
@@ -227,7 +232,10 @@ class AutonomousAgentLoop:
         return loaded
 
     def _sync_session(self) -> None:
-        """Append new transcript messages to JSONL session_path."""
+        """Append new transcript messages to JSONL session_path.
+
+        They start on a new line, even if the last save was cut off.
+        """
         path = getattr(self.agent, "session_path", None)
         if not path:
             return
@@ -237,9 +245,14 @@ class AutonomousAgentLoop:
         parent = os.path.dirname(path)
         if parent:
             os.makedirs(parent, exist_ok=True)
-        with open(path, "a", encoding="utf-8") as f:
+        with open(path, "ab+") as f:
+            if f.tell():
+                f.seek(-1, os.SEEK_END)
+                if f.read(1) != b"\n":
+                    f.write(b"\n")
             for msg in history[self._persisted_count :]:
-                f.write(json.dumps(msg, default=str) + "\n")
+                row = json.dumps(msg, default=str) + "\n"
+                f.write(row.encode("utf-8"))
         self._persisted_count = len(history)
 
     def _refresh_llm(self) -> None:

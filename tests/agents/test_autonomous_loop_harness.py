@@ -431,6 +431,37 @@ class TestPermissionsHooksCompactionAndSessions:
         assert any("First answer." in c for c in contents)
         assert any("Follow-up question." in c for c in contents)
 
+    @pytest.mark.parametrize(
+        "tail, kept",
+        [
+            (b'{"role": "user", "cont', []),
+            (b'{"role": "user", "content": "caf\xc3', []),
+            (b"\x00\x00\x00\x00", []),
+            (b'"text"', []),
+            (b'{"role": "user", "content": "whole"}', ["whole"]),
+        ],
+    )
+    def test_session_survives_a_save_that_was_cut_off(
+        self, monkeypatch, tmp_path, tail, kept
+    ):
+        session = tmp_path / "session.jsonl"
+
+        def run(task):
+            agent = _agent(session_path=str(session))
+            seen = _script(agent, monkeypatch, [f"{task} answer"])
+            agent.run(task)
+            return [
+                m["content"] for m in seen[0] if m["role"] != "system"
+            ]
+
+        run("one")
+        with open(session, "ab") as f:
+            f.write(tail)
+
+        before = ["one", "one answer", *kept]
+        assert run("two") == [*before, "two"]
+        assert run("three") == [*before, "two", "two answer", "three"]
+
     def test_session_keeps_every_message_after_compaction(
         self, monkeypatch, tmp_path
     ):
