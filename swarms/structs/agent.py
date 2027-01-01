@@ -2834,11 +2834,11 @@ class Agent:
         Returns:
             tuple: The task as text, the callback to stream to, and the prior turns.
         """
-        if exists(self.skills_dir):
-            self.handle_skills(task=task)
-
         if not isinstance(task, str):
             task = format_data_structure(task)
+
+        if exists(self.skills_dir):
+            self.handle_skills(task=task)
 
         if streaming_callback is None:
             if self.streaming_callback is not None:
