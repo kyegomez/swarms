@@ -1189,7 +1189,9 @@ def create_sub_agent_tool(
                 "print_on": False,
                 "event_callback": display and display.child(name),
                 "verbose": agent.verbose,
-                "working_dir": getattr(agent, "working_dir", None),
+                # The parent's folder, so both see the same files even
+                # when the parent has no working_dir of its own.
+                "working_dir": _resolve_root(agent),
             }
             if sys_prompt is not None:
                 sub_kwargs["system_prompt"] = sys_prompt

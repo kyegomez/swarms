@@ -225,6 +225,32 @@ class TestBashSafetyAndGlob:
         assert "glob" in names and "bash" in names
 
 
+    def test_sub_agent_shares_the_parent_folder_without_working_dir(
+        self, tmp_path, monkeypatch
+    ):
+        from swarms.tools.autonomous_loop_tools import (
+            create_sub_agent_tool,
+            read_tool,
+            write_tool,
+        )
+
+        monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path))
+        parent = build_agent()
+        assert not getattr(parent, "working_dir", None)
+        write_tool(parent, "notes.md", "hello")
+        create_sub_agent_tool(
+            parent,
+            [
+                {
+                    "agent_name": "Reader",
+                    "agent_description": "Reads files",
+                    "tool_profile": "readonly",
+                }
+            ],
+        )
+        reader = next(iter(parent.sub_agents.values()))["agent"]
+        assert "hello" in read_tool(reader, "notes.md")
+
 class TestToolExecutionRetryOutput:
     @pytest.mark.parametrize(
         "failures, expected",
