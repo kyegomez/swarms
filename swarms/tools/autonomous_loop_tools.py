@@ -1001,9 +1001,10 @@ def _check_web_url(url: str) -> None:
         return
     if not _is_safe_url(url):
         raise ValueError(
-            f"{url} is blocked. Only http and https addresses on the "
-            "public internet can be opened. The user can allow other "
-            "hosts in SWARMS_WEBFETCH_ALLOWED_HOSTS."
+            f"{url} is blocked, or its host could not be found. Only "
+            "http and https addresses on the public internet can be "
+            "opened. The user can allow other hosts in "
+            "SWARMS_WEBFETCH_ALLOWED_HOSTS."
         )
 
 
