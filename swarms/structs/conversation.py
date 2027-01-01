@@ -25,6 +25,34 @@ from swarms.utils.litellm_tokenizer import count_tokens
 from swarms.utils.litellm_wrapper import TASK_TURN_KEY
 
 
+def _with_valid_arguments(call: Any) -> Any:
+    """Replace tool call arguments that are not a JSON object with an empty one.
+
+    A reply cut off by the token limit leaves half-written arguments, and
+    some providers refuse every later request that carries them.
+
+    Args:
+        call (Any): A tool call in chat form.
+
+    Returns:
+        Any: The call itself, or a copy whose arguments are an empty object.
+    """
+    function = (
+        call.get("function") if isinstance(call, dict) else None
+    )
+    if not isinstance(function, dict):
+        return call
+    arguments = function.get("arguments")
+    if isinstance(arguments, dict):
+        return call
+    try:
+        if isinstance(json.loads(arguments), dict):
+            return call
+    except (TypeError, ValueError):
+        pass
+    return {**call, "function": {**function, "arguments": "{}"}}
+
+
 def get_conversation_dir():
     """Get the directory for storing conversation logs.
 
@@ -674,6 +702,14 @@ class Conversation:
         messages = []
         for row in [*prefix, *self.conversation_history[start:]]:
             role, content = row.get("role"), row.get("content")
+            if row.get("tool_calls"):
+                row = {
+                    **row,
+                    "tool_calls": [
+                        _with_valid_arguments(call)
+                        for call in row["tool_calls"]
+                    ],
+                }
             if "tool_results" in row:
                 messages.append(
                     {

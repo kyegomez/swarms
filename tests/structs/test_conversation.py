@@ -1334,6 +1334,53 @@ def test_to_messages_maps_roles_and_pairs_results():
     ]
 
 
+@pytest.mark.parametrize(
+    "arguments, sent",
+    [
+        ('{"path": "x.py", "content": "abc', "{}"),
+        ('["x.py"]', "{}"),
+        ("", "{}"),
+        (None, "{}"),
+        ('{"path": "x.py"}', '{"path": "x.py"}'),
+    ],
+)
+def test_to_messages_sends_a_cut_off_call_with_empty_arguments(
+    arguments, sent
+):
+    call = {
+        "id": "w1",
+        "type": "function",
+        "function": {"name": "write", "arguments": arguments},
+    }
+    live, resumed = Conversation(), Conversation()
+    live.flush_tool_results(
+        live.record_assistant([call]), {"w1": "ERROR: cut off"}
+    )
+    resumed.conversation_history.extend(
+        [
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [call],
+            },
+            {
+                "role": "tool",
+                "tool_call_id": "w1",
+                "content": "ERROR: cut off",
+            },
+        ]
+    )
+
+    for conv in (live, resumed):
+        assistant, tool = conv.to_messages()
+        assert assistant["tool_calls"] == [
+            {**call, "function": {"name": "write", "arguments": sent}}
+        ]
+        assert tool["content"] == "ERROR: cut off"
+        saved = conv.conversation_history[0]["tool_calls"][0]
+        assert saved["function"]["arguments"] == arguments
+
+
 def test_record_assistant_sends_a_non_text_reply_as_text():
     conv = Conversation()
     conv.record_assistant({"answer": 1})
