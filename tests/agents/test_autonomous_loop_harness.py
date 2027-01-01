@@ -63,6 +63,27 @@ def _script(agent, monkeypatch, responses):
     return seen
 
 
+def test_stopping_condition_ends_an_auto_run_before_its_tools(
+    monkeypatch, tmp_path
+):
+    checked = []
+
+    def stop(reply):
+        checked.append(reply)
+        return True
+
+    agent = _agent(working_dir=str(tmp_path), stopping_condition=stop)
+    seen = _script(
+        agent,
+        monkeypatch,
+        [[_call("write", file_path="a.txt", content="x")], "second"],
+    )
+    agent.run("Write a file.")
+
+    assert len(seen) == 1
+    assert len(checked) == 1
+    assert not (tmp_path / "a.txt").exists()
+
 class TestAutonomousLoopToolset:
     def test_exact_autonomous_loop_plus_subagent_tool_names(self):
         expected = {

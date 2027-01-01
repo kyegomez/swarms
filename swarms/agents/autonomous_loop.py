@@ -636,6 +636,28 @@ class AutonomousAgentLoop:
                     result=str(result),
                 )
 
+    def _stop_requested(self, parsed: Any) -> bool:
+        """Whether stopping_condition or stopping_func ends the run here.
+
+        Args:
+            parsed: The model's parsed reply for this turn.
+
+        Returns:
+            bool: True when either check is set and returns true.
+        """
+        reply = (
+            parsed
+            if isinstance(parsed, str)
+            else format_data_structure(parsed)
+        )
+        agent = self.agent
+        if getattr(
+            agent, "stopping_condition", None
+        ) is not None and agent._check_stopping_condition(reply):
+            return True
+        stopping_func = getattr(agent, "stopping_func", None)
+        return bool(stopping_func is not None and stopping_func(reply))
+
     def _run_autonomous_loop(
         self,
         task: Optional[Union[str, Any]] = None,
@@ -716,6 +738,28 @@ class AutonomousAgentLoop:
                     turn_calls = self._transcript.record_assistant(
                         parsed
                     )
+
+                    if turn_calls and self._stop_requested(parsed):
+                        # Stop before this turn's tools run; each call gets
+                        # a result so the saved session stays well-formed.
+                        self._transcript.flush_tool_results(
+                            turn_calls,
+                            {
+                                call["id"]: (
+                                    "Not run: the agent's stopping "
+                                    "condition ended the run."
+                                )
+                                for call in turn_calls
+                            },
+                        )
+                        self._sync_session()
+                        self._emit(
+                            "final", output=format_data_structure(parsed)
+                        )
+                        return history_output_formatter(
+                            self.agent.short_memory,
+                            self.agent.output_type,
+                        )
 
                     if not turn_calls:
                         last_text = (
