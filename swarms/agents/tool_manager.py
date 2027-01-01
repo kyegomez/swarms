@@ -387,10 +387,6 @@ class ToolManager:
                     for name in loop_names
                     if name in agent.selected_tools
                 ]
-            if not getattr(agent, "think_tool", False):
-                loop_names = [
-                    name for name in loop_names if name != "think"
-                ]
             builtins.extend(loop_names)
 
         mcp_schemas = []
