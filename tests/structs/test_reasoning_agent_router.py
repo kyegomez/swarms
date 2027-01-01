@@ -1,4 +1,5 @@
 import pytest
+from litellm import ModelResponse
 from unittest.mock import MagicMock, patch
 
 from swarms.agents.reasoning_agent_router import (
@@ -18,7 +19,7 @@ def test_router_init_default():
         router.description
         == "A reasoning agent that can answer questions and help with tasks."
     )
-    assert router.model_name == "gpt-5.4"
+    assert router.model_name == "claude-sonnet-5-6"
     assert (
         router.system_prompt
         == "You are a helpful assistant that can answer questions and help with tasks."
@@ -496,3 +497,40 @@ def test_usage_reads_the_latest_swarm():
         with pytest.raises(ReasoningAgentExecutorError):
             router.run("task")
     assert router.usage == failing.usage
+
+
+@pytest.mark.parametrize(
+    "swarm_type",
+    [
+        "reasoning-duo",
+        "self-consistency",
+        "ire",
+        "AgentJudge",
+        "ReflexionAgent",
+        "GKPAgent",
+    ],
+)
+def test_every_reasoning_agent_runs_on_the_default_model(
+    monkeypatch, swarm_type
+):
+    """No request may carry a setting that claude-sonnet-5-6 rejects."""
+    sent = []
+
+    def answer(**params):
+        sent.append(params)
+        return ModelResponse(choices=[{"message": {"content": "4"}}])
+
+    monkeypatch.setattr(
+        "swarms.utils.litellm_wrapper.completion", answer
+    )
+
+    ReasoningAgentRouter(swarm_type=swarm_type).run("What is 2 + 2?")
+
+    assert {call["model"] for call in sent} == {"claude-sonnet-5-6"}
+    rejected = {
+        "temperature",
+        "top_p",
+        "tool_choice",
+        "response_format",
+    }
+    assert not any(rejected & call.keys() for call in sent)
