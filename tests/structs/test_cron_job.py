@@ -134,6 +134,25 @@ def test_batched_run_returns_one_job_per_task():
     assert len(results[0]) == 3
 
 
+def test_batched_run_schedules_all_tasks_before_the_scheduler_starts():
+    job = CronJob(agent=MockAgent(), interval="1second")
+    original = job._interval_method
+    running_when_scheduled = []
+
+    def spy(task, **kwargs):
+        running_when_scheduled.append(job.is_running)
+        return original(task, **kwargs)
+
+    job._interval_method = spy
+
+    t = run_in_thread(lambda: job.batched_run(["a", "b", "c"]))
+    time.sleep(0.5)
+    job.stop()
+    t.join(timeout=2)
+
+    assert running_when_scheduled == [False, False, False]
+
+
 def test_run_blocks_and_returns_the_scheduled_job():
     job = CronJob(agent=MockAgent(), interval="1second")
     results = []
@@ -340,6 +359,7 @@ def test_a_failed_execution_waits_for_the_next_interval():
     "interval",
     [
         "1second",
+        "1 second",
         "5seconds",
         "1minute",
         "10minutes",
@@ -361,7 +381,7 @@ def test_valid_intervals_are_accepted(interval):
         "-1second",
         "1day",
         "second",
-        "1 second",
+        "5seconds!!",
     ],
 )
 def test_invalid_intervals_are_rejected_at_construction(interval):
