@@ -297,12 +297,10 @@ def write_autoswarm_file(
         counter = 2
         while var in agent_vars:
             var = f"{original_var}_{counter}"
-            code = code.replace(
-                f"{original_var} = Agent(",
-                f"{var} = Agent(",
-                1,
-            )
             counter += 1
+        code = code.replace(
+            f"{original_var} = Agent(", f"{var} = Agent(", 1
+        )
         agent_vars.append(var)
         agent_blocks.append(code)
 
