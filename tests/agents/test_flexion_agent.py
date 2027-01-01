@@ -108,3 +108,23 @@ def test_usage_sums_every_agent_call_across_runs(monkeypatch):
         "reasoning_tokens": 0,
         "total_tokens": 12 * len(calls),
     }
+
+
+def test_a_plain_string_runs_as_one_task(monkeypatch):
+    calls = []
+
+    def fake_call_llm(self, task=None, *args, **kwargs):
+        calls.append(self.agent_name.rsplit("-", 1)[-1])
+        if self.agent_name.endswith("evaluator"):
+            return "Final score: 7"
+        return "ok"
+
+    monkeypatch.setattr(Agent, "call_llm", fake_call_llm)
+    agent = ReflexionAgent(
+        agent_name="rx", model_name="gpt-5.4", max_loops=1
+    )
+
+    results = agent.run("abc")
+
+    assert results == ["ok"]
+    assert len(calls) == 3
