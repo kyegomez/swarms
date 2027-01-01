@@ -84,6 +84,30 @@ def test_url_without_extension_uses_image_bytes_for_mime(
     assert uri == f"data:{mime_type};base64,{encoded}"
 
 
+@pytest.mark.parametrize(
+    "extension, mime_type",
+    [
+        ("svg", "image/svg+xml"),
+        ("bmp", "image/bmp"),
+        ("tiff", "image/tiff"),
+    ],
+)
+@pytest.mark.parametrize("suffix", ["", "?token=abc", "#page=2"])
+def test_url_extension_is_read_without_query_or_fragment(
+    monkeypatch, extension, mime_type, suffix
+):
+    monkeypatch.setattr(
+        "swarms.utils.image_file_b64._fetch_image_url",
+        lambda url: b"no known magic bytes",
+    )
+
+    uri = get_image_base64(
+        f"https://example.com/chart.{extension}{suffix}"
+    )
+
+    assert uri.startswith(f"data:{mime_type};base64,")
+
+
 class TestSaveBase64AsImage:
     def test_invalid_base64_is_rejected_as_valueerror(self, tmp_path):
         with pytest.raises(ValueError):
