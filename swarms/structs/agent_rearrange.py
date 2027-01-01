@@ -344,6 +344,7 @@ class AgentRearrange(SerializableMixin):
             ValueError: A swarm has no name.
         """
         agent = _as_member(agent)
+        claim_agents([agent], self.channel, self.name)
         self._log(
             "info", f"Adding agent {agent.agent_name} to the swarm."
         )
@@ -375,7 +376,8 @@ class AgentRearrange(SerializableMixin):
         Raises:
             ValueError: A swarm has no name.
         """
-        self.agents.extend(_as_member(a) for a in agents)
+        for agent in agents:
+            self.add_agent(agent)
 
     @property
     def steps(self) -> List[List[str]]:
