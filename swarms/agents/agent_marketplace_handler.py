@@ -15,7 +15,7 @@ in ``swarms/structs/agent.py`` and split across
 * publishing — POST an agent's prompt, metadata, tags, capabilities, and use
   cases to the marketplace
 
-Both directions require ``SWARMS_API_KEY`` to be set. Get one at
+Both directions read SWARMS_API_KEY, unless publish gets an api_key. Get one at
 https://swarms.world/platform/api-keys
 
 The class works with or without an agent: fetching and publishing are
@@ -30,8 +30,6 @@ from urllib.parse import quote
 
 import httpx
 from loguru import logger
-
-from swarms.schemas.agent_errors import AgentInitializationError
 
 DEFAULT_AGENT_NAME = "swarm-worker-01"
 DEFAULT_CATEGORY = "research"
@@ -76,32 +74,41 @@ class AgentMarketplaceHandler:
     # Auth and transport.
 
     @staticmethod
-    def check_api_key() -> str:
+    def check_api_key(api_key: Optional[str] = None) -> str:
         """
-        Return the Swarms API key from the environment.
+        Return the given Swarms API key, or the environment's, stripped.
 
         Read fresh every call — caching it means a key exported after import,
         or rotated mid-process, is silently ignored, and one ``os.getenv`` is
         free next to an HTTP round trip.
 
-        Raises:
-            ValueError: If SWARMS_API_KEY is unset or empty.
-        """
-        api_key = os.getenv("SWARMS_API_KEY")
+        Args:
+            api_key: The key to check. Only None falls back to SWARMS_API_KEY.
 
-        if api_key is None or api_key.strip() == "":
+        Raises:
+            ValueError: If the key is missing, blank or malformed.
+        """
+        if api_key is None:
+            api_key = os.getenv("SWARMS_API_KEY", "")
+        api_key = api_key.strip()
+
+        if not (
+            api_key and api_key.isascii() and api_key.isprintable()
+        ):
             raise ValueError(
-                "Swarms API key is not set. Please set the SWARMS_API_KEY environment variable. "
+                "Swarms API key is missing or malformed. Pass api_key to publish, or set the SWARMS_API_KEY environment variable. "
                 f"You can get your key here: {API_KEYS_URL}"
             )
 
         return api_key
 
     @classmethod
-    def _headers(cls) -> Dict[str, str]:
+    def _headers(
+        cls, api_key: Optional[str] = None
+    ) -> Dict[str, str]:
         """Authorization headers for every marketplace request."""
         return {
-            "Authorization": f"Bearer {cls.check_api_key()}",
+            "Authorization": f"Bearer {cls.check_api_key(api_key)}",
             "Content-Type": "application/json",
         }
 
@@ -261,12 +268,13 @@ class AgentMarketplaceHandler:
         name: str = None,
         prompt: str = None,
         description: str = None,
-        use_cases: List[Dict[str, str]] = None,
+        use_cases: Optional[List[Dict[str, str]]] = None,
         tags: str = None,
         is_free: bool = True,
         price_usd: float = 0.0,
         category: str = DEFAULT_CATEGORY,
         timeout: float = DEFAULT_TIMEOUT,
+        api_key: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Add a prompt to the Swarms marketplace.
@@ -283,12 +291,13 @@ class AgentMarketplaceHandler:
             price_usd: Price in USD (ignored when ``is_free``).
             category: Category of the prompt (e.g. "content", "coding").
             timeout: Request timeout in seconds.
+            api_key: The key to publish under. Defaults to SWARMS_API_KEY.
 
         Returns:
             The parsed API response, or its raw text if it is not JSON.
 
         Raises:
-            ValueError: If any required field is missing.
+            ValueError: If a required field or the key is missing or malformed.
             httpx.HTTPStatusError: If the API rejects the request.
         """
         required = {
@@ -296,7 +305,6 @@ class AgentMarketplaceHandler:
             "prompt": prompt,
             "description": description,
             "category": category,
-            "use_cases": use_cases,
         }
 
         for field, value in required.items():
@@ -319,7 +327,7 @@ class AgentMarketplaceHandler:
                 response = client.post(
                     f"{MARKETPLACE_BASE_URL}/add-prompt",
                     json=payload,
-                    headers=cls._headers(),
+                    headers=cls._headers(api_key),
                 )
 
             # Try to get response body for better error messages
@@ -340,7 +348,7 @@ class AgentMarketplaceHandler:
                 ):
                     logger.error(
                         "Authentication failed. Please check:\n"
-                        "1. Your SWARMS_API_KEY environment variable is set correctly\n"
+                        "1. The api_key argument or SWARMS_API_KEY environment variable is set correctly\n"
                         "2. Your API key is valid and not expired\n"
                         f"3. You can verify your key at: {API_KEYS_URL}"
                     )
@@ -368,27 +376,24 @@ class AgentMarketplaceHandler:
         return ", ".join(str(item) for item in combined)
 
     def publish(
-        self, category: str = DEFAULT_CATEGORY
+        self,
+        category: str = DEFAULT_CATEGORY,
+        api_key: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Publish the agent's prompt and metadata to the marketplace.
 
         Args:
             category: Marketplace category to publish under.
+            api_key: Key of the account to list under. Defaults to SWARMS_API_KEY.
 
         Returns:
             The marketplace API response.
 
         Raises:
-            AgentInitializationError: If ``use_cases`` was not provided.
+            ValueError: If the key is missing, blank or malformed.
         """
         agent = self.agent
-
-        if agent.use_cases is None:
-            raise AgentInitializationError(
-                "Use cases are required when publishing to the marketplace. "
-                "The schema is a list of dictionaries with 'title' and 'description' keys."
-            )
 
         return self.add_prompt(
             name=agent.agent_name,
@@ -396,5 +401,6 @@ class AgentMarketplaceHandler:
             description=agent.agent_description,
             tags=self.build_tags(),
             category=category,
-            use_cases=(agent.use_cases if agent.use_cases else None),
+            use_cases=agent.use_cases,
+            api_key=api_key,
         )

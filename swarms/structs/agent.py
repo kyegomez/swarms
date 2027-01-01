@@ -730,7 +730,7 @@ class Agent:
         """
         Publish this agent's prompt and metadata to the Swarms Marketplace.
 
-        Requires `use_cases` to be set and SWARMS_API_KEY to be present.
+        Requires SWARMS_API_KEY to be set.
         """
         return self.marketplace.publish()
 

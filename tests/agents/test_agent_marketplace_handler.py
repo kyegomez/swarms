@@ -52,7 +52,6 @@ from swarms.agents.agent_marketplace_handler import (
     _client,
 )
 from swarms.schemas import agent_errors as schema_errors
-from swarms.schemas.agent_errors import AgentInitializationError
 
 API_KEY = "test-swarms-api-key"
 
@@ -165,6 +164,12 @@ class TestCheckApiKey:
 
         monkeypatch.setenv("SWARMS_API_KEY", "second-key")
         assert AgentMarketplaceHandler.check_api_key() == "second-key"
+
+    @pytest.mark.parametrize("key", ["", "user\nk", "user\u00e9"])
+    def test_bad_passed_key_raises(self, api_key, key):
+        with pytest.raises(ValueError) as error:
+            AgentMarketplaceHandler.check_api_key(key)
+        assert "user" not in str(error.value)
 
 
 ########################################################
@@ -506,7 +511,7 @@ class TestAddPrompt:
 
     @pytest.mark.parametrize(
         "missing_field",
-        ["name", "prompt", "description", "category", "use_cases"],
+        ["name", "prompt", "description", "category"],
     )
     def test_missing_required_field_raises_value_error(
         self, api_key, missing_field
@@ -763,13 +768,22 @@ class TestBuildTags:
 
 
 class TestPublish:
-    def test_raises_agent_initialization_error_without_use_cases(
-        self,
+    @pytest.mark.parametrize("use_cases", [None, []])
+    def test_publishes_under_a_passed_key_without_use_cases(
+        self, api_key, monkeypatch, use_cases
     ):
-        agent = make_offline_agent(use_cases=None)
+        seen = []
 
-        with pytest.raises(AgentInitializationError):
-            agent.marketplace.publish()
+        def handler(request):
+            seen.append(request)
+            return json_response()
+
+        install_post_transport(monkeypatch, handler)
+        agent = make_offline_agent(use_cases=use_cases)
+        agent.marketplace.publish(api_key=" user-key\n")
+
+        assert seen[0].headers["authorization"] == "Bearer user-key"
+        assert json.loads(seen[0].content)["useCases"] == []
 
     def test_posts_name_system_prompt_description_and_merged_tags(
         self, api_key, monkeypatch
@@ -1030,16 +1044,3 @@ class TestAgentErrorHierarchy:
         from_schemas = getattr(schema_errors, class_name)
         from_swarms = getattr(swarms, class_name)
         assert from_schemas is from_swarms
-
-    def test_agent_initialization_error_used_by_publish(self):
-        # Sanity check that the handler actually raises the schema class,
-        # not a look-alike defined elsewhere.
-        agent = make_offline_agent(use_cases=None)
-        try:
-            agent.marketplace.publish()
-        except schema_errors.AgentInitializationError:
-            pass
-        else:
-            pytest.fail(
-                "expected AgentInitializationError to be raised"
-            )
