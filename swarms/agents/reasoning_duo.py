@@ -26,7 +26,7 @@ class ReasoningDuo:
     Attributes:
         model_name (str): The model for the main agent, and for the reasoning agent when reasoning_model_name is None.
         description (str): A description of the reasoning agent.
-        model_names (list[str]): [reasoning, main] models; when given, they take the place of model_name.
+        model_names (list[str]): [reasoning, main] models, or one model for both; when given, they take the place of model_name.
         reasoning_model_name (Optional[str]): The model for the reasoning agent. Defaults to None, which runs it on model_names[0], so a duo built on one provider stays on it.
         system_prompt (str): The system prompt for the main agent.
         reasoning_agent (Agent): An instance of the Agent class for reasoning tasks.
@@ -79,7 +79,11 @@ class ReasoningDuo:
             agent_description=self.agent_description,
             system_prompt=system_prompt,
             max_loops=1,
-            model_name=model_names[1],
+            model_name=(
+                model_names[1]
+                if len(model_names) > 1
+                else model_names[0]
+            ),
             *args,
             **kwargs,
         )
