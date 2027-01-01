@@ -137,11 +137,13 @@ def reset_agents(agents: Iterable[Any]) -> None:
 
 def _threadsafe_callback(
     callback: Optional[Callable[[str], Any]],
+    closed: threading.Event,
 ) -> Optional[Callable[[str], None]]:
     """Wrap a callback so a worker thread can drive an async one on the running loop.
 
     Args:
         callback: A sync or async function taking a token, or None.
+        closed: Once set, the next token stops the run.
 
     Returns:
         Optional[Callable[[str], None]]: A blocking function for the thread to call.
@@ -154,6 +156,8 @@ def _threadsafe_callback(
         return await awaitable
 
     def call(token):
+        if closed.is_set():
+            raise _StreamClosed
         result = callback(token)
         if inspect.isawaitable(result):
             asyncio.run_coroutine_threadsafe(
@@ -164,7 +168,7 @@ def _threadsafe_callback(
 
 
 class _StreamClosed(BaseException):
-    """Stops a run_stream run once its reader has closed the stream.
+    """Stops a streamed run once its reader has closed the stream.
 
     A BaseException, so the run's error handling and fallback models let it pass.
     """
@@ -1477,11 +1481,13 @@ class Agent:
                 task, streaming_callback, messages
             )
 
+        closed = threading.Event()
         if self.max_loops == "auto":
             streaming_callback = _threadsafe_callback(
-                streaming_callback
+                streaming_callback, closed
             )
             self._run_streaming_callback = streaming_callback
+            kwargs["closed"] = closed
 
         models = self.fallback_models or [self.model_name]
         try:
@@ -1514,6 +1520,8 @@ class Agent:
                         f"trying '{models[i + 1]}': {error}"
                     )
         finally:
+            # Cancelling arun cannot stop the auto loop's worker thread.
+            closed.set()
             self._run_streaming_callback = None
 
     async def _adispatch(
@@ -2974,7 +2982,6 @@ class Agent:
                     token_queue.put(t)
 
         original_streaming_on = self.streaming_on
-        original_llm_stream = getattr(self.llm, "stream", None)
         self.streaming_on = True
 
         def _run_thread():
@@ -2986,9 +2993,7 @@ class Agent:
                     **kwargs,
                 )
             except _StreamClosed:
-                # Cut off mid-response, the model call left llm.stream on.
-                if original_llm_stream is not None:
-                    self.llm.stream = original_llm_stream
+                pass
             except Exception as exc:
                 _exc[0] = exc
             finally:

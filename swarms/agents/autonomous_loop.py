@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -516,11 +517,12 @@ class AutonomousAgentLoop:
         handlers: Dict[str, Callable],
         turn_results: Dict[str, Any],
         current_loop: int,
+        closed: threading.Event,
     ) -> None:
         """Dispatch all tool calls in a model turn.
 
         Read-only built-in calls run concurrently when >= 2 are present;
-        mutating calls run serially in order.
+        mutating calls run serially in order. None start once closed is set.
         """
         parsed_builtins: List[
             Tuple[Dict[str, Any], str, Dict[str, Any]]
@@ -568,6 +570,8 @@ class AutonomousAgentLoop:
                     parallel_out[key] = fut.result()
 
         for call, name, args in parsed_builtins:
+            if closed.is_set():
+                return
             cid = call.get("id", "")
             result, _ = (
                 parallel_out[cid]
@@ -580,6 +584,8 @@ class AutonomousAgentLoop:
             )
             turn_results[cid] = result
 
+        if closed.is_set():
+            return
         if regular_calls:
             mcp_calls, regular_calls = self._split_mcp_calls(
                 regular_calls
@@ -639,6 +645,7 @@ class AutonomousAgentLoop:
         streaming_callback: Optional[Callable[[str], None]] = None,
         messages: Optional[List[Dict[str, Any]]] = None,
         *args,
+        closed: Optional[threading.Event] = None,
         **kwargs,
     ) -> Any:
         """Run the autonomous direct tool-use loop.
@@ -649,11 +656,13 @@ class AutonomousAgentLoop:
             streaming_callback: Optional token streaming callback.
             messages: Optional prior chat messages to seed transcript.
             *args: Extra positional arguments forwarded to call_llm.
+            closed: Stops the run before its next model or tool call once set.
             **kwargs: Extra keyword arguments forwarded to call_llm.
 
         Returns:
             Any: Final formatted agent response.
         """
+        closed = closed or threading.Event()
         try:
             self._transcript.clear()
             prior = (
@@ -682,6 +691,8 @@ class AutonomousAgentLoop:
             for iteration in range(
                 1, self.agent.max_subtask_iterations + 1
             ):
+                if closed.is_set():
+                    return None
                 self._emit("turn_start", iteration=iteration)
                 self._maybe_compress_context()
 
@@ -732,6 +743,7 @@ class AutonomousAgentLoop:
                         handlers,
                         turn_results,
                         iteration,
+                        closed,
                     )
                     self._transcript.flush_tool_results(
                         turn_calls, turn_results

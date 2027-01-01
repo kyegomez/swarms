@@ -1,7 +1,10 @@
+import asyncio
 import json
 import threading
 import time
 from types import SimpleNamespace
+
+import pytest
 
 from swarms import Agent
 from swarms.agents.autonomous_loop import AgentEvent
@@ -175,6 +178,36 @@ class TestDirectLoopParallelAndSubagents:
             isinstance(e, AgentEvent) and e.kind == "todo_update"
             for e in events
         )
+
+    @pytest.mark.parametrize("still_streaming", [True, False])
+    def test_closing_arun_stream_stops_the_loop(
+        self, monkeypatch, tmp_path, still_streaming
+    ):
+        agent = _agent(working_dir=str(tmp_path))
+        reader_left = threading.Event()
+        calls = []
+
+        def fake(*args, streaming_callback, **kwargs):
+            calls.append(1)
+            streaming_callback("working")
+            reader_left.wait(5)
+            if still_streaming:
+                streaming_callback("more")
+            return [_call("write", file_path="a.txt", content="x")]
+
+        monkeypatch.setattr(agent, "call_llm", fake)
+
+        async def read_one_token():
+            tokens = agent.arun_stream("task")
+            await anext(tokens)
+            await tokens.aclose()
+            reader_left.set()
+
+        # asyncio.run returns once the loop's worker thread is done.
+        asyncio.run(read_one_token())
+
+        assert len(calls) == 1
+        assert not (tmp_path / "a.txt").exists()
 
     def test_parallel_read_only_dispatch(self, monkeypatch, tmp_path):
         for name in ("a.txt", "b.txt"):
