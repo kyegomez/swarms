@@ -269,6 +269,34 @@ class TestDirectLoopParallelAndSubagents:
         assert "file text" in results[0]
         assert "sunny in Rome" in results[1]
 
+    def test_mcp_output_reaches_the_model(self, monkeypatch):
+        agent = _agent()
+        schema = {
+            "type": "function",
+            "function": {"name": "get_code"},
+        }
+        agent.__dict__["mcp_manager"] = SimpleNamespace(
+            enabled=True,
+            get_tools=lambda *args, **kwargs: [schema],
+            execute_tool_calls=lambda *args, **kwargs: [
+                {"result": "CODE-7741"}
+            ],
+        )
+        side_calls = []
+        monkeypatch.setattr(
+            agent.llm_manager,
+            "run_side_call",
+            lambda *args, **kwargs: side_calls.append(args),
+        )
+        seen = _script(
+            agent, monkeypatch, [[_call("get_code")], "done"]
+        )
+
+        agent.run("task")
+
+        assert "CODE-7741" in seen[1][-1]["content"]
+        assert not side_calls
+
     def test_subagent_tool_profiles(self, tmp_path):
         agent = _agent(working_dir=str(tmp_path))
         msg = create_sub_agent_tool(
