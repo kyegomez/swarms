@@ -22,6 +22,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -58,9 +59,11 @@ def _free_port() -> int:
         return sock.getsockname()[1]
 
 
-def _wait_for_port(port: int, timeout: float = 30.0) -> None:
+def _wait_for_port(
+    port: int, process: subprocess.Popen, timeout: float = 30.0
+) -> None:
     deadline = time.time() + timeout
-    while time.time() < deadline:
+    while time.time() < deadline and process.poll() is None:
         try:
             with socket.create_connection(
                 ("127.0.0.1", port), timeout=0.5
@@ -78,6 +81,7 @@ class _Server:
         self.port = _free_port()
         self.profile = profile
         self.url = f"http://127.0.0.1:{self.port}/mcp"
+        self.stderr = tempfile.TemporaryFile()
         self.process = subprocess.Popen(
             [
                 sys.executable,
@@ -86,13 +90,15 @@ class _Server:
                 profile,
             ],
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stderr=self.stderr,
         )
         try:
-            _wait_for_port(self.port)
-        except Exception:
+            _wait_for_port(self.port, self.process)
+        except Exception as error:
+            self.stderr.seek(0)
+            output = self.stderr.read().decode(errors="replace")
             self.stop()
-            raise
+            raise RuntimeError(f"{error}:\n{output}") from error
 
     def stop(self) -> None:
         self.process.terminate()
@@ -100,6 +106,7 @@ class _Server:
             self.process.wait(timeout=10)
         except subprocess.TimeoutExpired:
             self.process.kill()
+        self.stderr.close()
 
 
 @pytest.fixture(scope="session")

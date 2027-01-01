@@ -16,6 +16,7 @@ Profiles:
 
 import sys
 
+from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
 try:
@@ -68,7 +69,6 @@ def build_app(profile: str, port: int):
 
     if profile != "open":
 
-        @app.middleware("http")
         async def require_auth(request, call_next):
             if profile == "apikey":
                 ok = request.headers.get("x-api-key") == API_KEY
@@ -82,6 +82,8 @@ def build_app(profile: str, port: int):
                     {"error": "unauthorized"}, status_code=401
                 )
             return await call_next(request)
+
+        app.add_middleware(BaseHTTPMiddleware, dispatch=require_auth)
 
     return app
 
