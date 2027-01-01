@@ -209,6 +209,27 @@ class TestDirectLoopParallelAndSubagents:
         assert len(calls) == 1
         assert not (tmp_path / "a.txt").exists()
 
+    @pytest.mark.parametrize("use_async", [False, True])
+    def test_imgs_reach_every_model_call(
+        self, monkeypatch, tmp_path, use_async
+    ):
+        agent = _agent(working_dir=str(tmp_path))
+        sent = []
+
+        def fake(*args, imgs=None, **kwargs):
+            sent.append(imgs)
+            return [_call("list")] if len(sent) == 1 else "done"
+
+        monkeypatch.setattr(agent, "call_llm", fake)
+        images = ["a.png", "b.png"]
+
+        if use_async:
+            asyncio.run(agent.arun("describe", imgs=images))
+        else:
+            agent.run("describe", imgs=images)
+
+        assert sent == [images, images]
+
     def test_parallel_read_only_dispatch(self, monkeypatch, tmp_path):
         for name in ("a.txt", "b.txt"):
             (tmp_path / name).write_text(name)
