@@ -80,7 +80,7 @@ result = agent.run("Summarize the state of the semiconductor market.")
 | `autosave` | `bool` | `False` | Persist agent state after each run |
 | `retry_attempts` | `int` | `3` | LLM call retries |
 | `reasoning_effort` | `str` | `None` | `minimal`/`low`/`medium`/`high`/`xhigh`/`ultra`/`max`/`none` |
-| `thinking_tokens` | `int` | `1024` | Extended thinking budget (Claude) |
+| `thinking_tokens` | `int` | `1024` | Extended thinking budget (Claude 4.6 and earlier) |
 | `mcp_url` / `mcp_urls` | `str` / `list[str]` | `None` | MCP servers to load tools from |
 | `handoffs` | `list[Agent]` | `None` | Agents this one may delegate to |
 | `persistent_memory` | `bool` | `False` | Read/write `MEMORY.md` across restarts |
