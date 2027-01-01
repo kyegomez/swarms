@@ -53,7 +53,7 @@ class MCPOAuthConfig(BaseModel):
     )
     redirect_uri: str = Field(
         default="http://127.0.0.1:8765/callback",
-        description="Loopback redirect URI used to capture the authorization code.",
+        description="Loopback redirect URI used to capture the authorization code. Accounts that log in through the browser at the same time each need their own port.",
     )
     client_name: str = Field(
         default="Swarms Agent",
@@ -81,7 +81,7 @@ class MCPOAuthConfig(BaseModel):
     )
     token_storage_path: Optional[str] = Field(
         default=None,
-        description="File used to cache OAuth tokens. Defaults to ~/.swarms/mcp_auth/<server>.json.",
+        description="File used to cache OAuth tokens. Defaults to ~/.swarms/mcp_auth/<server>.json, or to a separate file per account when one agent has several accounts on the server.",
     )
     use_token_cache: bool = Field(
         default=True,
@@ -112,7 +112,7 @@ class MCPConnection(BaseModel):
     )
     name: Optional[str] = Field(
         default=None,
-        description="Human readable name for the server, used in logs and tool routing",
+        description="Human readable name for the server, used in logs and as the tool name prefix when servers offer the same tools",
     )
     tool_configurations: Optional[Dict[Any, Any]] = Field(
         default=None,

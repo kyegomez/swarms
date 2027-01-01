@@ -272,17 +272,25 @@ class Agent:
             server are merged and each tool call is routed back to the server that owns it.
         mcp_config (Union[MCPConnection, dict]): A single MCP server given as a connection object.
         mcp_configs (List[Union[MCPConnection, dict]]): Several MCP servers given as connection objects.
-        mcp_api_key (str): API key applied to every MCP server that does not define its own.
-            Sent as "Authorization: Bearer <key>" by default; override the header or prefix
+        mcp_api_key (str): API key applied to every MCP server with no credential of its own:
+            an API key, a token, OAuth, or a header named Authorization or like its
+            api_key_header. Any other custom header does not count, because the code cannot
+            tell a tenant header such as X-Tenant from a key; for a key in such a header, set
+            api_key and api_key_header on the MCPConnection. Sent as
+            "Authorization: Bearer <key>" by default; override the header or prefix
             per-server with MCPConnection(api_key_header=..., api_key_prefix=...). Supports
             "env:MY_VAR" / "${MY_VAR}" indirection so secrets stay out of code.
-        mcp_authorization_token (str): Bearer token applied to every MCP server that does not
-            define its own. Equivalent to mcp_api_key with the default header/prefix.
+        mcp_authorization_token (str): Bearer token applied to every MCP server with no
+            credential of its own. Equivalent to mcp_api_key with the default header/prefix,
+            and a custom header does not count as a credential in the same way.
         mcp_oauth (Union[MCPOAuthConfig, dict]): OAuth 2.1 settings applied to every MCP server
-            without its own. Supports the interactive authorization-code flow (PKCE + dynamic
+            with no credential of its own, where a custom header counts as for mcp_api_key.
+            Supports the interactive authorization-code flow (PKCE + dynamic
             client registration, tokens cached on disk), the headless client_credentials grant,
             and pre-issued access tokens.
-        mcp_headers (Dict[str, str]): Extra headers merged into every MCP request.
+        mcp_headers (Dict[str, str]): Extra headers merged into every MCP request. A server's
+            own header of the same name wins, and its own credential replaces a default
+            header named Authorization or like its api_key_header.
         mcp_transport (str): Force a transport for every MCP server: "streamable_http", "sse",
             "stdio", or "auto". Defaults to auto-detection from the URL.
         mcp_timeout (int): Request timeout in seconds for every MCP server. Defaults to 30.

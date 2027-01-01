@@ -904,6 +904,27 @@ agent = Agent(
 result = agent.run("Use the available tools to complete the task.")
 ```
 
+Use two accounts on one server by giving each connection its own credentials (or its own `env` for a stdio server) and a name:
+
+```python
+from swarms.schemas.mcp_schemas import MCPConnection
+
+agent = Agent(
+    agent_name="TwoAccountsAgent",
+    model_name="gpt-5.4",
+    mcp_configs=[
+        MCPConnection(name="prod", url="http://localhost:8000/mcp", api_key="env:PROD_KEY"),
+        MCPConnection(name="staging", url="http://localhost:8000/mcp", api_key="env:STAGING_KEY"),
+    ],
+)
+```
+
+The first account's tools keep their names and the second's are prefixed: `query` runs on prod and `staging_query` on staging. Different servers that offer the same tool name are told apart the same way.
+
+Accounts that log in through the browser (`MCPOAuthConfig` without `access_token` or `client_credentials`) each need their own `redirect_uri`, for example `http://127.0.0.1:8766/callback` for the second. They also need a different `client_id`, header or `token_storage_path`: a different `name` alone does not make a second account.
+
+`mcp_api_key`, `mcp_authorization_token` and `mcp_oauth` on the agent apply only to servers with no credential of their own: an `api_key`, an `authorization_token`, `oauth`, or a header named `Authorization` or like the connection's `api_key_header`. Any other custom header does not count, because the code cannot tell a tenant header such as `X-Tenant` from a key. If a server takes its key in a custom header, set `api_key` and `api_key_header` on its `MCPConnection`.
+
 Fetch tools manually:
 
 ```python

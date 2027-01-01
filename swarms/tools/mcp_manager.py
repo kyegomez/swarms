@@ -18,6 +18,7 @@ MCPManager is the only object an Agent needs to hold.
 
 import asyncio
 import functools
+import hashlib
 import html
 import json
 import os
@@ -37,6 +38,7 @@ from typing import (
     List,
     Literal,
     Optional,
+    Set,
     Tuple,
     Union,
 )
@@ -70,6 +72,16 @@ _ENV_PATTERN = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
 # Helpers.
 
 
+def _env_name(value: Optional[str]) -> Optional[str]:
+    """Return NAME for env:NAME or ${NAME}, and None for anything else."""
+    if not isinstance(value, str):
+        return None
+    if value.startswith("env:"):
+        return value[4:].strip()
+    match = _ENV_PATTERN.match(value)
+    return match.group(1) if match else None
+
+
 def _resolve_secret(value: Optional[str]) -> Optional[str]:
     """
     Resolve a possibly indirected secret.
@@ -77,29 +89,22 @@ def _resolve_secret(value: Optional[str]) -> Optional[str]:
     "env:MY_TOKEN" and "${MY_TOKEN}" are read from the environment;
     anything else is returned untouched.
     """
-    if not isinstance(value, str) or not value:
+    name = _env_name(value)
+    if name is None:
         return value
 
-    if value.startswith("env:"):
-        name = value[4:].strip()
-        resolved = os.getenv(name)
-        if resolved is None:
-            logger.warning(
-                f"MCP: environment variable '{name}' is not set."
-            )
-        return resolved
+    resolved = os.getenv(name)
+    if resolved is None:
+        logger.warning(
+            f"MCP: environment variable '{name}' is not set."
+        )
+    return resolved
 
-    match = _ENV_PATTERN.match(value)
-    if match:
-        name = match.group(1)
-        resolved = os.getenv(name)
-        if resolved is None:
-            logger.warning(
-                f"MCP: environment variable '{name}' is not set."
-            )
-        return resolved
 
-    return value
+def _secret_identity(value: Optional[str]) -> Optional[str]:
+    """Resolve a secret without a warning; an unset one stays as written."""
+    name = _env_name(value)
+    return value if name is None else os.getenv(name, value)
 
 
 def _describe_exception(error: Optional[BaseException]) -> str:
@@ -215,7 +220,8 @@ class MCPFileTokenStorage:
 
     Tokens and dynamically registered client credentials are cached per server
     so an interactive OAuth flow only has to run once. The cache file is
-    written with 0600 permissions.
+    written with 0600 permissions. With an account, a file written for a
+    different one is ignored.
     """
 
     def __init__(
@@ -223,8 +229,10 @@ class MCPFileTokenStorage:
         server_url: str,
         path: Optional[str] = None,
         client_info: Any = None,
+        account: Optional[str] = None,
     ):
         self.server_url = server_url
+        self.account = account
         self._client_info = client_info
         if path:
             self.path = Path(path).expanduser()
@@ -254,9 +262,21 @@ class MCPFileTokenStorage:
                 f"not {self.server_url}; ignoring it."
             )
             return {}
+        if (
+            self.account
+            and data.get("account", self.account) != self.account
+        ):
+            logger.warning(
+                f"MCP: OAuth token cache {self.path} belongs to another "
+                "account; ignoring it. Set token_storage_path to give "
+                "each account its own file."
+            )
+            return {}
         return data
 
     def _write(self, data: Dict[str, Any]) -> None:
+        if self.account:
+            data["account"] = self.account
         with self._lock:
             try:
                 self.path.parent.mkdir(
@@ -602,15 +622,28 @@ class MCPManager:
     * discover tools and expose them as OpenAI function-calling schemas
     * execute LLM tool calls against the server that owns each tool
 
+    Connections to one server are all kept when their credentials, headers
+    or env differ. A tool name that an earlier server already offers, and
+    every tool of a later account on a server, is prefixed with the
+    connection's name, or with server and its position when it has none.
+
     Args:
         mcp_url: A single server URL or MCPConnection.
         mcp_urls: Several server URLs (or MCPConnection objects).
         mcp_config: A single MCPConnection/dict.
         mcp_configs: Several MCPConnection/dict objects.
-        api_key: Default API key applied to servers that do not define one.
-        authorization_token: Default bearer token for servers without one.
-        oauth: Default OAuth config applied to servers without one.
-        headers: Default extra headers merged into every request.
+        api_key: Default API key for servers with no credential of their
+            own: an API key, a token, OAuth, or a header named
+            Authorization or like api_key_header. Any other custom header
+            does not count, because it may not be a credential. For a key
+            in such a header, set api_key and api_key_header on the
+            connection.
+        authorization_token: Default bearer token for the same servers.
+        oauth: Default OAuth config for the same servers.
+        headers: Default extra headers merged into every request. A
+            server's own header of the same name wins, and its own
+            credential replaces a default header named Authorization or
+            like its api_key_header.
         transport: Force a transport for every server ("streamable_http",
             "sse", "stdio", or "auto").
         timeout: Default request timeout in seconds.
@@ -661,6 +694,7 @@ class MCPManager:
 
         self._tools_cache: Optional[List[Dict[str, Any]]] = None
         self._tool_routes: Dict[str, MCPConnection] = {}
+        self._tool_aliases: Dict[str, str] = {}
         self._oauth_providers: Dict[str, Any] = {}
         self._client_credentials: Dict[
             str, _ClientCredentialsToken
@@ -698,27 +732,41 @@ class MCPManager:
             )
 
         # Apply manager-level defaults where the connection is silent.
-        if (
-            connection.oauth is None
-            and self.default_oauth is not None
-        ):
-            connection.oauth = self.default_oauth
-        elif isinstance(connection.oauth, dict):
+        if isinstance(connection.oauth, dict):
             connection.oauth = MCPOAuthConfig(**connection.oauth)
 
-        if connection.api_key is None and self.default_api_key:
-            connection.api_key = self.default_api_key
-
-        if (
-            connection.authorization_token is None
-            and self.default_authorization_token
-        ):
-            connection.authorization_token = (
-                self.default_authorization_token
-            )
+        own_headers = {
+            name.lower() for name in connection.headers or {}
+        }
+        credential_headers = {
+            "authorization",
+            (connection.api_key_header or "Authorization").lower(),
+        }
+        has_own_credential = bool(
+            connection.api_key
+            or connection.authorization_token
+            or connection.oauth
+            or own_headers & credential_headers
+        )
+        if not has_own_credential:
+            if connection.oauth is None:
+                connection.oauth = self.default_oauth
+            if connection.api_key is None:
+                connection.api_key = self.default_api_key
+            if connection.authorization_token is None:
+                connection.authorization_token = (
+                    self.default_authorization_token
+                )
 
         if self.default_headers:
-            merged = dict(self.default_headers)
+            replaced = own_headers | (
+                credential_headers if has_own_credential else set()
+            )
+            merged = {
+                name: value
+                for name, value in self.default_headers.items()
+                if name.lower() not in replaced
+            }
             merged.update(connection.headers or {})
             connection.headers = merged
 
@@ -763,10 +811,109 @@ class MCPManager:
         return connections
 
     @staticmethod
-    def _connection_key(connection: MCPConnection) -> str:
+    def _server_key(
+        connection: MCPConnection,
+    ) -> Tuple[Optional[str], ...]:
+        """Identify a server by its command or URL, whatever the account."""
         if connection.command:
-            return f"stdio::{connection.command}::{' '.join(connection.args or [])}"
-        return f"http::{connection.url}"
+            return (connection.command, *(connection.args or []))
+        return (connection.url,)
+
+    def _connection_key(self, connection: MCPConnection) -> str:
+        """Identify a connection by its account and its token file.
+
+        Args:
+            connection: The connection to identify.
+
+        Returns:
+            The account key, and the path of the token file if one is set.
+        """
+        key = self._account_key(connection)
+        token_file = (
+            connection.oauth and connection.oauth.token_storage_path
+        )
+        if token_file:
+            key += f"::{Path(token_file).expanduser().resolve()}"
+        return key
+
+    def _account_key(self, connection: MCPConnection) -> str:
+        """Identify a server together with the account used on it.
+
+        Args:
+            connection: The connection to identify.
+
+        Returns:
+            A hash, so the key never carries a credential. A token file
+            keeps it when the file is moved.
+        """
+        account: List[Any] = []
+        if connection.command:
+            account += sorted(
+                (name, _secret_identity(value))
+                for name, value in (connection.env or {}).items()
+            )
+        else:
+            account.append(sorted((connection.headers or {}).items()))
+            if self._resolve_auth_type(connection) == "oauth":
+                oauth = connection.oauth or MCPOAuthConfig()
+                account += [
+                    oauth.grant_type,
+                    _secret_identity(oauth.client_id),
+                    _secret_identity(oauth.client_secret),
+                    oauth.scopes,
+                    _secret_identity(oauth.token_url),
+                    _secret_identity(oauth.access_token),
+                ]
+            else:
+                account.append(
+                    _secret_identity(connection.authorization_token)
+                )
+                if connection.api_key:
+                    account += [
+                        _secret_identity(connection.api_key),
+                        connection.api_key_header,
+                        connection.api_key_prefix,
+                    ]
+
+        identity = repr((self._server_key(connection), account))
+        return hashlib.sha256(identity.encode()).hexdigest()
+
+    def _accounts_on_server(
+        self, connection: MCPConnection
+    ) -> List[MCPConnection]:
+        """List every connection to the same server, in configured order."""
+        server = self._server_key(connection)
+        return [
+            other
+            for other in self.connections
+            if self._server_key(other) == server
+        ]
+
+    def _server_handle(self, connection: MCPConnection) -> str:
+        """Give a connection a short name no other connection here has.
+
+        Args:
+            connection: One of this manager's connections.
+
+        Returns:
+            The connection's name in letters, digits, dashes and
+            underscores, or server and its position when it has no usable
+            name.
+        """
+        used: Set[str] = set()
+        handle = "server"
+        for position, other in enumerate(self.connections, start=1):
+            handle = re.sub(
+                r"[^A-Za-z0-9_-]+", "_", other.name or ""
+            ).strip("_-")[:20]
+            if not handle[:1].isalpha():
+                handle = f"server{position}"
+            while handle.lower() in used:
+                handle = f"{handle}_{position}"
+            used.add(handle.lower())
+            if other is connection:
+                break
+        return handle
 
     def label(self, connection: MCPConnection) -> str:
         return (
@@ -825,6 +972,7 @@ class MCPManager:
         """Drop cached tool schemas and routing information."""
         self._tools_cache = None
         self._tool_routes = {}
+        self._tool_aliases = {}
 
     def clear_auth_cache(self) -> None:
         """Forget in-process OAuth providers and cached client tokens."""
@@ -883,7 +1031,16 @@ class MCPManager:
 
         tools: List[Dict[str, Any]] = []
         routes: Dict[str, MCPConnection] = {}
+        aliases: Dict[str, str] = {}
         failures: List[str] = []
+
+        offered = [
+            name
+            for result in results
+            if not isinstance(result, BaseException)
+            for name in {self._tool_name(tool) for tool in result}
+            if name
+        ]
 
         for connection, result in zip(self.connections, results):
             label = self.label(connection)
@@ -894,8 +1051,22 @@ class MCPManager:
                 )
                 continue
 
+            handle = self._server_handle(connection)
+            shown_name = connection.name or handle
+            same_server = self._accounts_on_server(connection)
+            taken = {*offered, *routes}
+            renamed = 0
+
             for tool in result:
-                name = self._tool_name(tool)
+                server_name = self._tool_name(tool)
+                name = server_name
+                if name and (
+                    connection is not same_server[0]
+                    or routes.get(name, connection) is not connection
+                ):
+                    name = self._prefixed_tool_name(
+                        handle, name, taken
+                    )
                 if name and name in routes:
                     logger.warning(
                         f"MCP [{self.agent_name}]: duplicate tool '{name}' from "
@@ -903,9 +1074,25 @@ class MCPManager:
                         f"{self.label(routes[name])}."
                     )
                     continue
+                if name and server_name and name != server_name:
+                    aliases[name] = server_name
+                    renamed += 1
+                if name and (
+                    name != server_name
+                    or len(same_server) > 1
+                    or offered.count(name) > 1
+                ):
+                    tool = self._mark_tool(tool, name, shown_name)
                 if name:
                     routes[name] = connection
                 tools.append(tool)
+
+            if renamed:
+                logger.warning(
+                    f"MCP [{self.agent_name}]: {renamed} tool(s) from "
+                    f"'{shown_name}' are offered as '{handle}_<tool>' "
+                    "to tell them apart from another configured server's."
+                )
 
         if not tools and failures:
             raise AgentMCPConnectionError(
@@ -916,6 +1103,7 @@ class MCPManager:
         if format == "openai":
             self._tools_cache = tools
             self._tool_routes = routes
+            self._tool_aliases = aliases
 
         if self.verbose:
             logger.info(
@@ -939,6 +1127,59 @@ class MCPManager:
             function = tool.get("function") or {}
             return function.get("name") or tool.get("name")
         return getattr(tool, "name", None)
+
+    @staticmethod
+    def _prefixed_tool_name(
+        handle: str, name: str, taken: Set[str]
+    ) -> str:
+        """Build a tool name that tells which server the tool is on.
+
+        Args:
+            handle: The short name of the server.
+            name: The tool's name on that server.
+            taken: Names already in use, which the result avoids.
+
+        Returns:
+            A name within the 64 letters, digits, dashes and underscores
+            that providers accept. One that is taken, or had to change to
+            fit, ends in a hash.
+        """
+        wanted = f"{handle}_{name}"
+        fitted = re.sub(r"[^A-Za-z0-9_-]", "_", wanted)[:64]
+        if fitted == wanted and fitted not in taken:
+            return fitted
+
+        identity = repr((handle, name))
+        digest = hashlib.sha256(identity.encode()).hexdigest()[:8]
+        return f"{fitted[:55]}_{digest}"
+
+    @staticmethod
+    def _mark_tool(tool: Any, name: str, server: str) -> Any:
+        """Copy a tool with a new name and its server in the description.
+
+        Args:
+            tool: An OpenAI tool schema or an MCP tool.
+            name: The name the model calls it by.
+            server: The server's full name, shown to the model.
+
+        Returns:
+            The copy, of the same kind as the tool given.
+        """
+        if isinstance(tool, dict):
+            function = dict(tool["function"], name=name)
+            function["description"] = (
+                f"[MCP server: {server}] {function['description']}"
+            )
+            return dict(tool, function=function)
+
+        return tool.model_copy(
+            update={
+                "name": name,
+                "description": (
+                    f"[MCP server: {server}] {tool.description or ''}"
+                ),
+            }
+        )
 
     async def _alist_tools(
         self, connection: MCPConnection, format: str = "openai"
@@ -1093,7 +1334,8 @@ class MCPManager:
 
         try:
             result = await session.call_tool(
-                name=name, arguments=arguments
+                name=self._tool_aliases.get(name, name),
+                arguments=arguments,
             )
         except (asyncio.CancelledError, KeyboardInterrupt):
             raise
@@ -1350,15 +1592,30 @@ class MCPManager:
             if client_id
             else None
         )
+        account = self._account_key(connection)
         storage = (
             MCPFileTokenStorage(
-                connection.url or key,
+                connection.url or "",
                 oauth.token_storage_path,
                 client_info=client_info,
+                account=account,
             )
             if oauth.use_token_cache
             else MCPInMemoryTokenStorage(client_info=client_info)
         )
+        if isinstance(storage, MCPFileTokenStorage):
+            files = [
+                MCPFileTokenStorage(
+                    connection.url or "",
+                    other.oauth.token_storage_path,
+                ).path.resolve()
+                for other in self._accounts_on_server(connection)
+                if other.oauth is not None
+            ]
+            if files.count(storage.path.resolve()) > 1:
+                storage.path = storage.path.with_name(
+                    f"{storage.path.stem}-{account[:12]}{storage.path.suffix}"
+                )
 
         callback_server = _OAuthCallbackServer(oauth.redirect_uri)
         label = self.label(connection)

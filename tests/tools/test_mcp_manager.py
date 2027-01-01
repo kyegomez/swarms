@@ -17,15 +17,20 @@ Run:
 """
 
 import asyncio
+import http.server
+import inspect
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 import pytest
+from loguru import logger
 
 from swarms.schemas.agent_mcp_errors import AgentMCPConnectionError
 from swarms.schemas.mcp_schemas import MCPConnection, MCPOAuthConfig
@@ -131,6 +136,124 @@ def second_open_server():
     server.stop()
 
 
+def _stub_reply(
+    message: dict, tools: list[str], account: str
+) -> dict | None:
+    """Answer one MCP message; each tool returns its name and the account.
+
+    Args:
+        message: The JSON-RPC message from the client.
+        tools: Names of the tools the server has.
+        account: The credential the message came with.
+
+    Returns:
+        The JSON-RPC reply, or None for a notification.
+    """
+    if "id" not in message:
+        return None
+
+    reply = {"jsonrpc": "2.0", "id": message["id"]}
+    params = message.get("params") or {}
+    if message["method"] == "initialize":
+        reply["result"] = {
+            "protocolVersion": params["protocolVersion"],
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "stub", "version": "1"},
+        }
+    elif message["method"] == "tools/list":
+        schema = {"type": "object", "properties": {}}
+        reply["result"] = {
+            "tools": [
+                {
+                    "name": name,
+                    "description": f"Run {name}.",
+                    "inputSchema": schema,
+                }
+                for name in tools
+            ]
+        }
+    elif (
+        message["method"] == "tools/call" and params["name"] in tools
+    ):
+        text = f"{params['name']} as {account}"
+        reply["result"] = {
+            "content": [{"type": "text", "text": text}]
+        }
+    else:
+        reply["error"] = {"code": -32601, "message": "unknown"}
+    return reply
+
+
+STDIO_STUB = f"""
+import json, os, sys
+{inspect.getsource(_stub_reply)}
+for line in sys.stdin:
+    reply = _stub_reply(json.loads(line), ["query"], os.environ["DB"])
+    if reply:
+        print(json.dumps(reply), flush=True)
+"""
+
+
+class _StubHandler(http.server.BaseHTTPRequestHandler):
+    """An MCP server at any path, and an OAuth token endpoint at /token."""
+
+    def do_POST(self) -> None:
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        credentials = [
+            value
+            for name, value in self.headers.items()
+            if name.lower() in ("authorization", "x-key")
+        ]
+        account = ", ".join(credentials) or "nobody"
+        if self.path == "/token":
+            client_id = re.search(r"client_id=(\w+)", body.decode())[
+                1
+            ]
+            self._send(200, {"access_token": f"token-{client_id}"})
+        elif account in self.server.refused:
+            self._send(401, {})
+        else:
+            tools = self.server.tools.get(self.path, ["query"])
+            reply = _stub_reply(json.loads(body), tools, account)
+            self._send(200 if reply else 202, reply)
+
+    def do_GET(self) -> None:
+        self._send(405, None)
+
+    def _send(self, status: int, payload: dict | None) -> None:
+        data = json.dumps(payload).encode() if payload else b""
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args: object) -> None:
+        return
+
+
+@pytest.fixture
+def stub_server():
+    """A server whose tools report the credential each call came with."""
+    server = http.server.ThreadingHTTPServer(
+        ("127.0.0.1", 0), _StubHandler
+    )
+    server.tools = {}
+    server.refused = set()
+    server.origin = f"http://127.0.0.1:{server.server_port}"
+    thread = threading.Thread(
+        target=server.serve_forever, args=(0.01,), daemon=True
+    )
+    thread.start()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+def _call(name: str) -> dict:
+    return {"function": {"name": name, "arguments": "{}"}}
+
+
 @pytest.fixture
 def open_manager(open_server):
     return MCPManager(
@@ -173,6 +296,63 @@ class TestConnectionNormalization:
             ],
         )
         assert len(manager) == 2
+
+    @pytest.mark.parametrize(
+        "first, second, kept",
+        [
+            (
+                {"authorization_token": "a"},
+                {"authorization_token": "b"},
+                2,
+            ),
+            ({"api_key": "a"}, {"api_key": "b"}, 2),
+            ({"api_key": "a"}, {}, 2),
+            ({"headers": {"X": "a"}}, {"headers": {"X": "b"}}, 2),
+            (
+                {"oauth": {"client_id": "a"}},
+                {"oauth": {"client_id": "b"}},
+                2,
+            ),
+            (
+                {"oauth": {"token_storage_path": "a.json"}},
+                {"oauth": {"token_storage_path": "b.json"}},
+                2,
+            ),
+            (
+                {"command": "npx", "env": {"DB": "a"}},
+                {"command": "npx", "env": {"DB": "b"}},
+                2,
+            ),
+            (
+                {"headers": {"X": "a", "Y": "b"}},
+                {"headers": {"Y": "b", "X": "a"}},
+                1,
+            ),
+            (
+                {"api_key": "a", "auth_type": "api_key"},
+                {"api_key": "a", "name": "again", "timeout": 5},
+                1,
+            ),
+            ({"command": "npx"}, {"command": "npx", "env": {}}, 1),
+            ({"api_key": "env:PATH"}, {"api_key": "${PATH}"}, 1),
+            (
+                {"command": "npx", "env": {"DB": "env:PATH"}},
+                {"command": "npx", "env": {"DB": "${PATH}"}},
+                1,
+            ),
+        ],
+    )
+    def test_only_true_duplicates_are_dropped(
+        self, first, second, kept
+    ):
+        url = "http://localhost:1/mcp"
+        first, second = {"url": url, **first}, {"url": url, **second}
+
+        assert len(MCPManager(mcp_configs=[first, second])) == kept
+
+        manager = MCPManager(mcp_config=first)
+        manager.add_server(second)
+        assert len(manager) == kept
 
     def test_no_servers_is_disabled(self):
         manager = MCPManager()
@@ -929,9 +1109,15 @@ class TestToolExecution:
             retry_attempts=1,
         )
         tools = manager.get_tools()
-        # Same tool names on both servers: duplicates are dropped, not doubled.
         names = [t["function"]["name"] for t in tools]
         assert len(names) == len(set(names))
+        assert [
+            manager.call_tool(name)["result"]
+            for name in ("whoami", "server2_whoami")
+        ] == [
+            f"server-{open_server.port}",
+            f"server-{second_open_server.port}",
+        ]
         assert (
             manager.execute_tool_calls(
                 [
@@ -945,6 +1131,351 @@ class TestToolExecution:
             )[0]["result"]
             == "2"
         )
+
+
+def _accounts(kind: str, origin: str) -> list[dict]:
+    """Configure prod and staging on one server, by kind of credential."""
+    settings = {
+        "bearer": lambda who: {"authorization_token": f"token-{who}"},
+        "api_key": lambda who: {
+            "api_key": f"token-{who}",
+            "api_key_header": "X-Key",
+            "api_key_prefix": None,
+        },
+        "headers": lambda who: {"headers": {"X-Key": f"token-{who}"}},
+        "oauth": lambda who: {
+            "oauth": {
+                "grant_type": "client_credentials",
+                "client_id": who,
+                "client_secret": "token-secret",
+                "token_url": f"{origin}/token",
+            }
+        },
+        "stdio": lambda who: {
+            "command": sys.executable,
+            "args": ["-c", STDIO_STUB],
+            "env": {"DB": f"token-{who}"},
+        },
+    }[kind]
+    return [
+        {"name": who, "url": f"{origin}/mcp", **settings(who)}
+        for who in ("prod", "staging")
+    ]
+
+
+class TestSeveralAccounts:
+    @pytest.mark.parametrize(
+        "kind", ["bearer", "api_key", "headers", "oauth", "stdio"]
+    )
+    def test_each_call_uses_its_own_account(self, stub_server, kind):
+        logs: list[str] = []
+        sink = logger.add(logs.append, level="DEBUG")
+        try:
+            manager = MCPManager(
+                mcp_configs=_accounts(kind, stub_server.origin),
+                retry_attempts=1,
+                verbose=True,
+            )
+            tools = manager.get_tools()
+            results = manager.execute_tool_calls(
+                [_call("staging_query"), _call("query")]
+            )
+            single = run_async(manager.acall_tool("staging_query"))
+        finally:
+            logger.remove(sink)
+
+        assert [tool["function"] for tool in tools] == [
+            {
+                "name": name,
+                "description": f"[MCP server: {who}] Run query.",
+                "parameters": {"type": "object", "properties": {}},
+                "strict": False,
+            }
+            for name, who in (
+                ("query", "prod"),
+                ("staging_query", "staging"),
+            )
+        ]
+        prefix = "Bearer " if kind in ("bearer", "oauth") else ""
+        assert [result["result"] for result in results] == [
+            f"query as {prefix}token-staging",
+            f"query as {prefix}token-prod",
+        ]
+        assert single["result"] == f"query as {prefix}token-staging"
+
+        keys = [
+            manager._connection_key(connection)
+            for connection in manager.connections
+        ]
+        shown = [repr(manager), str(manager.to_dict()), str(keys)]
+        assert "token-" not in "".join(shown + logs)
+
+    @pytest.mark.parametrize(
+        "default, sent",
+        [
+            ({"api_key": "prod"}, "Bearer prod"),
+            ({"authorization_token": "prod"}, "Bearer prod"),
+            ({"headers": {"AUTHORIZATION": "prod"}}, "prod"),
+            ({"oauth": {"access_token": "prod"}}, "Bearer prod"),
+            ({"headers": {"x-key": "prod"}}, "prod"),
+        ],
+    )
+    def test_a_default_never_replaces_an_own_credential(
+        self, stub_server, default, sent
+    ):
+        own = {
+            "none": ({}, sent),
+            "header": (
+                {
+                    "headers": {"X-KEY": "own"},
+                    "api_key_header": "X-Key",
+                },
+                "own",
+            ),
+            "custom_key": (
+                {
+                    "api_key": "own",
+                    "api_key_header": "X-Key",
+                    "api_key_prefix": None,
+                },
+                "own",
+            ),
+        }
+        if "x-key" not in default.get("headers", {}):
+            own |= {
+                "key": ({"api_key": "own"}, "Bearer own"),
+                "token": (
+                    {"authorization_token": "own"},
+                    "Bearer own",
+                ),
+                "authorization": (
+                    {"headers": {"authorization": "own"}},
+                    "own",
+                ),
+                "oauth": (
+                    {"oauth": {"access_token": "own"}},
+                    "Bearer own",
+                ),
+            }
+        manager = MCPManager(
+            mcp_configs=[
+                {"name": name, "url": f"{stub_server.origin}/mcp"}
+                | credential
+                for name, (credential, _) in own.items()
+            ],
+            retry_attempts=1,
+            **default,
+        )
+
+        assert [
+            manager.call_tool(name)["result"]
+            for name in manager.list_tool_names()
+        ] == [f"query as {expected}" for _, expected in own.values()]
+
+    def test_an_unreachable_account_does_not_pass_its_name_on(
+        self, stub_server
+    ):
+        stub_server.refused = {"Bearer token-prod"}
+        manager = MCPManager(
+            mcp_configs=_accounts("bearer", stub_server.origin),
+            retry_attempts=1,
+        )
+
+        assert manager.list_tool_names() == ["staging_query"]
+        result = manager.execute_tool_calls(_call("query"))[0]
+        assert result["is_error"] and result["server"] is None
+
+    def test_same_tool_names_on_different_servers(self, stub_server):
+        long_names = [f"{'x' * 60}_a", f"{'x' * 60}_b"]
+        stub_server.tools = {
+            "/one": ["query", "only_one", "two_query", *long_names],
+            "/two": ["query", "only_two", *long_names],
+        }
+        servers = [
+            MCPConnection(
+                name=path[1:], url=f"{stub_server.origin}{path}"
+            )
+            for path in ("/one", "/two")
+        ]
+        alone = MCPManager(mcp_config=servers[1], retry_attempts=1)
+        manager = MCPManager(mcp_configs=servers, retry_attempts=1)
+        names = manager.list_tool_names()
+        schemas = manager.get_tools()
+
+        assert names[:5] == stub_server.tools["/one"]
+        assert names[6] == "only_two"
+        assert schemas[6] == alone.get_tools()[1]
+        assert len(set(names)) == 9
+        assert all(len(name) <= 64 for name in names)
+        assert [
+            manager.call_tool(name)["result"] for name in names
+        ] == [
+            f"{tool} as nobody"
+            for path in ("/one", "/two")
+            for tool in stub_server.tools[path]
+        ]
+        assert [
+            tool.name for tool in manager.get_tools(format="mcp")
+        ] == names
+
+    def test_similar_names_stay_apart(self, stub_server):
+        stub_server.tools = {"/mcp": ["c", "b_c"]}
+        names = [
+            "customer-support-prod-eu",
+            "customer-support-prod-us",
+        ]
+        manager = MCPManager(
+            mcp_configs=[
+                MCPConnection(
+                    name=name,
+                    url=f"{stub_server.origin}/mcp",
+                    authorization_token=name,
+                )
+                for name in ("first", *names, "a_b", "a")
+            ],
+            retry_attempts=1,
+        )
+        tools = [tool["function"] for tool in manager.get_tools()]
+
+        assert len({tool["name"] for tool in tools}) == 10
+        for index, tool in enumerate(tools):
+            account = ("first", *names, "a_b", "a")[index // 2]
+            assert tool["description"].startswith(
+                f"[MCP server: {account}] "
+            )
+            assert manager.call_tool(tool["name"])["result"] == (
+                f"{('c', 'b_c')[index % 2]} as Bearer {account}"
+            )
+
+    @pytest.mark.parametrize("path", [None, "tokens.json"])
+    def test_browser_logins_are_cached_apart(
+        self, tmp_path, monkeypatch, path
+    ):
+        from mcp.shared.auth import OAuthToken
+
+        monkeypatch.setattr(
+            "swarms.tools.mcp_manager.DEFAULT_TOKEN_CACHE_DIR",
+            tmp_path,
+        )
+        folders = {"prod": tmp_path, "staging": tmp_path / "x" / ".."}
+
+        def storages(*accounts: str) -> list[MCPFileTokenStorage]:
+            manager = MCPManager(
+                mcp_configs=[
+                    MCPConnection(
+                        url="https://x/mcp",
+                        headers={"X-Account": account},
+                        oauth=MCPOAuthConfig(
+                            token_storage_path=path
+                            and str(folders[account] / path)
+                        ),
+                    )
+                    for account in accounts
+                ]
+            )
+            return [
+                manager._build_oauth_provider(c).context.storage
+                for c in manager.connections
+            ]
+
+        def log_in(storage: MCPFileTokenStorage, token: str) -> None:
+            run_async(
+                storage.set_tokens(
+                    OAuthToken(
+                        access_token=token, token_type="Bearer"
+                    )
+                )
+            )
+
+        def tokens(*accounts: str) -> list[str | None]:
+            found = [
+                run_async(storage.get_tokens())
+                for storage in storages(*accounts)
+            ]
+            return [token and token.access_token for token in found]
+
+        legacy = MCPFileTokenStorage(
+            "https://x/mcp", path and str(tmp_path / path)
+        )
+        log_in(legacy, "legacy")
+        assert tokens("prod") == ["legacy"]
+        assert tokens("prod", "staging") == [None, None]
+
+        log_in(storages("prod")[0], "prod alone")
+        assert tokens("prod") == ["prod alone"]
+        assert tokens("staging") == [None]
+
+        log_in(storages("prod", "staging")[0], "prod")
+        assert tokens("staging", "prod") == [None, "prod"]
+        log_in(storages("staging", "prod")[0], "staging")
+        assert tokens("prod", "staging") == ["prod", "staging"]
+
+    @pytest.mark.parametrize("accounts", [1, 2])
+    def test_a_moved_token_file_still_belongs_to_its_account(
+        self, tmp_path, accounts
+    ):
+        from mcp.shared.auth import OAuthToken
+
+        def storage_in(folder: str) -> MCPFileTokenStorage:
+            manager = MCPManager(
+                mcp_configs=[
+                    MCPConnection(
+                        url="https://x/mcp",
+                        headers={"X-Account": str(number)},
+                        oauth=MCPOAuthConfig(
+                            token_storage_path=str(
+                                tmp_path / folder / "t.json"
+                            )
+                        ),
+                    )
+                    for number in range(accounts)
+                ]
+            )
+            provider = manager._build_oauth_provider(
+                manager.connections[0]
+            )
+            return provider.context.storage
+
+        run_async(
+            storage_in("laptop").set_tokens(
+                OAuthToken(access_token="mine", token_type="Bearer")
+            )
+        )
+        (tmp_path / "laptop").rename(tmp_path / "server")
+
+        assert (
+            run_async(storage_in("server").get_tokens()) is not None
+        )
+
+    @pytest.mark.parametrize("field", ["client_id", "client_secret"])
+    def test_a_token_file_follows_the_value_of_an_env_variable(
+        self, tmp_path, monkeypatch, field
+    ):
+        from mcp.shared.auth import OAuthToken
+
+        def storage_for(value: str) -> MCPFileTokenStorage:
+            monkeypatch.setenv("MCP_ACCOUNT", value)
+            manager = MCPManager(
+                mcp_url="https://x/mcp",
+                oauth={
+                    "client_id": "app",
+                    "token_storage_path": str(tmp_path / "t.json"),
+                    field: "env:MCP_ACCOUNT",
+                },
+            )
+            provider = manager._build_oauth_provider(
+                manager.connections[0]
+            )
+            return provider.context.storage
+
+        run_async(
+            storage_for("prod").set_tokens(
+                OAuthToken(access_token="prod", token_type="Bearer")
+            )
+        )
+
+        assert run_async(storage_for("staging").get_tokens()) is None
+        assert run_async(storage_for("prod").get_tokens()) is not None
 
 
 ########################################################
