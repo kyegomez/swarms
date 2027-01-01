@@ -141,7 +141,12 @@ class _BidWrapper:
         prompt = BID_PROMPT.format(
             agent_name=self.agent.agent_name, task=task
         )
-        return self.agent.run(task=prompt)
+        output_type = self.agent.output_type
+        self.agent.output_type = "final"
+        try:
+            return self.agent.run(task=prompt)
+        finally:
+            self.agent.output_type = output_type
 
 
 class AuctionSwarm(SerializableMixin):
