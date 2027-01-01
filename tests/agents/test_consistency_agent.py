@@ -1,9 +1,11 @@
 from unittest.mock import ANY, patch
 
 import pytest
+from litellm import ModelResponse
 
 from swarms.agents.consistency_agent import (
     SelfConsistencyAgent,
+    aggregation_agent,
     majority_voting_prompt,
 )
 
@@ -173,3 +175,38 @@ def test_eval_accepts_only_the_whole_answer(sample, accepted):
         result = agent.run("What is 2 + 2?", answer="4")
 
     assert (result is not None) is accepted
+
+
+@pytest.mark.parametrize(
+    "settings, expected",
+    [
+        ({}, "claude-sonnet-5-6"),
+        ({"model_name": "gpt-5.4"}, "gpt-5.4"),
+    ],
+    ids=["default", "caller-model"],
+)
+def test_samples_and_vote_are_sent_to_one_model(
+    monkeypatch, settings, expected
+):
+    sent = []
+
+    def answer(**params):
+        sent.append(params["model"])
+        return ModelResponse(choices=[{"message": {"content": "4"}}])
+
+    monkeypatch.setattr(
+        "swarms.utils.litellm_wrapper.completion", answer
+    )
+
+    SelfConsistencyAgent(num_samples=2, **settings).run(
+        "What is 2 + 2?"
+    )
+
+    assert sent == [expected] * 3
+
+
+def test_aggregation_agent_votes_on_the_same_default_model():
+    with patch("swarms.agents.consistency_agent.Agent") as agent:
+        aggregation_agent(["4", "4"])
+
+    assert agent.call_args.kwargs["model_name"] == "claude-sonnet-5-6"

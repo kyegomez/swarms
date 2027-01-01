@@ -44,7 +44,7 @@ from swarms.utils.output_types import OutputType
 def aggregation_agent(
     responses: List[str],
     prompt: str = majority_voting_prompt,
-    model_name: str = "gpt-5.4",
+    model_name: str = "claude-sonnet-5-6",
     on_usage: Optional[Callable[[dict], None]] = None,
 ) -> str:
     """
@@ -59,7 +59,7 @@ def aggregation_agent(
         prompt (str, optional): Custom prompt for the aggregation agent.
                                Defaults to the majority_voting_prompt.
         model_name (str, optional): Model to use for aggregation.
-                                   Defaults to "gpt-5.4".
+                                   Defaults to "claude-sonnet-5-6".
         on_usage (Optional[Callable[[dict], None]], optional): Called with
                                    the aggregation agent's usage after it runs.
 
@@ -109,7 +109,7 @@ class SelfConsistencyAgent:
         description (str, optional): Description of the agent's purpose.
                                     Defaults to "An agent that uses self consistency to generate a final answer.".
         model_name (str, optional): The underlying language model to use.
-                                    Defaults to "gpt-5.4".
+                                    Defaults to "claude-sonnet-5-6".
         system_prompt (str, optional): System prompt for the reasoning agent.
                                         Defaults to CONSISTENCY_SYSTEM_PROMPT.
         num_samples (int, optional): Number of independent responses to generate.
@@ -138,7 +138,7 @@ class SelfConsistencyAgent:
     Example:
         >>> agent = SelfConsistencyAgent(
         ...     name="Math-Reasoning-Agent",
-        ...     model_name="gpt-5.4",
+        ...     model_name="claude-sonnet-5-6",
         ...     num_samples=5,
         ... )
         >>> result = agent.run("What is the 40th prime number?")
@@ -149,7 +149,7 @@ class SelfConsistencyAgent:
         self,
         name: str = "Self-Consistency-Agent",
         description: str = "An agent that uses self consistency to generate a final answer.",
-        model_name: str = "gpt-5.4",
+        model_name: str = "claude-sonnet-5-6",
         system_prompt: str = CONSISTENCY_SYSTEM_PROMPT,
         num_samples: int = 5,
         majority_voting_prompt: Optional[
