@@ -18,6 +18,7 @@ from loguru import logger
 
 from swarms.structs.async_subagent import SubagentRegistry, TaskStatus
 from swarms.structs.autonomous_loop_utils import truncate_tool_output
+from swarms.utils.image_file_b64 import _is_safe_url
 
 READ_ONLY_TOOLS = frozenset(
     {"read", "grep", "glob", "list", "lsp", "todoread", "skill"}
@@ -242,7 +243,7 @@ def get_autonomous_planning_tools() -> List[Dict[str, Any]]:
             "webfetch",
             "Fetch a URL and return its readable text content.",
             {
-                "url": s("HTTP or HTTPS URL to fetch"),
+                "url": s("Public HTTP or HTTPS URL to fetch"),
                 "timeout_seconds": i(
                     "Request timeout in seconds (default: 20)"
                 ),
@@ -979,6 +980,43 @@ def lsp_tool(
     return f"Error: Unknown lsp operation {operation!r}"
 
 
+def _check_web_url(url: str) -> None:
+    """Raise unless webfetch may open the URL.
+
+    Args:
+        url: The URL to open, or the target of a redirect.
+
+    Raises:
+        ValueError: If the URL is not http or https, or its host is not
+            public and not listed in SWARMS_WEBFETCH_ALLOWED_HOSTS.
+    """
+    parts = urllib.parse.urlsplit(url)
+    allowed = os.environ.get(
+        "SWARMS_WEBFETCH_ALLOWED_HOSTS", ""
+    ).lower()
+    if parts.scheme in ("http", "https") and {
+        "*",
+        parts.hostname,
+    } & set(allowed.replace(",", " ").split()):
+        return
+    if not _is_safe_url(url):
+        raise ValueError(
+            f"{url} is blocked. Only http and https addresses on the "
+            "public internet can be opened. The user can allow other "
+            "hosts in SWARMS_WEBFETCH_ALLOWED_HOSTS."
+        )
+
+
+class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
+    """Follow a redirect only to a URL that webfetch may open."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _check_web_url(newurl)
+        return super().redirect_request(
+            req, fp, code, msg, headers, newurl
+        )
+
+
 def webfetch_tool(
     agent: Any, url: str, timeout_seconds: int = 20, **kwargs
 ) -> str:
@@ -986,7 +1024,8 @@ def webfetch_tool(
 
     Args:
         agent: The owning agent instance.
-        url: Target HTTP/HTTPS URL.
+        url: Public HTTP/HTTPS URL. SWARMS_WEBFETCH_ALLOWED_HOSTS lists
+            other hosts that may be opened.
         timeout_seconds: Request timeout in seconds.
         **kwargs: Unused extra arguments.
 
@@ -994,12 +1033,12 @@ def webfetch_tool(
         str: Cleaned text content or error message.
     """
     try:
+        _check_web_url(url)
         req = urllib.request.Request(
             url, headers={"User-Agent": "swarms-agent/1.0"}
         )
-        with urllib.request.urlopen(
-            req, timeout=timeout_seconds
-        ) as resp:
+        opener = urllib.request.build_opener(_CheckedRedirects)
+        with opener.open(req, timeout=timeout_seconds) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
         cleaned = _re.sub(
             r"(?is)<(script|style).*?>.*?</\1>", " ", raw

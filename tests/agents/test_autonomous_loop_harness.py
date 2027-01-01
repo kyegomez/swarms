@@ -2,6 +2,7 @@ import asyncio
 import json
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
 import pytest
@@ -21,6 +22,7 @@ from swarms.tools.autonomous_loop_tools import (
     question_tool,
     read_tool,
     skill_tool,
+    webfetch_tool,
     write_tool,
 )
 
@@ -150,6 +152,62 @@ class TestAutonomousLoopToolset:
             agent, "Clarify?", options=["A", "B"]
         )
         assert "no skills" in skill_tool(agent).lower()
+
+
+class TestWebfetch:
+    @pytest.fixture
+    def site(self):
+        opened = []
+
+        class Pages(BaseHTTPRequestHandler):
+            def do_GET(self):
+                opened.append(self.path)
+                moved = self.path == "/moved"
+                self.send_response(302 if moved else 200)
+                if moved:
+                    port = self.server.server_port
+                    self.send_header(
+                        "Location", f"http://localhost:{port}/secret"
+                    )
+                self.end_headers()
+                self.wfile.write(b"page text")
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Pages)
+        threading.Thread(
+            target=server.serve_forever, daemon=True
+        ).start()
+        yield f"http://127.0.0.1:{server.server_port}", opened
+        server.shutdown()
+        server.server_close()
+
+    def test_only_public_or_allowed_addresses_are_opened(
+        self, monkeypatch, tmp_path, site
+    ):
+        url, opened = site
+        monkeypatch.setenv("no_proxy", "*")
+        monkeypatch.delenv(
+            "SWARMS_WEBFETCH_ALLOWED_HOSTS", raising=False
+        )
+        agent = _agent()
+        secret = tmp_path / "notes.txt"
+        secret.write_text("local file content")
+
+        assert "is blocked" in webfetch_tool(agent, f"{url}/page")
+        assert opened == []
+
+        monkeypatch.setenv(
+            "SWARMS_WEBFETCH_ALLOWED_HOSTS", "10.0.0.5, 127.0.0.1"
+        )
+        assert webfetch_tool(agent, f"{url}/page") == "page text"
+        assert "is blocked" in webfetch_tool(agent, f"{url}/moved")
+        assert opened == ["/page", "/moved"]
+
+        monkeypatch.setenv("SWARMS_WEBFETCH_ALLOWED_HOSTS", "*")
+        assert webfetch_tool(agent, f"{url}/moved") == "page text"
+        assert "is blocked" in webfetch_tool(agent, secret.as_uri())
 
 
 class TestDirectLoopParallelAndSubagents:
