@@ -702,12 +702,14 @@ class Conversation:
         messages = []
         for row in [*prefix, *self.conversation_history[start:]]:
             role, content = row.get("role"), row.get("content")
-            if row.get("tool_calls"):
+            calls = row.get("tool_calls") or (
+                row.get("metadata") or {}
+            ).get("tool_calls")
+            if calls:
                 row = {
                     **row,
                     "tool_calls": [
-                        _with_valid_arguments(call)
-                        for call in row["tool_calls"]
+                        _with_valid_arguments(call) for call in calls
                     ],
                 }
             if "tool_results" in row:

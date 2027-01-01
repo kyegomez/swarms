@@ -1,5 +1,6 @@
 import json
 import concurrent.futures
+import copy
 import os
 import re
 import shutil
@@ -1352,33 +1353,29 @@ def test_to_messages_sends_a_cut_off_call_with_empty_arguments(
         "type": "function",
         "function": {"name": "write", "arguments": arguments},
     }
-    live, resumed = Conversation(), Conversation()
+    rows = [
+        {"role": "assistant", "content": None, "tool_calls": [call]},
+        {
+            "role": "tool",
+            "tool_call_id": "w1",
+            "content": "ERROR: cut off",
+        },
+    ]
+    live, resumed, passed = (Conversation() for _ in range(3))
     live.flush_tool_results(
         live.record_assistant([call]), {"w1": "ERROR: cut off"}
     )
-    resumed.conversation_history.extend(
-        [
-            {
-                "role": "assistant",
-                "content": None,
-                "tool_calls": [call],
-            },
-            {
-                "role": "tool",
-                "tool_call_id": "w1",
-                "content": "ERROR: cut off",
-            },
-        ]
-    )
+    resumed.conversation_history.extend(rows)
+    passed.add_messages(rows)
 
-    for conv in (live, resumed):
+    for conv in (live, resumed, passed):
+        before = copy.deepcopy(conv.conversation_history)
         assistant, tool = conv.to_messages()
         assert assistant["tool_calls"] == [
             {**call, "function": {"name": "write", "arguments": sent}}
         ]
         assert tool["content"] == "ERROR: cut off"
-        saved = conv.conversation_history[0]["tool_calls"][0]
-        assert saved["function"]["arguments"] == arguments
+        assert conv.conversation_history == before
 
 
 def test_record_assistant_sends_a_non_text_reply_as_text():
