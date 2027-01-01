@@ -87,7 +87,8 @@ async def run_agents_concurrently_async(
             which runs every agent at once.
 
     Returns:
-        List[Any]: List of results from each agent in the same order as input
+        List[Any]: List of results from each agent in the same order as input.
+            If an agent fails, the corresponding result is the Exception.
 
     Raises:
         ValueError: If max_concurrency is less than 1.
@@ -107,7 +108,11 @@ async def run_agents_concurrently_async(
         async with semaphore:
             return await run_agent_async(agent, task)
 
-    return await asyncio.gather(*(_run(agent) for agent in agents))
+    # A failed agent's exception takes its place, as in
+    # run_agents_concurrently, so the other answers are kept.
+    return await asyncio.gather(
+        *(_run(agent) for agent in agents), return_exceptions=True
+    )
 
 
 def run_agents_concurrently(
@@ -245,7 +250,8 @@ def run_agents_concurrently_multiprocess(
                                    Defaults to the number of CPU cores, or 1 when that can't be read
 
     Returns:
-        List[Any]: List of results from each agent, maintaining the order of input agents
+        List[Any]: List of results from each agent, maintaining the order of input agents.
+                   If an agent fails, the corresponding result is the Exception.
 
     Note:
         - Processes agents in batches to prevent resource exhaustion

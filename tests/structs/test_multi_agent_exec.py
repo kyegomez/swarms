@@ -66,6 +66,29 @@ def test_multiprocess_default_batch_size_reads_cpu_count_per_call(
     assert gauge["peak"] == peak
 
 
+
+class _Failing:
+    def __init__(self, name, error=None):
+        self.agent_name = name
+        self.error = error
+
+    def run(self, task=None, **kwargs):
+        if self.error:
+            raise self.error
+        return "fine"
+
+
+def test_async_and_multiprocess_keep_answers_when_an_agent_fails():
+    error = ValueError("down")
+    agents = [_Failing("a"), _Failing("b", error), _Failing("c")]
+    for out in (
+        run_agents_concurrently(agents, "t"),
+        asyncio.run(run_agents_concurrently_async(agents, "t")),
+        run_agents_concurrently_multiprocess(agents, "t", batch_size=2),
+    ):
+        assert out == ["fine", error, "fine"]
+
+
 def test_default_pool_has_one_thread_per_agent():
     count = (os.cpu_count() or 1) + 5
     barrier = threading.Barrier(count, timeout=5)
