@@ -17,6 +17,21 @@ from swarms.prompts.reflexion_prompts import (
 from swarms.structs.agent import Agent
 from swarms.structs.conversation import Conversation
 from swarms.structs.usage_utils import total_usage
+from swarms.tools.dynamic_tool_loader import _tokenize
+
+_COMMON_WORDS = frozenset(
+    """
+    what which when where why how whose whom if then than so because while
+    do does did done doing have has had having was were been being will may
+    might must shall not no nor but they them their he him his she her we us
+    our me my mine yours there here also just only very more most much many
+    such each every both other another about into over under out up down
+    before after again between through during without within until
+    itself himself herself myself yourself themselves ours hers theirs
+    don doesn didn isn aren wasn weren hasn haven hadn won wouldn couldn
+    shouldn ve ll re
+    """.split()
+)
 
 
 class ReflexionMemory:
@@ -91,16 +106,23 @@ class ReflexionMemory:
             limit (int): Maximum number of memories to retrieve
 
         Returns:
-            List[Dict[str, Any]]: Relevant memories
+            List[Dict[str, Any]]: Relevant memories, best match first. Empty when none have the same task or share a meaningful word with it.
         """
         # Keyword scoring stands in for embedding similarity
         scored_memories = []
 
         # Score and combine memories from both short and long-term
-        all_memories = self.short_term_memory + self.long_term_memory
+        all_memories = self.short_term_memory + [
+            memory
+            for memory in self.long_term_memory
+            if not any(
+                memory is recent for recent in self.short_term_memory
+            )
+        ]
         for memory in all_memories:
             relevance = self._calculate_relevance(memory, task)
-            scored_memories.append((memory, relevance))
+            if relevance > 0:
+                scored_memories.append((memory, relevance))
 
         # Sort by relevance score (descending)
         scored_memories.sort(key=lambda x: x[1], reverse=True)
@@ -125,9 +147,15 @@ class ReflexionMemory:
         memory_task = memory.get("task", "")
         memory_reflection = memory.get("reflection", "")
 
-        task_words = set(task.lower().split())
-        memory_words = set(
-            (memory_task + " " + memory_reflection).lower().split()
+        if task.strip() and (
+            task.strip().lower() == memory_task.strip().lower()
+        ):
+            return 1.0
+
+        task_words = set(_tokenize(task)) - _COMMON_WORDS
+        memory_words = (
+            set(_tokenize(f"{memory_task} {memory_reflection}"))
+            - _COMMON_WORDS
         )
 
         if not task_words or not memory_words:
@@ -420,9 +448,8 @@ class ReflexionAgent:
         Returns:
             Dict[str, Any]: Results of this iteration
         """
-        # Retrieve relevant memories if not the first iteration
         relevant_memories = []
-        if iteration > 0:
+        if previous_response is None:
             relevant_memories = self.memory.get_relevant_memories(
                 task
             )
