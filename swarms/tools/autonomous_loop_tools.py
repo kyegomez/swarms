@@ -1127,12 +1127,16 @@ def skill_tool(agent: Any, name: str = "", **kwargs) -> str:
     if manager is None:
         return "No skills configured (set skills_dir on Agent)."
     if not name:
-        skills = getattr(manager, "skills", None) or {}
+        # Every skill in skills_dir, not only the ones matched to the task
+        skills = (
+            manager.load_metadata()
+            if getattr(manager, "skills_dir", None)
+            else []
+        )
         if not skills:
             return "(no skills loaded)"
         return "\n".join(
-            f"- {k}: {getattr(v, 'description', '')}"
-            for k, v in skills.items()
+            f"- {s['name']}: {s.get('description', '')}" for s in skills
         )
     loader = getattr(manager, "load_full_skill", None)
     if loader is not None:

@@ -513,6 +513,27 @@ class TestLoadFullSkill:
         assert manager.load_full_skill("pdf-processing") is None
 
 
+    def test_loads_a_skill_the_task_did_not_match(self, manager):
+        # Dynamic loading keeps only the skills relevant to this task
+        manager.metadata = []
+        content = manager.load_full_skill("web-search")
+        assert content is not None
+        assert "Formulate a query" in content
+
+
+class TestSkillTool:
+    def test_lists_every_skill_in_skills_dir(self, manager):
+        from swarms.tools.autonomous_loop_tools import skill_tool
+
+        agent = SimpleNamespace(
+            skills=manager, context_length=8000, model_name="gpt-5.4"
+        )
+        listing = skill_tool(agent)
+        assert "- pdf-processing: Extract text and tables" in listing
+        assert "- web-search: Search the web" in listing
+        manager.metadata = []
+        assert "Formulate a query" in skill_tool(agent, name="web-search")
+
 ########################################################
 # Agent integration
 ########################################################

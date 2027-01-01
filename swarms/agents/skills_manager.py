@@ -273,15 +273,22 @@ class SkillsManager:
         Load the complete body of one skill (Tier 2 loading).
 
         Args:
-            skill_name: Name of the skill, as it appears in :attr:`metadata`.
+            skill_name: Name of the skill. :attr:`metadata` is searched
+                first, then every skill in ``skills_dir``, so a skill that
+                did not match the current task can still be loaded.
 
         Returns:
             The markdown below the frontmatter, or ``None`` when the skill is
             unknown or unreadable.
         """
-        for skill in self.metadata:
-            if skill["name"] != skill_name:
-                continue
+        candidates = [s for s in self.metadata if s["name"] == skill_name]
+        if not candidates and self.skills_dir:
+            candidates = [
+                s
+                for s in self.load_metadata()
+                if s["name"] == skill_name
+            ]
+        for skill in candidates:
 
             try:
                 with open(skill["path"], "r", encoding="utf-8") as f:
