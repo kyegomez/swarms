@@ -1557,6 +1557,7 @@ class Agent:
                 streaming_callback,
                 messages,
                 *args,
+                imgs=imgs,
                 **kwargs,
             )
         output = await self._arun(
@@ -2895,6 +2896,7 @@ class Agent:
             return self._run_autonomous_loop(
                 task=task,
                 img=img,
+                imgs=imgs,
                 streaming_callback=streaming_callback,
                 messages=messages,
                 *args,
