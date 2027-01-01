@@ -225,6 +225,28 @@ class TestBashSafetyAndGlob:
         assert "glob" in names and "bash" in names
 
 
+    def test_glob_trailing_double_star_and_braces(self, tmp_path):
+        app = tmp_path / "src" / "app"
+        app.mkdir(parents=True)
+        (app / "main.py").write_text("x")
+        (app / "main.js").write_text("x")
+        (app / "notes.txt").write_text("x")
+        agent = build_agent()
+
+        out = glob_tool(agent, "src/**", str(tmp_path)).splitlines()
+        assert sorted(out) == sorted(
+            str(tmp_path / "src" / "app" / n)
+            for n in ("main.py", "main.js", "notes.txt")
+        )
+        out = glob_tool(agent, "*.{py,js}", str(tmp_path)).splitlines()
+        assert sorted(out) == sorted(
+            str(tmp_path / "src" / "app" / n) for n in ("main.py", "main.js")
+        )
+        # A file matched by two choices is listed once.
+        out = glob_tool(agent, "main.{py,p*}", str(tmp_path)).splitlines()
+        assert out == [str(tmp_path / "src" / "app" / "main.py")]
+
+
 class TestToolExecutionRetryOutput:
     @pytest.mark.parametrize(
         "failures, expected",

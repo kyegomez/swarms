@@ -629,6 +629,48 @@ def list_tool(agent: Any, path: str = "", **kwargs) -> str:
         return f"Error listing directory {path}: {e}"
 
 
+def _expand_glob_braces(pattern: str) -> List[str]:
+    """Expand ``{a,b}`` alternatives, which pathlib does not support.
+
+    ``*.{py,js}`` gives ``["*.py", "*.js"]``. Nested braces are expanded
+    too; a brace without a comma or without a match is kept as text.
+    """
+    depth = 0
+    start = -1
+    for i, ch in enumerate(pattern):
+        if ch == "{":
+            if depth == 0:
+                start = i
+            depth += 1
+        elif ch == "}" and depth:
+            depth -= 1
+            if depth == 0:
+                body = pattern[start + 1 : i]
+                choices, level, last = [], 0, 0
+                for j, c in enumerate(body):
+                    if c == "{":
+                        level += 1
+                    elif c == "}":
+                        level -= 1
+                    elif c == "," and level == 0:
+                        choices.append(body[last:j])
+                        last = j + 1
+                if not choices:
+                    rest = _expand_glob_braces(pattern[i + 1 :])
+                    return [pattern[: i + 1] + r for r in rest]
+                choices.append(body[last:])
+                head, tail = pattern[:start], pattern[i + 1 :]
+                out: List[str] = []
+                for choice in choices:
+                    for expanded in _expand_glob_braces(
+                        head + choice + tail
+                    ):
+                        if expanded not in out:
+                            out.append(expanded)
+                return out
+    return [pattern]
+
+
 def glob_tool(
     agent: Any, pattern: str, path: str = "", **kwargs
 ) -> str:
@@ -648,15 +690,23 @@ def glob_tool(
         root = Path(full_path)
         if not root.is_dir():
             return f"Error: Directory does not exist at {full_path}"
-        matches = [
-            m
-            for m in root.rglob(pattern)
-            if m.is_file()
-            and not any(
-                part in _IGNORED_DIRS
-                for part in m.relative_to(root).parts[:-1]
-            )
-        ]
+        matches = []
+        seen = set()
+        for sub_pattern in _expand_glob_braces(pattern):
+            # Before Python 3.13 a trailing "**" matches only folders.
+            if sub_pattern == "**" or sub_pattern.endswith("/**"):
+                sub_pattern += "/*"
+            for m in root.rglob(sub_pattern):
+                if (
+                    m not in seen
+                    and m.is_file()
+                    and not any(
+                        part in _IGNORED_DIRS
+                        for part in m.relative_to(root).parts[:-1]
+                    )
+                ):
+                    seen.add(m)
+                    matches.append(m)
         if not matches:
             return (
                 f"(no files matching {pattern!r} under {full_path})"
