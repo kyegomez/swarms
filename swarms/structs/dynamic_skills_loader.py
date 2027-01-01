@@ -9,12 +9,39 @@ cosine similarity to determine which skills should be loaded into the agent.
 import math
 import os
 from collections import Counter
-from typing import Callable, Dict, List, Optional, Union
+from typing import Callable, Dict, List, Optional, Tuple, Union
 
 import yaml
 from loguru import logger
 
 from swarms.tools.dynamic_tool_loader import _tokenize
+
+
+def split_frontmatter(content: str) -> Optional[Tuple[str, str]]:
+    """
+    Split a SKILL.md file into its YAML frontmatter and its body.
+
+    Only a line that is exactly three dashes ends the frontmatter, so
+    dashes inside a value are kept.
+
+    Args:
+        content: Full text of the file.
+
+    Returns:
+        The frontmatter and the stripped body, or None when the file has
+        no complete frontmatter.
+    """
+    lines = content.split("\n")
+
+    if lines[0].strip() != "---":
+        return None
+
+    for i, line in enumerate(lines[1:], 1):
+        if line.strip() == "---":
+            body = "\n".join(lines[i + 1 :]).strip()
+            return "\n".join(lines[1:i]), body
+
+    return None
 
 
 def skill_dirs(
@@ -129,26 +156,21 @@ class DynamicSkillsLoader:
                     content = f.read()
 
                 # Parse YAML frontmatter
-                if content.startswith("---"):
-                    parts = content.split("---", 2)
-                    if len(parts) >= 3:
-                        frontmatter = yaml.safe_load(parts[1]) or {}
-                        skills.append(
-                            {
-                                "name": frontmatter.get(
-                                    "name", skill_folder
-                                ),
-                                "description": frontmatter.get(
-                                    "description", ""
-                                ),
-                                "path": skill_file,
-                                "content": (
-                                    parts[2].strip()
-                                    if len(parts) > 2
-                                    else ""
-                                ),
-                            }
-                        )
+                parts = split_frontmatter(content)
+                if parts is not None:
+                    frontmatter = yaml.safe_load(parts[0]) or {}
+                    skills.append(
+                        {
+                            "name": frontmatter.get(
+                                "name", skill_folder
+                            ),
+                            "description": frontmatter.get(
+                                "description", ""
+                            ),
+                            "path": skill_file,
+                            "content": parts[1],
+                        }
+                    )
             except Exception as e:
                 print(f"Error loading skill {skill_folder}: {e}")
                 continue

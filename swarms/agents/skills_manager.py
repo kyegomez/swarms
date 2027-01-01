@@ -29,6 +29,7 @@ from swarms.structs.dynamic_skills_loader import (
     DynamicSkillsLoader,
     load_skill_dirs,
     skill_dirs,
+    split_frontmatter,
 )
 
 SKILL_FILENAME = "SKILL.md"
@@ -220,15 +221,12 @@ class SkillsManager:
             with open(skill_file, "r", encoding="utf-8") as f:
                 content = f.read()
 
-            if not content.startswith("---"):
+            parts = split_frontmatter(content)
+
+            if parts is None:
                 return None
 
-            parts = content.split("---", 2)
-
-            if len(parts) < 3:
-                return None
-
-            frontmatter = yaml.safe_load(parts[1]) or {}
+            frontmatter = yaml.safe_load(parts[0]) or {}
             name = frontmatter.get("name", fallback_name)
 
             logger.info(f"Loaded skill: {name}")
@@ -237,7 +235,7 @@ class SkillsManager:
                 "name": name,
                 "description": frontmatter.get("description", ""),
                 "path": skill_file,
-                "content": parts[2].strip(),
+                "content": parts[1],
             }
         except Exception as e:
             logger.warning(
@@ -287,10 +285,9 @@ class SkillsManager:
                 with open(skill["path"], "r", encoding="utf-8") as f:
                     content = f.read()
 
-                if content.startswith("---"):
-                    parts = content.split("---", 2)
-                    if len(parts) >= 3:
-                        return parts[2].strip()
+                parts = split_frontmatter(content)
+                if parts is not None:
+                    return parts[1]
             except Exception as e:
                 logger.error(
                     f"Failed to load full skill {skill_name}: {e}"
