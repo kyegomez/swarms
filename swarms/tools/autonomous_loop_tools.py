@@ -6,6 +6,7 @@ import os
 import py_compile
 import re as _re
 import shutil
+import signal
 import subprocess
 import urllib.parse
 import urllib.request
@@ -850,6 +851,59 @@ def _check_bash_command(command: str) -> Optional[str]:
     return None
 
 
+def _kill_process_tree(proc: "subprocess.Popen") -> None:
+    """Kill a shell started by _run_shell and every program it started."""
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+            capture_output=True,
+        )
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    proc.kill()
+
+
+def _run_shell(
+    command: str, timeout: float, cwd: Optional[str]
+) -> "subprocess.CompletedProcess":
+    """Run a shell command, killing its whole process tree on timeout.
+
+    subprocess.run(shell=True, timeout=...) kills only the shell, so
+    programs it started would keep running after the timeout.
+
+    Raises:
+        subprocess.TimeoutExpired: If the command runs past timeout.
+    """
+    if os.name == "nt":
+        group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    else:
+        group = {"start_new_session": True}
+    with subprocess.Popen(
+        command,
+        shell=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        cwd=cwd,
+        encoding="utf-8",
+        errors="replace",
+        **group,
+    ) as proc:
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _kill_process_tree(proc)
+            proc.communicate()
+            raise
+    return subprocess.CompletedProcess(
+        command, proc.returncode, stdout, stderr
+    )
+
+
 def bash_tool(
     agent: Any, command: str, timeout_seconds: int = 60, **kwargs
 ) -> str:
@@ -871,16 +925,10 @@ def bash_tool(
         )
         return f"Error: {rejection}"
     try:
-        result = subprocess.run(
+        result = _run_shell(
             command,
-            shell=True,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=timeout_seconds,
-            cwd=getattr(agent, "working_dir", None),
-            encoding="utf-8",
-            errors="replace",
+            timeout_seconds,
+            getattr(agent, "working_dir", None),
         )
         parts = []
         if result.stdout:

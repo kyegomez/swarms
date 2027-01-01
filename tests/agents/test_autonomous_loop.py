@@ -225,6 +225,22 @@ class TestBashSafetyAndGlob:
         assert "glob" in names and "bash" in names
 
 
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX shell syntax")
+    def test_bash_timeout_stops_the_programs_it_started(self, tmp_path):
+        import time
+
+        from swarms.tools.autonomous_loop_tools import bash_tool
+
+        agent = build_agent(working_dir=str(tmp_path))
+        out = bash_tool(
+            agent,
+            "(sleep 2; echo late > late.txt) | cat",
+            timeout_seconds=1,
+        )
+        assert "timed out" in out
+        time.sleep(2.5)
+        assert not (tmp_path / "late.txt").exists()
+
 class TestToolExecutionRetryOutput:
     @pytest.mark.parametrize(
         "failures, expected",
