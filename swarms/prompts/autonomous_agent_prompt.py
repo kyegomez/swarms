@@ -63,7 +63,14 @@ _TOOL_GUIDES: Tuple[Tuple[str, Dict[str, str]], ...] = (
             "list": "Show one folder's files and subfolders with their sizes. Use it to get your bearings.",
             "glob": "Find files by name in a folder and everything below it, newest first, for example `*.py` or `test_*.ts`.",
             "grep": "Search file contents with a regular expression. Narrow it with `path` and `file_pattern`, and use `context_lines` to see the lines around a match.",
-            "lsp": "Inspect code. `symbols` lists a Python file's classes and functions. `diagnostics` checks a Python file for syntax and lint errors; for other languages it checks nothing, so a clean result there means nothing. `references` finds every whole-word use of a name in the project. Use it before you rename or remove something.",
+            "lsp": (
+                "Inspect code. `symbols` lists a Python file's "
+                "classes and functions. `diagnostics` checks Python "
+                "syntax and runs Ruff if available. It reports other "
+                "file types as unsupported. `references` finds every "
+                "whole-word use of a name in the project. Use it "
+                "before you rename or remove something."
+            ),
         },
     ),
     (
