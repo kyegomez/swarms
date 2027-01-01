@@ -591,7 +591,7 @@ job = CronJob(agent=agent, interval="10minutes", job_id="market-check")
 job.run(task="Check for unusual market activity.")
 ```
 
-`interval` is `"<number><unit>"`, and the unit must be one of `second`, `seconds`, `minute`, `minutes`, `hour`, `hours`. Abbreviations like `"30s"` raise `CronJobConfigError`, as does a zero interval.
+`interval` is `"<number><unit>"` or `"<number> <unit>"`, and the unit must be one of `second`, `seconds`, `minute`, `minutes`, `hour`, `hours`, `day`, `days`. Abbreviations like `"30s"` raise `CronJobConfigError`, as does a zero interval.
 
 ## Loading agents from files
 

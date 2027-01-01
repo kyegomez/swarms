@@ -42,9 +42,10 @@ class CronJob:
         agent: The Swarms ``Agent`` instance or plain callable to schedule.
             Anything exposing ``run(task=...)`` is called through it; anything
             else is called directly as ``agent(task)``.
-        interval: How often to run, as ``"<number><unit>"`` where unit is one of
-            ``second(s)``, ``minute(s)``, ``hour(s)``. For example ``"30seconds"``,
-            ``"10minutes"``, ``"1hour"``. Must be greater than zero.
+        interval: How often to run, as a number and a unit, with or without a
+            space between them. The unit is second(s), minute(s), hour(s) or
+            day(s). For example "30seconds", "10 minutes", "1day". Must be
+            greater than zero.
         job_id: Unique identifier. Generated if omitted.
         callback: Optional post-processor, called as
             ``callback(output, task, metadata)`` and returning the value the job
@@ -159,8 +160,9 @@ class CronJob:
         """Parse the interval string and set up the schedule.
 
         Args:
-            interval: String in format "Xunit" where X is a number and unit is
-                     seconds, minutes, or hours (e.g., "5seconds", "10minutes")
+            interval: A number and a unit, with or without a space between
+                them, where the unit is seconds, minutes, hours or days
+                (e.g., "5seconds", "10 minutes", "1day")
 
         Raises:
             CronJobConfigError: If the interval format is invalid or unit is unsupported
@@ -169,10 +171,12 @@ class CronJob:
             # Extract number and unit from interval string
             import re
 
-            match = re.match(r"(\d+)(\w+)", interval.lower())
+            match = re.fullmatch(
+                r"(\d+)\s*(\w+)", interval.strip().lower()
+            )
             if not match:
                 raise CronJobConfigError(
-                    f"Invalid interval format: {interval}. Expected format: '<number><unit>' (e.g., '5seconds', '10minutes')"
+                    f"Invalid interval format: {interval}. Expected format: '<number><unit>' or '<number> <unit>' (e.g., '5seconds', '10 minutes', '1day')"
                 )
 
             number = int(match.group(1))
@@ -199,7 +203,11 @@ class CronJob:
                 ).hours.do(
                     self._run_job, task, **kwargs
                 ),
+                "day": lambda x, task, **kwargs: self.schedule.every(
+                    x
+                ).days.do(self._run_job, task, **kwargs),
             }
+            unit_map["days"] = unit_map["day"]
 
             if unit not in unit_map:
                 supported_units = ", ".join(unit_map.keys())
