@@ -5,6 +5,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from itertools import groupby
 from typing import (
     Any,
     Callable,
@@ -519,7 +520,40 @@ class AutonomousAgentLoop:
         current_loop: int,
         closed: threading.Event,
     ) -> None:
-        """Dispatch all tool calls in a model turn.
+        """Dispatch a model turn's tool calls in the order they were made.
+
+        The calls are split where their kind changes, and each part is
+        finished before the next one starts.
+        """
+
+        def kind(call: Any) -> Tuple[bool, bool]:
+            name = (
+                call.get("function", {}).get("name")
+                if isinstance(call, dict)
+                else None
+            )
+            return name in handlers, name in READ_ONLY_TOOLS
+
+        for _, calls in groupby(response, key=kind):
+            if closed.is_set():
+                return
+            self._dispatch_same_kind(
+                list(calls),
+                handlers,
+                turn_results,
+                current_loop,
+                closed,
+            )
+
+    def _dispatch_same_kind(
+        self,
+        response: List[Dict[str, Any]],
+        handlers: Dict[str, Callable],
+        turn_results: Dict[str, Any],
+        current_loop: int,
+        closed: threading.Event,
+    ) -> None:
+        """Dispatch neighbouring tool calls of one kind.
 
         Read-only built-in calls run concurrently when >= 2 are present;
         mutating calls run serially in order. None start once closed is set.

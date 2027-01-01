@@ -269,3 +269,47 @@ class TestToolExecutionRetryOutput:
             if m.get("tool_call_id") == "call_1"
         ]
         assert len(results) == 1 and expected in results[0]
+
+
+class TestToolCallOrder:
+    @pytest.mark.parametrize("own_tool", [False, True])
+    def test_reads_see_an_earlier_edit_of_the_same_turn(
+        self, monkeypatch, tmp_path, own_tool
+    ):
+        target = tmp_path / "a.txt"
+        target.write_text("v1")
+
+        def publish(text: str) -> str:
+            """Write text to the file.
+
+            Args:
+                text: Text to write.
+
+            Returns:
+                str: Text unchanged.
+            """
+            target.write_text(text)
+            return text
+
+        agent = build_agent(
+            working_dir=str(tmp_path), tools=[publish]
+        )
+        change = (
+            tool_call("publish", text="v2")
+            if own_tool
+            else tool_call("write", file_path="a.txt", content="v2")
+        )
+        before = tool_call("read", cid="c0", file_path="a.txt")
+        reads = [
+            tool_call("read", cid=cid, file_path="a.txt")
+            for cid in ("c2", "c3")
+        ]
+        script_llm(agent, monkeypatch, [[before, change, *reads]])
+        agent.run("demo")
+        seen = {
+            m["tool_call_id"]: m["content"]
+            for m in agent.autonomous_loop._transcript.to_messages()
+            if m["role"] == "tool"
+        }
+        assert "v1" in seen["c0"]
+        assert "v2" in seen["c2"] and "v2" in seen["c3"]
