@@ -17,6 +17,8 @@ from swarms.utils.litellm_wrapper import LiteLLM, add_usage
 
 DEFAULT_MODEL_NAME = "gpt-6.2-sol"
 
+STREAM_RESTART = "\n\n[The reply above was cut off by an error. A new reply starts here.]\n\n"
+
 # Messages already logged, so a capability gap is reported once per process.
 _logged_capability_messages = set()
 
@@ -107,7 +109,11 @@ class _StreamParts:
         self.content_out = content_out
         self.accumulator: dict = {}
         # The last call of this run ended mid-line, so this one starts on a new line.
-        self.section = "carry" if manager.stream_mid_line else None
+        self.section = (
+            "carry"
+            if manager.stream_mid_line and not manager.stream_cut_off
+            else None
+        )
         self.tool_names: dict = {}
         self.tool_args_started: set = set()
 
@@ -172,7 +178,16 @@ class _StreamParts:
                     self.tool_args_started.add(tc.index)
                     parts.append(("tool_call", " ", chunk))
                 parts.append(("tool_call", arguments, chunk))
+
+        if parts and self.manager.stream_cut_off:
+            self.manager.stream_cut_off = False
+            parts.insert(0, ("restart", STREAM_RESTART, chunk))
         return parts
+
+    def fail(self) -> None:
+        """Have the next stream open with STREAM_RESTART if this one sent any text."""
+        if self.section not in (None, "carry"):
+            self.manager.stream_cut_off = True
 
     def finish(self) -> list:
         """Close the stream: assemble the tool calls and end an open line.
@@ -246,6 +261,7 @@ class LLMManager:
 
     def __init__(self, agent: Any):
         self.agent = agent
+        self.stream_cut_off = False
         self.stream_mid_line = False
 
     # Construction and configuration.
@@ -467,7 +483,8 @@ class LLMManager:
 
         Content passes through unchanged. Reasoning starts with a [thinking] header and
         each tool call with a [tool call] header naming the tool, followed by its argument
-        fragments, so a reader of the text can tell the parts apart.
+        fragments, so a reader of the text can tell the parts apart. After a stream that
+        failed partway, the next one starts with a STREAM_RESTART part.
 
         Args:
             stream: The raw chunk stream from the model.
@@ -475,11 +492,16 @@ class LLMManager:
             content_out: Receives each content fragment; joined, they are the reply text.
 
         Yields:
-            tuple: (kind, text, chunk), where kind is "reasoning", "content" or "tool_call".
+            tuple: (kind, text, chunk), where kind is "reasoning", "content", "tool_call"
+                or "restart".
         """
         parser = _StreamParts(self, tool_calls_out, content_out)
-        for chunk in stream:
-            yield from parser.feed(chunk)
+        try:
+            for chunk in stream:
+                yield from parser.feed(chunk)
+        except Exception:
+            parser.fail()
+            raise
         yield from parser.finish()
 
     async def astream_parts(
@@ -493,12 +515,17 @@ class LLMManager:
             content_out: Receives each content fragment; joined, they are the reply text.
 
         Yields:
-            tuple: (kind, text, chunk), where kind is "reasoning", "content" or "tool_call".
+            tuple: (kind, text, chunk), where kind is "reasoning", "content", "tool_call"
+                or "restart".
         """
         parser = _StreamParts(self, tool_calls_out, content_out)
-        async for chunk in stream:
-            for part in parser.feed(chunk):
-                yield part
+        try:
+            async for chunk in stream:
+                for part in parser.feed(chunk):
+                    yield part
+        except Exception:
+            parser.fail()
+            raise
         for part in parser.finish():
             yield part
 
@@ -585,7 +612,8 @@ class LLMManager:
             current_loop (int): Loop iteration, used in streaming panel titles.
             streaming_callback (Optional[Callable[[str], None]]): Receives
                 ``token_info`` dicts in detailed streaming, token strings in
-                panel streaming.
+                panel streaming. STREAM_RESTART, of type restart in a dict, comes
+                before the text that follows a reply cut off by an error.
             *args: Passed through to ``llm.run()``.
             **kwargs: Passed through to ``llm.run()``. ``is_last`` is filtered out.
 

@@ -7,7 +7,7 @@ from swarms.agents.context_compressor import ContextCompressor
 from swarms.agents.flexion_agent import ReflexionAgent
 from swarms.agents.gkp_agent import GKPAgent
 from swarms.agents.i_agent import IterativeReflectiveExpansion
-from swarms.agents.llm_manager import LLMManager
+from swarms.agents.llm_manager import STREAM_RESTART, LLMManager
 from swarms.agents.reasoning_agent_router import (
     ReasoningAgentRouter,
     agent_types,
@@ -32,6 +32,7 @@ __all__ = [
     "ContextCompressor",
     "SkillsManager",
     "LLMManager",
+    "STREAM_RESTART",
     "AgentMarketplaceHandler",
     "TreeOfThoughts",
     "TreeOfThoughtsResult",

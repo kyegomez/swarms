@@ -215,7 +215,7 @@ class Agent:
         preset_stopping_token (bool): Use "<DONE>" as the stopping token.
         streaming_on (bool): Enable basic streaming with formatted panels
         stream (bool): Enable detailed token-by-token streaming with metadata (citations, tokens used, etc.)
-        streaming_callback (Optional[Callable[[str], None]]): Callback function to receive streaming tokens in real-time. Defaults to None.
+        streaming_callback (Optional[Callable[[str], None]]): Callback function to receive streaming tokens in real-time. When a reply is cut off by an error and the run goes on, for example on a fallback model, it receives STREAM_RESTART before the next text. Defaults to None.
         verbose (bool): Enable verbose mode
         stopping_func (Callable): The stopping function
         custom_exit_command (str): The custom exit command
@@ -1443,7 +1443,8 @@ class Agent:
             imgs (Optional[List[str]]): Several images.
             streaming_callback (Optional[Callable[[str], Any]]): A sync or async
                 function that receives each token as the provider sends it.
-                Defaults to the agent's own streaming_callback.
+                Defaults to the agent's own streaming_callback. Receives
+                STREAM_RESTART after a reply that was cut off, as in run_stream.
             messages (Optional[List[Dict[str, Any]]]): Prior turns in chat format
                 that this task continues from.
             *args: Passed through to the model call.
@@ -2678,7 +2679,7 @@ class Agent:
                 data URIs (e.g., "data:image/jpeg;base64,..."), or raw base64 strings. Defaults to None.
             imgs (Optional[List[str]]): List of multiple images if processing a batch. Each image can be a path,
                 URL, data URI, or raw base64 string. Defaults to None.
-            streaming_callback (Optional[Callable[[str], None]]): Function to receive streamed tokens as output is generated (real-time). If not given, uses self.streaming_callback if available. Defaults to None.
+            streaming_callback (Optional[Callable[[str], None]]): Function to receive streamed tokens as output is generated (real-time). If not given, uses self.streaming_callback if available. Receives STREAM_RESTART after a reply that was cut off, as in run_stream. Defaults to None.
             messages (Optional[List[Dict[str, Any]]]): Prior turns in chat format,
                 e.g. ``[{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]``.
                 They are added to the agent's conversation and sent as the context
@@ -2847,6 +2848,7 @@ class Agent:
         # Side calls such as the tool summary stream to this run's callback too.
         self._run_streaming_callback = streaming_callback
         self.llm_manager.stream_mid_line = False
+        self.llm_manager.stream_cut_off = False
 
         # A caller passing messages manages the transcript, so only the answer is posted.
         if self.channel is not None and messages is None:
@@ -2948,6 +2950,12 @@ class Agent:
 
         Closing the generator early stops the run at its next token.
 
+        If a model fails partway through a reply and the run goes on, for example
+        on a fallback model, STREAM_RESTART is yielded before the next text. It is a
+        readable notice, so joined or printed tokens show the break. The final answer
+        comes in full after it, so a reader can clear what it has shown so far. It is
+        never added to this agent's own memory.
+
         Args:
             task: The prompt / task string.
             img:  Optional image path or base64 string for vision models.
@@ -3023,6 +3031,8 @@ class Agent:
         """Run the agent on the event loop and yield tokens as the provider sends them.
 
         Closing the generator early cancels the run.
+
+        STREAM_RESTART is yielded after a reply that was cut off, as in run_stream.
 
         Args:
             task: The prompt or task string.
