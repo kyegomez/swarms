@@ -2,7 +2,7 @@ import os
 from typing import List, Dict, Any, Optional, Callable, get_type_hints
 from dataclasses import dataclass, field
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 import inspect
 import typing
 from typing import Union
@@ -272,7 +272,7 @@ Always:
         context = ExecutionContext(task=task)
         execution_log = {
             "task": task,
-            "start_time": datetime.utcnow().isoformat(),
+            "start_time": datetime.now(timezone.utc).isoformat(),
             "steps": [],
             "final_result": None,
         }
@@ -390,7 +390,9 @@ Always:
                 "error": str(e),
             }
 
-        execution_log["end_time"] = datetime.utcnow().isoformat()
+        execution_log["end_time"] = datetime.now(
+            timezone.utc
+        ).isoformat()
         return execution_log
 
 

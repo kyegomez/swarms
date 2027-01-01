@@ -1,6 +1,6 @@
 import os
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
 from qdrant_client import QdrantClient
@@ -77,7 +77,10 @@ class QdrantMemory:
         # Add timestamp and generate ID
         memory_id = str(uuid.uuid4())
         metadata.update(
-            {"timestamp": datetime.utcnow().isoformat(), "text": text}
+            {
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "text": text,
+            }
         )
 
         # Store the point

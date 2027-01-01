@@ -98,6 +98,7 @@ For more details: https://developers.google.com/calendar/api/guides/auth
 """
 
 from datetime import datetime
+from datetime import timezone as dt_timezone
 from typing import Dict, Optional, Any
 
 import httpx
@@ -154,7 +155,7 @@ def create_calendar_event(
         }
 
     if start_datetime is None:
-        start_datetime = datetime.utcnow().isoformat() + "Z"
+        start_datetime = datetime.now(dt_timezone.utc).isoformat()
 
     if end_datetime is None:
         start_dt = datetime.fromisoformat(
@@ -252,7 +253,7 @@ def read_calendar_events(
         }
 
     if time_min is None:
-        time_min = datetime.utcnow().isoformat() + "Z"
+        time_min = datetime.now(dt_timezone.utc).isoformat()
 
     url = f"https://www.googleapis.com/calendar/v3/calendars/{calendar_id}/events"
 
