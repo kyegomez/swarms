@@ -79,6 +79,7 @@ def parse(docstring: str) -> DocstringInfo:
     in_args_section = False
     current_param = None
     param_indent = 0
+    section_indent = 0
 
     for line in lines:
         stripped = line.strip()
@@ -95,11 +96,16 @@ def parse(docstring: str) -> DocstringInfo:
             )
             continue
 
-        if lowered.startswith(_SECTION_HEADERS):
+        # Inside a parameter section, a line indented past its heading is a
+        # parameter even when its name is a heading word, e.g. "note:"
+        if lowered.startswith(_SECTION_HEADERS) and (
+            not in_args_section or indent <= section_indent
+        ):
             if current_param:
                 params.append(current_param)
                 current_param = None
             in_args_section = lowered.startswith(_PARAM_HEADERS)
+            section_indent = indent
             continue
 
         if not in_args_section:

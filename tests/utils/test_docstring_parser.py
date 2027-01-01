@@ -445,5 +445,25 @@ class TestDocstringParser:
         ]
 
 
+    def test_parameter_named_like_a_section_heading(self):
+        docstring = """Create a ticket.
+
+        Args:
+            title: The ticket title.
+            note: Extra text for the support team.
+            examples: Sample tickets.
+            tags: Comma-separated labels.
+
+        Returns:
+            The ticket id.
+        """
+        result = parse(docstring)
+        assert result.params == [
+            DocstringParam("title", "The ticket title."),
+            DocstringParam("note", "Extra text for the support team."),
+            DocstringParam("examples", "Sample tickets."),
+            DocstringParam("tags", "Comma-separated labels."),
+        ]
+
 if __name__ == "__main__":
     pytest.main([__file__])
