@@ -66,6 +66,29 @@ def test_multiprocess_default_batch_size_reads_cpu_count_per_call(
     assert gauge["peak"] == peak
 
 
+
+class _Named:
+    def __init__(self, name, answer):
+        self.agent_name = name
+        self.answer = answer
+
+    def run(self, task=None, **kwargs):
+        return self.answer
+
+
+def test_dict_output_keeps_agents_that_share_a_name():
+    agents = [
+        _Named("W", "one"),
+        _Named("W", "two"),
+        _Named("X", "three"),
+        _Named("W", "four"),
+    ]
+    out = run_agents_concurrently(
+        agents, "t", return_agent_output_dict=True
+    )
+    assert out == {"W": "one", "W-2": "two", "X": "three", "W-3": "four"}
+
+
 def test_default_pool_has_one_thread_per_agent():
     count = (os.cpu_count() or 1) + 5
     barrier = threading.Barrier(count, timeout=5)

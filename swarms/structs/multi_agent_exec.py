@@ -130,6 +130,7 @@ def run_agents_concurrently(
         img (Optional[str]): Optional image data to pass to agent run() if supported.
         max_workers (Optional[int]): Maximum threads for the executor (default: one per agent).
         return_agent_output_dict (bool): If True, returns a dict mapping agent names to outputs.
+                                         A repeated name gets a suffix ("W", "W-2", ...).
                                          Otherwise returns a list of results in input order.
 
     Returns:
@@ -187,7 +188,13 @@ def run_agents_concurrently(
                         or getattr(agent, "name", None)
                         or str(agent)
                     )
-                    output_dict[name] = result
+                    # Agents that share a name get a suffix (W, W-2, ...)
+                    # so no answer is overwritten.
+                    key, n = name, 1
+                    while key in output_dict:
+                        n += 1
+                        key = f"{name}-{n}"
+                    output_dict[key] = result
                 return output_dict
             else:
                 # Input order, not completion order: callers pair this list positionally with `agents`.
