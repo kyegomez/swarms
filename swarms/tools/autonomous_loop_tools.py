@@ -10,6 +10,7 @@ import subprocess
 import urllib.parse
 import urllib.request
 import uuid
+from contextlib import suppress
 from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
@@ -997,8 +998,7 @@ class _PageText(HTMLParser):
         self.url = url
         self.text = ""
         self._href = "#"
-        self._pre = False
-        self._hidden = False
+        self._pre = self._hidden = False
 
     def _start_line(self) -> None:
         if not self.text.endswith("\n"):
@@ -1018,12 +1018,10 @@ class _PageText(HTMLParser):
 
     def handle_endtag(self, tag):
         if tag == "a":
-            try:
+            with suppress(ValueError):
                 link = urllib.parse.urljoin(self.url, self._href)
-            except ValueError:
-                link = ""
-            if self._href[0] != "#" and link.startswith("http"):
-                self.text += f" ({link})"
+                if self._href[0] != "#" and link.startswith("http"):
+                    self.text += f" ({link})"
             self._href = "#"
         elif tag not in self._INLINE and tag not in ("td", "th"):
             self._start_line()
@@ -1045,7 +1043,7 @@ class _PageText(HTMLParser):
 def webfetch_tool(
     agent: Any, url: str, timeout_seconds: int = 20, **kwargs
 ) -> str:
-    """Fetch a URL and return its text, with HTML turned into plain text.
+    """Fetch a URL and return readable text content.
 
     Args:
         agent: The owning agent instance.
@@ -1063,15 +1061,16 @@ def webfetch_tool(
         with urllib.request.urlopen(
             req, timeout=timeout_seconds
         ) as resp:
-            text = resp.read().decode("utf-8", errors="replace")
+            raw = resp.read().decode("utf-8", errors="replace")
             kind = resp.headers.get("Content-Type") or "text/html"
             page = _PageText(resp.url)
+        cleaned = raw
         if "html" in kind.lower():
-            page.feed(text)
+            page.feed(raw)
             page.close()
-            text = page.text.strip()
+            cleaned = page.text.strip()
         return truncate_tool_output(
-            text,
+            cleaned,
             context_window=agent.context_length,
             model_name=agent.model_name,
         )

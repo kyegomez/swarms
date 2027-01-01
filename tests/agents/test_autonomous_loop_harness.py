@@ -147,8 +147,8 @@ class TestAutonomousLoopToolset:
             def do_GET(self):
                 plain = self.path == "/code.py"
                 self.send_response(200)
-                kind = "text/plain" if plain else "text/html"
-                self.send_header("Content-Type", kind)
+                kind = "plain" if plain else "html"
+                self.send_header("Content-Type", f"text/{kind}")
                 self.end_headers()
                 self.wfile.write((code if plain else page).encode())
 
