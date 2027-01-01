@@ -234,5 +234,24 @@ def test_streaming_panel_raises_a_stream_error_after_showing_it():
     assert "[Error: stream reset by peer]" in output
 
 
+@pytest.mark.parametrize(
+    "error", [ConnectionError("stream reset"), KeyboardInterrupt()]
+)
+def test_streaming_panel_marks_a_failed_stream_with_a_cross(error):
+    formatter = Formatter(md=False)
+
+    def stream():
+        yield "The capital of France is"
+        raise error
+
+    with formatter.console.capture() as capture:
+        with pytest.raises(type(error)):
+            formatter.print_streaming_panel(stream())
+
+    output = capture.get()
+    assert "❌" in output
+    assert "✅" not in output
+
+
 if __name__ == "__main__":
     test_formatter()
