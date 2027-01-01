@@ -14,6 +14,8 @@ from swarms.schemas.prediction_market_schemas import (
 from swarms.structs.prediction_market import (
     LMSRMarketMaker,
     PredictionMarket,
+    extract_final_answer,
+    parse_beliefs,
     parse_trades,
 )
 
@@ -110,6 +112,31 @@ def test_parse_trades_clamps_to_budget():
 
     assert parse_trades(reply, 3, 10) == [(0, 6.0), (2, 4.0)]
 
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "FINAL ANSWER: 42",
+        "**FINAL ANSWER:** 42",
+        "**FINAL ANSWER**: 42",
+        "### Final Answer\n42",
+        "Working...\n- `Final answer: 42`",
+    ],
+)
+def test_final_answer_in_markdown(text):
+    assert extract_final_answer(text) == "42"
+
+
+def test_final_answer_keeps_a_single_star():
+    assert extract_final_answer("Final answer: 2*3") == "2*3"
+
+
+def test_trades_and_beliefs_in_markdown():
+    reply = "**BELIEF 1: 70**\n- BELIEF 2: 30\n**BUY 1 5**\n- BUY 2 3"
+
+    assert parse_trades(reply, 3, 10) == [(0, 5.0), (1, 3.0)]
+    assert parse_beliefs(reply, 3) == {0: 70.0, 1: 30.0}
 
 def test_structured_outputs_are_bounded():
     with pytest.raises(ValidationError):

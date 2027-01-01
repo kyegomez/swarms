@@ -7,6 +7,11 @@ from typing import Dict, Iterable, List, Optional, Tuple
 _FINAL_ANSWER_RE = re.compile(
     r"final\s+answer\s*[:：]\s*(.+)", re.IGNORECASE
 )
+_FINAL_ANSWER_HEADING_RE = re.compile(
+    r"^final\s+answer\s*[:：]?$", re.IGNORECASE
+)
+_LEADING_MARKDOWN_RE = re.compile(r"^[\s#>*+\-]+")
+_EMPHASIS_RE = re.compile(r"\*\*|__|`")
 _BOXED_RE = re.compile(r"\\boxed\{(.*)\}")
 _WHITESPACE_RE = re.compile(r"\s+")
 _BUY_RE = re.compile(
@@ -115,8 +120,26 @@ class LMSRMarketMaker:
         return shares
 
 
+def _plain_lines(text: str) -> List[str]:
+    """Lines of text with Markdown headings, bullets, bold and code marks removed.
+
+    Args:
+        text: The reply text.
+
+    Returns:
+        The cleaned lines, in order.
+    """
+    return [
+        _LEADING_MARKDOWN_RE.sub("", _EMPHASIS_RE.sub("", line)).strip()
+        for line in (text or "").splitlines()
+    ]
+
+
 def extract_final_answer(text: str) -> Optional[str]:
     """Read the answer from the last FINAL ANSWER line of a solution.
+
+    Markdown around the line is ignored (``**FINAL ANSWER:** 42``), and a
+    ``Final Answer`` heading takes the answer from the next line.
 
     Args:
         text: The solution text.
@@ -124,12 +147,23 @@ def extract_final_answer(text: str) -> Optional[str]:
     Returns:
         The answer as written, or None when there is no such line.
     """
-    matches = _FINAL_ANSWER_RE.findall(text or "")
+    answer = None
+    lines = _plain_lines(text)
 
-    if not matches:
+    for i, line in enumerate(lines):
+        match = _FINAL_ANSWER_RE.search(line)
+        if match:
+            answer = match.group(1)
+        elif _FINAL_ANSWER_HEADING_RE.match(line):
+            # "### Final Answer" with the answer on the next line
+            following = next((l for l in lines[i + 1 :] if l), None)
+            if following is not None:
+                answer = following
+
+    if answer is None:
         return None
 
-    answer = matches[-1].strip().strip("*`").strip()
+    answer = answer.strip().strip("*`").strip()
 
     return answer or None
 
@@ -194,7 +228,7 @@ def parse_trades(
     """
     raw = (
         (int(number) - 1, float(chips))
-        for number, chips in _BUY_RE.findall(text or "")
+        for number, chips in _BUY_RE.findall("\n".join(_plain_lines(text)))
     )
 
     return clamp_trades(raw, num_answers, budget)
@@ -212,7 +246,9 @@ def parse_beliefs(text: str, num_answers: int) -> Dict[int, float]:
     """
     beliefs: Dict[int, float] = {}
 
-    for number, value in _BELIEF_RE.findall(text or ""):
+    for number, value in _BELIEF_RE.findall(
+        "\n".join(_plain_lines(text))
+    ):
         index = int(number) - 1
 
         if 0 <= index < num_answers:
