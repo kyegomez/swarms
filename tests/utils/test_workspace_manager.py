@@ -381,3 +381,13 @@ class TestAtomicWrite:
         assert None not in paths
         with open(os.path.join(wm.dir, "state.json")) as f:
             assert json.load(f)["run"] in (0, 1)
+
+
+class TestAgentDirName:
+    def test_id_separators_cannot_reach_the_directory_name(self):
+        name = agent_dir_name("My Agent", "a1b2/c3d4-e5f6g7")
+
+        assert name == "my-agent-c3d4-e5f6g7"
+
+    def test_an_empty_id_leaves_no_trailing_hyphen(self):
+        assert agent_dir_name("My Agent", "") == "my-agent"
