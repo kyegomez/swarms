@@ -319,6 +319,10 @@ class AuctionSwarm(SerializableMixin):
         self.conversation.clear()
         self.conversation.add(role="User", content=task)
 
+        # The last run's winner still holds that task and its answer, which
+        # would otherwise go into this run's bid request.
+        reset_agents(self.agents)
+
         if self.auto_equip:
             self._ensure_bid_tool()
         try:

@@ -35,6 +35,39 @@ def test_run_raises_when_every_winner_fails(monkeypatch):
     assert str(info.value.__cause__) == "provider down"
 
 
+def test_agents_are_reset_before_bidding(monkeypatch):
+    agents = [
+        Agent(agent_name=name, model_name="gpt-5.4", print_on=False)
+        for name in ("A", "B")
+    ]
+    swarm = AuctionSwarm(
+        agents=agents, top_k=1, output_type="final", print_on=False
+    )
+    events = []
+    monkeypatch.setattr(
+        auction_swarm,
+        "reset_agents",
+        lambda agents: events.append("reset"),
+    )
+
+    def auction(task):
+        events.append("bid")
+        return [(agent, 0.9, 1.0, 0.9) for agent in agents]
+
+    monkeypatch.setattr(swarm, "_run_auction", auction)
+    monkeypatch.setattr(
+        auction_swarm,
+        "run_agents_concurrently",
+        lambda agents, **kwargs: {a.agent_name: "ok" for a in agents},
+    )
+
+    swarm.run("First task")
+    swarm.run("Second task")
+
+    # Each run resets before the bids and again after them
+    assert events == ["reset", "bid", "reset"] * 2
+
+
 @pytest.mark.parametrize(
     "arguments, expected",
     [
