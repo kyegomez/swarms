@@ -212,6 +212,50 @@ def test_market_reads_lines_without_structured_outputs():
     assert all(not agent.seen for agent in agents)
 
 
+def test_failed_second_round_keeps_the_first_round_beliefs():
+    class Trader:
+        def __init__(self, name: str, final: str):
+            self.agent_name = name
+            self.final = final
+            self.trades = 0
+
+        def run(self, task: str, img: Optional[str] = None):
+            if "prediction market" not in task:
+                return f"Worked it out.\nFINAL ANSWER: {self.final}"
+            self.trades += 1
+            if self.agent_name == "a" and self.trades == 2:
+                raise TimeoutError("provider timeout")
+            labels = dict(
+                re.findall(
+                    r"Answer (\d+) \(final answer: (\w+)\)", task
+                )
+            )
+            mine = next(
+                n for n, a in labels.items() if a == self.final
+            )
+            other = next(n for n in labels if n != mine)
+            return (
+                f"BELIEF {mine}: 90\nBELIEF {other}: 10\nBUY {mine} 5"
+            )
+
+    agents = [
+        Trader("a", "x"),
+        Trader("b", "x"),
+        Trader("c", "y"),
+        Trader("d", "y"),
+    ]
+    market = PredictionMarket(
+        agents=agents,
+        attempts_per_agent=1,
+        use_structured_outputs=False,
+        seed=1,
+    )
+    market.run("Pick one.")
+
+    assert {t.round_number for t in market.result.trades} == {1, 2}
+    assert market.result.beliefs["a"] == {"x": 90.0, "y": 10.0}
+
+
 def test_possible_answers_filter_out_the_majority():
     agents = [
         StubAgent(f"Trader-{i}", answers, "14")
