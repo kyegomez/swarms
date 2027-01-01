@@ -1,6 +1,8 @@
 import ast
 import difflib
 import html as _html
+import http.client
+import ipaddress
 import json
 import os
 import py_compile
@@ -18,7 +20,7 @@ from loguru import logger
 
 from swarms.structs.async_subagent import SubagentRegistry, TaskStatus
 from swarms.structs.autonomous_loop_utils import truncate_tool_output
-from swarms.utils.image_file_b64 import _is_safe_url
+from swarms.utils.image_file_b64 import _ip_is_blocked, _is_safe_url
 
 READ_ONLY_TOOLS = frozenset(
     {"read", "grep", "glob", "list", "lsp", "todoread", "skill"}
@@ -980,36 +982,86 @@ def lsp_tool(
     return f"Error: Unknown lsp operation {operation!r}"
 
 
-def _check_web_url(url: str) -> None:
-    """Raise unless webfetch may open the URL.
+def _web_host_allowed(host: Optional[str]) -> bool:
+    """Return True if the user lists the host as one webfetch may open.
 
     Args:
-        url: The URL to open, or the target of a redirect.
+        host: Host name or address from the URL.
 
-    Raises:
-        ValueError: If the URL is not http or https, or its host is not
-            public and not listed in SWARMS_WEBFETCH_ALLOWED_HOSTS.
+    Returns:
+        bool: True if SWARMS_WEBFETCH_ALLOWED_HOSTS has the host or *.
     """
+    allowed = os.environ.get("SWARMS_WEBFETCH_ALLOWED_HOSTS", "")
+    names = allowed.lower().replace(",", " ").split()
+    return "*" in names or str(host).lower() in names
+
+
+def _blocked_web_address(address: str) -> ValueError:
+    """Build the error for an address that webfetch may not open."""
+    return ValueError(
+        f"{address} is blocked, or its host could not be found. Only "
+        "http and https addresses on the public internet can be "
+        "opened. The user can allow other hosts in "
+        "SWARMS_WEBFETCH_ALLOWED_HOSTS."
+    )
+
+
+def _check_web_url(url: str) -> None:
+    """Raise ValueError unless webfetch may open the URL."""
     parts = urllib.parse.urlsplit(url)
-    allowed = os.environ.get(
-        "SWARMS_WEBFETCH_ALLOWED_HOSTS", ""
-    ).lower()
-    if parts.scheme in ("http", "https") and {
-        "*",
-        parts.hostname,
-    } & set(allowed.replace(",", " ").split()):
+    if parts.scheme in ("http", "https") and _web_host_allowed(
+        parts.hostname
+    ):
         return
     if not _is_safe_url(url):
-        raise ValueError(
-            f"{url} is blocked, or its host could not be found. Only "
-            "http and https addresses on the public internet can be "
-            "opened. The user can allow other hosts in "
-            "SWARMS_WEBFETCH_ALLOWED_HOSTS."
-        )
+        raise _blocked_web_address(url)
 
 
-class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
-    """Follow a redirect only to a URL that webfetch may open."""
+class _CheckedConnection(http.client.HTTPConnection):
+    """Send nothing until the address that was reached is checked.
+
+    The name can resolve to another address than it did for the URL check.
+    """
+
+    def connect(self) -> None:
+        super().connect()
+        peer = self.sock.getpeername()[0]
+        if not _web_host_allowed(self.host) and _ip_is_blocked(
+            ipaddress.ip_address(peer)
+        ):
+            self.close()
+            raise _blocked_web_address(f"{self.host} ({peer})")
+
+
+class _CheckedTLSConnection(
+    http.client.HTTPSConnection, _CheckedConnection
+):
+    """Check the address before the TLS handshake."""
+
+
+class _CheckedWebHandler(
+    urllib.request.HTTPHandler,
+    urllib.request.HTTPSHandler,
+    urllib.request.HTTPRedirectHandler,
+):
+    """Open and redirect only to what webfetch may open.
+
+    A proxy is the user's own choice and may be private, so only the URL
+    is checked when a request goes through one.
+    """
+
+    def _is_direct(self, req: urllib.request.Request) -> bool:
+        return req.host == urllib.request.Request(req.full_url).host
+
+    def http_open(self, req):
+        if self._is_direct(req):
+            return self.do_open(_CheckedConnection, req)
+        return super().http_open(req)
+
+    def https_open(self, req):
+        if self._is_direct(req):
+            return self.do_open(_CheckedTLSConnection, req)
+        return super().https_open(req)
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         _check_web_url(newurl)
@@ -1038,7 +1090,7 @@ def webfetch_tool(
         req = urllib.request.Request(
             url, headers={"User-Agent": "swarms-agent/1.0"}
         )
-        opener = urllib.request.build_opener(_CheckedRedirects)
+        opener = urllib.request.build_opener(_CheckedWebHandler)
         with opener.open(req, timeout=timeout_seconds) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
         cleaned = _re.sub(

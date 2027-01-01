@@ -205,6 +205,17 @@ class TestWebfetch:
         assert "is blocked" in webfetch_tool(agent, f"{url}/moved")
         assert opened == ["/page", "/moved"]
 
+        monkeypatch.setattr(
+            "swarms.tools.autonomous_loop_tools._is_safe_url",
+            lambda url: True,
+        )
+        local = url.replace("127.0.0.1", "localhost")
+        for passed in (local, local.replace("http", "https", 1)):
+            assert "1) is blocked" in webfetch_tool(agent, passed)
+        assert opened == ["/page", "/moved"]
+        monkeypatch.undo()
+
+        monkeypatch.setenv("no_proxy", "*")
         monkeypatch.setenv("SWARMS_WEBFETCH_ALLOWED_HOSTS", "*")
         assert webfetch_tool(agent, f"{url}/moved") == "page text"
         assert "is blocked" in webfetch_tool(agent, secret.as_uri())
