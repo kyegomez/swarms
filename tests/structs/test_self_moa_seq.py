@@ -39,7 +39,7 @@ def test_default_initialization():
         seq.description
         == "Self-MoA-Seq: Sequential Self-Mixture of Agents"
     )
-    assert seq.model_name == "gpt-5.4"
+    assert seq.model_name == "claude-opus-5-6"
     assert seq.temperature is None
     assert seq.window_size == 6
     assert seq.reserved_slots == 3
