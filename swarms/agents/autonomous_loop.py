@@ -448,25 +448,38 @@ class AutonomousAgentLoop:
         name: str,
         arguments: Dict[str, Any],
     ) -> Tuple[str, bool]:
-        """Run permission check, hooks, and handler for one tool."""
-        perm = getattr(self.agent, "permission_handler", None)
-        if perm is not None:
-            decision = perm(name, arguments)
-            if decision != "allow":
-                reason = (
-                    decision
-                    if isinstance(decision, str)
-                    and decision != "deny"
-                    else f"Permission denied for tool {name}."
-                )
-                return f"ERROR: {reason}", True
+        """Run permission check, hooks, and handler for one tool.
 
+        A check or hook that raises is reported in this tool's result. The
+        tool does not run when that happens before it starts.
+        """
         hooks = getattr(self.agent, "hooks", None) or {}
-        pre = hooks.get("pre_tool_use")
-        if pre is not None:
-            updated = pre(name, arguments)
-            if isinstance(updated, dict):
-                arguments = updated
+        step = "permission_handler"
+        try:
+            perm = getattr(self.agent, step, None)
+            if perm is not None:
+                decision = perm(name, arguments)
+                if decision != "allow":
+                    reason = (
+                        decision
+                        if isinstance(decision, str)
+                        and decision != "deny"
+                        else f"Permission denied for tool {name}."
+                    )
+                    return f"ERROR: {reason}", True
+
+            step = "pre_tool_use"
+            pre = hooks.get(step)
+            if pre is not None:
+                updated = pre(name, arguments)
+                if isinstance(updated, dict):
+                    arguments = updated
+        except Exception as err:
+            logger.warning(f"{step} error ({name}): {err}")
+            return (
+                f"ERROR: {name} did not run because {step} failed "
+                f"with {type(err).__name__}: {err}"
+            ), True
 
         self._emit("tool_start", name=name, arguments=arguments)
 
@@ -479,7 +492,14 @@ class AutonomousAgentLoop:
 
         post = hooks.get("post_tool_use")
         if post is not None and not failed:
-            extra = post(name, arguments, result)
+            try:
+                extra = post(name, arguments, result)
+            except Exception as err:
+                logger.warning(f"post_tool_use error ({name}): {err}")
+                extra = (
+                    f"ERROR: {name} finished, but post_tool_use failed "
+                    f"with {type(err).__name__}: {err}"
+                )
             if isinstance(extra, str) and extra:
                 result = f"{result}\n{extra}"
 

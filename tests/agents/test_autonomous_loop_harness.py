@@ -387,6 +387,58 @@ class TestPermissionsHooksCompactionAndSessions:
         assert any("Permission denied" in t for t in tool_texts)
         assert any("[hook: ok]" in t for t in tool_texts)
 
+    @pytest.mark.parametrize(
+        "broken",
+        ["permission_handler", "pre_tool_use", "post_tool_use"],
+    )
+    def test_a_check_that_raises_costs_only_its_own_call(
+        self, monkeypatch, tmp_path, broken
+    ):
+        def check(name, *args):
+            if name == "edit":
+                raise RuntimeError("policy service is down")
+            return "allow"
+
+        agent = _agent(
+            working_dir=str(tmp_path),
+            **(
+                {broken: check}
+                if broken == "permission_handler"
+                else {"hooks": {broken: check}}
+            ),
+        )
+        seen = _script(
+            agent,
+            monkeypatch,
+            [
+                [
+                    _call("write", "c1", file_path="a", content="1"),
+                    _call(
+                        "edit",
+                        "c2",
+                        file_path="a",
+                        old_string="1",
+                        new_string="2",
+                    ),
+                    _call("read", "c3", file_path="a"),
+                ],
+            ],
+        )
+
+        agent.run("go")
+
+        ran = broken == "post_tool_use"
+        assert (tmp_path / "a").read_text() == ("2" if ran else "1")
+        wrote, edited, read = [
+            m["content"] for m in seen[-1] if m["role"] == "tool"
+        ]
+        assert "Successfully wrote" in wrote
+        assert f"{broken} failed with RuntimeError: policy" in edited
+        assert ("+2" in edited) is ran
+        assert ("did not run" in edited) is not ran
+        assert read.startswith("2" if ran else "1")
+        assert seen[-1][-1]["role"] == "tool"
+
     def test_tier1_prune_tool_outputs(self):
         cc = ContextCompressor()
         msgs = [
