@@ -1,3 +1,5 @@
+import threading
+
 import pytest
 
 from swarms.structs.agent import Agent
@@ -351,6 +353,58 @@ class TestAgentRestoration:
 
         assert bystander.run("x") == "Bystander handled: x"
         assert "run" not in bystander.__dict__
+
+    def test_overlapping_runs_on_a_shared_agent_keep_their_own_calls(
+        self,
+    ):
+        shared = FakeAgent("Shared")
+        first_inside = threading.Event()
+        second_started = threading.Event()
+        first_done = threading.Event()
+
+        def first(agents, task, **kwargs):
+            agents[0].run(task)
+            first_inside.set()
+            second_started.wait(timeout=0.2)
+            return "first"
+
+        def second(agents, task, **kwargs):
+            second_started.set()
+            first_done.wait(timeout=0.2)
+            return agents[0].run(task)
+
+        first_swarm = SocialAlgorithms(
+            agents=[shared], social_algorithm=first
+        )
+        second_swarm = SocialAlgorithms(
+            agents=[shared], social_algorithm=second
+        )
+
+        def run_first():
+            first_swarm.run("one")
+            first_done.set()
+
+        first_thread = threading.Thread(target=run_first)
+        first_thread.start()
+        first_inside.wait(timeout=1)
+        second_thread = threading.Thread(
+            target=second_swarm.run, args=("two",)
+        )
+        second_thread.start()
+        first_thread.join()
+        second_thread.join()
+        shared.run("later")
+
+        def recorded(swarm):
+            return [
+                message["content"]
+                for message in swarm.conversation.conversation_history
+                if message["role"] == "Shared"
+            ]
+
+        assert recorded(first_swarm) == ["Shared handled: one"]
+        assert recorded(second_swarm) == ["Shared handled: two"]
+        assert "run" not in shared.__dict__
 
 
 class TestOutputFormatting:
