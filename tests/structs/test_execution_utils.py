@@ -169,6 +169,16 @@ class TestOptions:
             plain, ["a", "b"], return_agent_output_dict=True
         ) == {"a": "<a>", "b": "<b>"}
 
+    def test_dict_mode_warns_when_tasks_repeat(self):
+        answers = iter(["one", "two"])
+        with pytest.warns(UserWarning, match="same task more than once"):
+            out = batched_run(
+                lambda task: next(answers),
+                ["a", "a"],
+                return_agent_output_dict=True,
+            )
+        assert out == {"a": "two"}
+
     def test_return_exceptions_captures_instead_of_raising(self):
         out = batched_run(boom, ["x", "y"], return_exceptions=True)
         assert all(isinstance(r, ValueError) for r in out)

@@ -1,4 +1,5 @@
 import copy
+import warnings
 from typing import (
     Any,
     Callable,
@@ -60,7 +61,8 @@ def batched_run(
             None (the default) runs sequentially. Results stay in task
             order either way.
         return_agent_output_dict (bool): Return {task: result} instead of
-            a list. Tasks must be hashable, and duplicates collapse.
+            a list. Tasks must be hashable, and duplicates collapse (with a
+            warning).
         return_exceptions (bool): Return the raised exception in place of a
             result rather than propagating it, as asyncio.gather does.
         **kwargs: Extra keyword arguments forwarded to func.
@@ -97,6 +99,13 @@ def batched_run(
     tasks = list(tasks)
     if not tasks:
         return {} if return_agent_output_dict else []
+    if return_agent_output_dict and len(set(tasks)) < len(tasks):
+        warnings.warn(
+            "batched_run got the same task more than once with "
+            "return_agent_output_dict=True; only the last result for each "
+            "task is kept. Use the list output to keep every result.",
+            stacklevel=2,
+        )
 
     if imgs is not None:
         imgs = list(imgs)
