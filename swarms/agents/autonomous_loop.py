@@ -591,9 +591,7 @@ class AutonomousAgentLoop:
                 regular_calls
             )
             if mcp_calls:
-                self._execute_mcp_calls(
-                    mcp_calls, turn_results, current_loop
-                )
+                self._execute_mcp_calls(mcp_calls, turn_results)
 
         if regular_calls and exists(self.agent.tools):
             for call in regular_calls:
@@ -832,7 +830,6 @@ class AutonomousAgentLoop:
         self,
         mcp_calls: List[Dict[str, Any]],
         results: Dict[str, Any],
-        current_loop: int,
     ) -> None:
         """Execute MCP tool calls and record one result per call id."""
         for call in mcp_calls:
@@ -840,21 +837,16 @@ class AutonomousAgentLoop:
             self._emit_call("tool_start", call)
             failed = False
             try:
-                self.agent.tool_manager.mcp_tool_handling(
-                    response=[call], current_loop=current_loop
-                )
-                outcome = (
-                    f"{name} executed via MCP. See the tool output "
-                    "above."
+                outcome = format_data_structure(
+                    self.agent.mcp_manager.execute_tool_calls(
+                        [call], output_type="dict"
+                    )
                 )
             except Exception as err:
                 failed = True
                 outcome = _format_tool_error(name, err)
             self._emit_call(
-                "tool_end",
-                call,
-                failed=failed,
-                result=outcome if failed else "",
+                "tool_end", call, failed=failed, result=outcome
             )
             self.agent.short_memory.add(
                 role="Tool Executor", content=f"{name}: {outcome}"
