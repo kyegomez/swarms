@@ -1607,6 +1607,32 @@ def test_pge_counts_only_the_retries_that_ran(
     assert harness.last_result.total_retries == expected_retries
 
 
+@pytest.mark.parametrize(
+    "overrides, expected",
+    [
+        ({}, ["claude-sonnet-5-6"] * 3),
+        (
+            {"evaluator_model_name": "gpt-5.4"},
+            ["claude-sonnet-5-6", "claude-sonnet-5-6", "gpt-5.4"],
+        ),
+        ({"model_name": "gpt-5.4"}, ["gpt-5.4"] * 3),
+    ],
+    ids=["defaults", "one-override", "caller-model"],
+)
+def test_pge_agents_use_the_default_model_unless_told_otherwise(
+    tmp_path, overrides, expected
+):
+    harness = PlannerGeneratorEvaluator(
+        working_directory=str(tmp_path), **overrides
+    )
+
+    assert [
+        harness.planner_agent.model_name,
+        harness.generator_agent.model_name,
+        harness.evaluator_agent.model_name,
+    ] == expected
+
+
 def test_director_sends_temperature_and_top_p_only_when_set(
     monkeypatch,
 ):
