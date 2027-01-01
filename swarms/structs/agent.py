@@ -2278,10 +2278,12 @@ class Agent:
         Rebuilds ``short_memory`` the way ``__init__`` does, so the
         system prompt, the seeded ``messages``, the MEMORY.md preload
         and the ``tool_schema`` / ``list_base_models`` schemas come
-        back, and clears the autonomous loop's plan. ``usage`` is
-        kept: it totals every call this agent has made.
+        back, and clears the autonomous loop's earlier runs. ``usage``
+        is kept: it totals every call this agent has made.
         """
         self.short_memory = self.short_memory_init()
+        if self._autonomous_loop is not None:
+            self._autonomous_loop.reset()
         self.tool_manager.handle_tool_schema_ops()
 
     def send_agent_message(
