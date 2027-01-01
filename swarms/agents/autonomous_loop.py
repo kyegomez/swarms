@@ -212,18 +212,29 @@ class AutonomousAgentLoop:
         loaded: List[Dict[str, Any]] = []
         try:
             with open(path, "r", encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    message = json.loads(line)
-                    if str(message.get("content")).startswith(
-                        SUMMARY_HEADER
-                    ):
-                        loaded = []
-                    loaded.append(message)
+                lines = f.readlines()
         except Exception as exc:
             logger.warning(f"Could not load session {path}: {exc}")
+            return loaded
+        for number, line in enumerate(lines, start=1):
+            line = line.strip()
+            if not line:
+                continue
+            # A line cut off by a killed process is skipped, so the
+            # messages saved after it still load.
+            try:
+                message = json.loads(line)
+            except ValueError as exc:
+                logger.warning(
+                    f"Skipping unreadable line {number} of session "
+                    f"{path}: {exc}"
+                )
+                continue
+            if not isinstance(message, dict):
+                continue
+            if str(message.get("content")).startswith(SUMMARY_HEADER):
+                loaded = []
+            loaded.append(message)
         return loaded
 
     def _sync_session(self) -> None:
@@ -237,7 +248,19 @@ class AutonomousAgentLoop:
         parent = os.path.dirname(path)
         if parent:
             os.makedirs(parent, exist_ok=True)
+        # Start on a new line if the last write was cut off mid-line.
+        needs_newline = False
+        try:
+            with open(path, "rb") as f:
+                f.seek(0, os.SEEK_END)
+                if f.tell():
+                    f.seek(-1, os.SEEK_END)
+                    needs_newline = f.read(1) != b"\n"
+        except OSError:
+            pass
         with open(path, "a", encoding="utf-8") as f:
+            if needs_newline:
+                f.write("\n")
             for msg in history[self._persisted_count :]:
                 f.write(json.dumps(msg, default=str) + "\n")
         self._persisted_count = len(history)

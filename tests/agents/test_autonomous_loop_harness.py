@@ -431,6 +431,36 @@ class TestPermissionsHooksCompactionAndSessions:
         assert any("First answer." in c for c in contents)
         assert any("Follow-up question." in c for c in contents)
 
+    def test_session_loads_past_a_truncated_line(
+        self, monkeypatch, tmp_path
+    ):
+        session = tmp_path / "session.jsonl"
+        first = _agent(
+            working_dir=str(tmp_path), session_path=str(session)
+        )
+        _script(first, monkeypatch, ["First answer."])
+        first.run("First question.")
+        # The process was killed halfway through writing a line.
+        with open(session, "a", encoding="utf-8") as f:
+            f.write('{"role": "user", "cont')
+
+        second = _agent(
+            working_dir=str(tmp_path), session_path=str(session)
+        )
+        _script(second, monkeypatch, ["Second answer."])
+        second.run("Second question.")
+
+        third = _agent(
+            working_dir=str(tmp_path), session_path=str(session)
+        )
+        seen = _script(third, monkeypatch, ["Third answer."])
+        third.run("Third question.")
+
+        contents = [str(m.get("content", "")) for m in seen[0]]
+        assert any("First answer." in c for c in contents)
+        assert any("Second question." in c for c in contents)
+        assert any("Second answer." in c for c in contents)
+
     def test_session_keeps_every_message_after_compaction(
         self, monkeypatch, tmp_path
     ):
