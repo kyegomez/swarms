@@ -296,6 +296,24 @@ def test_run_records_the_task_and_each_reply(temp_workspace):
     ]
 
 
+
+def test_run_passes_the_image_to_every_agent(temp_workspace):
+    """An img given to run reaches each agent with the task."""
+    agents = _conversation_agents()
+    seen = []
+    for agent in agents:
+        agent.run = lambda *args, **kwargs: seen.append(kwargs) or "ok"
+    swarm = SpreadSheetSwarm(agents=agents, autosave=False)
+
+    summary = swarm.run("Describe the chart", img="chart.png")
+
+    assert seen == [
+        {"task": "Describe the chart", "img": "chart.png"}
+    ] * len(agents)
+    assert [o["result"] for o in summary["outputs"]] == ["ok"] * len(
+        agents
+    )
+
 def test_each_run_starts_a_fresh_conversation(temp_workspace):
     """A second run's conversation does not carry the first run's turns."""
     swarm = SpreadSheetSwarm(

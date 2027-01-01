@@ -9,6 +9,7 @@ from swarms.structs.agent_loader import AgentLoader
 from swarms.structs.conversation import Conversation
 from swarms.structs.ma_utils import check_duplicate_agent_names
 from swarms.structs.multi_agent_exec import (
+    run_agents_concurrently,
     run_agents_with_different_tasks,
 )
 from swarms.structs.omni_agent_types import AgentType
@@ -216,12 +217,15 @@ class SpreadSheetSwarm:
             "outputs": self.outputs,
         }
 
-    def _run(self, task: str = None, *args, **kwargs):
+    def _run(
+        self, task: str = None, img: str = None, *args, **kwargs
+    ):
         """
         Run the swarm either with a specific task or using configured tasks.
 
         Args:
             task (str, optional): The task to be executed by all agents. If None, uses tasks from config.
+            img (str, optional): An image passed to every agent with the task.
             *args: Additional positional arguments.
             **kwargs: Additional keyword arguments.
 
@@ -239,7 +243,7 @@ class SpreadSheetSwarm:
             self.outputs = []
             self.tasks_completed = 0
             start_time = _now()
-            self._run_tasks(task, *args, **kwargs)
+            self._run_tasks(task, img, *args, **kwargs)
             end_time = _now()
             self._save_metadata()
 
@@ -259,12 +263,13 @@ class SpreadSheetSwarm:
             }
 
     @trace_run("SpreadSheetSwarm.run")
-    def run(self, task: str = None, *args, **kwargs):
+    def run(self, task: str = None, img: str = None, *args, **kwargs):
         """
         Run the swarm with the specified task.
 
         Args:
             task (str): The task to be executed by the swarm.
+            img (str, optional): An image passed to every agent with the task.
             *args: Additional positional arguments.
             **kwargs: Additional keyword arguments.
 
@@ -273,17 +278,18 @@ class SpreadSheetSwarm:
 
         """
         try:
-            return self._run(task, *args, **kwargs)
+            return self._run(task, img, *args, **kwargs)
         except Exception as e:
             logger.error(f"Error running swarm: {e}")
             raise e
 
-    def _run_tasks(self, task: str, *args, **kwargs):
+    def _run_tasks(self, task: str, img: str = None, *args, **kwargs):
         """
         Run the swarm tasks concurrently.
 
         Args:
             task (str): The task to be executed by the swarm.
+            img (str, optional): An image passed to every agent with the task.
             *args: Additional positional arguments.
             **kwargs: Additional keyword arguments.
         """
@@ -297,9 +303,15 @@ class SpreadSheetSwarm:
         for _ in range(self.max_loops):
             reset_agents(self.agents)
 
-            results = run_agents_with_different_tasks(
-                [(agent, task) for agent in self.agents]
-            )
+            if img is not None:
+                # Every agent gets the same task, so run them with the image
+                results = run_agents_concurrently(
+                    self.agents, task, img=img
+                )
+            else:
+                results = run_agents_with_different_tasks(
+                    [(agent, task) for agent in self.agents]
+                )
 
             for agent, result in zip(self.agents, results):
                 self._track_output(agent.agent_name, task, result)
