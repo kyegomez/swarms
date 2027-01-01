@@ -725,7 +725,10 @@ class AutonomousAgentLoop:
 
                     turn_results: Dict[str, Any] = {}
                     self._dispatch_turn_tools(
-                        parsed if isinstance(parsed, list) else [],
+                        # The saved calls keep the id that MCP mode drops.
+                        self._transcript.conversation_history[-1][
+                            "tool_calls"
+                        ],
                         handlers,
                         turn_results,
                         iteration,

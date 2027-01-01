@@ -211,6 +211,31 @@ class TestDirectLoopParallelAndSubagents:
         agent.run("read both")
         assert active["max"] >= 2
 
+    def test_calls_without_an_id_or_type_reach_the_model(
+        self, monkeypatch, tmp_path
+    ):
+        def get_weather(city: str) -> str:
+            """Get the weather of a city."""
+            return f"sunny in {city}"
+
+        (tmp_path / "a.txt").write_text("file text")
+        agent = _agent(working_dir=str(tmp_path), tools=[get_weather])
+        calls = [
+            _call("read", file_path="a.txt"),
+            _call("get_weather", city="Rome"),
+        ]
+        # The shape the client returns when an MCP server is attached.
+        bare = [{"function": call["function"]} for call in calls]
+        seen = _script(agent, monkeypatch, [bare, "done"])
+
+        agent.run("task")
+
+        results = [
+            m["content"] for m in seen[1] if m["role"] == "tool"
+        ]
+        assert "file text" in results[0]
+        assert "sunny in Rome" in results[1]
+
     def test_subagent_tool_profiles(self, tmp_path):
         agent = _agent(working_dir=str(tmp_path))
         msg = create_sub_agent_tool(
