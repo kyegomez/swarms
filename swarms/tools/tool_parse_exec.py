@@ -10,7 +10,7 @@ def parse_and_execute_json(
     functions: List[Callable[..., Any]],
     json_string: str,
     verbose: bool = False,
-    max_retries: int = 3,
+    max_retries: int = 1,
 ) -> str:
     """
     Parses and executes a JSON string containing function names and parameters.
@@ -19,7 +19,8 @@ def parse_and_execute_json(
         functions (List[Callable[..., Any]]): A list of callable functions.
         json_string (str): The JSON string to parse and execute.
         verbose (bool): Flag indicating whether to enable verbose logging.
-        max_retries (int): Maximum number of retries for executing functions.
+        max_retries (int): Attempts per call. Defaults to 1, so a failing tool
+            is not run again (it may have had side effects before failing).
 
     Returns:
         str: A JSON string with the results, or with an "error" key when the input can't be parsed or an unexpected error occurs.
@@ -72,6 +73,12 @@ def parse_and_execute_json(
         for function_data in function_list:
             function_name = function_data.get("name")
             parameters = function_data.get("parameters", {})
+            # One result per call: a second call to the same tool gets
+            # "name (2)" instead of overwriting the first result.
+            key, n = function_name, 1
+            while key in results:
+                n += 1
+                key = f"{function_name} ({n})"
 
             if not function_name:
                 logger.warning("Function data missing 'name' field")
@@ -86,7 +93,7 @@ def parse_and_execute_json(
                 logger.warning(
                     f"Function '{function_name}' not found"
                 )
-                results[function_name] = "Error: Function not found"
+                results[key] = "Error: Function not found"
                 continue
 
             for attempt in range(max_retries):
@@ -94,7 +101,7 @@ def parse_and_execute_json(
                     result = function_dict[function_name](
                         **parameters
                     )
-                    results[function_name] = str(result)
+                    results[key] = str(result)
                     if verbose:
                         logger.info(
                             f"Result for {function_name}: {result}"
@@ -105,8 +112,10 @@ def parse_and_execute_json(
                         f"Attempt {attempt + 1} failed for {function_name}: {e}"
                     )
                     if attempt == max_retries - 1:
-                        results[function_name] = (
+                        results[key] = (
                             f"Error after {max_retries} attempts: {str(e)}"
+                            if max_retries > 1
+                            else f"Error: {str(e)}"
                         )
 
         data = {

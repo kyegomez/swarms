@@ -51,7 +51,9 @@ def test_parse_and_execute_json_error_handling():
     functions = [mock_function_b]
     json_string = '{"functions": [{"name": "mock_function_b", "parameters": {"param1": -1}}]}'
 
-    result = parse_and_execute_json(functions, json_string)
+    result = parse_and_execute_json(
+        functions, json_string, max_retries=3
+    )
     expected_result = {
         "results": {
             "mock_function_b": "Error after 3 attempts: Negative value not allowed"
@@ -69,3 +71,33 @@ def test_parse_and_execute_json_error_handling():
     assert invalid["error"].startswith("Invalid JSON format")
     blank = json.loads(parse_and_execute_json(functions, "  "))
     assert blank["error"].startswith("Unexpected error")
+
+
+def test_parse_and_execute_json_runs_a_failing_tool_once():
+    runs = []
+
+    def charge():
+        runs.append("charge")
+        raise ValueError("declined")
+
+    result = json.loads(
+        parse_and_execute_json(
+            [charge], json.dumps({"name": "charge", "parameters": {}})
+        )
+    )
+    assert runs == ["charge"]
+    assert result["results"] == {"charge": "Error: declined"}
+
+
+def test_parse_and_execute_json_keeps_every_call_to_one_tool():
+    def pay(amount: int) -> str:
+        return f"paid {amount}"
+
+    calls = [
+        {"name": "pay", "parameters": {"amount": 1}},
+        {"name": "pay", "parameters": {"amount": 2}},
+    ]
+    result = json.loads(
+        parse_and_execute_json([pay], json.dumps({"functions": calls}))
+    )
+    assert result["results"] == {"pay": "paid 1", "pay (2)": "paid 2"}
