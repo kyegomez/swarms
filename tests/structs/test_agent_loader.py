@@ -1,8 +1,10 @@
 import os
+from pathlib import Path
 import tempfile
 import threading
 from types import SimpleNamespace
 
+import pytest
 import yaml
 from loguru import logger
 
@@ -728,6 +730,61 @@ def test_parse_markdown_file_reads_claude_code_subagents():
     assert configs[2].agent_description.startswith(
         "Use it. Examples:"
     )
+
+
+@pytest.mark.parametrize(
+    ("encoding", "newline"),
+    [("utf-8", "\n"), ("utf-8-sig", "\n"), ("utf-8-sig", "\r\n")],
+)
+def test_parse_markdown_file_handles_utf8_bom(
+    tmp_path: Path, encoding: str, newline: str
+) -> None:
+    """Verify markdown agent files load with or without a UTF-8 BOM.
+
+    Args:
+        tmp_path: Pytest temporary directory for the test file.
+        encoding: File encoding used when writing the fixture.
+        newline: Line ending sequence used when writing the fixture.
+    """
+    text = (
+        "---\nname: BomAgent\ndescription: Loaded from markdown\n"
+        "model_name: gpt-5.4\n---\nFollow instructions.\n"
+    )
+    path = tmp_path / "agent.md"
+    path.write_text(text, encoding=encoding, newline=newline)
+    assert path.read_bytes().startswith(b"\xef\xbb\xbf") is (
+        encoding == "utf-8-sig"
+    )
+
+    loader = AgentLoader()
+    config = loader.parse_markdown_file(str(path))
+    assert config.agent_name == "BomAgent"
+    assert config.agent_description == "Loaded from markdown"
+    assert config.model_name == "gpt-5.4"
+    assert config.system_prompt == "Follow instructions."
+
+    stub = SimpleNamespace(run=lambda *args, **kwargs: "ok")
+    agent = loader.load_agent_from_markdown(
+        str(path), llm=stub, autosave=False
+    )
+    assert agent.agent_name == "BomAgent"
+    assert agent.agent_description == "Loaded from markdown"
+    assert agent.system_prompt == "Follow instructions."
+    assert agent.llm is stub
+
+
+def test_parse_markdown_file_rejects_bom_without_frontmatter(
+    tmp_path: Path,
+) -> None:
+    """Verify BOM files without frontmatter still raise ValueError.
+
+    Args:
+        tmp_path: Pytest temporary directory for the test file.
+    """
+    path = tmp_path / "no_frontmatter.md"
+    path.write_text("Prompt only.\n", encoding="utf-8-sig")
+    with pytest.raises(ValueError, match="No YAML frontmatter found"):
+        AgentLoader().parse_markdown_file(str(path))
 
 
 def test_loaded_agents_can_run():
