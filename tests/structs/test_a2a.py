@@ -136,6 +136,27 @@ def test_server_missing_version_header_is_version_not_supported():
     assert reply.json()["error"]["code"] == -32009
 
 
+@mark.parametrize(
+    "raw, code, message",
+    [
+        (b"{bad", -32700, "Parse error"),
+        (b"\xff", -32700, "Parse error"),
+        (b"[]", -32600, "Invalid Request"),
+        (b'"x"', -32600, "Invalid Request"),
+    ],
+)
+def test_server_bad_body_is_a_json_rpc_error(raw, code, message):
+    headers = {"a2a-version": "1.0", "x-api-key": "k"}
+    reply = SERVER.post("/a2a", content=raw, headers=headers)
+    error = {"code": code, "message": message}
+    assert reply.status_code == 200
+    assert reply.json() == {
+        "jsonrpc": "2.0",
+        "id": None,
+        "error": error,
+    }
+
+
 def test_server_init_options_override_the_defaults():
     skill = {
         "id": "shout",
