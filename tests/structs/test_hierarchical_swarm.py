@@ -1608,6 +1608,28 @@ def test_pge_counts_only_the_retries_that_ran(
 
 
 @pytest.mark.parametrize(
+    "review, approved",
+    [
+        ("This contract is NOT APPROVED. Add a test.", False),
+        ("### Status: **NOT** \tAPPROVED", False),
+        ("It can't be approved yet.", False),
+        ("### Status: UNAPPROVED", False),
+        ("Status:\n- [ ] APPROVED\n- [x] AMENDMENTS REQUIRED", False),
+        ("### Status: APPROVED\nNo amendments required.", True),
+    ],
+)
+def test_pge_records_the_contract_verdict(tmp_path, review, approved):
+    harness = PlannerGeneratorEvaluator(
+        working_directory=str(tmp_path),
+        generator_agent=StubAgent("Generator", ["contract"]),
+        evaluator_agent=StubAgent("Evaluator", [review]),
+    )
+    contract = harness._negotiate_contract(1)
+    assert contract.approved is approved
+    assert contract.amendments == ("" if approved else review)
+
+
+@pytest.mark.parametrize(
     "overrides, expected",
     [
         ({}, ["claude-sonnet-5-6"] * 3),

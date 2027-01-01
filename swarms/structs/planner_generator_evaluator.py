@@ -509,10 +509,20 @@ class PlannerGeneratorEvaluator:
             content=f"[Step {step_number} Contract Review] {contract_review}",
         )
 
-        # Build the StepContract object
+        # Only the Status line counts, when the review has one.
+        review = re.sub(r"[*_`]", "", contract_review).lower()
+        status_line = re.search(
+            r"^\W*status\W*:[^\w\n]*(\w.*)", review, re.MULTILINE
+        )
+        verdict = status_line.group(1) if status_line else review
+        refused = re.search(
+            r"(not|n\Wt)([ \t]+\w+){0,2}[ \t]+approved"
+            r"|amendments required",
+            verdict,
+        )
         approved = (
-            "approved" in contract_review.lower()
-            and "amendments required" not in contract_review.lower()
+            re.search(r"\bapproved\b", verdict) is not None
+            and not refused
         )
 
         contract = StepContract(
