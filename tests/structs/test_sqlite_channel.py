@@ -23,6 +23,21 @@ class TestSqliteChannel:
     def test_a_new_file_is_an_empty_channel(self, tmp_path):
         assert SqliteChannel(tmp_path / "runs.db").messages() == []
 
+    def test_a_missing_folder_is_created_with_the_file(
+        self, tmp_path, monkeypatch
+    ):
+        monkeypatch.chdir(tmp_path)
+        channel = SqliteChannel("runs/today/channels.db")
+        channel.post("user", "hi")
+        assert (tmp_path / "runs" / "today" / "channels.db").is_file()
+
+    def test_memory_channel_leaves_no_files(
+        self, tmp_path, monkeypatch
+    ):
+        monkeypatch.chdir(tmp_path)
+        SqliteChannel(":memory:").post("user", "hi")
+        assert list(tmp_path.iterdir()) == []
+
     def test_conversations_in_one_file_are_kept_apart(self, tmp_path):
         path = tmp_path / "runs.db"
         q3 = SqliteChannel(path, name="q3")

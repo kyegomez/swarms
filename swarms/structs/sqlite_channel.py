@@ -1,6 +1,7 @@
 """A CommsChannel stored as rows in a SQLite database."""
 
 import threading
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from swarms.structs.comms_channel import CommsChannel
@@ -14,8 +15,8 @@ class SqliteChannel(CommsChannel):
     fan-out step can post from several threads at once.
 
     Args:
-        path: The database file, created if missing. ":memory:" keeps the
-            conversation in this process only.
+        path: The database file, created with its folder if missing.
+            ":memory:" keeps the conversation in this process only.
         name: Which conversation in the file this channel is. Defaults to
             "default".
     """
@@ -26,6 +27,7 @@ class SqliteChannel(CommsChannel):
         self.path = str(path)
         self.name = name
         self._lock = threading.Lock()
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(
             self.path, check_same_thread=False
         )
