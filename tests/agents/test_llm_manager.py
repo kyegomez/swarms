@@ -810,6 +810,22 @@ class TestCallDetailedStreaming:
 
         assert fake_llm.stream is False
 
+    @pytest.mark.parametrize("mode", ["stream", "streaming_on"])
+    def test_restores_llm_stream_flag_when_the_connection_drops(
+        self, agent, fake_llm, mode
+    ):
+        def dropped():
+            yield content_chunk("partial")
+            raise ConnectionError("dropped")
+
+        fake_llm.stream_return = dropped()
+        setattr(agent, mode, True)
+
+        with pytest.raises(ConnectionError):
+            agent.llm_manager.call("hi")
+
+        assert fake_llm.stream is False
+
     def test_tool_calls_returned_instead_of_text(
         self, agent, fake_llm
     ):
