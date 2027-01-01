@@ -6,12 +6,13 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from offline_model import offline_model
 from swarms import Agent, AgentRearrange
 from swarms.telemetry.otel import ContextThreadPoolExecutor
 
 
 def create_sample_agents():
-    """Create sample agents for integration tests against a real LLM."""
+    """Create sample agents for the tests that run a whole flow."""
     return [
         Agent(
             agent_name="ResearchAgent",
@@ -40,6 +41,19 @@ def create_sample_agents():
             verbose=True,
             streaming_on=True,
         ),
+    ]
+
+
+@pytest.fixture
+def model(monkeypatch):
+    return offline_model(monkeypatch)
+
+
+def _turns(rearrange):
+    """The role and content of each turn the last run recorded."""
+    return [
+        (message["role"], message["content"])
+        for message in rearrange.conversation.conversation_history
     ]
 
 
@@ -383,7 +397,7 @@ def test_set_custom_flow():
     assert agent_rearrange.flow == new_flow
 
 
-def test_sequential_flow():
+def test_sequential_flow(model):
     """Test sequential flow execution."""
     agents = create_sample_agents()
 
@@ -394,11 +408,23 @@ def test_sequential_flow():
         verbose=True,
     )
 
-    result = agent_rearrange.run("What is 2+2?")
-    assert result is not None
+    agent_rearrange.run("What is 2+2?")
+    assert _turns(agent_rearrange) == [
+        ("User", "What is 2+2?"),
+        ("ResearchAgent", "answer 1"),
+        ("WriterAgent", "answer 2"),
+    ]
+    assert model.sent() == [
+        [agents[0].system_prompt, "What is 2+2?"],
+        [
+            agents[1].system_prompt,
+            "What is 2+2?",
+            "ResearchAgent: answer 1",
+        ],
+    ]
 
 
-def test_concurrent_flow():
+def test_concurrent_flow(model):
     """Test concurrent flow execution with comma syntax."""
     agents = create_sample_agents()
 
@@ -410,7 +436,17 @@ def test_concurrent_flow():
     )
 
     result = agent_rearrange.run("What is 3+3?")
-    assert result is not None
+    assert result.endswith("ReviewerAgent: answer 3")
+    assert sorted(model.sent()[:2]) == [
+        [agents[0].system_prompt, "What is 3+3?"],
+        [agents[1].system_prompt, "What is 3+3?"],
+    ]
+    reviewed = model.sent()[2]
+    assert reviewed[:2] == [agents[2].system_prompt, "What is 3+3?"]
+    assert {turn[:-1] for turn in reviewed[2:]} == {
+        "ResearchAgent: answer ",
+        "WriterAgent: answer ",
+    }
 
 
 # ============================================================================
@@ -455,7 +491,7 @@ def test_get_agent_sequential_awareness():
 # ============================================================================
 
 
-def test_run_basic():
+def test_run_basic(model):
     """Test basic run execution."""
     agents = create_sample_agents()
 
@@ -467,7 +503,9 @@ def test_run_basic():
     )
 
     result = agent_rearrange.run("Calculate 5+5")
-    assert result is not None
+    assert "User: Calculate 5+5" in result
+    assert "ResearchAgent: answer 1" in result
+    assert result.endswith("WriterAgent: answer 2")
 
 
 def test_saved_conversation_does_not_leak_into_later_runs(
@@ -495,9 +533,10 @@ def test_saved_conversation_does_not_leak_into_later_runs(
         assert "first task" not in contents
 
 
-def test_run_with_different_output_types():
+def test_run_with_different_output_types(model):
     """Test run with different output types."""
     agents = create_sample_agents()
+    endings = {"all": "WriterAgent: answer 2", "final": "answer 4"}
 
     for output_type in ["all", "final"]:
         agent_rearrange = AgentRearrange(
@@ -509,10 +548,11 @@ def test_run_with_different_output_types():
         )
 
         result = agent_rearrange.run("What is the capital of France?")
-        assert result is not None
+        assert result.endswith(endings[output_type])
+        assert ("User:" in result) is (output_type == "all")
 
 
-def test_callable_execution():
+def test_callable_execution(model):
     """Test __call__ method."""
     agents = create_sample_agents()
 
@@ -524,10 +564,11 @@ def test_callable_execution():
     )
 
     result = agent_rearrange("What is 10+10?")
-    assert result is not None
+    assert result.endswith("WriterAgent: answer 2")
+    assert _turns(agent_rearrange)[0] == ("User", "What is 10+10?")
 
 
-def test_concurrent_run():
+def test_concurrent_run(model):
     """Test concurrent execution."""
     agents = create_sample_agents()
 
@@ -541,8 +582,11 @@ def test_concurrent_run():
     tasks = ["What is 3+3?", "What is 4+4?"]
     results = agent_rearrange.concurrent_run(tasks, max_workers=2)
 
-    assert results is not None
     assert len(results) == 2
+    for task, result in zip(tasks, results):
+        assert f"User: {task}" in result
+        assert "WriterAgent: answer" in result
+    assert len(model.requests) == 4
 
 
 # ============================================================================
@@ -572,7 +616,7 @@ def test_to_dict():
 # ============================================================================
 
 
-def test_complete_workflow():
+def test_complete_workflow(model):
     """Test complete workflow with all features."""
     agents = create_sample_agents()
 
@@ -588,7 +632,12 @@ def test_complete_workflow():
     )
 
     result1 = agent_rearrange.run("What is Python?")
-    assert result1 is not None
+    assert result1.endswith("ReviewerAgent: answer 3")
+    assert [sent[1] for sent in model.sent()] == [
+        "Sequential awareness: Agent behind: WriterAgent",
+        "Sequential awareness: Agent ahead: ResearchAgent | Agent behind: ReviewerAgent",
+        "Sequential awareness: Agent ahead: WriterAgent",
+    ]
 
     flow_structure = agent_rearrange.get_sequential_flow_structure()
     assert flow_structure is not None
@@ -640,7 +689,7 @@ def test_broken_conversation_raises(monkeypatch):
         r.run("test")
 
 
-def test_agent_error_raises():
+def test_agent_error_raises(model):
     """run() must raise when an agent's run() raises unexpectedly."""
     agents = create_sample_agents()
     r = _make_rearrange(agents, "ResearchAgent -> WriterAgent")
@@ -656,6 +705,7 @@ def test_agent_error_raises():
 
     with pytest.raises(TypeError, match="unexpected error in agent"):
         r.run("test")
+    assert model.sent() == [[agents[0].system_prompt, "test"]]
 
 
 def test_agent_error_in_a_parallel_step_raises():
@@ -748,24 +798,24 @@ def test_run_async_error_logged_once():
     ), f"_catch_error called {call_count} times, expected 1"
 
 
-def test_successful_run_returns_result():
+def test_successful_run_returns_result(model):
     """A successful run must return a non-None result."""
     agents = create_sample_agents()
     r = _make_rearrange(agents, "ResearchAgent -> WriterAgent")
 
     result = r.run("What is 2+2?")
-    assert result is not None
     assert isinstance(result, str)
-    assert len(result) > 0
+    assert result.endswith("WriterAgent: answer 2")
 
 
-def test_successful_callable_returns_result():
+def test_successful_callable_returns_result(model):
     """__call__ on success must return a result."""
     agents = create_sample_agents()
     r = _make_rearrange(agents, "ResearchAgent -> WriterAgent")
 
     result = r("What is 2+2?")
-    assert result is not None
+    assert result.endswith("WriterAgent: answer 2")
+    assert len(model.requests) == 2
 
 
 # ============================================================================
@@ -911,7 +961,7 @@ def test_repeated_agent_three_occurrences():
     assert "Agent behind" not in a4
 
 
-def test_repeated_agent_run():
+def test_repeated_agent_run(model):
     """Test that a repeated agent flow runs end-to-end."""
     agents = create_repeated_flow_agents()
 
@@ -923,17 +973,21 @@ def test_repeated_agent_run():
     )
 
     result = agent_rearrange.run("Write about the moon.")
-    assert result is not None
-    assert len(str(result)) > 0
+    assert result.endswith("Writer: answer 3")
 
     messages = agent_rearrange.conversation.to_dict()
     writer_msgs = [m for m in messages if m.get("role") == "Writer"]
     assert (
         len(writer_msgs) == 2
     ), f"Expected 2 Writer messages, got {len(writer_msgs)}"
+    assert [sent[0] for sent in model.sent()] == [
+        agents[0].system_prompt,
+        agents[1].system_prompt,
+        agents[0].system_prompt,
+    ]
 
 
-def test_awareness_not_in_shared_conversation():
+def test_awareness_not_in_shared_conversation(model):
     """Per-agent sequential awareness must NOT leak into the shared transcript.
 
     Previously, awareness like "Sequential awareness: Agent ahead: Reviewer"
@@ -952,6 +1006,12 @@ def test_awareness_not_in_shared_conversation():
 
     agent_rearrange.run("Write about rain.")
 
+    assert [role for role, _ in _turns(agent_rearrange)] == [
+        "User",
+        "Writer",
+        "Reviewer",
+        "Writer",
+    ]
     messages = agent_rearrange.conversation.to_dict()
     leaked = [
         m

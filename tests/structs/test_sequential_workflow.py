@@ -3,12 +3,25 @@ from unittest.mock import patch
 
 import pytest
 
+from offline_model import offline_model
 from swarms import Agent, SequentialWorkflow
 from swarms.prompts.agent_acknowledgement_prompt import (
     AGENT_COLLAB_PROMPT,
 )
 from swarms.structs.sequential_workflow import DRIFT_DETECTION_PROMPT
 from swarms.utils.workspace_utils import get_workspace_dir
+
+
+@pytest.fixture
+def model(monkeypatch):
+    return offline_model(monkeypatch)
+
+
+def _turns(result):
+    """The role and content of each message a run returned."""
+    return [
+        (message["role"], message["content"]) for message in result
+    ]
 
 
 def test_sequential_workflow_initialization_with_agents():
@@ -44,7 +57,7 @@ def test_sequential_workflow_initialization_with_agents():
     assert workflow.max_loops == 1
 
 
-def test_sequential_workflow_multi_agent_execution():
+def test_sequential_workflow_multi_agent_execution(model):
     """Test SequentialWorkflow execution with multiple agents"""
     agent1 = Agent(
         agent_name="Research-Agent",
@@ -72,15 +85,26 @@ def test_sequential_workflow_multi_agent_execution():
         max_loops=1,
     )
 
-    # Test that the workflow executes successfully
-    result = workflow.run(
-        "Analyze the impact of renewable energy on climate change"
-    )
-    assert result is not None
-    # SequentialWorkflow may return different types based on output_type, just ensure it's not None
+    task = "Analyze the impact of renewable energy on climate change"
+    result = workflow.run(task)
+    assert _turns(result) == [
+        ("User", task),
+        ("Research-Agent", "answer 1"),
+        ("Analysis-Agent", "answer 2"),
+        ("Summary-Agent", "answer 3"),
+    ]
+    assert model.sent() == [
+        [task],
+        [task, "Research-Agent: answer 1"],
+        [
+            task,
+            "Research-Agent: answer 1",
+            "Analysis-Agent: answer 2",
+        ],
+    ]
 
 
-def test_sequential_workflow_batched_execution():
+def test_sequential_workflow_batched_execution(model):
     """Test batched execution of SequentialWorkflow"""
     agent1 = Agent(
         agent_name="Data-Collector",
@@ -108,14 +132,18 @@ def test_sequential_workflow_batched_execution():
         "Compare renewable energy sources",
     ]
     results = workflow.run_batched(tasks)
-    assert results is not None
-    # run_batched returns a list of results
-    assert isinstance(results, list)
-    assert len(results) == 3
+    assert [_turns(result) for result in results] == [
+        [
+            ("User", task),
+            ("Data-Collector", f"answer {2 * index + 1}"),
+            ("Data-Processor", f"answer {2 * index + 2}"),
+        ]
+        for index, task in enumerate(tasks)
+    ]
 
 
 @pytest.mark.asyncio
-async def test_sequential_workflow_async_execution():
+async def test_sequential_workflow_async_execution(model):
     """Test async execution of SequentialWorkflow"""
     agent1 = Agent(
         agent_name="Async-Research-Agent",
@@ -138,11 +166,15 @@ async def test_sequential_workflow_async_execution():
 
     # Test async execution
     result = await workflow.run_async("Analyze AI trends in 2024")
-    assert result is not None
+    assert _turns(result) == [
+        ("User", "Analyze AI trends in 2024"),
+        ("Async-Research-Agent", "answer 1"),
+        ("Async-Analysis-Agent", "answer 2"),
+    ]
 
 
 @pytest.mark.asyncio
-async def test_sequential_workflow_concurrent_execution():
+async def test_sequential_workflow_concurrent_execution(model):
     """Test concurrent execution of SequentialWorkflow"""
     agent1 = Agent(
         agent_name="Concurrent-Research-Agent",
@@ -176,13 +208,22 @@ async def test_sequential_workflow_concurrent_execution():
         "Evaluate machine learning applications",
     ]
     results = await workflow.run_concurrent(tasks)
-    assert results is not None
-    # run_concurrent returns a list of results
     assert isinstance(results, list)
     assert len(results) == 3
+    assert sorted(result[0]["content"] for result in results) == (
+        sorted(tasks)
+    )
+    for result in results:
+        assert [message["role"] for message in result] == [
+            "User",
+            "Concurrent-Research-Agent",
+            "Concurrent-Analysis-Agent",
+            "Concurrent-Summary-Agent",
+        ]
+    assert len(model.requests) == 9
 
 
-def test_sequential_workflow_with_multi_agent_collaboration():
+def test_sequential_workflow_with_multi_agent_collaboration(model):
     """Test SequentialWorkflow with multi-agent collaboration prompts"""
     agent1 = Agent(
         agent_name="Market-Research-Agent",
@@ -220,7 +261,14 @@ def test_sequential_workflow_with_multi_agent_collaboration():
     result = workflow.run(
         "Develop a business strategy for entering the AI market"
     )
-    assert result is not None
+    assert _turns(result)[-1] == (
+        "Strategy-Development-Agent",
+        "answer 3",
+    )
+    assert len(model.requests) == 3
+    assert all(
+        AGENT_COLLAB_PROMPT in request[0] for request in model.sent()
+    )
 
 
 def test_sequential_workflow_error_handling():
@@ -374,7 +422,7 @@ def test_sequential_workflow_autosave_creates_workspace_dir(
 
 
 def test_sequential_workflow_autosave_saves_conversation_after_run(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, model
 ):
     """Test that SequentialWorkflow saves conversation_history.json after run when autosave=True."""
     get_workspace_dir.cache_clear()
@@ -406,7 +454,10 @@ def test_sequential_workflow_autosave_saves_conversation_after_run(
     )
 
     result = workflow.run("Say hello in one short sentence.")
-    assert result is not None
+    assert _turns(result)[1:] == [
+        ("Autosave-Run-Agent-1", "answer 1"),
+        ("Autosave-Run-Agent-2", "answer 2"),
+    ]
 
     conversation_path = os.path.join(
         workflow.swarm_workspace_dir, "conversation_history.json"
@@ -414,6 +465,8 @@ def test_sequential_workflow_autosave_saves_conversation_after_run(
     assert os.path.isfile(
         conversation_path
     ), f"Expected conversation_history.json at {conversation_path}"
+    with open(conversation_path) as saved:
+        assert "answer 2" in saved.read()
 
     get_workspace_dir.cache_clear()
 

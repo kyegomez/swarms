@@ -1,7 +1,33 @@
+from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
+from offline_model import offline_model
 from swarms.structs.agent_router import AgentRouter
 from swarms.structs.agent import Agent
+
+WORDS = ("test", "data", "summar", "math", "writ")
+
+
+@pytest.fixture
+def model(monkeypatch):
+    """Embed and answer locally; embedded holds every embedding call."""
+    offline = offline_model(monkeypatch)
+    offline.embedded = []
+
+    def embedding(*args, **kwargs):
+        offline.embedded.append(kwargs)
+        text = kwargs["input"][0].lower()
+        vector = [float(text.count(word)) for word in WORDS]
+        return SimpleNamespace(
+            data=[SimpleNamespace(embedding=vector)]
+        )
+
+    monkeypatch.setattr(
+        "swarms.structs.agent_router.embedding", embedding
+    )
+    return offline
 
 
 def test_agent_router_initialization_default():
@@ -16,7 +42,7 @@ def test_agent_router_initialization_default():
     assert router.agent_metadata == []
 
 
-def test_agent_router_initialization_custom():
+def test_agent_router_initialization_custom(model):
     """Test AgentRouter initialization with custom parameters."""
     agents = [
         Agent(
@@ -45,6 +71,10 @@ def test_agent_router_initialization_custom():
 
     assert router.embedding_model == "text-embedding-ada-002"
     assert len(router.agents) == 2
+    assert [call["input"][0] for call in model.embedded] == [
+        f"{agent.name} {agent.description} {agent.system_prompt}"
+        for agent in agents
+    ]
 
 
 def test_cosine_similarity_identical_vectors():
@@ -90,18 +120,18 @@ def test_cosine_similarity_different_lengths():
         assert "Vectors must have the same length" in str(e)
 
 
-def test_generate_embedding_success():
-    """Test successful embedding generation with real API."""
+def test_generate_embedding_success(model):
+    """Test successful embedding generation."""
     router = AgentRouter()
     result = router._generate_embedding("test text")
 
-    assert result is not None
-    assert isinstance(result, list)
-    assert len(result) > 0
-    assert all(isinstance(x, float) for x in result)
+    assert result == [1.0, 0.0, 0.0, 0.0, 0.0]
+    assert model.embedded == [
+        {"model": router.embedding_model, "input": ["test text"]}
+    ]
 
 
-def test_add_agent_success():
+def test_add_agent_success(model):
     """Test successful agent addition with real agent and streaming."""
     router = AgentRouter()
     agent = Agent(
@@ -122,6 +152,7 @@ def test_add_agent_success():
     assert len(router.agent_metadata) == 1
     assert router.agents[0] == agent
     assert router.agent_metadata[0]["name"] == "test_agent"
+    assert router.agent_embeddings == [[3.0, 0.0, 0.0, 0.0, 0.0]]
 
     # Test that agent can stream
     streamed_chunks = []
@@ -132,13 +163,11 @@ def test_add_agent_success():
     response = agent.run(
         "Say hello", streaming_callback=streaming_callback
     )
-    assert response is not None
-    assert (
-        len(streamed_chunks) > 0 or response != ""
-    ), "Agent should stream or return response"
+    assert response == "answer 1"
+    assert streamed_chunks == ["answer 1"]
 
 
-def test_add_agents_multiple():
+def test_add_agents_multiple(model):
     """Test adding multiple agents with real agents and streaming."""
     router = AgentRouter()
     agents = [
@@ -184,13 +213,11 @@ def test_add_agents_multiple():
         response = agent.run(
             "Say hi", streaming_callback=streaming_callback
         )
-        assert response is not None
-        assert (
-            len(streamed_chunks) > 0 or response != ""
-        ), f"Agent {agent.agent_name} should stream or return response"
+        assert response == f"answer {len(model.requests)}"
+        assert streamed_chunks == [response]
 
 
-def test_find_best_agent_success():
+def test_find_best_agent_success(model):
     """Test successful best agent finding with real agents and streaming."""
     router = AgentRouter()
     agent1 = Agent(
@@ -219,8 +246,8 @@ def test_find_best_agent_success():
 
     result = router.find_best_agent("Extract data from documents")
 
-    assert result is not None
-    assert result in [agent1, agent2]
+    assert result is agent1
+    assert router.find_best_agent("Summarize this report") is agent2
 
     # Test that the found agent can stream
     streamed_chunks = []
@@ -231,10 +258,9 @@ def test_find_best_agent_success():
     response = result.run(
         "Test task", streaming_callback=streaming_callback
     )
-    assert response is not None
-    assert (
-        len(streamed_chunks) > 0 or response != ""
-    ), "Found agent should stream or return response"
+    assert response == "answer 1"
+    assert streamed_chunks == ["answer 1"]
+    assert model.sent() == [[agent1.system_prompt, "Test task"]]
 
 
 def test_find_best_agent_no_agents():
@@ -246,7 +272,7 @@ def test_find_best_agent_no_agents():
     assert result is None
 
 
-def test_update_agent_history_success():
+def test_update_agent_history_success(model):
     """Test successful agent history update with real agent and streaming."""
     router = AgentRouter()
     agent = Agent(
@@ -278,6 +304,10 @@ def test_update_agent_history_success():
     # Verify the embedding was regenerated
     assert len(router.agent_embeddings) == 1
     assert router.agent_metadata[0]["name"] == "test_agent"
+    text = router.agent_metadata[0]["text"]
+    assert "Hello, how are you?" in text
+    assert "answer 1" in text
+    assert model.embedded[-1]["input"] == [text]
 
 
 def test_update_agent_history_agent_not_found():
@@ -310,7 +340,7 @@ def test_update_agent_history_embeds_the_history_text():
     assert embed.call_args.args[0] == text
 
 
-def test_agent_metadata_structure():
+def test_agent_metadata_structure(model):
     """Test the structure of agent metadata with real agent."""
     router = AgentRouter()
     agent = Agent(
@@ -351,7 +381,7 @@ def test_agent_router_edge_cases():
     assert result is None or result is not None
 
 
-def test_router_with_agent_streaming():
+def test_router_with_agent_streaming(model):
     """Test that agents in router can stream when run."""
     router = AgentRouter()
 
@@ -392,13 +422,11 @@ def test_router_with_agent_streaming():
             "Tell me a short joke",
             streaming_callback=streaming_callback,
         )
-        assert response is not None
-        assert (
-            len(streamed_chunks) > 0 or response != ""
-        ), f"Agent {agent.agent_name} should stream"
+        assert response == f"answer {len(model.requests)}"
+        assert streamed_chunks == [response]
 
 
-def test_router_find_and_run_with_streaming():
+def test_router_find_and_run_with_streaming(model):
     """Test finding best agent and running it with streaming."""
     router = AgentRouter()
 
@@ -428,8 +456,9 @@ def test_router_find_and_run_with_streaming():
     router.add_agent(agent2)
 
     # Find best agent for a math task
-    best_agent = router.find_best_agent("Solve 2 + 2")
+    best_agent = router.find_best_agent("Solve this math problem")
 
+    assert best_agent is agent1
     if best_agent:
         streamed_chunks = []
 
@@ -440,7 +469,5 @@ def test_router_find_and_run_with_streaming():
         response = best_agent.run(
             "What is 2 + 2?", streaming_callback=streaming_callback
         )
-        assert response is not None
-        assert (
-            len(streamed_chunks) > 0 or response != ""
-        ), "Best agent should stream when run"
+        assert response == "answer 1"
+        assert streamed_chunks == ["answer 1"]
