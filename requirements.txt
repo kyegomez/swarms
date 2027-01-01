@@ -1,5 +1,5 @@
 loguru
-pydantic==2.12.5
+pydantic>=2.12.5,<3.0.0
 tenacity
 rich
 psutil
@@ -14,4 +14,3 @@ schedule
 opentelemetry-sdk
 opentelemetry-exporter-otlp-proto-http
 zstandard
-pytest-asyncio>=0.26.0
