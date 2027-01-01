@@ -1000,6 +1000,37 @@ class TestMain:
             assert out == f"swarms {check_swarms_version()}\n"
 
 
+@pytest.mark.parametrize(
+    "handler, missing",
+    [
+        ("handle_load_markdown", "markdown_path"),
+        ("handle_agent", "task"),
+        ("handle_autoswarm", "task"),
+        ("handle_llm_council", "task"),
+        ("handle_heavy_swarm", "task"),
+    ],
+)
+def test_missing_argument_example_is_a_command_the_cli_accepts(
+    handler, missing
+):
+    import shlex
+
+    from swarms.cli import commands
+    from swarms.cli.parser import setup_argument_parser
+
+    with patch.object(commands, "show_error") as show_error:
+        with pytest.raises(SystemExit):
+            getattr(commands, handler)(make_args(**{missing: None}))
+
+    help_text = show_error.call_args.args[1]
+    example = help_text.split("Example usage:")[1].split("\n\n")[0]
+    program, *argv = shlex.split(example.replace("\\\n", ""))
+    args = setup_argument_parser().parse_args(argv)
+
+    assert program == "swarms"
+    assert getattr(args, missing)
+
+
 @patch("swarms.cli.commands.auto_chat_agent")
 def test_chat_uses_the_default_model(mock_chat):
     from swarms.cli.commands import handle_chat

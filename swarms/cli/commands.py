@@ -730,7 +730,7 @@ def handle_load_markdown(args: argparse.Namespace) -> None:
     if not args.markdown_path:
         show_error(
             "Missing required argument: --markdown-path",
-            "Example usage: python cli.py load-markdown --markdown-path ./agents/",
+            "Example usage: swarms load-markdown --markdown-path ./agents/",
         )
         exit(1)
 
@@ -1272,7 +1272,7 @@ def handle_autoswarm(args: argparse.Namespace) -> None:
     if not args.task:
         show_error(
             "Missing required argument: --task",
-            "Example usage: python cli.py autoswarm --task 'analyze this data' --model gpt-4",
+            "Example usage: swarms autoswarm --task 'analyze this data' --model gpt-4",
         )
         exit(1)
     run_autoswarm(
