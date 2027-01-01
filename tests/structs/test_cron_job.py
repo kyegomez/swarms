@@ -359,9 +359,9 @@ def test_valid_intervals_are_accepted(interval):
         "",
         "   ",
         "-1second",
-        "1day",
         "second",
-        "1 second",
+        "1hour 30minutes",
+        "1 hour 30 minutes",
     ],
 )
 def test_invalid_intervals_are_rejected_at_construction(interval):
@@ -376,11 +376,23 @@ def test_missing_agent_is_rejected():
         CronJob(agent=None, interval="1second")
 
 
-def test_hourly_interval_schedules_without_error():
+@pytest.mark.parametrize(
+    "interval, number, unit",
+    [
+        ("1hour", 1, "hours"),
+        (" 5 seconds ", 5, "seconds"),
+        ("1day", 1, "days"),
+        ("2\tdays", 2, "days"),
+    ],
+)
+def test_interval_sets_the_scheduled_number_and_unit(
+    interval, number, unit
+):
     """The hour/hours lambdas took one argument while the caller passed two."""
-    job = CronJob(agent=MockAgent(), interval="1hour")
-    assert job._run("task-hourly") is not None
+    job = CronJob(agent=MockAgent(), interval=interval)
+    scheduled = job._run("task")
     job.stop()
+    assert (scheduled.interval, scheduled.unit) == (number, unit)
 
 
 # ---------------------------------------------------------------------------

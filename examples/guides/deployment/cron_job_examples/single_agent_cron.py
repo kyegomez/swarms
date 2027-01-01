@@ -6,8 +6,8 @@ The smallest useful CronJob: one agent, one interval, running until you stop it.
 `run()` blocks the calling thread. The agent runs on a background thread every
 interval. Press Ctrl-C to stop.
 
-Interval format is "<number><unit>", where unit is second(s), minute(s) or
-hour(s): "30seconds", "10minutes", "1hour".
+Interval format is "<number><unit>" or "<number> <unit>", where unit is
+second(s), minute(s), hour(s) or day(s): "30seconds", "10 minutes", "1day".
 """
 
 from swarms import Agent, CronJob
