@@ -3,7 +3,7 @@ import uuid
 from contextlib import contextmanager
 from typing import Any, Callable, Dict, List, Optional
 
-from swarms.structs.agent import Agent
+from swarms.structs.agent import Agent, reset_agents
 from swarms.structs.context_utils import agent_answer
 from swarms.structs.conversation import Conversation
 from swarms.structs.ma_blocks import find_agent_by_name
@@ -320,6 +320,10 @@ class SocialAlgorithms:
             logger.info(
                 f"[{self.name}] Running {len(self.agents)} agents on: {task}"
             )
+
+        # The shared transcript is kept across runs, but each agent starts
+        # fresh, so its own history does not resend the last task.
+        reset_agents(self.agents)
 
         self.conversation.add(role="User", content=task)
         opening_steps = len(self.conversation.conversation_history)

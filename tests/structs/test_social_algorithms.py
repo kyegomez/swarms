@@ -20,6 +20,9 @@ class FakeAgent(Agent):
     def talk_to(self, other, task, *args, **kwargs):
         return other.run(task)
 
+    def reset(self):
+        self.resets = getattr(self, "resets", 0) + 1
+
 
 def _agent(name):
     agent = Agent.__new__(Agent)
@@ -54,6 +57,19 @@ def _roles(swarm):
 def _pipeline(agents, task, **kwargs):
     research = agents[0].run(f"Research: {task}")
     return agents[1].run(f"Analyze: {research}")
+
+
+def test_every_run_resets_the_agents_before_the_algorithm():
+    seen = []
+
+    def algorithm(agents, task, **kwargs):
+        seen.append([getattr(a, "resets", 0) for a in agents])
+        return agents[0].run(task)
+
+    swarm = _swarm(algorithm)
+    swarm.run("First task")
+    swarm.run("Second task")
+    assert seen == [[1, 1], [2, 2]]
 
 
 class TestValidation:
