@@ -1286,7 +1286,11 @@ def assign_task_tool(
                 for m in mappings
             ]
             return "\n".join(lines)
-        registry.gather(strategy="wait_all", timeout=None)
+        registry.gather(
+            strategy="wait_all",
+            timeout=None,
+            task_ids=[m["spawned"] for m in mappings],
+        )
         results = registry.get_results()
         lines = [f"Completed {len(mappings)} task assignment(s):\n"]
         for m in mappings:
