@@ -198,6 +198,20 @@ class TestConversationRecording:
         assert sender["role"] == "Researcher"
         assert sender["content"] == "question"
 
+    def test_talk_to_accepts_its_arguments_by_keyword(self):
+        swarm = _swarm(
+            lambda agents, task, **kwargs: agents[0].talk_to(
+                agent=agents[1], task=task
+            )
+        )
+
+        swarm.run("question")
+
+        sender = swarm.conversation.conversation_history[1]
+        assert sender["role"] == "Researcher"
+        assert sender["metadata"] == {"receiver_agent": "Analyst"}
+        assert _roles(swarm)[-1] == "Demo"
+
     def test_repeated_agent_calls_are_all_recorded(self):
         def chatty(agents, task, **kwargs):
             for i in range(3):
