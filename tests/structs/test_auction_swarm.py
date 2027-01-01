@@ -18,14 +18,12 @@ def test_run_raises_when_every_winner_fails(monkeypatch):
         "_run_auction",
         lambda task: [(agent, 0.9, 1.0, 0.9) for agent in agents],
     )
-    monkeypatch.setattr(
-        auction_swarm,
-        "run_agents_concurrently",
-        lambda agents, **kwargs: {
-            agent.agent_name: RuntimeError("provider down")
-            for agent in agents
-        },
-    )
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("provider down")
+
+    for agent in agents:
+        agent.run = fail
 
     with pytest.raises(
         RuntimeError, match="every winning agent"
@@ -33,6 +31,26 @@ def test_run_raises_when_every_winner_fails(monkeypatch):
         swarm.run("Summarise the report")
 
     assert str(info.value.__cause__) == "provider down"
+
+
+def test_winner_records_its_answer_not_the_transcript(monkeypatch):
+    from swarms.utils.litellm_wrapper import LiteLLM
+
+    monkeypatch.setattr(LiteLLM, "run", lambda self, *a, **k: "Done.")
+    agent = Agent(
+        agent_name="A",
+        model_name="gpt-5.4",
+        print_on=False,
+        output_type="json",
+    )
+    swarm = AuctionSwarm(
+        agents=[agent], output_type="final", print_on=False
+    )
+    monkeypatch.setattr(
+        swarm, "_run_auction", lambda task: [(agent, 0.9, 1.0, 0.9)]
+    )
+
+    assert swarm.run("Summarise the report") == "Done."
 
 
 @pytest.mark.parametrize(

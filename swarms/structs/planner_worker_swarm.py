@@ -25,7 +25,7 @@ from swarms.structs.comms_channel import (
     CommsChannel,
     claim_agents,
 )
-from swarms.structs.context_utils import messages_for
+from swarms.structs.context_utils import messages_for, run_turn
 from swarms.structs.conversation import Conversation
 from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import (
@@ -479,7 +479,7 @@ class WorkerPool:
                         max_workers=1
                     ) as task_executor:
                         future = task_executor.submit(
-                            agent.run, task=context, img=self.img
+                            run_turn, agent, context, img=self.img
                         )
                         try:
                             result = future.result(
@@ -490,7 +490,7 @@ class WorkerPool:
                                 f"Task execution exceeded {self.task_timeout}s timeout"
                             )
                 else:
-                    result = agent.run(task=context, img=self.img)
+                    result = run_turn(agent, context, img=self.img)
 
                 current = self.task_queue.get_task(task.id)
                 if current and self.task_queue.complete(
