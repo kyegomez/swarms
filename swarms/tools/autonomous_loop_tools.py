@@ -11,6 +11,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -979,10 +980,72 @@ def lsp_tool(
     return f"Error: Unknown lsp operation {operation!r}"
 
 
+class _PageText(HTMLParser):
+    """Collect the readable text of an HTML page.
+
+    Blocks go on their own lines, <pre> keeps its layout, and a link is
+    written as its text followed by its address in brackets.
+    """
+
+    _INLINE = frozenset(
+        "a abbr b cite code del em font i img ins kbd mark q s samp "
+        "small span strong sub sup time tt u var wbr".split()
+    )
+
+    def __init__(self, url: str):
+        super().__init__()
+        self.url = url
+        self.text = ""
+        self._href = "#"
+        self._pre = False
+        self._hidden = False
+
+    def _start_line(self) -> None:
+        if not self.text.endswith("\n"):
+            self.text = self.text.rstrip(" ") + "\n"
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("td", "th"):
+            self.text += "" if self.text.endswith("\n") else " "
+        elif tag not in self._INLINE:
+            self._start_line()
+        if tag == "a":
+            self._href = dict(attrs).get("href") or "#"
+        elif tag == "pre":
+            self._pre = True
+        elif tag in ("script", "style"):
+            self._hidden = True
+
+    def handle_endtag(self, tag):
+        if tag == "a":
+            try:
+                link = urllib.parse.urljoin(self.url, self._href)
+            except ValueError:
+                link = ""
+            if self._href[0] != "#" and link.startswith("http"):
+                self.text += f" ({link})"
+            self._href = "#"
+        elif tag not in self._INLINE and tag not in ("td", "th"):
+            self._start_line()
+        if tag == "pre":
+            self._pre = False
+        elif tag in ("script", "style"):
+            self._hidden = False
+
+    def handle_data(self, data):
+        if self._hidden:
+            return
+        if not self._pre:
+            data = _re.sub(r"\s+", " ", data)
+            if self.text[-1:] in ("", " ", "\n"):
+                data = data.lstrip()
+        self.text += data
+
+
 def webfetch_tool(
     agent: Any, url: str, timeout_seconds: int = 20, **kwargs
 ) -> str:
-    """Fetch a URL and return readable text content.
+    """Fetch a URL and return its text, with HTML turned into plain text.
 
     Args:
         agent: The owning agent instance.
@@ -1000,16 +1063,15 @@ def webfetch_tool(
         with urllib.request.urlopen(
             req, timeout=timeout_seconds
         ) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-        cleaned = _re.sub(
-            r"(?is)<(script|style).*?>.*?</\1>", " ", raw
-        )
-        cleaned = _re.sub(r"(?s)<[^>]+>", " ", cleaned)
-        cleaned = _re.sub(
-            r"\s+", " ", _html.unescape(cleaned)
-        ).strip()
+            text = resp.read().decode("utf-8", errors="replace")
+            kind = resp.headers.get("Content-Type") or "text/html"
+            page = _PageText(resp.url)
+        if "html" in kind.lower():
+            page.feed(text)
+            page.close()
+            text = page.text.strip()
         return truncate_tool_output(
-            cleaned,
+            text,
             context_window=agent.context_length,
             model_name=agent.model_name,
         )

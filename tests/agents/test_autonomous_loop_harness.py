@@ -2,6 +2,7 @@ import asyncio
 import json
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 
 import pytest
@@ -21,6 +22,7 @@ from swarms.tools.autonomous_loop_tools import (
     question_tool,
     read_tool,
     skill_tool,
+    webfetch_tool,
     write_tool,
 )
 
@@ -131,6 +133,37 @@ class TestAutonomousLoopToolset:
         size = dangling.lstat().st_size
         assert f"FILE {'dangling':50} {size:>10} bytes" in listing
         assert listing.count("1000 bytes") == 2
+
+    def test_webfetch_keeps_code_and_links(self):
+        code = "def f(a, b):\n    if a < b and b > 0:\n        return 1\n"
+        page = (
+            "<title>Docs</title><style>p {}</style>\n<p>Read\n the "
+            '<a href="/guide">gu<b>ide</b></a>, or <a href="#x">skip</a>'
+            "</p><pre>if a &lt; b:\n    go()</pre><script>x()</script>"
+            "<table><tr><td>k</td><td>v</td></tr></table>"
+        )
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                plain = self.path == "/code.py"
+                self.send_response(200)
+                kind = "text/plain" if plain else "text/html"
+                self.send_header("Content-Type", kind)
+                self.end_headers()
+                self.wfile.write((code if plain else page).encode())
+
+        with HTTPServer(("127.0.0.1", 0), Handler) as server:
+            threading.Thread(
+                target=server.serve_forever, daemon=True
+            ).start()
+            site = f"http://127.0.0.1:{server.server_port}"
+            agent = _agent()
+            assert webfetch_tool(agent, f"{site}/code.py") == code
+            assert webfetch_tool(agent, f"{site}/page") == (
+                f"Docs\nRead the guide ({site}/guide), or skip\n"
+                "if a < b:\n    go()\nk v"
+            )
+            server.shutdown()
 
     def test_glob_skips_ignored_dirs_and_bash_uses_working_dir(
         self, tmp_path
