@@ -697,7 +697,7 @@ class Conversation:
             task_turn (bool): Keep the mark on the user's task turn, so the model wrapper puts images there. Defaults to False.
 
         Returns:
-            List[Dict[str, Any]]: Chat messages, each tool call followed by its result.
+            List[Dict[str, Any]]: Chat messages, each tool call followed by its result. Rows already in chat form pass through. Call arguments that are not a JSON object are sent as an empty one, and the history keeps the original.
         """
         messages = []
         for row in [*prefix, *self.conversation_history[start:]]:
@@ -733,7 +733,6 @@ class Conversation:
                 )
                 messages.extend(self._tool_image_messages(row))
             elif role in ("system", "user", "assistant", "tool"):
-                # Rows already in chat form, such as a caller's messages, pass through as given.
                 fields = {**(row.get("metadata") or {}), **row}
                 messages.append(
                     {
