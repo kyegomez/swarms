@@ -35,6 +35,9 @@ Please analyze and summarize the following tool execution output in a clear and 
 Focus on the key information and insights that would be most relevant to the user's original request.
 If there are any errors or issues, highlight them prominently.
 
+User's original request:
+{task}
+
 Tool Output:
 {output}
 """
@@ -753,7 +756,9 @@ class ToolManager:
         if agent.tool_call_summary is True:
             summary = agent.llm_manager.run_side_call(
                 self.temp_llm_instance_for_tool_summary(),
-                TOOL_SUMMARY_PROMPT.format(output=output),
+                TOOL_SUMMARY_PROMPT.format(
+                    task=agent.llm_manager.run_task, output=output
+                ),
                 current_loop=loop_count,
             )
             agent.short_memory.add(
@@ -791,7 +796,9 @@ class ToolManager:
         if agent.tool_call_summary is True:
             summary = await agent.llm_manager.arun_side_call(
                 self.temp_llm_instance_for_tool_summary(),
-                TOOL_SUMMARY_PROMPT.format(output=output),
+                TOOL_SUMMARY_PROMPT.format(
+                    task=agent.llm_manager.run_task, output=output
+                ),
                 current_loop=loop_count,
             )
             agent.short_memory.add(

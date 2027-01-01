@@ -1515,6 +1515,7 @@ class Agent:
                     )
         finally:
             self._run_streaming_callback = None
+            self.llm_manager.run_images = {}
 
     async def _adispatch(
         self,
@@ -1538,6 +1539,8 @@ class Agent:
         Returns:
             Any: The run's output.
         """
+        self.llm_manager.run_task = task
+        self.llm_manager.run_images = {"img": img, "imgs": imgs}
         if self.max_loops == "auto":
             if messages:
                 self.short_memory.add_messages(messages)
@@ -2766,6 +2769,7 @@ class Agent:
 
         finally:
             self._run_streaming_callback = None
+            self.llm_manager.run_images = {}
 
     @staticmethod
     def _task_missing(task: Any) -> bool:
@@ -2880,6 +2884,8 @@ class Agent:
         Returns:
             Any: The run's output.
         """
+        self.llm_manager.run_task = task
+        self.llm_manager.run_images = {"img": img, "imgs": imgs}
         if self.max_loops == "auto":
             # Constructor messages are already in short_memory; per-call ones are not.
             if messages:
