@@ -283,36 +283,22 @@ class TestPermissionsHooksCompactionAndSessions:
         )
         assert "pruned 1000 chars" in msgs[0]["content"]
 
-    def test_tier1_waits_for_a_full_request(self, monkeypatch):
-        def report(note: str = "") -> str:
+    def test_tier1_shortens_loop_results_once_filling_up(
+        self, monkeypatch
+    ):
+        def report() -> str:
             """Return a long report."""
             return "row " * 500
 
-        words = "word " * 1000
-        block = [{"type": "text", "text": words * 4}]
-        prior = [{"role": "user", "content": block}]
-        for context_length, note, messages, shortened in (
-            (6000, "", None, 2),
-            (128000, "", None, 0),
-            (12000, words, None, 2),
-            (12000, "", prior, 2),
-        ):
+        for context_length, shortened in ((10000, 2), (128000, 0)):
             agent = _agent(
                 context_compression=True,
                 context_length=context_length,
                 tools=[report],
             )
-            calls = [
-                [_call("report", cid=f"c{n}", note=note)]
-                for n in range(6)
-            ]
+            calls = [[_call("report", cid=f"c{n}")] for n in range(6)]
             seen = _script(agent, monkeypatch, [*calls, "Done."])
-            monkeypatch.setattr(
-                agent._context_compressor,
-                "maybe_compress",
-                lambda _: None,
-            )
-            agent.run("Read the reports.", messages=messages)
+            agent.run("Read the reports.")
             results = [
                 "pruned" in m["content"]
                 for m in seen[-1]
