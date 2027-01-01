@@ -1,8 +1,8 @@
 """
-Example: Autonomous looper using the run_bash tool
+Example: Autonomous looper using the bash tool
 
 This example shows an agent with max_loops="auto" that can execute
-terminal commands via the run_bash tool. The agent plans and runs
+terminal commands via the bash tool. The agent plans and runs
 shell commands to complete the task.
 """
 
@@ -19,14 +19,11 @@ agent = Agent(
     max_loops="auto",
     dynamic_context_window=True,
     selected_tools=[
-        "create_plan",
-        "think",
-        "subtask_done",
-        "complete_task",
-        "respond_to_user",
-        "read_file",
-        "list_directory",
-        "run_bash",
+        "todowrite",
+        "todoread",
+        "read",
+        "list",
+        "bash",
     ],
 )
 
