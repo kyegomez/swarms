@@ -24,7 +24,10 @@ from swarms.schemas.agent_errors import (
     AgentLLMError,
     AgentToolExecutionError,
 )
-from swarms.structs.conversation import Conversation
+from swarms.structs.conversation import (
+    _MEMORY_HEADER,
+    Conversation,
+)
 from swarms.tools.autonomous_loop_tools import (
     READ_ONLY_TOOLS,
     assign_task_tool,
@@ -151,6 +154,7 @@ class AutonomousAgentLoop:
         self._built_llm: Any = None
         self._built_llm_signature: Optional[str] = None
         self._persisted_count: int = 0
+        self._remembered: Optional[Tuple[str, Conversation]] = None
         self.todos: List[Dict[str, str]] = []
         self.display: Optional[LoopDisplay] = None
 
@@ -225,6 +229,46 @@ class AutonomousAgentLoop:
         except Exception as exc:
             logger.warning(f"Could not load session {path}: {exc}")
         return loaded
+
+    def _remember_session(self, rows: List[Dict[str, Any]]) -> None:
+        """Copy a resumed session into short_memory, once.
+
+        Compaction measures and summarizes short_memory, so messages kept
+        only in the transcript would be neither counted nor summarized.
+        A MEMORY.md restored by persistent_memory is taken to hold them.
+
+        Args:
+            rows: The session's messages, oldest first.
+        """
+        path = getattr(self.agent, "session_path", None)
+        memory = self.agent.short_memory
+        known, holder = self._remembered or (None, None)
+        if known == path and holder is memory:
+            return
+        self._remembered = (path, memory)
+
+        if any(
+            str(row["content"]).startswith(_MEMORY_HEADER)
+            for row in memory.conversation_history
+        ):
+            return
+
+        names = {
+            "user": self.agent.user_name,
+            "assistant": self.agent.agent_name,
+        }
+        for row in rows:
+            memory.add(
+                role=names.get(row["role"], row["role"]),
+                content=row.get("content"),
+            )
+            results = row.get("tool_results") or {}
+            for call in row.get("tool_calls") or []:
+                name = call["function"]["name"]
+                memory.add(
+                    role="Tool Executor",
+                    content=f"{name} result: {results.get(call['id'])}",
+                )
 
     def _sync_session(self) -> None:
         """Append new transcript messages to JSONL session_path."""
@@ -663,9 +707,8 @@ class AutonomousAgentLoop:
         closed = closed or threading.Event()
         try:
             self._transcript.clear()
-            prior = (
-                list(messages) if messages else self._load_session()
-            )
+            session = self._load_session()
+            prior = list(messages) if messages else session
             self._transcript.conversation_history.extend(prior)
             self._persisted_count = len(prior)
             # A failed run saved this task, so a retry must not repeat it.
@@ -673,6 +716,11 @@ class AutonomousAgentLoop:
                 {"role": "user", "content": str(task)}
             ]:
                 self._transcript.conversation_history.pop()
+            self._remember_session(
+                session
+                if messages
+                else list(self._transcript.conversation_history)
+            )
 
             handlers = self._setup_tools_and_handlers()
             if not self._transcript.conversation_history:

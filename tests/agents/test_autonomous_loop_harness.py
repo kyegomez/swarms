@@ -417,6 +417,73 @@ class TestPermissionsHooksCompactionAndSessions:
         assert any("First answer." in c for c in contents)
         assert any("Follow-up question." in c for c in contents)
 
+    def test_a_resumed_session_is_counted_and_summarized(
+        self, monkeypatch, tmp_path
+    ):
+        session = str(tmp_path / "session.jsonl")
+        (tmp_path / "code.txt").write_text("The code is 4471.")
+        summarized = []
+
+        def summarize(self, agent, history):
+            summarized.append(history)
+            return "The code is 4471."
+
+        monkeypatch.setattr(
+            ContextCompressor, "_summarize", summarize
+        )
+        first = _agent(
+            working_dir=str(tmp_path), session_path=session
+        )
+        read = [_call("read", file_path="code.txt")]
+        _script(first, monkeypatch, [read, "word " * 5000])
+        first.run("Read the code.")
+
+        second = _agent(
+            session_path=session,
+            context_compression=True,
+            context_length=6000,
+        )
+        seen = _script(second, monkeypatch, ["ok", "ok"])
+        second.run("Next question.")
+        second.run("Last question.")
+
+        assert len(summarized) == 1
+        for text in ("Read the code.", "4471", "Next question."):
+            assert summarized[0].count(text) == 1
+        contents = [m["content"] for m in seen[-1]]
+        assert "4471" in contents[0]
+        assert contents[1:] == ["ok", "Last question."]
+
+    def test_a_session_is_remembered_once_per_memory(
+        self, monkeypatch, tmp_path
+    ):
+        monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path))
+
+        def resume(**kwargs):
+            agent = _agent(
+                session_path=str(tmp_path / "session.jsonl"), **kwargs
+            )
+            _script(agent, monkeypatch, [])
+            return agent
+
+        def remembered(agent):
+            history = agent.short_memory.return_history_as_string()
+            return [history.count(f"question {n}") for n in "123"]
+
+        agent = resume()
+        agent.run("question 1")
+        agent.reset()
+        agent.run(
+            "question 2", messages=[{"role": "user", "content": "Hi"}]
+        )
+        agent.run("question 3")
+        assert remembered(agent) == [1, 1, 1]
+
+        for _ in range(2):
+            agent = resume(persistent_memory=True)
+            agent.run("\n  next\n")
+            assert remembered(agent) == [1, 1, 1]
+
     def test_session_keeps_every_message_after_compaction(
         self, monkeypatch, tmp_path
     ):
