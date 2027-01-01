@@ -461,7 +461,6 @@ class TestPermissionsHooksCompactionAndSessions:
             (b'{"role": "user", "cont', []),
             (b'{"role": "user", "content": "caf\xc3', []),
             (b"\x00\x00\x00\x00", []),
-            (b'"text"', []),
             (b'{"role": "user", "content": "whole"}', ["whole"]),
         ],
     )

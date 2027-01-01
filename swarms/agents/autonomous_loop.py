@@ -218,13 +218,14 @@ class AutonomousAgentLoop:
                         continue
                     try:
                         message = json.loads(line)
-                        content = str(message.get("content"))
-                    except (ValueError, AttributeError) as exc:
+                    except ValueError as exc:
                         logger.warning(
                             f"Skipped line {number} of session {path}: {exc}"
                         )
                         continue
-                    if content.startswith(SUMMARY_HEADER):
+                    if str(message.get("content")).startswith(
+                        SUMMARY_HEADER
+                    ):
                         loaded = []
                     loaded.append(message)
         except Exception as exc:
