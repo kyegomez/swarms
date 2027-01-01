@@ -1,9 +1,18 @@
+import pytest
+
 from swarms.agents.flexion_agent import ReflexionAgent
 from swarms.structs.agent import Agent
 from swarms.utils.litellm_wrapper import add_usage
 
 
-def test_each_iteration_records_only_the_latest_replies(monkeypatch):
+@pytest.mark.parametrize(
+    "tasks",
+    [["What is 2+2?"], "What is 2+2?"],
+    ids=["list", "string"],
+)
+def test_each_iteration_records_only_the_latest_replies(
+    monkeypatch, tasks
+):
     calls = {"actor": 0, "evaluator": 0, "reflector": 0}
 
     def fake_call_llm(self, task=None, *args, **kwargs):
@@ -21,9 +30,7 @@ def test_each_iteration_records_only_the_latest_replies(monkeypatch):
         agent_name="rx", model_name="gpt-5.4", max_loops=2
     )
 
-    iterations = agent.run(
-        ["What is 2+2?"], include_intermediates=True
-    )[0]
+    (iterations,) = agent.run(tasks, include_intermediates=True)
 
     assert [
         (step["response"], step["evaluation"], step["reflection"])
