@@ -269,3 +269,33 @@ class TestToolExecutionRetryOutput:
             if m.get("tool_call_id") == "call_1"
         ]
         assert len(results) == 1 and expected in results[0]
+
+
+def test_bash_tool_uses_workspace_when_working_dir_unset(tmp_path):
+    from types import SimpleNamespace
+    from swarms.tools.autonomous_loop_tools import bash_tool, write_tool
+
+    ws_dir = tmp_path / "workspace"
+    agent_no_wd = SimpleNamespace(
+        working_dir=None,
+        _get_agent_workspace_dir=lambda: str(ws_dir),
+        context_length=8192,
+        model_name="gpt-4o",
+    )
+    write_tool(agent_no_wd, file_path="notes.md", content="hi")
+    out = bash_tool(agent_no_wd, command="cat notes.md")
+    assert "Command exited with code 0" in out
+    assert "hi" in out
+
+    explicit_dir = tmp_path / "explicit"
+    explicit_dir.mkdir()
+    agent_with_wd = SimpleNamespace(
+        working_dir=str(explicit_dir),
+        _get_agent_workspace_dir=lambda: str(ws_dir),
+        context_length=8192,
+        model_name="gpt-4o",
+    )
+    write_tool(agent_with_wd, file_path="explicit.txt", content="ok")
+    out2 = bash_tool(agent_with_wd, command="cat explicit.txt")
+    assert "Command exited with code 0" in out2
+    assert "ok" in out2

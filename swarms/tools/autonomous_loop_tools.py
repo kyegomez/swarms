@@ -863,6 +863,8 @@ def bash_tool(
         )
         return f"Error: {rejection}"
     try:
+        cwd = _resolve_root(agent)
+        os.makedirs(cwd, exist_ok=True)
         result = subprocess.run(
             command,
             shell=True,
@@ -870,7 +872,7 @@ def bash_tool(
             capture_output=True,
             text=True,
             timeout=timeout_seconds,
-            cwd=getattr(agent, "working_dir", None),
+            cwd=cwd,
             encoding="utf-8",
             errors="replace",
         )
