@@ -1,3 +1,5 @@
+import pytest
+
 from swarms.agents.i_agent import IterativeReflectiveExpansion
 from swarms.agents.llm_manager import DEFAULT_MODEL_NAME
 
@@ -145,3 +147,74 @@ def test_ire_agent_usage_sums_every_call_across_runs(monkeypatch):
     assert agent.usage["total_tokens"] == 12 * len(calls)
     assert second[0]["content"] == "Plan a party"
     assert "Plan a picnic" not in str(second) + calls[first]
+
+
+@pytest.mark.parametrize(
+    "reply, expected",
+    [
+        (
+            "1. Outcome: ok\n2. Score: 0.9\n3. Errors: none",
+            ("ok", 0.9, "none"),
+        ),
+        (
+            "**Outcome:** ok\n**Score:** 0.9\n**Errors:** none",
+            ("ok", 0.9, "none"),
+        ),
+        (
+            "**Outcome: ok**\n**Score: 0.9**\n**Errors: none**",
+            ("ok", 0.9, "none"),
+        ),
+        (
+            "Outcome: ok\nScore: 9/10\nErrors: none",
+            ("ok", 0.9, "none"),
+        ),
+        (
+            "- Outcome: ok\n- Score: 90%\n- Errors: none",
+            ("ok", 0.9, "none"),
+        ),
+        (
+            "Outcome: ok\nScore: 1 (out of 10)\nErrors: slow",
+            ("ok", 0.0, "slow"),
+        ),
+        (
+            "Outcome: ok\nScore: high\nErrors: vague",
+            ("ok", 0.0, "vague"),
+        ),
+    ],
+)
+def test_simulate_path_reads_the_score_however_the_reply_is_laid_out(
+    reply, expected
+):
+    from unittest.mock import patch
+
+    from swarms.structs.agent import Agent
+
+    def fake_call_llm(self, task=None, *args, **kwargs):
+        return reply
+
+    agent = IterativeReflectiveExpansion(max_loops=1)
+
+    with patch.object(Agent, "call_llm", fake_call_llm):
+        assert agent.simulate_path("Approach A") == expected
+
+
+def test_simulate_path_reads_the_reply_when_the_agent_echoes_the_prompt():
+    from unittest.mock import patch
+
+    from swarms.structs.agent import Agent
+
+    def fake_call_llm(self, task=None, *args, **kwargs):
+        if kwargs["messages"][-1]["content"].startswith("Simulate"):
+            return "1. Outcome: ok\n2. Score: 0.9\n3. Errors: none"
+        return "Approach A"
+
+    caller = Agent(agent_name="Caller", print_on=False)
+    agent = IterativeReflectiveExpansion(agent=caller)
+
+    with patch.object(Agent, "call_llm", fake_call_llm):
+        agent.generate_initial_hypotheses("Plan a picnic")
+        assert agent.simulate_path("Approach A") == (
+            "ok",
+            0.9,
+            "none",
+        )

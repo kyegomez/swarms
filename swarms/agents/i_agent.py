@@ -18,7 +18,8 @@ Workflow:
 
 """
 
-from typing import List, Tuple
+import re
+from typing import List, Optional, Tuple
 
 from loguru import logger
 
@@ -39,6 +40,12 @@ When presented with a problem statement, generate multiple hypotheses, simulate 
 Do not include any finance-related content.
 
 """
+
+
+_SIMULATION_FIELD = re.compile(
+    r"([\s\d.)(*#>•-]*(outcome|score|errors)\b[\s*]*):(.*)",
+    re.IGNORECASE,
+)
 
 
 class IterativeReflectiveExpansion:
@@ -134,19 +141,38 @@ class IterativeReflectiveExpansion:
             role=self.agent.agent_name, content=response
         )
         outcome = ""
-        score = 0.0
+        score: Optional[float] = None
         error_info = ""
-        try:
-            # Expecting a response with lines starting with "Outcome:", "Score:", and "Errors:"
-            for line in response.splitlines():
-                if line.startswith("Outcome:"):
-                    outcome = line[len("Outcome:") :].strip()
-                elif line.startswith("Score:"):
-                    score = float(line[len("Score:") :].strip())
-                elif line.startswith("Errors:"):
-                    error_info = line[len("Errors:") :].strip()
-        except Exception as e:
-            logger.error(f"Error parsing simulation response: {e}")
+
+        for line in str(response).rpartition(prompt)[2].splitlines():
+            field = _SIMULATION_FIELD.match(line)
+            if field is None:
+                continue
+
+            label, name, value = field.groups()
+            value = value.strip()
+            if "*" in label:
+                value = value.strip("* ")
+
+            if name.lower() == "outcome":
+                outcome = value
+            elif name.lower() == "errors":
+                error_info = value
+            else:
+                text = value.replace("*", "").replace("%", "/100")
+                text = text.lower().replace("out of", "/")
+                amount, _, out_of = text.partition("/")
+                try:
+                    number = float(amount) / float(out_of or 1)
+                except (ValueError, ZeroDivisionError):
+                    continue
+                if 0 <= number <= 1:
+                    score = number
+
+        if score is None:
+            logger.warning("Simulation reply has no readable score")
+            score = 0.0
+
         logger.debug(
             f"Simulated outcome: {outcome}, Score: {score}, Errors: {error_info}"
         )
