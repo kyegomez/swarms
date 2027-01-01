@@ -510,10 +510,7 @@ class PlannerGeneratorEvaluator:
         )
 
         # Build the StepContract object
-        approved = (
-            "approved" in contract_review.lower()
-            and "amendments required" not in contract_review.lower()
-        )
+        approved = self._is_contract_approved(contract_review)
 
         contract = StepContract(
             step_number=step_number,
@@ -530,6 +527,33 @@ class PlannerGeneratorEvaluator:
             logger.info(f"Step {step_number} contract {status}")
 
         return contract
+
+    def _is_contract_approved(self, review: str) -> bool:
+        """Read the evaluator's verdict on a step contract.
+
+        Args:
+            review: The evaluator's contract review.
+
+        Returns:
+            bool: True if the Status line approves the contract. Without a
+            Status line, the whole review is read instead.
+        """
+        text = re.sub(r"[*_`]", "", str(review)).lower()
+        status = re.search(
+            r"^\W*status\s*:(.*\S.*)$", text, re.MULTILINE
+        )
+        verdict = status.group(1) if status else text
+
+        # Covers "not approved", "not yet approved" and "cannot be approved"
+        refused = re.search(
+            r"(?:\bnot|\bcannot|n['\u2019]t)(?:\s+\w+){0,2}\s+approved\b"
+            r"|\bamendments required\b",
+            verdict,
+        )
+
+        return refused is None and bool(
+            re.search(r"\bapproved\b", verdict)
+        )
 
     def _execute_step(
         self,
