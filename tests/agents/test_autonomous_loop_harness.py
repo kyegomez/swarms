@@ -335,6 +335,47 @@ class TestDirectLoopParallelAndSubagents:
         assert "read" in sub.selected_tools
         assert "bash" not in sub.selected_tools
 
+    def test_a_subagent_gets_no_more_than_its_parent(
+        self, monkeypatch, tmp_path
+    ):
+        asked = []
+
+        def permission_handler(name, args):
+            asked.append(name)
+            return "deny" if name == "write" else "allow"
+
+        spec = {
+            "agent_name": "Worker",
+            "agent_description": "Edits files",
+            "tool_profile": "coder",
+        }
+        for selected, bash, note in (
+            (None, False, "without bash"),
+            ("all", True, "Worker"),
+        ):
+            agent = _agent(
+                working_dir=str(tmp_path),
+                selected_tools=selected,
+                permission_handler=permission_handler,
+                hooks={"post_tool_use": lambda *_: "[hook]"},
+            )
+            assert note in create_sub_agent_tool(agent, [spec])
+            sub = next(iter(agent.sub_agents.values()))["agent"]
+            assert ("bash" in sub.selected_tools) is bash
+
+            calls = [
+                _call("write", "c1", file_path="a.txt", content="x"),
+                _call("list", "c2"),
+            ]
+            seen = _script(sub, monkeypatch, [calls, "Done."])
+            sub.run("Write a file.")
+
+            results = [m["content"] for m in seen[-1]][-2:]
+            assert "Permission denied" in results[0]
+            assert results[1].endswith("[hook]")
+        assert asked == ["write", "list"] * 2
+        assert not (tmp_path / "a.txt").exists()
+
 
 class TestPermissionsHooksCompactionAndSessions:
     def test_permission_denial_and_post_hook(
