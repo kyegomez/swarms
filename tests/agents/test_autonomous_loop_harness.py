@@ -304,6 +304,27 @@ class TestDirectLoopParallelAndSubagents:
         assert "file text" in results[0]
         assert "sunny in Rome" in results[1]
 
+    def test_unknown_or_disabled_tool_gets_an_error(
+        self, monkeypatch, tmp_path
+    ):
+        (tmp_path / "a.txt").write_text("file text")
+        agent = _agent(working_dir=str(tmp_path))
+        calls = [
+            _call("deploy", "c1", env="prod"),
+            _call("bash", "c2", command="ls"),
+            _call("read", "c3", file_path="a.txt"),
+        ]
+        seen = _script(agent, monkeypatch, [calls, "done"])
+
+        agent.run("task")
+
+        deploy, bash, read = [m["content"] for m in seen[1][-3:]]
+        for name, result in (("deploy", deploy), ("bash", bash)):
+            error, available = result.split("Available tools: ")
+            assert f"no tool named {name}" in error
+            assert "read" in available and name not in available
+        assert "file text" in read
+
     def test_mcp_output_reaches_the_model(self, monkeypatch):
         agent = _agent()
         schema = {
