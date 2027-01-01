@@ -1,4 +1,5 @@
 import csv
+import inspect
 import json
 import os
 import re
@@ -95,6 +96,23 @@ class AgentConfig(BaseModel):
         """
         exclude = None if extra else set(self.model_extra or ())
         return self.model_dump(exclude_none=True, exclude=exclude)
+
+
+def _known_agent_fields() -> set:
+    """Names an agent file column can use: Agent parameters and aliases."""
+    names = set(inspect.signature(Agent.__init__).parameters) - {
+        "self",
+        "args",
+        "kwargs",
+    }
+    for name, field in AgentConfig.model_fields.items():
+        names.add(name)
+        alias = field.validation_alias
+        if isinstance(alias, AliasChoices):
+            names.update(a for a in alias.choices if isinstance(a, str))
+        elif isinstance(alias, str):
+            names.add(alias)
+    return names
 
 
 class AgentLoader:
@@ -498,6 +516,7 @@ class AgentLoader:
         suffix = self._suffix(file_path)
         with open(file_path, "r", newline="") as f:
             if suffix == ".csv":
+                reader = csv.DictReader(f)
                 # A blank cell means unset, not an empty value.
                 rows = [
                     {
@@ -505,8 +524,20 @@ class AgentLoader:
                         for k, v in row.items()
                         if v not in ("", None)
                     }
-                    for row in csv.DictReader(f)
+                    for row in reader
                 ]
+                # A wrong separator (e.g. ";") reads as one unknown column.
+                columns = [c for c in reader.fieldnames or [] if c]
+                if columns and not _known_agent_fields().intersection(
+                    columns
+                ):
+                    raise ValueError(
+                        f"No column of {file_path} names an agent field "
+                        f"(got {columns!r}); is the file comma-separated?"
+                    )
+                # A row of blank cells, such as a trailing ",," from a
+                # spreadsheet export, is not an agent.
+                rows = [row for row in rows if row]
             elif suffix == ".json":
                 rows = json.load(f)
             else:

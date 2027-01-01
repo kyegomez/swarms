@@ -396,6 +396,31 @@ def test_load_agents_from_csv_keeps_file_order():
     ]
 
 
+
+def test_load_agents_from_csv_skips_blank_rows_and_rejects_wrong_separator():
+    """A row of blank cells is not an agent; a ";" file is an error."""
+    import pytest
+
+    from swarms.structs.agent_loader import AgentLoader
+
+    class NameOnly(AgentLoader):
+        def _create_agent(self, validated_config):
+            return SimpleNamespace(
+                agent_name=validated_config.get("agent_name")
+            )
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        path = os.path.join(tmpdir, "agents.csv")
+        with open(path, "w") as f:
+            f.write("agent_name,system_prompt,model_name\nA,sp,gpt-5.4\n,,\n")
+        agents = NameOnly().load_agents_from_csv(path)
+        assert [agent.agent_name for agent in agents] == ["A"]
+
+        with open(path, "w") as f:
+            f.write("agent_name;system_prompt;model_name\nA;sp;gpt-5.4\n")
+        with pytest.raises(ValueError, match="comma-separated"):
+            NameOnly().load_agents_from_csv(path)
+
 def test_load_agents_from_markdown_keeps_file_order():
     """A directory loads in name order even when a later file builds first."""
     second_built = threading.Event()
