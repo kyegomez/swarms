@@ -38,6 +38,8 @@ _IGNORED_DIRS = frozenset(
     }
 )
 
+_MAX_GLOB_PATTERNS = 100
+
 
 def _schema(
     name: str,
@@ -645,6 +647,45 @@ def list_tool(agent: Any, path: str = "", **kwargs) -> str:
         return f"Error listing directory {path}: {e}"
 
 
+def _expand_glob(pattern: str) -> List[str]:
+    """Rewrite a glob pattern into ones that pathlib matches.
+
+    Args:
+        pattern: Glob pattern, which may use {a,b} or end in **.
+
+    Returns:
+        List[str]: One pattern for each {a,b} choice.
+
+    Raises:
+        ValueError: If there are more than _MAX_GLOB_PATTERNS.
+    """
+    pending, expanded = [pattern], []
+
+    while pending:
+        current = pending.pop()
+        group = _re.search(r"\{([^{},]*,[^{}]*)\}", current)
+
+        if group:
+            choices = group[1].split(",")
+            total = len(pending) + len(expanded) + len(choices)
+            if total > _MAX_GLOB_PATTERNS:
+                raise ValueError(
+                    "the braces expand to more than "
+                    f"{_MAX_GLOB_PATTERNS} patterns"
+                )
+
+            before = current[: group.start()]
+            after = current[group.end() :]
+            pending.extend(before + c + after for c in choices)
+        elif os.path.basename(current) == "**":
+            # Before Python 3.13 a final ** matches only folders.
+            expanded.append(f"{current}/*")
+        else:
+            expanded.append(current)
+
+    return expanded
+
+
 def glob_tool(
     agent: Any, pattern: str, path: str = "", **kwargs
 ) -> str:
@@ -664,9 +705,14 @@ def glob_tool(
         root = Path(full_path)
         if not root.is_dir():
             return f"Error: Directory does not exist at {full_path}"
+        found = dict.fromkeys(
+            m
+            for expanded in _expand_glob(pattern)
+            for m in root.rglob(expanded)
+        )
         matches = [
             m
-            for m in root.rglob(pattern)
+            for m in found
             if m.is_file()
             and not any(
                 part in _IGNORED_DIRS

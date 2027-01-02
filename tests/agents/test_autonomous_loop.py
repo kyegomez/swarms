@@ -209,15 +209,26 @@ class TestBashSafetyAndGlob:
         assert _check_bash_command("echo hi > notes.txt") is None
 
     def test_glob_newest_first_and_schema(self, tmp_path):
-        old = tmp_path / "old.py"
-        new = tmp_path / "new.py"
+        old = tmp_path / "src" / "old.py"
+        new = tmp_path / "src" / "new.py"
+        old.parent.mkdir()
         old.write_text("x")
         new.write_text("x")
         os.utime(old, (1_000, 1_000))
         os.utime(new, (2_000, 2_000))
+        agent = build_agent()
 
-        out = glob_tool(build_agent(), "*.py", str(tmp_path))
-        assert out.splitlines() == [str(new), str(old)]
+        for pattern in (
+            "*.py",
+            "src/**",
+            "{src,lib}/**",
+            "{old,new}.py",
+            "{*,new}.py",
+        ):
+            out = glob_tool(agent, pattern, str(tmp_path))
+            assert out.splitlines() == [str(new), str(old)], pattern
+        too_many = glob_tool(agent, "{a,b}" * 7, str(tmp_path))
+        assert "more than 100 patterns" in too_many
         names = {
             t["function"]["name"]
             for t in get_autonomous_planning_tools()
