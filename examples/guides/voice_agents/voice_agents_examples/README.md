@@ -36,4 +36,4 @@ tts_callback.flush()
 
 - [Examples index](https://docs.swarms.world/examples/overviews/examples-index) — full list of runnable examples
 - [Streaming agents](https://docs.swarms.world/examples/agents/agent-streaming) — token-streaming patterns used by the voice callback
-- [guides/changelog_890/](../guides/changelog_890/) and [guides/880_update_changelog_examples/](../guides/880_update_changelog_examples/) for more voice examples
+- [guides/changelog_890/](../../changelog_890/) and [changelogs/880_update_changelog_examples/](../../../changelogs/880_update_changelog_examples/) for more voice examples

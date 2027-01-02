@@ -76,7 +76,7 @@ results = workflow.run(task="Write about AI trends")
 
 - **[Technical Guide](graph_workflow_technical_guide.md)**: 4,000-word comprehensive guide
 - **[Examples README](README.md)**: Complete examples overview
-- **[API Reference](../../../docs/swarms/structs/)**: Detailed API documentation
+- **[API Reference](https://docs.swarms.world/api/graph-workflow)**: Detailed API documentation
 
 ## 🎨 Key Features Overview
 

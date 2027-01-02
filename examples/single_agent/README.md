@@ -69,12 +69,12 @@ Feature-specific examples — what an agent can do.
 
 ### prompt_caching/
 - [prompt_caching_example.py](capabilities/prompt_caching/prompt_caching_example.py) — Overview
-- [1_basic_anthropic.py](capabilities/prompt_caching/1_basic_anthropic.py) — Basic Anthropic caching
-- [2_one_hour_ttl.py](capabilities/prompt_caching/2_one_hour_ttl.py) — 1-hour TTL
-- [3_cache_tools.py](capabilities/prompt_caching/3_cache_tools.py) — Cache tool definitions
-- [4_system_only.py](capabilities/prompt_caching/4_system_only.py) — System-prompt only
-- [5_openai_caching.py](capabilities/prompt_caching/5_openai_caching.py) — OpenAI automatic caching
-- [6_all_options.py](capabilities/prompt_caching/6_all_options.py) / [cache_config_example.py](capabilities/prompt_caching/cache_config_example.py) — Full `cache_config`
+- [1_basic_caching.py](capabilities/prompt_caching/1_basic_caching.py) — Basic Anthropic caching
+- [2_cache_config_ttl.py](capabilities/prompt_caching/2_cache_config_ttl.py) — 1-hour TTL
+- [3_cache_config_tools.py](capabilities/prompt_caching/3_cache_config_tools.py) — Cache tool definitions
+- [4_cache_config_system_only.py](capabilities/prompt_caching/4_cache_config_system_only.py) — System-prompt only
+- [5_cache_config_openai.py](capabilities/prompt_caching/5_cache_config_openai.py) — OpenAI automatic caching
+- [6_cache_config_all_options.py](capabilities/prompt_caching/6_cache_config_all_options.py) / [cache_config_example.py](capabilities/prompt_caching/cache_config_example.py) — Full `cache_config`
 
 ## reasoning/
 Reasoning-agent patterns.
@@ -90,15 +90,14 @@ Reasoning-agent patterns.
 Autonomous loops and handoffs.
 
 ### autonomous_agents/
-- [auto_agent.py](autonomy/autonomous_agents/auto_agent.py) — `max_loops="auto"` agent
-- [autonomous_agent.py](autonomy/autonomous_agents/autonomous_agent.py) — Autonomous agent
-- [example_autonomous_looper_run_bash.py](autonomy/autonomous_agents/example_autonomous_looper_run_bash.py) — Autonomous loop with bash
-- [sub_agent_test.py](autonomy/autonomous_agents/sub_agent_test.py) — Spawning sub-agents
+- [auto_agent.py](capabilities/autonomy/autonomous_agents/auto_agent.py) — `max_loops="auto"` agent
+- [autonomous_agent.py](capabilities/autonomy/autonomous_agents/autonomous_agent.py) — Autonomous agent
+- [example_autonomous_looper_run_bash.py](capabilities/autonomy/autonomous_agents/example_autonomous_looper_run_bash.py) — Autonomous loop with bash
 
 ### handoffs/
-- [handoff_example.py](autonomy/handoffs/handoff_example.py) / [handoffs_example.py](autonomy/handoffs/handoffs_example.py) — Basic handoffs
-- [duo_agent.py](autonomy/handoffs/duo_agent.py) — Two-agent handoff
-- [autonomous_agent_with_handoffs_example.py](autonomy/handoffs/autonomous_agent_with_handoffs_example.py) — Autonomous + handoffs
+- [handoff_example.py](capabilities/autonomy/handoffs/handoff_example.py) / [handoffs_example.py](capabilities/autonomy/handoffs/handoffs_example.py) — Basic handoffs
+- [duo_agent.py](capabilities/autonomy/handoffs/duo_agent.py) — Two-agent handoff
+- [autonomous_agent_with_handoffs_example.py](capabilities/autonomy/handoffs/autonomous_agent_with_handoffs_example.py) — Autonomous + handoffs
 
 ## integrations/
 Marketplace and external agent bridges.

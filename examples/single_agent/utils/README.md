@@ -12,7 +12,7 @@ This directory contains utility functions and helpers for single agent operation
 - [list_agent_output_types.py](list_agent_output_types.py) - Output type listing
 - [markdown_agent.py](markdown_agent.py) - Markdown processing agent
 
-> Handoff and marketplace helpers moved: see [../autonomy/handoffs/](../autonomy/handoffs/) and [../integrations/marketplace/](../integrations/marketplace/).
+> Handoff and marketplace helpers moved: see [../capabilities/autonomy/handoffs/](../capabilities/autonomy/handoffs/) and [../integrations/marketplace/](../integrations/marketplace/).
 
 ## Subdirectories
 

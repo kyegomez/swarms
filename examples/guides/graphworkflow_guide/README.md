@@ -285,7 +285,7 @@ print("Validation result:", validation)
 ## 📚 Documentation
 
 - **[Technical Guide](graph_workflow_technical_guide.md)**: Comprehensive 4,000-word technical documentation
-- **[API Reference](../../../docs/swarms/structs/)**: Complete API documentation
+- **[API Reference](https://docs.swarms.world/api/graph-workflow)**: Complete API documentation
 - **[Multi-Agent Examples](../../multi_agent/)**: Other multi-agent examples
 
 ## 🤝 Contributing

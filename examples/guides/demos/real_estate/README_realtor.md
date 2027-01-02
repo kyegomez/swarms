@@ -42,5 +42,3 @@ print(response)
 - Location assessment
 - Financial analysis
 - Tenant matching recommendations
-
-For full documentation, see [docs/examples/realtor_agent.md](../docs/examples/realtor_agent.md). 

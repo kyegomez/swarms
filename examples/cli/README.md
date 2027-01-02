@@ -179,7 +179,7 @@ All scripts are located in `examples/cli/`:
 
 ## Related Documentation
 
-- [CLI Reference](../../docs/swarms/cli/cli_reference.md) - Complete CLI documentation
+- [CLI Reference](https://docs.swarms.world/cli/commands) - Complete CLI documentation
 - [Main Examples README](../README.md) - Other Swarms examples
-- [Swarms Documentation](../../docs/) - Full Swarms documentation
+- [Swarms Documentation](https://docs.swarms.world) - Full Swarms documentation
 

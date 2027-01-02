@@ -51,6 +51,5 @@ python batched_grid_advanced_example.py
 ## Documentation
 
 For complete documentation, see:
-- [BatchedGridWorkflow Reference](../../../docs/swarms/structs/batched_grid_workflow.md)
-- [Simple Examples Documentation](../../../docs/swarms/examples/batched_grid_simple_example.md)
-- [Advanced Examples Documentation](../../../docs/swarms/examples/batched_grid_advanced_example.md)
+- [BatchedGridWorkflow Reference](https://docs.swarms.world/api/batched-grid-workflow)
+- [Simple Examples Documentation](https://docs.swarms.world/examples/multi-agent/batched-grid-workflow-example)
