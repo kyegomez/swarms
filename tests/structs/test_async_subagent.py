@@ -19,6 +19,8 @@ from swarms.tools.autonomous_loop_tools import (
     assign_task_tool,
     check_sub_agent_status_tool,
     cancel_sub_agent_tasks_tool,
+    read_tool,
+    write_tool,
 )
 
 
@@ -411,18 +413,13 @@ class TestAutonomousLoopCreateAndAssignTools:
         def add(self, role, content):
             self.entries.append({"role": role, "content": content})
 
-    def test_create_sub_agent_initializes_and_caches(self):
+    def test_create_sub_agent_initializes_and_caches(
+        self, tmp_path, monkeypatch
+    ):
         """create_sub_agent_tool should initialize sub_agents and create Agent instances."""
-
-        class ParentAgentStub:
-            def __init__(self):
-                self.model_name = MODEL
-                self.verbose = False
-                self.short_memory = (
-                    TestAutonomousLoopCreateAndAssignTools._ShortMemoryStub()
-                )
-
-        parent = ParentAgentStub()
+        monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path))
+        parent = make_agent("parent")
+        write_tool(parent, "notes.md", "from the parent")
 
         msg = create_sub_agent_tool(
             parent,
@@ -442,8 +439,11 @@ class TestAutonomousLoopCreateAndAssignTools:
         assert "agent" in sub_entry
         assert sub_entry["name"] == "worker-1"
         assert sub_entry["description"] == "Does work"
+        # The parent has no working_dir, so both use its workspace folder.
+        notes = read_tool(sub_entry["agent"], "notes.md")
+        assert notes == "from the parent"
 
-    def test_sub_agent_inherits_the_parent_tools(self):
+    def test_sub_agent_inherits_the_parent_tools(self, tmp_path):
         """A sub-agent with no tools is strictly weaker than asking the parent."""
 
         def parent_tool(query: str) -> str:
@@ -454,17 +454,9 @@ class TestAutonomousLoopCreateAndAssignTools:
             """
             return query
 
-        class ParentAgentStub:
-            def __init__(self):
-                self.model_name = MODEL
-                self.verbose = False
-                self.print_on = False
-                self.tools = [parent_tool]
-                self.short_memory = (
-                    TestAutonomousLoopCreateAndAssignTools._ShortMemoryStub()
-                )
-
-        parent = ParentAgentStub()
+        parent = make_agent("parent")
+        parent.tools = [parent_tool]
+        parent.working_dir = str(tmp_path)
 
         create_sub_agent_tool(
             parent,
