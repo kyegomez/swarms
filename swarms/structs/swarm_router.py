@@ -512,26 +512,8 @@ class SwarmRouter(SerializableMixin):
 
     @property
     def usage(self) -> dict:
-        """Provider token usage summed over every agent this router has run"""
-        return total_usage(self._usage_agents())
-
-    def _usage_agents(self) -> List[Agent]:
-        """Every distinct Agent the router or its built swarms hold."""
-        candidates = list(self.agents or [])
-        for swarm in self._swarm_cache.values():
-            for value in vars(swarm).values():
-                if isinstance(value, dict):
-                    candidates.extend(value.values())
-                elif isinstance(value, (list, tuple)):
-                    candidates.extend(value)
-                else:
-                    candidates.append(value)
-
-        seen = {}
-        for candidate in candidates:
-            if isinstance(candidate, Agent):
-                seen.setdefault(id(candidate), candidate)
-        return list(seen.values())
+        """Provider token usage summed over the router's agents and swarms"""
+        return total_usage(self.agents or [], self._swarm_cache)
 
     def _initialize_swarm_factory(self) -> Dict[str, Callable]:
         """Build the dispatch table used to instantiate swarm types.
