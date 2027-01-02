@@ -1,4 +1,5 @@
 import traceback
+from itertools import chain
 from typing import (
     Any,
     Callable,
@@ -516,21 +517,25 @@ class SwarmRouter(SerializableMixin):
         return total_usage(self._usage_agents())
 
     def _usage_agents(self) -> List[Agent]:
-        """Every distinct Agent the router or its built swarms hold."""
-        candidates = list(self.agents or [])
-        for swarm in self._swarm_cache.values():
-            for value in vars(swarm).values():
-                if isinstance(value, dict):
-                    candidates.extend(value.values())
-                elif isinstance(value, (list, tuple)):
-                    candidates.extend(value)
-                else:
-                    candidates.append(value)
+        """
+        Every distinct Agent the router or its built swarms hold.
 
+        Lists and tuples, such as message histories, are read in place. Dicts
+        are copied, because a run on another thread may add a key meanwhile.
+        """
+        attributes = chain.from_iterable(
+            vars(swarm).values()
+            for swarm in self._swarm_cache.values()
+        )
         seen = {}
-        for candidate in candidates:
-            if isinstance(candidate, Agent):
-                seen.setdefault(id(candidate), candidate)
+        for value in chain([self.agents or []], attributes):
+            if isinstance(value, dict):
+                value = list(value.values())
+            elif not isinstance(value, (list, tuple)):
+                value = (value,)
+            for candidate in value:
+                if isinstance(candidate, Agent):
+                    seen.setdefault(id(candidate), candidate)
         return list(seen.values())
 
     def _initialize_swarm_factory(self) -> Dict[str, Callable]:
