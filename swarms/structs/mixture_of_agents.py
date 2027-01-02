@@ -330,10 +330,16 @@ class MixtureOfAgents:
             The formatted mixture output.
 
         Raises:
+            ValueError: If task is None, empty or only whitespace.
             Exception: Whatever the aggregator raised, so a failed run is
                 not mistaken for an answer. A failing worker does not
                 raise; its error is recorded as that worker's answer.
         """
+        if Agent._task_missing(task):
+            raise ValueError(
+                "No task provided. Pass a non-empty task."
+            )
+
         return self._run(task=task, img=img)
 
     async def arun(
@@ -354,9 +360,15 @@ class MixtureOfAgents:
             The formatted mixture output, as ``run`` returns.
 
         Raises:
-            ValueError: If max_concurrency is less than 1.
+            ValueError: If max_concurrency is less than 1, or task is
+                None, empty or only whitespace.
             Exception: Whatever the aggregator raised, as ``run`` does.
         """
+        if Agent._task_missing(task):
+            raise ValueError(
+                "No task provided. Pass a non-empty task."
+            )
+
         if max_concurrency is None:
             max_concurrency = self.max_workers
         if max_concurrency is not None and max_concurrency < 1:

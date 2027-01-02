@@ -666,3 +666,31 @@ def test_mixture_of_agents_rejects_non_positive_layers(layers):
         ValueError, match="layers must be greater than 0"
     ):
         MixtureOfAgents(agents=agents, layers=layers)
+
+
+@pytest.mark.parametrize("entry", ["run", "arun"])
+@pytest.mark.parametrize("task", ["", "  \n", None])
+def test_a_missing_task_raises_before_any_agent_runs(entry, task):
+    calls = []
+    agents = [_scripted_agent(name) for name in ("A", "B", "Agg")]
+    for agent in agents:
+
+        def run(*args, name=agent.agent_name, **kwargs):
+            calls.append(name)
+            return "answer"
+
+        async def arun(*args, name=agent.agent_name, **kwargs):
+            calls.append(name)
+            return "answer"
+
+        agent.run, agent.arun = run, arun
+
+    moa = MixtureOfAgents(
+        agents=agents[:2], aggregator_agent=agents[2], layers=1
+    )
+    with pytest.raises(ValueError, match="No task provided"):
+        result = getattr(moa, entry)(task)
+        if entry == "arun":
+            asyncio.run(result)
+
+    assert calls == []
