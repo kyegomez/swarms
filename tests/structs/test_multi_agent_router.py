@@ -434,11 +434,16 @@ def test_route_task_with_no_agents_raises():
         router.route_task("Test task")
 
 
-def test_route_task_with_empty_task_raises():
-    """An empty task string must raise ValueError."""
-    router = MultiAgentRouter(agents=_minimal_agents())
-    with pytest.raises(ValueError):
-        router.route_task("")
+@pytest.mark.parametrize("task", ["", "  \n", None])
+def test_a_missing_task_raises_before_the_boss_is_called(task):
+    router, _ = _local_router()
+    boss_calls = []
+    router.function_caller = SimpleNamespace(run=boss_calls.append)
+
+    with pytest.raises(ValueError, match="No task provided"):
+        router.run(task)
+
+    assert boss_calls == []
 
 
 def _local_router(agents=None, delay=0.0):
