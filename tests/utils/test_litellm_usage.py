@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import pytest
 import requests
+from pydantic import BaseModel
 
 from swarms.utils import llm_backend
 from swarms.utils.litellm_wrapper import (
@@ -320,6 +321,50 @@ class TestLastResponseDetails:
 
         assert "doomed" in str(llm.last_request["messages"])
         assert llm.last_response is None
+
+
+class _FilteredReply(BaseModel):
+    """A reply whose answer the provider filtered out."""
+
+    choices: list = []
+    prompt_filter_results: str = "violence"
+
+
+@pytest.mark.parametrize("method", ["run", "arun"])
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {},
+        {"reasoning_effort": "low"},
+        {"tools_list_dictionary": [{"type": "function"}]},
+        {"return_all": True},
+    ],
+)
+def test_a_reply_without_choices(settings: dict, method: str) -> None:
+    """The error names the model and the reason; return_all gets the reply."""
+    llm = LiteLLM(model_name="gpt-4.1-mini", **settings)
+    reply = _FilteredReply()
+
+    async def acompletion(**kwargs: object) -> _FilteredReply:
+        return reply
+
+    def call() -> object:
+        if method == "arun":
+            return asyncio.run(llm.arun("hi"))
+        return llm.run("hi")
+
+    with patch.multiple(
+        "swarms.utils.litellm_wrapper",
+        completion=lambda **kwargs: reply,
+        acompletion=acompletion,
+    ):
+        if llm.return_all:
+            assert call() == reply.model_dump()
+            return
+        with pytest.raises(
+            ValueError, match="gpt-4.1-mini.*no choices.*violence"
+        ):
+            call()
 
 
 def test_run_raises_network_connection_error():
