@@ -846,5 +846,21 @@ def test_concurrent_workflow_on_error_raise_drops_queued_agents_on_threads():
     assert "Queued" not in ran
 
 
+@pytest.mark.parametrize("task", ["", "  \n", None])
+def test_a_missing_task_raises_before_any_agent_runs(task):
+    ran = []
+    workflow = ConcurrentWorkflow(
+        agents=[
+            _RecordingAgent("Alpha", ran),
+            _RecordingAgent("Beta", ran),
+        ]
+    )
+
+    with pytest.raises(ValueError, match="No task provided"):
+        workflow.run(task)
+
+    assert ran == []
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

@@ -693,10 +693,18 @@ class ConcurrentWorkflow:
         Returns:
             Union[Dict, List, str]: Formatted conversation history based on output_type.
 
+        Raises:
+            ValueError: If task is None, empty or only whitespace.
+
         Example:
             >>> workflow = ConcurrentWorkflow(agents=[agent1, agent2])
             >>> result = workflow.run("Analyze this data")
         """
+        if Agent._task_missing(task):
+            raise ValueError(
+                "No task provided. Pass a non-empty task."
+            )
+
         self.conversation.reset()
         reset_agents(self.agents)
         try:
