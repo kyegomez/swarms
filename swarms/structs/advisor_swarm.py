@@ -156,7 +156,6 @@ class AdvisorSwarm:
             system_prompt=self.executor_system_prompt,
             model_name=self.executor_model_name,
             max_loops=1,
-            temperature=1.0,
             output_type="final",
             verbose=self.verbose,
             tools=self.tools,
@@ -170,7 +169,6 @@ class AdvisorSwarm:
             system_prompt=self.advisor_system_prompt,
             model_name=self.advisor_model_name,
             max_loops=1,
-            temperature=1.0,
             output_type="final",
             verbose=self.verbose,
         )
