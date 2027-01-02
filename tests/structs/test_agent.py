@@ -8,7 +8,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import yaml
@@ -32,6 +32,7 @@ from swarms.schemas.agent_errors import (
     AgentToolExecutionError,
 )
 from swarms.tools.base_tool import BaseTool
+from swarms.tools.mcp_manager import MCPManager
 
 load_dotenv()
 
@@ -2605,7 +2606,14 @@ class TestSeededMessages:
         assert "My project is called Helios." in contents
         assert "What is my project called?" in contents
 
-    def test_run_messages_are_recorded_and_sent(self):
+    @staticmethod
+    def _run(agent, use_async, task, messages):
+        if use_async:
+            return asyncio.run(agent.arun(task, messages=messages))
+        return agent.run(task, messages=messages)
+
+    @pytest.mark.parametrize("use_async", [False, True])
+    def test_run_messages_are_sent_not_recorded(self, use_async):
         agent = _patched_agent("SeedAgent")
         sent = {}
 
@@ -2613,8 +2621,13 @@ class TestSeededMessages:
             sent["messages"] = kwargs.get("messages")
             return "Helios"
 
+        async def fake_acall_llm(*args, **kwargs):
+            return fake_call_llm(*args, **kwargs)
+
         agent.call_llm = fake_call_llm
-        agent.run("What is my project called?", messages=self.PRIOR)
+        agent.acall_llm = fake_acall_llm
+        task = "What is my project called?"
+        self._run(agent, use_async, task, self.PRIOR)
 
         assert [m["role"] for m in sent["messages"]] == [
             "user",
@@ -2626,8 +2639,31 @@ class TestSeededMessages:
             m["content"]
             for m in agent.short_memory.conversation_history
         ]
-        assert "My project is called Helios." in recorded
-        assert "Noted: Helios." in recorded
+        assert "My project is called Helios." not in recorded
+        assert "Noted: Helios." not in recorded
+        assert task in recorded
+
+    @pytest.mark.parametrize("use_async", [False, True])
+    @pytest.mark.parametrize(
+        "bad, error",
+        [("hi", "must be a dict"), ({"content": "x"}, "'role' key")],
+    )
+    def test_malformed_messages_raise(self, use_async, bad, error):
+        agent = _patched_agent("SeedAgent")
+        with pytest.raises(ValueError, match=error):
+            self._run(agent, use_async, "Hi", [bad])
+
+    @pytest.mark.parametrize("use_async", [False, True])
+    def test_mcp_summary_sees_run_messages(self, use_async):
+        agent = _patched_agent("SeedAgent")
+        call = {"id": "c1", "function": {"name": "f"}}
+        agent.call_llm = MagicMock(return_value=[call])
+        agent.acall_llm = AsyncMock(return_value=[call])
+        agent.mcp_manager = MagicMock(spec=MCPManager)
+        name = "arun_side_call" if use_async else "run_side_call"
+        with patch.object(agent.llm_manager, name) as summarize:
+            self._run(agent, use_async, "Hi", self.PRIOR)
+        assert "Noted: Helios." in summarize.call_args.args[1]
 
 
 class TestLLMFailureRaises:

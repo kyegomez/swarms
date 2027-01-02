@@ -32,7 +32,7 @@ out = agent.run("What is my project called, and what does it do?")
 print("\n=== run() output ===")
 print(out)
 
-# Per-call messages: added to the conversation, then sent as this turn's context.
+# Per-call messages: sent as this turn's context, not added to the conversation.
 fresh = Agent(
     agent_name="Messages-Per-Call-Agent",
     model_name="gpt-6-luna",
