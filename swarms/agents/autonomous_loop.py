@@ -596,7 +596,9 @@ class AutonomousAgentLoop:
             if mcp_calls:
                 self._execute_mcp_calls(mcp_calls, turn_results)
 
-        if regular_calls and exists(self.agent.tools):
+        if regular_calls and not exists(self.agent.tools):
+            self._reject_unknown_calls(regular_calls, turn_results)
+        elif regular_calls:
             for call in regular_calls:
                 self._emit_call("tool_start", call)
             failed = False
@@ -638,6 +640,37 @@ class AutonomousAgentLoop:
                     failed=failed,
                     result=str(result),
                 )
+
+    def _reject_unknown_calls(
+        self,
+        calls: List[Dict[str, Any]],
+        results: Dict[str, Any],
+    ) -> None:
+        """Answer calls to tools the agent doesn't have with an error.
+
+        Args:
+            calls: Tool calls that no handler or MCP server can run.
+            results: Results keyed by tool call id, updated in place.
+        """
+        available = {
+            tool["function"]["name"]
+            for tool in self.agent.tools_list_dictionary
+            if isinstance(tool, dict) and "function" in tool
+        } | self._mcp_tool_names()
+        for call in calls:
+            note = (
+                f"ERROR: there is no tool named "
+                f"{call['function']['name']}, so nothing was run. "
+                f"Available tools: {', '.join(sorted(available))}."
+            )
+            self._emit_call("tool_start", call)
+            self._emit_call(
+                "tool_end", call, failed=True, result=note
+            )
+            self.agent.short_memory.add(
+                role="Tool Executor", content=note
+            )
+            results[call.get("id", "")] = note
 
     def _run_autonomous_loop(
         self,
