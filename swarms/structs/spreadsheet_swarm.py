@@ -2,7 +2,7 @@ import csv
 import datetime
 import os
 import uuid
-from typing import List
+from typing import List, Optional
 
 from swarms.structs.agent import reset_agents
 from swarms.structs.agent_loader import AgentLoader
@@ -150,9 +150,12 @@ class SpreadSheetSwarm:
         self._load_from_csv()
 
     @trace_run("SpreadSheetSwarm.run_from_config", input_params=())
-    def run_from_config(self):
+    def run_from_config(self, img: Optional[str] = None):
         """
         Run all agents with their configured tasks concurrently
+
+        Args:
+            img (str, optional): Image passed to every agent with its task.
         """
         logger.info("Running agents from configuration")
 
@@ -187,7 +190,7 @@ class SpreadSheetSwarm:
             reset_agents(agent for agent, _ in agent_task_pairs)
 
             results = run_agents_with_different_tasks(
-                agent_task_pairs
+                agent_task_pairs, img=img
             )
 
             for (agent, task), result in zip(
@@ -216,13 +219,20 @@ class SpreadSheetSwarm:
             "outputs": self.outputs,
         }
 
-    def _run(self, task: str = None, *args, **kwargs):
+    def _run(
+        self,
+        task: str = None,
+        *args,
+        img: Optional[str] = None,
+        **kwargs,
+    ):
         """
         Run the swarm either with a specific task or using configured tasks.
 
         Args:
             task (str, optional): The task to be executed by all agents. If None, uses tasks from config.
             *args: Additional positional arguments.
+            img (str, optional): Image passed to every agent with its task.
             **kwargs: Additional keyword arguments.
 
         Returns:
@@ -233,13 +243,13 @@ class SpreadSheetSwarm:
             self.load_from_csv()
 
         if task is None and self.agent_tasks:
-            return self.run_from_config()
+            return self.run_from_config(img=img)
         else:
             self.run_id = _new_run_id()
             self.outputs = []
             self.tasks_completed = 0
             start_time = _now()
-            self._run_tasks(task, *args, **kwargs)
+            self._run_tasks(task, *args, img=img, **kwargs)
             end_time = _now()
             self._save_metadata()
 
@@ -259,13 +269,20 @@ class SpreadSheetSwarm:
             }
 
     @trace_run("SpreadSheetSwarm.run")
-    def run(self, task: str = None, *args, **kwargs):
+    def run(
+        self,
+        task: str = None,
+        *args,
+        img: Optional[str] = None,
+        **kwargs,
+    ):
         """
         Run the swarm with the specified task.
 
         Args:
             task (str): The task to be executed by the swarm.
             *args: Additional positional arguments.
+            img (str, optional): Image passed to every agent with its task.
             **kwargs: Additional keyword arguments.
 
         Returns:
@@ -273,18 +290,21 @@ class SpreadSheetSwarm:
 
         """
         try:
-            return self._run(task, *args, **kwargs)
+            return self._run(task, *args, img=img, **kwargs)
         except Exception as e:
             logger.error(f"Error running swarm: {e}")
             raise e
 
-    def _run_tasks(self, task: str, *args, **kwargs):
+    def _run_tasks(
+        self, task: str, *args, img: Optional[str] = None, **kwargs
+    ):
         """
         Run the swarm tasks concurrently.
 
         Args:
             task (str): The task to be executed by the swarm.
             *args: Additional positional arguments.
+            img (str, optional): Image passed to every agent with its task.
             **kwargs: Additional keyword arguments.
         """
         # Load agents from CSV if no agents are provided but load_path is
@@ -298,7 +318,7 @@ class SpreadSheetSwarm:
             reset_agents(self.agents)
 
             results = run_agents_with_different_tasks(
-                [(agent, task) for agent in self.agents]
+                [(agent, task) for agent in self.agents], img=img
             )
 
             for agent, result in zip(self.agents, results):

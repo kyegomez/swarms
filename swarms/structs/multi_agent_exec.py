@@ -282,6 +282,7 @@ def batched_grid_agent_execution(
     agents: List["AgentType"],
     tasks: List[str],
     max_workers: int = None,
+    img: Optional[str] = None,
 ) -> List[Any]:
     """
     Run multiple agents with different tasks concurrently using ThreadPoolExecutor.
@@ -295,6 +296,7 @@ def batched_grid_agent_execution(
         tasks (List[str]): List of task strings, one for each agent. Must match the number of agents
         max_workers (int, optional): Maximum number of threads to use.
                                    Defaults to one thread per agent
+        img (Optional[str]): Image passed to every agent with its task
 
     Returns:
         List[Any]: List of results from each agent in the same order as input agents.
@@ -333,7 +335,7 @@ def batched_grid_agent_execution(
         max_workers=max_workers
     ) as executor:
         future_to_index = {
-            executor.submit(run_single_agent, agent, task): idx
+            executor.submit(run_single_agent, agent, task, img): idx
             for idx, (agent, task) in enumerate(zip(agents, tasks))
         }
         for future in concurrent.futures.as_completed(
@@ -352,6 +354,7 @@ def run_agents_with_different_tasks(
     agent_task_pairs: List[tuple["AgentType", str]],
     batch_size: int = 10,
     max_workers: int = None,
+    img: Optional[str] = None,
 ) -> List[Any]:
     """
     Run multiple agents with different tasks concurrently, processing them in batches.
@@ -367,6 +370,7 @@ def run_agents_with_different_tasks(
                                    Defaults to 10 for balanced resource usage
         max_workers (int, optional): Maximum number of threads to use for each batch.
                                    If None, uses the default from batched_grid_agent_execution
+        img (Optional[str]): Image passed to every agent with its task
 
     Returns:
         List[Any]: List of outputs from each agent-task pair, maintaining the same order as input pairs.
@@ -394,7 +398,10 @@ def run_agents_with_different_tasks(
         batch = agent_task_pairs[i : i + batch_size]
         agents, tasks = zip(*batch)
         batch_results = batched_grid_agent_execution(
-            list(agents), list(tasks), max_workers=max_workers
+            list(agents),
+            list(tasks),
+            max_workers=max_workers,
+            img=img,
         )
         results.extend(batch_results)
     return results

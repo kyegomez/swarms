@@ -1084,6 +1084,20 @@ def test_multiple_outputs_have_independent_timestamps(temp_workspace):
     assert len(set(recorded_stamps)) == 3
 
 
+def test_run_passes_the_image_to_every_agent(temp_workspace):
+    swarm, agents, _ = _recording_config_swarm(
+        {"a": "task a", "b": "task b"}, 1, temp_workspace
+    )
+    imgs = []
+    for agent in agents:
+        agent.run = lambda task, img=None: imgs.append(img)
+
+    swarm.run("Describe the chart", img="chart.png")
+    swarm.run(img="chart.png")
+
+    assert imgs == ["chart.png"] * 4
+
+
 def test_a_second_run_reports_only_its_own_outputs(temp_workspace):
     """Both summaries listed both tasks: one list, appended to forever."""
     swarm, _, _ = _recording_swarm(["a", "b"], 1, temp_workspace)
