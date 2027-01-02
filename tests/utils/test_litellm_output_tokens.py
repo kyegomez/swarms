@@ -22,13 +22,13 @@ def _response():
     )
 
 
-def _params_sent(model_name):
+def _params_sent(model_name, **run_kwargs):
     llm = LiteLLM(model_name=model_name, max_tokens=1234)
     with patch(
         "swarms.utils.litellm_wrapper.completion",
         return_value=_response(),
     ) as fake:
-        llm.run("hi")
+        llm.run("hi", **run_kwargs)
     return fake.call_args.kwargs
 
 
@@ -73,6 +73,24 @@ class TestOutputTokenKeyByModel:
         assert sent["model"] == model
         assert sent["max_tokens"] == 1234
         assert "max_completion_tokens" not in sent
+
+    @pytest.mark.parametrize(
+        "model, extra, expected",
+        [
+            ("gpt-5.4", {}, {"max_completion_tokens": 99}),
+            ("gpt-4o-mini", {}, {"max_tokens": 99}),
+            (
+                "o3",
+                {"max_completion_tokens": 1234},
+                {"max_completion_tokens": 1234},
+            ),
+        ],
+    )
+    def test_run_time_max_tokens_replaces_the_cap(
+        self, model, extra, expected
+    ):
+        sent = _params_sent(model, max_tokens=99, **extra).items()
+        assert {k: v for k, v in sent if "tokens" in k} == expected
 
 
 class TestRetryOnRejectedKey:
