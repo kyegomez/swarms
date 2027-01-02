@@ -11,6 +11,7 @@ def truncate_tool_output(
     text: str,
     context_window: Optional[int] = None,
     model_name: str = DEFAULT_MODEL,
+    keep_end: bool = False,
 ) -> str:
     """Cap a tool result at a share of the context window.
 
@@ -18,6 +19,8 @@ def truncate_tool_output(
         text: Tool output text.
         context_window: Optional model context length in tokens.
         model_name: Tokenizer model name.
+        keep_end: Keep the start and the end, with the notice between
+            them, instead of only the start.
 
     Returns:
         str: Original text or truncated text with a notice.
@@ -35,14 +38,25 @@ def truncate_tool_output(
     if total_tokens <= budget:
         return text
 
-    kept = text[: max(1, int(len(text) * budget / total_tokens))]
-    kept_tokens = count_tokens(kept, model=model_name)
-    while kept_tokens > budget and len(kept) > 1:
-        kept = kept[: int(len(kept) * 0.9)]
-        kept_tokens = count_tokens(kept, model=model_name)
+    size = max(1, int(len(text) * budget / total_tokens))
+    while True:
+        end_size = size // 2 if keep_end else 0
+        start = text[: size - end_size]
+        end = text[len(text) - end_size :]
+        kept_tokens = count_tokens(start + end, model=model_name)
+        if kept_tokens <= budget or size <= 1:
+            break
+        size = int(size * 0.9)
+
+    if keep_end:
+        return (
+            f"{start}\n... (output truncated: left out "
+            f"{total_tokens - kept_tokens} of {total_tokens} tokens "
+            f"here) ...\n{end}"
+        )
 
     return (
-        kept
+        start
         + "\n... (output truncated: showing the first "
         + f"{kept_tokens} of {total_tokens} tokens)"
     )
