@@ -2289,6 +2289,8 @@ class Agent:
         """
         self.short_memory = self.short_memory_init()
         self.tool_manager.handle_tool_schema_ops()
+        if self._autonomous_loop is not None:
+            self._autonomous_loop.todos = []
 
     def send_agent_message(
         self, agent_name: str, message: str, *args, **kwargs

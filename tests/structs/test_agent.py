@@ -138,13 +138,14 @@ class TestBasicAgent:
             list_base_models=[Weather],
         )
         agent.run("first task")
-        agent.autonomous_subtasks = [{"step_id": "old"}]
+        loop = agent.autonomous_loop
+        loop._todowrite_tool([{"id": "1", "content": "old item"}])
         agent.reset()
         agent.run("second task")
 
         history = agent.short_memory.conversation_history
         contents = [str(row["content"]) for row in history]
-        assert agent.autonomous_subtasks == []
+        assert loop._todoread_tool() == "(todo list is empty)"
         assert not any(row["role"] == "System" for row in history)
         assert any("Weather" in c for c in contents)
         assert not any("first task" in c for c in contents)
