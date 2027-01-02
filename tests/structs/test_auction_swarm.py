@@ -1,4 +1,5 @@
 import pytest
+from litellm import ModelResponse
 
 from swarms.structs import auction_swarm
 from swarms.structs.agent import Agent
@@ -33,6 +34,30 @@ def test_run_raises_when_every_winner_fails(monkeypatch):
         swarm.run("Summarise the report")
 
     assert str(info.value.__cause__) == "provider down"
+
+
+def test_next_run_does_not_send_the_last_task(monkeypatch):
+    sent = []
+
+    def completion(**params):
+        sent.append(str(params["messages"]))
+        reply = {"role": "assistant", "content": "ok"}
+        return ModelResponse(choices=[{"message": reply}])
+
+    monkeypatch.setattr(
+        "swarms.utils.litellm_wrapper.completion", completion
+    )
+    agent = Agent(
+        agent_name="A", model_name="gpt-5.4", print_on=False
+    )
+    swarm = AuctionSwarm(agents=[agent], print_on=False)
+
+    swarm.run("First task")
+    swarm.run("Second task")
+
+    # Each run sends a bid request, then the task itself.
+    holds_first = ["First task" in request for request in sent]
+    assert holds_first == [True, True, False, False]
 
 
 @pytest.mark.parametrize(
