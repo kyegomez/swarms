@@ -423,6 +423,34 @@ class TestPermissionsHooksCompactionAndSessions:
         )
         assert "pruned 1000 chars" in msgs[0]["content"]
 
+    def test_tier1_shortens_loop_results_once_filling_up(
+        self, monkeypatch
+    ):
+        def report() -> str:
+            """Return a long report."""
+            return "row " * 500
+
+        for context_length, options, shortened in (
+            (10000, {}, 2),
+            (128000, {}, 0),
+            (10000, {"tool_prune_threshold": 1.0}, 0),
+        ):
+            agent = _agent(
+                context_compression=True,
+                context_length=context_length,
+                tools=[report],
+                **options,
+            )
+            calls = [[_call("report", cid=f"c{n}")] for n in range(6)]
+            seen = _script(agent, monkeypatch, [*calls, "Done."])
+            agent.run("Read the reports.")
+            results = [
+                "pruned" in m["content"]
+                for m in seen[-1]
+                if m["role"] == "tool"
+            ]
+            assert results == [n < shortened for n in range(6)]
+
     def test_jsonl_session_resumes_without_duplicating_context(
         self, monkeypatch, tmp_path
     ):

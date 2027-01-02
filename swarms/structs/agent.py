@@ -207,6 +207,7 @@ class Agent:
         autosave (bool): Autosave the state
         context_length (Optional[int]): The model's input window in tokens. Defaults to 128000. None looks it up from the model.
         context_compression (Optional[bool]): Summarise the history once it reaches 90 percent of context_length. Defaults to None, which turns it on only when max_loops is "auto".
+        tool_prune_threshold (float): With max_loops="auto", shorten old tool results once the history reaches this fraction of context_length. At 0.9 or more the summary runs first, so they are kept in full until then. Defaults to 0.45.
         transforms (Optional[Union[TransformConfig, dict, MessageTransforms]]): Message transformation configuration for handling context limits
         user_name (str): The user name
         long_term_memory (BaseVectorDatabase): The long term memory
@@ -448,6 +449,7 @@ class Agent:
         hooks: Optional[Dict[str, Callable]] = None,
         event_callback: Optional[Callable[[Any], None]] = None,
         session_path: Optional[str] = None,
+        tool_prune_threshold: float = 0.45,
         *args,
         **kwargs,
     ):
@@ -625,6 +627,7 @@ class Agent:
         self.messages = messages
 
         self.context_compression = context_compression
+        self.tool_prune_threshold = tool_prune_threshold
 
         # Async subagent support
         self._subagent_registry = None
@@ -673,7 +676,10 @@ class Agent:
         if self.context_compression is None:
             self.context_compression = self.max_loops == "auto"
         self._context_compressor = (
-            ContextCompressor(threshold=0.9)
+            ContextCompressor(
+                threshold=0.9,
+                prune_threshold=self.tool_prune_threshold,
+            )
             if self.context_compression
             else None
         )

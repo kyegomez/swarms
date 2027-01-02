@@ -281,8 +281,11 @@ class AutonomousAgentLoop:
         if compressor is None:
             return False
         prune = getattr(compressor, "prune_tool_outputs", None)
-        if prune is not None and prune(
-            self._transcript.conversation_history
+        if (
+            prune is not None
+            and compressor.usage_ratio(self.agent)
+            >= compressor.prune_threshold
+            and prune(self._transcript.conversation_history)
         ):
             self._emit("compaction", tier=1)
         summary = compressor.maybe_compress(self.agent)
