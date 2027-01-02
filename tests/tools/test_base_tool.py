@@ -1,7 +1,8 @@
 import json
 import runpy
 import sys
-from typing import Annotated, ForwardRef, Optional
+from datetime import date
+from typing import Annotated, ForwardRef, List, Optional
 
 import pytest
 from pydantic import BaseModel
@@ -10,6 +11,7 @@ from swarms.tools import py_func_to_openai_func_str
 from swarms.tools.base_tool import (
     BaseTool,
     ToolDocumentationError,
+    ToolExecutionError,
     ToolTypeHintError,
 )
 
@@ -394,6 +396,39 @@ def test_tool_call_objects_return_results_in_call_order(sequential):
 
     assert raw == [5, {"location": "Paris", "unit": "celsius"}]
     assert text[0] == "Function 'add_numbers' result:\n5"
+
+
+def test_arguments_reach_the_tool_as_their_declared_types():
+    def order(
+        people: List[TestModel], day: date, note: str, top: int = None
+    ) -> list:
+        """Place orders."""
+        return [people, day, note, top]
+
+    def run(person):
+        sent = {
+            "people": [person],
+            "day": "2026-12-26",
+            "note": 5,
+            "top": None,
+        }
+        return BaseTool(
+            tools=[order]
+        ).execute_function_calls_from_api_response(
+            [SdkToolCall("c1", "order", sent)], return_as_string=False
+        )[
+            0
+        ]
+
+    ann = TestModel(name="Ann", age=3)
+    assert run(ann.model_dump()) == [
+        [ann],
+        date(2026, 12, 26),
+        "5",
+        None,
+    ]
+    with pytest.raises(ToolExecutionError, match="people.0.age"):
+        run({"name": "Ann"})
 
 
 def run_all_tests():

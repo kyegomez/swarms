@@ -1,9 +1,16 @@
+import inspect
 import json
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable, Dict, List, Optional, Union
 
-from pydantic import BaseModel, Field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PydanticUserError,
+    validate_call,
+)
 
 from swarms.tools.py_func_to_openai_func_str import (
     convert_multiple_functions_to_openai_function_schema,
@@ -17,6 +24,46 @@ from swarms.utils.image_file_b64 import TextWithImages
 from swarms.utils.loguru_logger import initialize_logger
 
 logger = initialize_logger(log_folder="base_tool")
+
+
+def _call_with_declared_types(
+    func: Callable[..., Any], arguments: Dict[str, Any]
+) -> Any:
+    """Call a tool with its JSON arguments converted to its type hints.
+
+    A null for a parameter that defaults to None is left out, so that
+    x: int = None accepts it. A tool Pydantic cannot wrap, such as a
+    callable object, gets its arguments unchanged.
+
+    Args:
+        func: The tool to call.
+        arguments: The arguments the model sent, by parameter name.
+
+    Returns:
+        What the tool returns.
+
+    Raises:
+        pydantic.ValidationError: If an argument does not fit its type hint.
+    """
+    parameters = inspect.signature(func).parameters
+    arguments = {
+        name: value
+        for name, value in arguments.items()
+        if value is not None
+        or name not in parameters
+        or parameters[name].default is not None
+    }
+    try:
+        func = validate_call(
+            func,
+            config=ConfigDict(
+                arbitrary_types_allowed=True,
+                coerce_numbers_to_str=True,
+            ),
+        )
+    except (PydanticUserError, NameError):
+        pass
+    return func(**arguments)
 
 
 # Custom Exceptions
@@ -1125,7 +1172,7 @@ class BaseTool(BaseModel):
         # Execute the function
         try:
             if isinstance(arguments, dict):
-                result = func(**arguments)
+                result = _call_with_declared_types(func, arguments)
             else:
                 result = func(arguments)
             return result
