@@ -1,14 +1,52 @@
 import math
 from typing import Any, Callable, List, Optional, Union
 
-from tenacity import retry, stop_after_attempt, wait_exponential
+from tenacity import (
+    retry,
+    retry_if_exception,
+    stop_after_attempt,
+    wait_exponential,
+)
 
 from swarms.structs.ma_blocks import find_agent_by_name
 from swarms.structs.omni_agent_types import AgentType
+from swarms.utils import llm_backend
 from swarms.utils.llm_backend import embedding
 from swarms.utils.loguru_logger import initialize_logger
 
 logger = initialize_logger(log_folder="agent_router")
+
+
+def _is_transient(error: BaseException) -> bool:
+    """Tell whether an embedding error can pass on its own.
+
+    Args:
+        error (BaseException): The error the call raised.
+
+    Returns:
+        bool: True for timeouts, connection errors, rate limits and an
+            unavailable service.
+    """
+    # Not InternalServerError: some litellm versions raise it for a missing key.
+    return isinstance(
+        error,
+        (
+            ConnectionError,
+            TimeoutError,
+            llm_backend.APIConnectionError,
+            llm_backend.RateLimitError,
+            llm_backend.ServiceUnavailableError,
+            llm_backend.Timeout,
+        ),
+    )
+
+
+_retry_transient = retry(
+    retry=retry_if_exception(_is_transient),
+    stop=stop_after_attempt(3),
+    wait=wait_exponential(multiplier=1, min=4, max=10),
+    reraise=True,
+)
 
 
 class AgentRouter:
@@ -123,10 +161,7 @@ class AgentRouter:
 
         return dot_product / (magnitude1 * magnitude2)
 
-    @retry(
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=1, min=4, max=10),
-    )
+    @_retry_transient
     def add_agent(self, agent: AgentType) -> None:
         """
         Add an agent to the embedding-based agent router.
@@ -135,7 +170,8 @@ class AgentRouter:
             agent (Agent): The agent to add.
 
         Raises:
-            Exception: If there's an error adding the agent to the router.
+            Exception: The embedding error, at once, or after three attempts
+                if it can pass on its own.
         """
         try:
             agent_text = f"{agent.name} {agent.description} {agent.system_prompt}"
@@ -201,10 +237,7 @@ class AgentRouter:
             f"Updated agent {agent_name} with interaction history."
         )
 
-    @retry(
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=1, min=4, max=10),
-    )
+    @_retry_transient
     def find_best_agent(
         self, task: str, *args, **kwargs
     ) -> Optional[AgentType]:
@@ -220,7 +253,8 @@ class AgentRouter:
             Optional[Agent]: The best matching agent, if found.
 
         Raises:
-            Exception: If there's an error finding the best agent.
+            Exception: The embedding error, at once, or after three attempts
+                if it can pass on its own.
         """
         try:
             if not self.agents or not self.agent_embeddings:

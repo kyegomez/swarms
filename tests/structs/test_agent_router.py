@@ -1,4 +1,12 @@
+from types import SimpleNamespace
 from unittest.mock import patch
+
+import pytest
+from litellm import (
+    AuthenticationError,
+    InternalServerError,
+    RateLimitError,
+)
 
 from swarms.structs.agent_router import AgentRouter
 from swarms.structs.agent import Agent
@@ -444,3 +452,36 @@ def test_router_find_and_run_with_streaming():
         assert (
             len(streamed_chunks) > 0 or response != ""
         ), "Best agent should stream when run"
+
+
+@pytest.mark.parametrize(
+    "error_type, attempts",
+    [
+        (AuthenticationError, 1),
+        (InternalServerError, 1),
+        (RateLimitError, 3),
+    ],
+)
+@pytest.mark.parametrize("method", ["add_agent", "find_best_agent"])
+def test_only_transient_errors_are_retried(
+    monkeypatch, method, error_type, attempts
+):
+    """Each method raises the original error, not a RetryError."""
+    router = AgentRouter()
+    agent = SimpleNamespace(
+        name="A", description="", system_prompt=""
+    )
+    router.agents, router.agent_embeddings = [agent], [[1.0]]
+    error = error_type("no luck", "openai", "ada")
+    monkeypatch.setattr(
+        getattr(AgentRouter, method).retry, "sleep", lambda _: None
+    )
+
+    with patch(
+        "swarms.structs.agent_router.embedding", side_effect=error
+    ) as embed:
+        with pytest.raises(error_type) as raised:
+            getattr(router, method)(agent)
+
+    assert raised.value is error
+    assert embed.call_count == attempts
