@@ -144,7 +144,7 @@ def normalize_answer(answer: str) -> str:
         The normalized answer.
     """
     cleaned = _BOXED_RE.sub(r"\1", answer.strip())
-    cleaned = cleaned.strip("*`$ ").rstrip(".").strip()
+    cleaned = cleaned.strip("*`$ ").rstrip(".").strip("*`$ ")
 
     return _WHITESPACE_RE.sub(" ", cleaned).lower()
 

@@ -16,6 +16,7 @@ from swarms.structs.prediction_market import (
     PredictionMarket,
     parse_trades,
 )
+from swarms.structs.prediction_market_utils import normalize_answer
 
 
 class StubAgent:
@@ -109,6 +110,13 @@ def test_parse_trades_clamps_to_budget():
     reply = "BUY 1 6\nbuy 3 6\nBUY 9 1\nBUY 2 0"
 
     assert parse_trades(reply, 3, 10) == [(0, 6.0), (2, 4.0)]
+
+
+@pytest.mark.parametrize("written", ["**42**.", "$42$.", "`42`."])
+def test_markdown_answer_with_trailing_period_normalizes_like_plain(
+    written,
+):
+    assert normalize_answer(written) == normalize_answer("42")
 
 
 def test_structured_outputs_are_bounded():
