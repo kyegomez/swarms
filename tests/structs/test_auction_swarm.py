@@ -1,8 +1,8 @@
 import pytest
 
+from swarms import AuctionSwarm
 from swarms.structs import auction_swarm
 from swarms.structs.agent import Agent
-from swarms.structs.auction_swarm import AuctionSwarm
 
 
 def test_run_raises_when_every_winner_fails(monkeypatch):

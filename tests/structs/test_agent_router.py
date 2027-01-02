@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-from swarms.structs.agent_router import AgentRouter
+from swarms import AgentRouter
 from swarms.structs.agent import Agent
 
 
