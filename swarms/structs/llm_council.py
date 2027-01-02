@@ -25,7 +25,7 @@ from swarms.prompts.llm_council_prompts import (
     get_synthesis_prompt,
 )
 from swarms.structs.agent import Agent, reset_agents
-from swarms.structs.context_utils import agent_answer
+from swarms.structs.context_utils import agent_answer, messages_for
 from swarms.structs.conversation import Conversation
 from swarms.structs.execution_utils import batched_run
 from swarms.structs.ma_utils import check_duplicate_agent_names
@@ -308,11 +308,12 @@ class LLMCouncil:
                 f"[{self.name}] Chairman synthesizing the final answer"
             )
 
-        synthesis_prompt = get_synthesis_prompt(
-            task, original_responses, evaluations, id_to_member
+        final_response = self.chairman.run(
+            task=get_synthesis_prompt(id_to_member),
+            messages=messages_for(
+                self.chairman.agent_name, self.conversation
+            ),
         )
-
-        final_response = self.chairman.run(task=synthesis_prompt)
 
         # Add chairman's final response to conversation
         self.conversation.add(role="Chairman", content=final_response)
