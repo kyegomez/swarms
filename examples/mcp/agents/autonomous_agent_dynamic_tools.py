@@ -34,6 +34,7 @@ agent = Agent(
     mcp_timeout=120,  # read_wiki_contents returns a lot; 30s is not enough
     dynamic_tools=True,  # <- MCP tools go into a searchable catalog
     print_on=False,
+    output_type="final",  # run() returns only the final reply
 )
 
 # Building the LLM is what pulls the server's tools into the catalog.
@@ -69,4 +70,4 @@ print(
     f"still deferred:        {len(agent.tool_loader.deferred_names)}"
 )
 print("\n--- answer ---")
-print(str(result).split("Subtask Breakdown:")[0].strip()[-700:])
+print(result)
