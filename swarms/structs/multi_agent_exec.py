@@ -1,5 +1,4 @@
 import asyncio
-import concurrent.futures
 import copy
 import os
 from typing import Any, Callable, List, Optional, Union
@@ -7,6 +6,9 @@ from typing import Any, Callable, List, Optional, Union
 from loguru import logger
 
 from swarms.structs.agent import Agent
+from swarms.structs.batch_agent_execution import (
+    batch_agent_execution,
+)
 from swarms.structs.conversation import Conversation
 from swarms.structs.omni_agent_types import AgentType
 from swarms.telemetry.otel import ContextThreadPoolExecutor
@@ -291,7 +293,8 @@ def batched_grid_agent_execution(
     simultaneously, creating a grid-like execution pattern.
 
     Args:
-        agents (List[AgentType]): List of agent instances to execute
+        agents (List[AgentType]): List of agents, or plain functions
+            that take a task, to execute
         tasks (List[str]): List of task strings, one for each agent. Must match the number of agents
         max_workers (int, optional): Maximum number of threads to use.
                                    Defaults to one thread per agent
@@ -302,6 +305,7 @@ def batched_grid_agent_execution(
 
     Raises:
         ValueError: If the number of agents doesn't match the number of tasks
+        Exception: If the pool can't start, as with max_workers=0
 
     Note:
         - Runs one thread per agent by default
@@ -315,37 +319,9 @@ def batched_grid_agent_execution(
         >>> for i, result in enumerate(results):
         ...     print(f"Agent {i+1} with {tasks[i]}: {result}")
     """
-
-    if max_workers is None:
-        max_workers = max(1, len(agents))
-
-    logger.info(
-        f"Batch Grid Execution with {len(agents)} agents and number of tasks: {len(tasks)}"
+    return batch_agent_execution(
+        agents, tasks, max_workers=max_workers
     )
-
-    if len(agents) != len(tasks):
-        raise ValueError(
-            "The number of agents must match the number of tasks."
-        )
-
-    results = [None] * len(agents)
-    with ContextThreadPoolExecutor(
-        max_workers=max_workers
-    ) as executor:
-        future_to_index = {
-            executor.submit(run_single_agent, agent, task): idx
-            for idx, (agent, task) in enumerate(zip(agents, tasks))
-        }
-        for future in concurrent.futures.as_completed(
-            future_to_index
-        ):
-            idx = future_to_index[future]
-            try:
-                results[idx] = future.result()
-            except Exception as e:
-                results[idx] = e
-
-    return results
 
 
 def run_agents_with_different_tasks(

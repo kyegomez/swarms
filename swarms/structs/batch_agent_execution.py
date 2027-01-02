@@ -22,7 +22,8 @@ def batch_agent_execution(
     Args:
         agents (List[Agent|Callable]): Agents/callables to run.
         tasks (List[str]): Tasks (one per agent).
-        imgs (List[str], optional): Images for agents; None for no images.
+        imgs (List[str], optional): Images, one per agent. An agent
+            is sent an image only when it has one.
         max_workers (int, optional): Thread pool size; None for one thread per agent.
         verbose (bool): When True, print the run panel and log a batch failure. Defaults to False.
 
@@ -42,9 +43,10 @@ def batch_agent_execution(
             f"Executing {len(agents)} agents on {len(tasks)} tasks"
         )
 
-        img_list = [
-            imgs[index] if imgs is not None else None
-            for index in range(len(agents))
+        # An agent whose run takes only a task fails if sent None.
+        img_args = [
+            () if img is None else (img,)
+            for img in imgs or [None] * len(agents)
         ]
 
         names = [
@@ -67,10 +69,10 @@ def batch_agent_execution(
         ) as executor:
             future_to_index = {
                 executor.submit(
-                    getattr(agent, "run", agent), task, img
+                    getattr(agent, "run", agent), task, *img_arg
                 ): index
-                for index, (agent, task, img) in enumerate(
-                    zip(agents, tasks, img_list)
+                for index, (agent, task, img_arg) in enumerate(
+                    zip(agents, tasks, img_args)
                 )
             }
 
