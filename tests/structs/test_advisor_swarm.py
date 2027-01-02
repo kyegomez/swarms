@@ -36,3 +36,5 @@ def test_built_in_agents_use_the_current_claude_models():
 
     assert swarm.executor_agent.model_name == "claude-sonnet-5-6"
     assert swarm.advisor_agent.model_name == "claude-opus-5-6"
+    assert swarm.executor_agent.temperature is None
+    assert swarm.advisor_agent.temperature is None
