@@ -1,7 +1,7 @@
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from swarms import Agent
 
-mcp = FastMCP("MCPAgentTool")
+mcp = MCPServer("MCPAgentTool")
 
 
 @mcp.tool(

@@ -1,7 +1,7 @@
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 import requests
 
-mcp = FastMCP("CryptoPrice")
+mcp = MCPServer("CryptoPrice")
 
 
 @mcp.tool(

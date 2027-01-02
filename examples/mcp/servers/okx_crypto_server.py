@@ -1,9 +1,7 @@
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 import requests
 
-mcp = FastMCP("OKXCryptoPrice")
-
-mcp.settings.port = 8001
+mcp = MCPServer("OKXCryptoPrice")
 
 
 @mcp.tool(
@@ -117,4 +115,4 @@ def get_okx_crypto_volume(symbol: str) -> str:
 
 if __name__ == "__main__":
     # Run the server on port 8000 (you can change this to any available port)
-    mcp.run(transport="streamable-http")
+    mcp.run(transport="streamable-http", port=8001)
