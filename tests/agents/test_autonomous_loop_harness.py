@@ -477,6 +477,32 @@ class TestPermissionsHooksCompactionAndSessions:
         assert any("First answer." in c for c in contents)
         assert any("Follow-up question." in c for c in contents)
 
+    def test_second_run_remembers_the_first_until_reset(
+        self, monkeypatch, tmp_path
+    ):
+        (tmp_path / "AGENTS.md").write_text("Project instructions.")
+        (tmp_path / "a.txt").write_text("file text")
+        agent = _agent(working_dir=str(tmp_path))
+        seen = _script(
+            agent,
+            monkeypatch,
+            [[_call("read", file_path="a.txt")], "Hi Bo.", "Bo."],
+        )
+
+        agent.run("My name is Bo")
+        agent.run("What is my name?")
+        contents = [str(m["content"]) for m in seen[-1]]
+        assert "Project instructions." in contents[0]
+        assert contents[1] == "My name is Bo"
+        assert "file text" in contents[3]
+        assert contents[4:] == ["Hi Bo.", "What is my name?"]
+
+        agent.reset()
+        agent.run("Start over")
+        contents = [str(m["content"]) for m in seen[-1]]
+        assert "Project instructions." in contents[0]
+        assert contents[1:] == ["Start over"]
+
     def test_session_keeps_every_message_after_compaction(
         self, monkeypatch, tmp_path
     ):

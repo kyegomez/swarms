@@ -197,6 +197,11 @@ class AutonomousAgentLoop:
         except Exception as exc:
             logger.warning(f"event_callback error ({kind}): {exc}")
 
+    def reset(self) -> None:
+        """Forget the earlier runs. A session_path file is kept."""
+        self._transcript.clear()
+        self._persisted_count = 0
+
     def _load_session(self) -> List[Dict[str, Any]]:
         """Load the saved messages the next request should carry.
 
@@ -655,7 +660,8 @@ class AutonomousAgentLoop:
             task: User task prompt.
             img: Optional image input.
             streaming_callback: Optional token streaming callback.
-            messages: Optional prior chat messages to seed transcript.
+            messages: Optional prior chat messages to start from, in
+                place of the agent's earlier runs.
             *args: Extra positional arguments forwarded to call_llm.
             closed: Stops the run before its next model or tool call once set.
             **kwargs: Extra keyword arguments forwarded to call_llm.
@@ -665,10 +671,13 @@ class AutonomousAgentLoop:
         """
         closed = closed or threading.Event()
         try:
+            if messages:
+                prior = list(messages)
+            elif getattr(self.agent, "session_path", None):
+                prior = self._load_session()
+            else:
+                prior = list(self._transcript.conversation_history)
             self._transcript.clear()
-            prior = (
-                list(messages) if messages else self._load_session()
-            )
             self._transcript.conversation_history.extend(prior)
             self._persisted_count = len(prior)
             # A failed run saved this task, so a retry must not repeat it.
