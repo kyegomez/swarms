@@ -455,6 +455,36 @@ class TestPermissionsHooksCompactionAndSessions:
         assert "the summary" in contents[0]
         assert contents[1:] == ["two", "third"]
 
+    @pytest.mark.parametrize(
+        "tail, kept",
+        [
+            (b'{"role": "user", "cont', []),
+            (b'{"role": "user", "content": "caf\xc3', []),
+            (b"\x00\x00\x00\x00", []),
+            (b'{"role": "user", "content": "whole"}', ["whole"]),
+        ],
+    )
+    def test_session_survives_a_save_that_was_cut_off(
+        self, monkeypatch, tmp_path, tail, kept
+    ):
+        session = tmp_path / "session.jsonl"
+
+        def run(task):
+            agent = _agent(session_path=str(session))
+            seen = _script(agent, monkeypatch, [f"{task} answer"])
+            agent.run(task)
+            return [
+                m["content"] for m in seen[0] if m["role"] != "system"
+            ]
+
+        run("one")
+        with open(session, "ab") as f:
+            f.write(tail)
+
+        before = ["one", "one answer", *kept]
+        assert run("two") == [*before, "two"]
+        assert run("three") == [*before, "two", "two answer", "three"]
+
     def test_autosave_writes_during_and_after_a_run(
         self, monkeypatch, tmp_path
     ):
