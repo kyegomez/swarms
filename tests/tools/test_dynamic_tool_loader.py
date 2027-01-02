@@ -15,6 +15,10 @@ import json
 import pytest
 
 from swarms import Agent
+from swarms.agents.autonomous_loop import ALWAYS_LOADED_TOOLS
+from swarms.structs.autonomous_loop_utils import (
+    get_autonomous_planning_tools,
+)
 from swarms.tools.dynamic_tool_loader import (
     SEARCH_TOOL_NAME,
     DynamicToolLoader,
@@ -140,6 +144,22 @@ class TestSearch:
         ]
         assert first == second
 
+    @pytest.mark.parametrize(
+        "query, expected",
+        [
+            ("find rows", ["read_csv"]),
+            ("browse web news for market data rows", []),
+            (
+                "browse web news then email market data",
+                ["send_email"],
+            ),
+        ],
+    )
+    def test_one_description_word_only_matches_a_short_query(
+        self, loader, query, expected
+    ):
+        assert [t.name for t in loader.search(query)] == expected
+
     def test_limit_is_respected(self, loader):
         assert len(loader.search("city recipient file", limit=1)) == 1
 
@@ -158,7 +178,7 @@ class TestSearchResultText:
     def test_reports_what_it_loaded(self, loader):
         result = loader.run_search("weather")
         assert "get_weather" in result
-        assert "callable from your next turn" in result
+        assert "carry on with the task" in result
 
     def test_repeat_search_does_not_reload(self, loader):
         loader.run_search("weather")
@@ -171,6 +191,22 @@ class TestSearchResultText:
         for name in ("get_weather", "send_email", "read_csv"):
             assert name in result
         assert "select:" in result
+
+    def test_a_request_the_catalog_cannot_meet_is_a_miss(self):
+        loader = DynamicToolLoader(
+            schemas=[
+                schema
+                for schema in get_autonomous_planning_tools()
+                if schema["function"]["name"]
+                not in ALWAYS_LOADED_TOOLS
+            ]
+        )
+        result = loader.run_search(
+            "web search browser fetch webpage financial market data ETF",
+            max_results=10,
+        )
+        assert "No tools matched" in result
+        assert loader.loaded_names == []
 
     def test_a_miss_caps_the_listing(self):
         loader = DynamicToolLoader()
