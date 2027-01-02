@@ -290,11 +290,16 @@ class TestPermissionsHooksCompactionAndSessions:
             """Return a long report."""
             return "row " * 500
 
-        for context_length, shortened in ((10000, 2), (128000, 0)):
+        for context_length, options, shortened in (
+            (10000, {}, 2),
+            (128000, {}, 0),
+            (10000, {"tool_prune_threshold": 1.0}, 0),
+        ):
             agent = _agent(
                 context_compression=True,
                 context_length=context_length,
                 tools=[report],
+                **options,
             )
             calls = [[_call("report", cid=f"c{n}")] for n in range(6)]
             seen = _script(agent, monkeypatch, [*calls, "Done."])

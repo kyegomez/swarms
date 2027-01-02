@@ -224,7 +224,7 @@ class AutonomousAgentLoop:
         if (
             prune is not None
             and compressor.usage_ratio(self.agent)
-            >= compressor.threshold / 2
+            >= compressor.prune_threshold
             and prune(self._transcript.conversation_history)
         ):
             self._emit("compaction", tier=1)

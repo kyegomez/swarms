@@ -36,6 +36,8 @@ class ContextCompressor:
 
     Args:
         threshold: Fraction of context_length triggering compression.
+        prune_threshold: Fraction of context_length at which old tool
+            results are shortened.
         summarizer_model: Optional override model for summarization.
         summarizer_temperature: Optional temperature for summarization.
         summarizer_max_tokens: Maximum summary output tokens.
@@ -47,12 +49,19 @@ class ContextCompressor:
         summarizer_model: Optional[str] = None,
         summarizer_temperature: Optional[float] = None,
         summarizer_max_tokens: int = 4000,
+        prune_threshold: float = 0.45,
     ):
         if not 0.0 < threshold <= 1.0:
             raise ValueError(
                 f"threshold must be in (0, 1], got {threshold}"
             )
+        if not 0.0 < prune_threshold <= 1.0:
+            raise ValueError(
+                "prune_threshold must be in (0, 1], got "
+                f"{prune_threshold}"
+            )
         self.threshold = threshold
+        self.prune_threshold = prune_threshold
         self.summarizer_model = summarizer_model
         self.summarizer_temperature = summarizer_temperature
         self.summarizer_max_tokens = summarizer_max_tokens
