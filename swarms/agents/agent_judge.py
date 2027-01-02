@@ -220,10 +220,7 @@ class AgentJudge:
 
         self.reliability_check()
 
-    @property
-    def usage(self) -> dict:
-        """Provider token usage summed over the judge's calls."""
-        return total_usage(self)
+    usage = property(total_usage)
 
     def reliability_check(self):
         if self.max_loops is None or self.max_loops < 1:
