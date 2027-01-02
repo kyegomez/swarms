@@ -29,7 +29,10 @@ Run:
 import os
 import sys
 
+from litellm import OpenrouterConfig
+
 from swarms import Agent, LiteLLM
+from swarms.utils import llm_backend
 
 ANTHROPIC_MODEL = "claude-opus-4-8"
 OPENAI_MODEL = "gpt-5.4"
@@ -336,21 +339,52 @@ def test_offline_cache_config_checks():
     assert run_offline_checks()
 
 
-def test_cache_markers_go_only_to_claude():
-    """Only Claude routes get cache_control markers by default."""
+def test_cache_markers_go_only_to_claude_and_openrouter():
+    """Only Claude and OpenRouter routes get markers by default."""
     cases = [
-        ("anthropic/claude-sonnet-5-5", True),
-        ("openrouter/anthropic/claude-sonnet-4-6", True),
-        ("gemini/gemini-2.5-pro", False),
-        ("xai/grok-4-0709", False),
-        ("deepseek/deepseek-chat", False),
-        ("groq/llama-3.3-70b-versatile", False),
-        ("ollama/llama3.3", False),
+        ("anthropic/claude-sonnet-5-5", 2),
+        ("openrouter/anthropic/claude-sonnet-4-6", 2),
+        ("openrouter/qwen/qwen3.8-flash", 2),
+        # A marked message makes Gemini count the prompt twice.
+        ("openrouter/google/gemini-3.8-flash", 1),
+        ("gemini/gemini-2.5-pro", 0),
+        ("xai/grok-4-0709", 0),
+        ("deepseek/deepseek-chat", 0),
+        ("groq/llama-3.3-70b-versatile", 0),
+        ("ollama/llama3.3", 0),
     ]
-    for model, marked in cases:
-        llm = LiteLLM(model_name=model, prompt_caching=True)
+    for model, markers in cases:
+        llm = LiteLLM(
+            model_name=model,
+            system_prompt="Be brief.",
+            prompt_caching=True,
+        )
         prepared = repr(llm._prepare_messages("hi"))
-        assert ("cache_control" in prepared) is marked, model
+        assert prepared.count("cache_control") == markers, model
+
+
+def test_markers_reach_openrouter_through_litellm(monkeypatch):
+    """The body litellm sends to OpenRouter still has the markers."""
+    monkeypatch.setattr(llm_backend, "BACKEND", "litellm")
+    model = "qwen/qwen3.8-flash"
+
+    for enabled, markers in [(True, 2), (False, 0)]:
+        llm = LiteLLM(
+            model_name=f"openrouter/{model}",
+            system_prompt="Be brief.",
+            prompt_caching=enabled,
+        )
+        params = llm._build_completion_params(task="hi")
+        body = OpenrouterConfig().transform_request(
+            model,
+            params["messages"],
+            {"extra_body": params.get("extra_body", {})},
+            {},
+            {},
+        )
+        assert (
+            repr(body["messages"]).count("cache_control") == markers
+        )
 
 
 # ---------------------------------------------------------------------------
