@@ -3,6 +3,7 @@ import subprocess
 import sys
 
 import pytest
+from loguru import logger
 
 from swarms.structs.agent import Agent
 from swarms.structs.graph_workflow import (
@@ -1367,6 +1368,35 @@ def test_compile_calls_validate_and_reports_errors():
     result = wf.validate(raise_on_error=False)
     assert not result["is_valid"]
     assert len(result["errors"]) > 0
+
+
+@pytest.mark.parametrize("backend", ["networkx", "rustworkx"])
+def test_a_cycle_is_an_error_that_names_the_unordered_nodes(backend):
+    """compile() warns about a flattened cycle and validate() reports it as an error."""
+    if backend == "rustworkx" and not RUSTWORKX_AVAILABLE:
+        pytest.skip("rustworkx not available")
+
+    wf = GraphWorkflow(backend=backend, auto_compile=False)
+    for name in ("Start", "Writer", "Critic"):
+        wf.add_node(create_test_agent(name))
+    wf.add_edge("Start", "Writer")
+    wf.add_edge("Writer", "Critic")
+    wf.compile()
+    assert wf.validate()["errors"] == []
+
+    wf.add_edge("Critic", "Writer")
+    logged = []
+    sink = logger.add(logged.append, level="WARNING")
+    try:
+        wf.compile()
+    finally:
+        logger.remove(sink)
+    assert "['Critic', 'Writer']" in "".join(logged)
+
+    result = wf.validate(auto_fix=True)
+    assert result["is_valid"] is False
+    assert "['Critic', 'Writer']" in result["errors"][0]
+    assert sorted(result["cycles"][0]) == ["Critic", "Writer"]
 
 
 def test_visualize_sanitizes_the_workflow_name_into_the_output_path():

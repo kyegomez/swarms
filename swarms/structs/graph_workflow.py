@@ -1166,14 +1166,19 @@ class GraphWorkflow:
             )
 
         try:
-            if enumerate_cycles:
-                cycles = self.graph_backend.simple_cycles()
-                if cycles:
-                    warnings.append(
-                        f"Found {len(cycles)} cycles in workflow"
-                    )
-            elif not self.graph_backend.is_dag():
-                warnings.append("Found cycles in workflow")
+            if not self.graph_backend.is_dag():
+                if enumerate_cycles:
+                    cycles = self.graph_backend.simple_cycles()
+                # Nodes the layering cannot order all end up in its last layer.
+                layers = (
+                    self._sorted_layers
+                    or self.graph_backend.topological_generations()
+                )
+                errors.append(
+                    "Found a cycle, so these nodes have no order and run "
+                    "in parallel without each other's output: "
+                    f"{sorted(layers[-1])}"
+                )
         except Exception as e:
             warnings.append(f"Could not check for cycles: {e}")
 
