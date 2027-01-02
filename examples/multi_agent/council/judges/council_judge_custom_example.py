@@ -34,7 +34,7 @@ def evaluate_with_conversation_output():
     council = CouncilAsAJudge(
         name="Conversation Council",
         model_name="gpt-5.4",
-        output_type="conversation",
+        output_type="list",
     )
 
     task = """
