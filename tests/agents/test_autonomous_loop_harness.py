@@ -144,12 +144,35 @@ class TestAutonomousLoopToolset:
         assert "keep.py" in found and "ignored.py" not in found
         assert tmp_path.name in bash_tool(agent, "pwd")
 
-    def test_question_and_skill_tools(self):
+    def test_question_and_skill_tools(self, tmp_path):
         agent = _agent()
         assert "Clarify?" in question_tool(
             agent, "Clarify?", options=["A", "B"]
         )
         assert "no skills" in skill_tool(agent).lower()
+
+        for folder, skill in (
+            ("a", "name: twin\ndescription: Read files\n---\nONE"),
+            ("b", "name: twin\ndescription: Bake bread\n---\nTWO"),
+            ("c", "name: blank\ndescription: Empty\n---\n"),
+            ("later/d", "name: blank\ndescription: New\n---\nNEW"),
+        ):
+            (tmp_path / folder).mkdir(parents=True)
+            (tmp_path / folder / "SKILL.md").write_text(
+                f"---\n{skill}"
+            )
+        agent = _agent(skills_dir=str(tmp_path))
+        assert skill_tool(agent) == (
+            "- twin: Read files\n- twin: Bake bread\n- blank: Empty"
+        )
+        assert skill_tool(agent, name="twin") == "ONE"
+        assert skill_tool(agent, name="blank") == ""
+        agent.handle_skills("bake bread")
+        assert skill_tool(agent, name="twin") == "TWO"
+        agent.skills_dir = [str(tmp_path), str(tmp_path / "later")]
+        assert skill_tool(agent, name="blank") == "NEW"
+        agent.context_length = 40
+        assert "output truncated" in skill_tool(agent)
 
     def test_edit_keeps_the_files_line_endings(self, tmp_path):
         agent = _agent(working_dir=str(tmp_path))
