@@ -630,7 +630,7 @@ def test_compact_preserves_static_context(tmp_path):
     assert h[1]["content"] == "Rules text"
     assert h[2]["role"] == "User"
     assert h[2]["content"] == "Custom rules"
-    assert h[3]["role"] == "System"
+    assert h[3]["role"] == "user"
     assert h[3]["content"] == "Summary of conversation"
 
 
@@ -646,6 +646,22 @@ def test_compact_removes_raw_turns(tmp_path):
     assert "Turn 1" not in contents
     assert "Response 1" not in contents
     assert "Summary" in contents
+
+
+def test_compact_summary_reaches_the_model(tmp_path):
+    """The next request carries the summary, then the new turn."""
+    conv = Conversation(
+        system_prompt="You are helpful.",
+        conversations_dir=str(tmp_path / "convs"),
+    )
+    conv.add("user", "My dog is called Rex.")
+    conv.compact("The user's dog is called Rex.")
+    conv.add("user", "What is my dog called?")
+
+    assert conv.to_messages() == [
+        {"role": "user", "content": "The user's dog is called Rex."},
+        {"role": "user", "content": "What is my dog called?"},
+    ]
 
 
 def test_compact_archives_memory_md(tmp_path):
