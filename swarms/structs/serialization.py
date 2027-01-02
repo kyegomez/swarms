@@ -116,7 +116,7 @@ class SerializableMixin:
         excluded: Iterable[str] = set(self._to_dict_exclude)
         return {
             attr_name: self._serialize_attr(attr_name, attr_value)
-            for attr_name, attr_value in self.__dict__.items()
+            for attr_name, attr_value in self.__dict__.copy().items()
             if attr_name not in excluded
         }
 
