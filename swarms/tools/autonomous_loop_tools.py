@@ -515,8 +515,13 @@ def edit_tool(
             )
         if not old_string:
             return "Error: old_string must not be empty."
-        with open(full_path, "r", encoding="utf-8") as f:
-            original = f.read()
+
+        newline = r"(?:\r\n|\r(?!\n)|\n)"
+        with open(full_path, "r", encoding="utf-8", newline="") as f:
+            raw = f.read()
+        original = _re.sub(newline, "\n", raw)
+        new_string = _re.sub(newline, "\n", new_string)
+
         count = original.count(old_string)
         if count == 0:
             return (
@@ -534,8 +539,19 @@ def edit_tool(
             if replace_all
             else original.replace(old_string, new_string, 1)
         )
-        with open(full_path, "w", encoding="utf-8") as f:
-            f.write(updated)
+
+        # Edit the raw text too, so untouched line endings stay.
+        is_crlf = 2 * raw.count("\r\n") > raw.count("\n")
+        replacement = new_string.replace(
+            "\n", "\r\n" if is_crlf else "\n"
+        )
+        pattern = newline.join(
+            _re.escape(line) for line in old_string.split("\n")
+        )
+        edited = _re.sub(pattern, lambda _: replacement, raw)
+        with open(full_path, "w", encoding="utf-8", newline="") as f:
+            f.write(edited)
+
         diff = "".join(
             difflib.unified_diff(
                 original.splitlines(keepends=True),
