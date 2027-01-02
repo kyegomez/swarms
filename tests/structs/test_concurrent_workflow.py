@@ -2,6 +2,7 @@ import asyncio
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
@@ -781,6 +782,31 @@ def test_concurrent_workflow_awaits_agents_on_the_callers_thread(
 
     assert set(calls["threads"]) == {threading.get_ident()}
     assert calls["peak"] == peak
+
+
+def test_concurrent_workflow_reuses_its_event_loop_between_runs():
+    """Provider connections belong to a loop: runs in a row share one, runs at once do not."""
+    loops = []
+
+    def run(barrier):
+        class LoopRecorder(_LoopModel):
+            async def arun(self, *args, **kwargs) -> str:
+                loops.append(asyncio.get_running_loop())
+                barrier.wait(timeout=5)
+                return "done"
+
+        agent = Agent(
+            agent_name="a", llm=LoopRecorder({}), print_on=False
+        )
+        ConcurrentWorkflow(agents=[agent]).run("task")
+
+    run(threading.Barrier(1))
+    run(threading.Barrier(1))
+    assert loops[0] is loops[1]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(run, [threading.Barrier(2)] * 2))
+    assert loops[2] is not loops[3]
 
 
 class _RecordingAgent(_EchoAgent):

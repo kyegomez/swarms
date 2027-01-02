@@ -1,7 +1,10 @@
 import asyncio
+import atexit
+import os
 import time
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Any, Callable, List, Optional, Union
+from typing import Any, Callable, Coroutine, List, Optional, Union
 
 from swarms.structs.agent import Agent, reset_agents
 from swarms.structs.comms_channel import (
@@ -29,6 +32,44 @@ logger = initialize_logger(log_folder="concurrent_workflow")
 
 # Kept to tell when run or arun has been replaced on Agent, a subclass or an instance.
 AGENT_RUN, AGENT_ARUN = Agent.run, Agent.arun
+
+# Loops no run is using, by process id: a forked child must not touch its parent's loops.
+_idle_loops = defaultdict(list)
+
+
+def _close_loop(loop: asyncio.AbstractEventLoop) -> None:
+    """Cancel what is left on a loop, wait for it, and close the loop."""
+    tasks = asyncio.all_tasks(loop)
+    for task in tasks:
+        task.cancel()
+    loop.run_until_complete(
+        asyncio.wait(tasks) if tasks else asyncio.sleep(0)
+    )
+    loop.run_until_complete(loop.shutdown_asyncgens())
+    loop.close()
+
+
+@atexit.register
+def _close_idle_loops() -> None:
+    """Close this process's idle loops."""
+    while _idle_loops[os.getpid()]:
+        _close_loop(_idle_loops[os.getpid()].pop())
+
+
+def _run_on_idle_loop(coro: Coroutine) -> Any:
+    """Run a coroutine like asyncio.run, but keep the loop, and its open connections, for the next run."""
+    idle = _idle_loops[os.getpid()]
+    try:
+        loop = idle.pop()
+    except IndexError:
+        loop = asyncio.new_event_loop()
+    try:
+        result = loop.run_until_complete(coro)
+    except BaseException:
+        _close_loop(loop)
+        raise
+    idle.append(loop)
+    return result
 
 
 class ConcurrentWorkflow:
@@ -705,7 +746,7 @@ class ConcurrentWorkflow:
                     task, img, imgs, streaming_callback
                 )
             elif self._runs_on_event_loop():
-                result = asyncio.run(
+                result = _run_on_idle_loop(
                     self._arun(task, img, imgs, streaming_callback)
                 )
             else:
