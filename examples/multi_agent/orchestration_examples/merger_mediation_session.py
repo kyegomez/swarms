@@ -21,6 +21,7 @@ tech_mediator = Agent(
     
     Facilitate resolution of this major semiconductor merger while considering market impact, regulatory compliance, and technological synergies.""",
     model_name="gpt-5.4",
+    output_type="final",
 )
 
 nvidia_rep = Agent(
@@ -35,6 +36,7 @@ nvidia_rep = Agent(
     
     Represent NVIDIA's interests in acquiring AMD while leveraging complementary strengths.""",
     model_name="gpt-5.4",
+    output_type="final",
 )
 
 amd_rep = Agent(
@@ -49,6 +51,7 @@ amd_rep = Agent(
     
     Advocate for AMD's technological assets and market position while ensuring fair treatment.""",
     model_name="gpt-5.4",
+    output_type="final",
 )
 
 industry_expert = Agent(
@@ -63,6 +66,7 @@ industry_expert = Agent(
     
     Provide objective analysis of merger implications for the semiconductor industry.""",
     model_name="gpt-5.4",
+    output_type="final",
 )
 
 # Initialize the mediation session

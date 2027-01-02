@@ -21,6 +21,7 @@ research_director = Agent(
     
     Guide the brainstorming session effectively while maintaining scientific rigor.""",
     model_name="gemini/gemini-4-neon",
+    output_type="final",
 )
 
 medicinal_chemist = Agent(
@@ -35,6 +36,7 @@ medicinal_chemist = Agent(
     
     Contribute insights on chemical design and optimization strategies.""",
     model_name="gemini/gemini-4-neon",
+    output_type="final",
 )
 
 pharmacologist = Agent(
@@ -49,6 +51,7 @@ pharmacologist = Agent(
     
     Provide expertise on drug behavior and clinical implications.""",
     model_name="gemini/gemini-4-neon",
+    output_type="final",
 )
 
 toxicologist = Agent(
@@ -63,6 +66,7 @@ toxicologist = Agent(
     
     Contribute insights on safety considerations and risk mitigation.""",
     model_name="gemini/gemini-4-neon",
+    output_type="final",
 )
 
 data_scientist = Agent(
@@ -77,6 +81,7 @@ data_scientist = Agent(
     
     Provide insights on data-driven approaches and analysis strategies.""",
     model_name="gemini/gemini-4-neon",
+    output_type="final",
 )
 
 # Initialize the brainstorming session

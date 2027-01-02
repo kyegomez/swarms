@@ -21,6 +21,7 @@ incident_mediator = Agent(
     
     Facilitate productive negotiation while ensuring security and compliance priorities.""",
     model_name="gpt-6.2-sol",
+    output_type="final",
 )
 
 security_team = Agent(
@@ -35,6 +36,7 @@ security_team = Agent(
     
     Advocate for robust security measures and risk mitigation.""",
     model_name="gpt-6.2-sol",
+    output_type="final",
 )
 
 business_ops = Agent(
@@ -49,6 +51,7 @@ business_ops = Agent(
     
     Balance security needs with business operations requirements.""",
     model_name="gpt-6.2-sol",
+    output_type="final",
 )
 
 legal_counsel = Agent(
@@ -63,6 +66,7 @@ legal_counsel = Agent(
     
     Ensure legal compliance and risk management in incident response.""",
     model_name="gpt-6.2-sol",
+    output_type="final",
 )
 
 it_infrastructure = Agent(
@@ -77,6 +81,7 @@ it_infrastructure = Agent(
     
     Address technical feasibility and implementation considerations.""",
     model_name="gpt-6.2-sol",
+    output_type="final",
 )
 
 # Initialize the negotiation session
