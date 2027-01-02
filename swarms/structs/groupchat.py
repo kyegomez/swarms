@@ -529,7 +529,15 @@ class GroupChat(SerializableMixin):
 
         Returns:
             Formatted conversation output.
+
+        Raises:
+            ValueError: If task is None, empty or only whitespace.
         """
+        if Agent._task_missing(task):
+            raise ValueError(
+                "No task provided. Pass a non-empty task."
+            )
+
         return asyncio.run(
             self._run_async(
                 task, streaming_callback=streaming_callback
