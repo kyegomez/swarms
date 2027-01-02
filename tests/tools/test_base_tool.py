@@ -396,6 +396,39 @@ def test_tool_call_objects_return_results_in_call_order(sequential):
     assert text[0] == "Function 'add_numbers' result:\n5"
 
 
+@pytest.mark.parametrize(
+    "shape", ["dict_list", "objects", "response"]
+)
+def test_a_call_with_cut_off_arguments_is_answered_with_an_error(
+    shape,
+):
+    good = SdkToolCall("c1", "add_numbers", {"a": 2, "b": 3})
+    cut_off = SdkToolCall("c2", "add_numbers", {})
+    cut_off.function.arguments = '{"a": '
+    calls = [good, cut_off]
+
+    if shape != "objects":
+        calls = [
+            {
+                "id": call.id,
+                "type": "function",
+                "function": vars(call.function),
+            }
+            for call in calls
+        ]
+    if shape == "response":
+        calls = {"choices": [{"message": {"tool_calls": calls}}]}
+
+    results = BaseTool(
+        tools=[add_numbers]
+    ).execute_function_calls_from_api_response(calls)
+
+    assert len(results) == 2
+    assert results[0] == "Function 'add_numbers' result:\n5"
+    assert "was not run" in results[1]
+    assert "not valid JSON" in results[1]
+
+
 def run_all_tests():
     print("Starting all tests")
 

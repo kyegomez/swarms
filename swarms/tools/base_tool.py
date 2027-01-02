@@ -789,6 +789,32 @@ class BaseTool(BaseModel):
 
         return function_calls
 
+    def _unparsed_call(
+        self, name: str, call_id: Optional[str], error: Exception
+    ) -> Dict[str, Any]:
+        """Build the entry for a call whose arguments are not valid JSON.
+
+        Args:
+            name: The function the model asked for.
+            call_id: The tool call id, if it has one.
+            error: The JSON parsing error.
+
+        Returns:
+            Dict[str, Any]: A function call that is answered with its error
+            text instead of being run.
+        """
+        return {
+            "name": name,
+            "arguments": {},
+            "id": call_id,
+            "type": "openai",
+            "error": (
+                f"Error: {name} was not run because its arguments are "
+                f"not valid JSON ({error}). They may have been cut off. "
+                "Send the call again with complete arguments."
+            ),
+        }
+
     def _iter_openai_tool_calls(
         self, response: Dict[str, Any]
     ) -> Iterator[Dict[str, Any]]:
@@ -862,6 +888,11 @@ class BaseTool(BaseModel):
                     self._log_if_verbose(
                         "error",
                         f"Failed to parse arguments for {name}: {e}",
+                    )
+                    function_calls.append(
+                        self._unparsed_call(
+                            name, tool_call.get("id"), e
+                        )
                     )
 
         except Exception as e:
@@ -1110,6 +1141,10 @@ class BaseTool(BaseModel):
         if not name:
             raise ToolValidationError("Function call missing name")
 
+        # The arguments could not be parsed, so there is nothing to run
+        if call.get("error"):
+            return call["error"]
+
         # Find the function
         if self.function_map and name in self.function_map:
             func = self.function_map[name]
@@ -1213,6 +1248,15 @@ class BaseTool(BaseModel):
                                     "error",
                                     f"Failed to parse arguments for {name}: {e}",
                                 )
+                                function_calls.append(
+                                    self._unparsed_call(
+                                        name,
+                                        getattr(
+                                            tool_call, "id", None
+                                        ),
+                                        e,
+                                    )
+                                )
 
                 # Handle dictionary representations of tool calls
                 elif isinstance(tool_call, dict):
@@ -1246,6 +1290,11 @@ class BaseTool(BaseModel):
                                 self._log_if_verbose(
                                     "error",
                                     f"Failed to parse arguments for {name}: {e}",
+                                )
+                                function_calls.append(
+                                    self._unparsed_call(
+                                        name, tool_call.get("id"), e
+                                    )
                                 )
 
                     # Also try other dictionary extraction methods
