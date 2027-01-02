@@ -2,7 +2,7 @@ import uuid
 from collections import Counter
 from datetime import datetime, timezone
 from functools import lru_cache
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Tuple
 
 from pydantic import BaseModel, Field
 
@@ -472,16 +472,32 @@ class ForestSwarm:
         Returns:
             Optional[Tree]: The most relevant tree, or None if no match found
         """
+        return self._find_match(task)[0]
+
+    def _find_match(
+        self, task: str
+    ) -> Tuple[Optional[Tree], Optional[TreeAgent]]:
+        """
+        Find the first tree with an agent for the task, and that agent.
+
+        Args:
+            task (str): The task or query to match.
+
+        Returns:
+            Tuple[Optional[Tree], Optional[TreeAgent]]: The tree and its
+                agent, or (None, None) if no agent matches.
+        """
         if self.verbose:
             logger.info(
                 f"Searching for the most relevant tree for task: {task}"
             )
         for tree in self.trees:
-            if tree.find_relevant_agent(task):
-                return tree
+            agent = tree.find_relevant_agent(task)
+            if agent:
+                return tree, agent
         if self.verbose:
             logger.warning(f"No relevant tree found for task: {task}")
-        return None
+        return None, None
 
     def run(self, task: str, img: str = None, *args, **kwargs) -> Any:
         """
@@ -494,7 +510,8 @@ class ForestSwarm:
             **kwargs: Additional keyword arguments
 
         Returns:
-            Any: The result of the task after it has been processed by the agents
+            Any: The result of the task after it has been processed by the
+                agents, or a fixed message when no agent matches
 
         Raises:
             Exception: Anything the selected tree or agent raises, so a
@@ -504,21 +521,13 @@ class ForestSwarm:
             logger.info(
                 f"Running task across MultiAgentTreeStructure: {task}"
             )
-        relevant_tree = self.find_relevant_tree(task)
-        if relevant_tree:
-            agent = relevant_tree.find_relevant_agent(task)
-            if agent:
-                result = agent.run_task(
-                    task, img=img, *args, **kwargs
-                )
-                relevant_tree.log_tree_execution(task, agent, result)
-                return result
-        else:
-            if self.verbose:
-                logger.error(
-                    "Task could not be completed: No relevant agent or tree found."
-                )
+        tree, agent = self._find_match(task)
+        if agent is None:
             return "No relevant agent found to handle this task."
+
+        result = agent.run_task(task, img=img, *args, **kwargs)
+        tree.log_tree_execution(task, agent, result)
+        return result
 
     def batched_run(
         self,
