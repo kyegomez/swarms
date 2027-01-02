@@ -527,6 +527,25 @@ def test_add_appends_to_memory_md(tmp_path):
     assert "---" in content
 
 
+def test_delete_removes_the_message_from_memory_md(tmp_path):
+    """Only the deleted entry goes, even when another one matches it."""
+    md_path = tmp_path / "MEMORY.md"
+    conv = Conversation(
+        memory_md_path=str(md_path),
+        conversations_dir=str(tmp_path / "convs"),
+    )
+    conv.add("user", "Order one pizza.")
+    before = md_path.read_text()
+    conv.add("user", "Order one pizza.\n\n---\n\n### not a heading")
+    conv.delete(-1)
+    assert md_path.read_text() == before
+
+    conv.add("assistant", "Ordered.")
+    conv.delete(0)
+    assert "pizza" not in md_path.read_text()
+    assert "Ordered." in md_path.read_text()
+
+
 def test_add_multiple_returns_one_result_per_message():
     """add_multiple_messages reports what it added, rather than None."""
     conv = Conversation()
