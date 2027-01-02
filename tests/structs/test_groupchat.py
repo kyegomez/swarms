@@ -430,6 +430,31 @@ class TestScheduling:
         assert winner.asked == [bid, floor, bid]
         assert winner.llm.tools_list_dictionary == [RESPOND_TOOL]
 
+    def test_agents_with_their_own_tools_still_reply(
+        self, monkeypatch
+    ):
+        def look(query: str) -> str:
+            """Look something up."""
+            return "facts"
+
+        reply = litellm.ModelResponse(
+            choices=[
+                {"message": {"tool_calls": respond_call(0.9, "hi")}}
+            ]
+        )
+        monkeypatch.setattr(
+            "swarms.utils.litellm_wrapper.completion",
+            lambda **params: reply,
+        )
+        agents = [
+            Agent(agent_name=name, max_loops=1, tools=[look])
+            for name in ("A", "B")
+        ]
+        chat = make_chat(agents, max_loops=2)
+        chat.run("topic")
+
+        assert contents(chat) == ["topic", "hi"]
+
     def test_auto_equip_adds_call_agent_unless_turned_off(self):
         for agent_calls, expected in [
             (True, ["respond", "call_agent"]),
