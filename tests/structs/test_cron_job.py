@@ -2,7 +2,9 @@ import threading
 import time
 
 import pytest
+from litellm import ModelResponse
 
+from swarms.structs.agent import Agent
 from swarms.structs.cron_job import (
     CronJob,
     CronJobConfigError,
@@ -185,6 +187,44 @@ def test_dispatch_falls_back_to_calling_a_plain_function():
     job = CronJob(agent=plain_function, interval="1second")
     assert job._run_job("t") == "fn-t"
     assert seen == ["t"]
+
+
+@pytest.mark.parametrize(
+    "options, messages_per_tick",
+    [({}, [1, 1, 1]), ({"keep_history": True}, [1, 3, 5])],
+    ids=["default", "keep_history"],
+)
+def test_agent_history_between_ticks(
+    monkeypatch, options, messages_per_tick
+):
+    requests = []
+
+    def completion(**params):
+        requests.append(params["messages"])
+        reply = {"role": "assistant", "content": "answer"}
+        return ModelResponse(choices=[{"message": reply}])
+
+    monkeypatch.setattr(
+        "swarms.utils.litellm_wrapper.completion", completion
+    )
+    agent = Agent(max_loops=1, print_on=False)
+    jobs = CronJob.run_many(
+        [
+            {
+                "agent": agent,
+                "interval": "1hour",
+                "task": "t",
+                **options,
+            }
+        ],
+        block=False,
+    )
+    CronJob.stop_many(jobs)
+    for _ in messages_per_tick:
+        jobs[0]._run_job("Check the price.")
+
+    assert jobs[0].last_error is None
+    assert [len(sent) for sent in requests] == messages_per_tick
 
 
 # ---------------------------------------------------------------------------
