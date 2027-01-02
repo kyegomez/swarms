@@ -177,14 +177,15 @@ class SubagentRegistry:
 
     def get_task(self, task_id: str) -> SubagentTask:
         """Get a task by ID."""
-        if task_id not in self._tasks:
+        tasks = self.tasks
+        if task_id not in tasks:
             raise KeyError(f"Task {task_id} not found")
-        return self._tasks[task_id]
+        return tasks[task_id]
 
     def get_results(self) -> Dict[str, Any]:
         """Collect results from all completed tasks."""
         results = {}
-        for task_id, st in self._tasks.items():
+        for task_id, st in self.tasks.items():
             if st.status == TaskStatus.COMPLETED:
                 results[task_id] = st.result
             elif st.status == TaskStatus.FAILED:
@@ -221,7 +222,7 @@ class SubagentRegistry:
         # Collect already-completed results
         already_done = []
         pending_futures = {}
-        for st in self._tasks.values():
+        for st in self.tasks.values():
             if st.status in (TaskStatus.COMPLETED, TaskStatus.FAILED):
                 already_done.append(st)
             elif st.future is not None:
@@ -268,4 +269,6 @@ class SubagentRegistry:
 
     @property
     def tasks(self) -> Dict[str, SubagentTask]:
-        return dict(self._tasks)
+        """A copy of the tasks, taken under the lock spawn adds them under."""
+        with self._lock:
+            return dict(self._tasks)
