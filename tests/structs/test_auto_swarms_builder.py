@@ -523,14 +523,16 @@ def test_build_llm_agent_uses_custom_system_prompt():
     assert llm.response_format is AgentSpec
 
 
-def test_markdown_fenced_json_is_parsed(monkeypatch):
-    """LLM output wrapped in ```json fences should parse without a repair retry."""
-    fenced = (
-        "```json\n"
-        '{"agents": [{"agent_name": "Researcher"}]}\n'
-        "```"
-    )
-    patch_scripted_llm(monkeypatch, [fenced])
+@pytest.mark.parametrize(
+    "reply",
+    [
+        '```json\n{"agents": [{"agent_name": "Researcher"}]}\n```',
+        'Here: {"agents": [{"agent_name": "Researcher"}]}',
+    ],
+)
+def test_wrapped_json_is_parsed(monkeypatch, reply):
+    """JSON in a fence or after text should parse without a repair retry."""
+    patch_scripted_llm(monkeypatch, [reply])
 
     builder = AutoSwarmBuilder()
     result = builder.create_agents("some task")

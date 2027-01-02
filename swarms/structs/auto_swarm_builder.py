@@ -1,5 +1,4 @@
 import json
-import re
 from typing import Any, List, Optional, Type, get_args
 
 from pydantic import (
@@ -23,6 +22,7 @@ from swarms.structs.serialization import SerializableMixin
 from swarms.structs.swarm_router import SwarmRouter, SwarmType
 from swarms.structs.usage_utils import total_usage
 from swarms.telemetry.otel import capture_init, trace_run
+from swarms.utils.parse_json import _parse_json
 
 swarm_types = [
     "return-agents",
@@ -287,36 +287,6 @@ class AutoSwarmBuilder(SerializableMixin):
         """
         return total_usage(self._usage_sources)
 
-    @staticmethod
-    def _parse_llm_json(raw: Any) -> dict:
-        """Parse an LLM's JSON response, tolerating markdown code fences.
-
-        Args:
-            raw: The raw LLM output — normally a JSON string, but passed
-                through unchanged if already a dict.
-
-        Returns:
-            dict: The parsed JSON payload.
-
-        Raises:
-            ValueError: If raw is neither a dict nor a string.
-            json.JSONDecodeError: If the string isn't valid JSON.
-        """
-        if isinstance(raw, dict):
-            return raw
-        if not isinstance(raw, str):
-            raise ValueError(
-                f"Unexpected LLM output type: {type(raw).__name__}"
-            )
-
-        text = raw.strip()
-        if text.startswith("```"):
-            text = re.sub(r"^```[a-zA-Z]*\s*\n?", "", text)
-            text = re.sub(r"\n?```\s*$", "", text)
-            text = text.strip()
-
-        return json.loads(text)
-
     def _generate_structured_output(
         self, config: Type[BaseModel], prompt: str
     ) -> BaseModel:
@@ -344,8 +314,11 @@ class AutoSwarmBuilder(SerializableMixin):
         for attempt in range(self.max_json_repair_attempts + 1):
             raw = model.run(current_prompt)
             try:
-                data = self._parse_llm_json(raw)
-                return config.model_validate(data)
+                if not isinstance(raw, (dict, str)):
+                    raise ValueError(
+                        f"Unexpected LLM output type: {type(raw).__name__}"
+                    )
+                return config.model_validate(_parse_json(raw))
             except (
                 json.JSONDecodeError,
                 ValidationError,
