@@ -14,6 +14,8 @@ from swarms.schemas.prediction_market_schemas import (
 from swarms.structs.prediction_market import (
     LMSRMarketMaker,
     PredictionMarket,
+    extract_final_answer,
+    parse_beliefs,
     parse_trades,
 )
 
@@ -109,6 +111,33 @@ def test_parse_trades_clamps_to_budget():
     reply = "BUY 1 6\nbuy 3 6\nBUY 9 1\nBUY 2 0"
 
     assert parse_trades(reply, 3, 10) == [(0, 6.0), (2, 4.0)]
+
+
+def test_parsers_read_lines_written_in_markdown():
+    for text, answer in (
+        ("**FINAL ANSWER**: 2*3", "2*3"),
+        ("**Final Answer:** **42**", "42"),
+        ("**Final Answer:**\n\n**42**", "42"),
+        ("### 1. Final Answer\n$$\n42\n$$", "42"),
+        ("## Final Answer\n```python\n42\n```", "42"),
+        ("## Final Answer\n$\n42\n$", "42"),
+        ("## Final Answer\n\\[\n42\n\\]", "42"),
+        ("## Final Answer:\nFINAL ANSWER: 42", "42"),
+        ("FINAL ANSWER:\n```42```\nAs above", "42"),
+        ("FINAL ANSWER: 42\n## Final Answer\nAs above", "42"),
+        ("FINAL ANSWER: 7 final answer: 6", "7 final answer: 6"),
+        ("This is my\nfinal answer\nfor now", None),
+    ):
+        assert extract_final_answer(text) == answer, text
+
+    for mark in ("- {}", "> {}", "1. {}", "**{}**", "`{}`"):
+        buy = mark.format("BUY 1 5")
+        belief = mark.format("BELIEF 1: 70")
+        assert parse_trades(buy, 3, 10) == [(0, 5.0)], buy
+        assert parse_beliefs(belief, 3) == {0: 70.0}, belief
+
+    assert parse_trades("**BUY** **1** 5", 3, 10) == [(0, 5.0)]
+    assert parse_beliefs("**BELIEF 1:** 70", 3) == {0: 70.0}
 
 
 def test_structured_outputs_are_bounded():

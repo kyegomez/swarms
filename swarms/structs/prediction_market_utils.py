@@ -4,17 +4,28 @@ import math
 import re
 from typing import Dict, Iterable, List, Optional, Tuple
 
+# List, quote, heading and emphasis marks before a line's first word
+_LINE_START = r"^(?:[^\S\n]|[>#*`+-])*(?:\d+[.)][\s*`]+)?"
 _FINAL_ANSWER_RE = re.compile(
-    r"final\s+answer\s*[:：]\s*(.+)", re.IGNORECASE
+    r"final\s+answer[\s*`]*[:：][\s*`]*", re.IGNORECASE
+)
+_ANSWER_HEADING_RE = re.compile(
+    rf"^(?=.*[#*]){_LINE_START}final\s+answer[\s*`]*$", re.IGNORECASE
+)
+# Rules, and lines that only open a math or code block
+_SKIPPED_LINE_RE = re.compile(
+    r"[*_=$-]{2,}|[>$]|\\\[|(?:```|~~~)\s*[^\s`~]*"
 )
 _BOXED_RE = re.compile(r"\\boxed\{(.*)\}")
 _WHITESPACE_RE = re.compile(r"\s+")
 _BUY_RE = re.compile(
-    r"^\s*BUY\s+(?:answer\s+)?(\d+)\s+(\d+(?:\.\d+)?)",
+    rf"{_LINE_START}BUY[\s*`]+(?:answer\s+)?"
+    r"(\d+)[\s*`]+(\d+(?:\.\d+)?)",
     re.IGNORECASE | re.MULTILINE,
 )
 _BELIEF_RE = re.compile(
-    r"^\s*BELIEF\s+(?:answer\s+)?(\d+)\s*[:=]\s*(\d+(?:\.\d+)?)",
+    rf"{_LINE_START}BELIEF[\s*`]+(?:answer\s+)?"
+    r"(\d+)[\s*`]*[:=][\s*`]*(\d+(?:\.\d+)?)",
     re.IGNORECASE | re.MULTILINE,
 )
 
@@ -118,20 +129,37 @@ class LMSRMarketMaker:
 def extract_final_answer(text: str) -> Optional[str]:
     """Read the answer from the last FINAL ANSWER line of a solution.
 
+    The answer may be on the line below. A Markdown heading without a
+    colon counts only when no line has one.
+
     Args:
         text: The solution text.
 
     Returns:
         The answer as written, or None when there is no such line.
     """
-    matches = _FINAL_ANSWER_RE.findall(text or "")
+    lines = (text or "").splitlines()
 
-    if not matches:
-        return None
+    for pattern in (_FINAL_ANSWER_RE, _ANSWER_HEADING_RE):
+        for number in reversed(range(len(lines))):
+            label = pattern.search(lines[number])
 
-    answer = matches[-1].strip().strip("*`").strip()
+            if not label:
+                continue
 
-    return answer or None
+            below = (
+                line
+                for line in lines[number + 1 :]
+                if not _SKIPPED_LINE_RE.fullmatch(line.strip())
+            )
+
+            for line in (lines[number][label.end() :], *below):
+                answer = line.strip().strip("*`").strip()
+
+                if answer:
+                    return answer
+
+    return None
 
 
 def normalize_answer(answer: str) -> str:
