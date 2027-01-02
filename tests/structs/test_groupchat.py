@@ -80,9 +80,17 @@ class BareAgent(ScriptedAgent):
         super().__init__(name, bids)
         self.tools_list_dictionary = []
         self.llm = None
+        self.offered = []
 
     def llm_handling(self):
         return self.llm
+
+    def run(self, task=None, *args, **kwargs):
+        self.offered = [
+            tool["function"]["name"]
+            for tool in self.tools_list_dictionary
+        ]
+        return super().run(task, *args, **kwargs)
 
 
 def make_chat(agents, **kwargs):
@@ -200,14 +208,10 @@ class TestConstructorValidation:
 
     def test_auto_equip_injects_the_respond_tool(self):
         bare_a, bare_b = BareAgent("A"), BareAgent("B")
-        make_chat([bare_a, bare_b])
+        make_chat([bare_a, bare_b]).run("topic")
 
         for agent in (bare_a, bare_b):
-            names = [
-                tool["function"]["name"]
-                for tool in agent.tools_list_dictionary
-            ]
-            assert "respond" in names
+            assert "respond" in agent.offered
 
     def test_auto_equip_false_leaves_agents_alone(self):
         bare_a, bare_b = BareAgent("A"), BareAgent("B")
@@ -436,12 +440,41 @@ class TestScheduling:
             (False, ["respond"]),
         ]:
             bare = BareAgent("A")
-            make_chat([bare, BareAgent("B")], agent_calls=agent_calls)
+            chat = make_chat(
+                [bare, BareAgent("B")], agent_calls=agent_calls
+            )
+            chat.run("topic")
 
-            assert [
-                tool["function"]["name"]
-                for tool in bare.tools_list_dictionary
-            ] == expected
+            assert bare.offered == expected
+
+    @pytest.mark.parametrize("fails", [False, True])
+    def test_agents_leave_with_the_tools_they_came_with(
+        self, monkeypatch, fails
+    ):
+        own = {"type": "function", "function": {"name": "own"}}
+        agent = Agent(
+            model_name="gpt-5.4",
+            tools_list_dictionary=[own],
+            print_on=False,
+        )
+        llm = agent.llm
+        chat = make_chat([agent, ScriptedAgent("B")])
+        assert agent.tools_list_dictionary == [own]
+
+        async def turns(task, streaming_callback=None):
+            assert RESPOND_TOOL in agent.llm.tools_list_dictionary
+            if fails:
+                raise RuntimeError("stopped")
+
+        monkeypatch.setattr(chat, "_run_async", turns)
+        if fails:
+            with pytest.raises(RuntimeError, match="stopped"):
+                chat.run("topic")
+        else:
+            chat.run("topic")
+
+        assert agent.tools_list_dictionary == [own]
+        assert agent.llm is llm
 
     def test_a_called_agent_answers_next_without_bidding(self):
         caller = ScriptedAgent("A", [(0.9, "What is X?", "B")])

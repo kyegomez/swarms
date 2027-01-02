@@ -153,7 +153,8 @@ class GroupChat(SerializableMixin):
         recency_window: How many recent speakers get the penalty.
         output_type: Format passed to history_output_formatter.
         verbose: Whether to log and print each posted message.
-        auto_equip: Inject RESPOND_TOOL into agents that lack it.
+        auto_equip: Give agents that lack RESPOND_TOOL the chat tools
+            for the length of each run.
         channel: Optional shared communications channel.
         score_only_bids: Bid a score only; the winner writes the reply.
         agent_calls: Let a speaker call one agent by name to answer next.
@@ -205,9 +206,6 @@ class GroupChat(SerializableMixin):
         self.conversation = Conversation(
             time_enabled=False, channel=channel
         )
-
-        if self.auto_equip:
-            self._ensure_respond_tool()
 
         # Capture the full __init__ configuration if telemetry is enabled.
         capture_init(self)
@@ -530,11 +528,24 @@ class GroupChat(SerializableMixin):
         Returns:
             Formatted conversation output.
         """
-        return asyncio.run(
-            self._run_async(
-                task, streaming_callback=streaming_callback
+        before = [
+            (agent, agent.tools_list_dictionary, agent.llm)
+            for agent in self.agents
+            if self.auto_equip and hasattr(agent, "llm")
+        ]
+        try:
+            if self.auto_equip:
+                self._ensure_respond_tool()
+            return asyncio.run(
+                self._run_async(
+                    task, streaming_callback=streaming_callback
+                )
             )
-        )
+        finally:
+            for agent, tools, llm in before:
+                if agent.tools_list_dictionary is not tools:
+                    agent.tools_list_dictionary = tools
+                    agent.llm = llm
 
     def run_batch(self, tasks: List[str]) -> List[Any]:
         """Run the groupchat in batch mode.
