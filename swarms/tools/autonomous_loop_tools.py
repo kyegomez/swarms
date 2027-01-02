@@ -956,6 +956,8 @@ def lsp_tool(
                 )
                 if res.returncode != 0 and res.stdout.strip():
                     issues.append(res.stdout.strip())
+        else:
+            return "Diagnostics currently support Python files."
         return (
             "\n".join(issues) if issues else "No diagnostics found."
         )

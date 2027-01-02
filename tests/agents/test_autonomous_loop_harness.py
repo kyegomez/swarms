@@ -2,6 +2,7 @@ import asyncio
 import json
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -117,6 +118,28 @@ class TestAutonomousLoopToolset:
         )
         assert "Successfully applied" in patch_tool(agent, diff_patch)
         assert "return 3" in read_tool(agent, "sample.py")
+
+    @pytest.mark.parametrize(
+        "name, content",
+        [("app.js", "function ( {"), ("data.json", "{bad")],
+    )
+    def test_diagnostics_reports_unsupported_files(
+        self, tmp_path: Path, name: str, content: str
+    ) -> None:
+        """Distinguish an unchecked file from a clean Python file.
+
+        Args:
+            tmp_path: Working directory for the tool.
+            name: Non-Python file name.
+            content: Invalid source for the file.
+        """
+        (tmp_path / name).write_text(content, encoding="utf-8")
+        agent = SimpleNamespace(working_dir=str(tmp_path))
+
+        assert (
+            lsp_tool(agent, "diagnostics", name)
+            == "Diagnostics currently support Python files."
+        )
 
     def test_list_keeps_a_folder_with_a_dangling_link(self, tmp_path):
         (tmp_path / "real.txt").write_text("x" * 1000)
