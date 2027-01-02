@@ -1148,6 +1148,28 @@ class TestOAuthPlumbing:
         assert code == "the-code"
         assert state == "the-state"
 
+    @pytest.mark.parametrize("path", ["/callback", ""])
+    def test_callback_server_ignores_other_paths(self, path):
+        import urllib.error
+        import urllib.request
+
+        base = f"http://127.0.0.1:{_free_port()}"
+        server = _OAuthCallbackServer(f"{base}{path}")
+        server.start()
+        try:
+            with pytest.raises(urllib.error.HTTPError) as excinfo:
+                urllib.request.urlopen(f"{base}/favicon.ico")
+            assert excinfo.value.code == 404
+
+            urllib.request.urlopen(
+                f"{base}{path}?code=the-code&state=the-state"
+            ).read()
+            code, state = server.wait(timeout=5)
+        finally:
+            server.stop()
+
+        assert (code, state) == ("the-code", "the-state")
+
     def test_callback_server_surfaces_provider_error(self):
         import threading
         import urllib.error
