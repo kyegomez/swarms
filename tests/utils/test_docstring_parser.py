@@ -77,6 +77,8 @@ class TestDocstringParser:
             age (int): The age parameter
 
         Returns:
+            Attributes
+            ----------
             None: Nothing is returned
         """
         result = parse(docstring)
@@ -87,6 +89,37 @@ class TestDocstringParser:
         )
         assert result.params[1] == DocstringParam(
             "age", "The age parameter"
+        )
+
+        docstring = """
+            Parameters
+            ----------
+            a : str
+                A: a
+            b: B
+            Other Parameters
+            ----------------
+            c (int) : C
+
+        Attributes
+        ----------
+            d : D
+
+        Arguments:
+        ----------
+        key : str
+
+        Args:
+            ----
+        e : E
+        Notes
+        -----
+        f: F
+        """
+        result = parse(docstring)
+        assert result.description is None
+        assert dict(result.params) == dict(
+            a="A: a", b="B", c="C", d="D", e="E", f="F"
         )
 
     def test_docstring_with_multiline_param_description(self):
