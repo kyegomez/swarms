@@ -1142,24 +1142,31 @@ def skill_tool(agent: Any, name: str = "", **kwargs) -> str:
     manager = getattr(agent, "skills", None)
     if manager is None:
         return "No skills configured (set skills_dir on Agent)."
-    if not name:
-        skills = getattr(manager, "skills", None) or {}
-        if not skills:
-            return "(no skills loaded)"
-        return "\n".join(
-            f"- {k}: {getattr(v, 'description', '')}"
-            for k, v in skills.items()
-        )
-    loader = getattr(manager, "load_full_skill", None)
-    if loader is not None:
-        content = loader(name)
-        if content:
-            return truncate_tool_output(
-                str(content),
-                context_window=agent.context_length,
-                model_name=agent.model_name,
+    if name:
+        output = manager.load_full_skill(name)
+        if output is None:
+            output = next(
+                (
+                    skill["content"]
+                    for skill in manager.load_metadata()
+                    if skill["name"] == name
+                ),
+                None,
             )
-    return f"Error: Skill {name!r} not found."
+        if output is None:
+            return f"Error: Skill {name!r} not found."
+    else:
+        output = "\n".join(
+            f"- {skill['name']}: {skill['description']}"
+            for skill in manager.load_metadata()
+        )
+        if not output:
+            return "(no skills loaded)"
+    return truncate_tool_output(
+        output,
+        context_window=agent.context_length,
+        model_name=agent.model_name,
+    )
 
 
 def create_sub_agent_tool(
