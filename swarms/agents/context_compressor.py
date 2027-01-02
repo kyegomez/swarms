@@ -176,7 +176,11 @@ class ContextCompressor:
         call_usage = usage_from_response(response)
         agent_usage = getattr(agent, "_usage", None)
         if agent_usage is not None and call_usage is not None:
-            add_usage(agent_usage, call_usage)
+            add_usage(
+                agent_usage,
+                call_usage,
+                per_call=getattr(agent, "_usage_per_call", None),
+            )
         choice = response.choices[0]
         summary = choice.message.content
         if not summary or not summary.strip():

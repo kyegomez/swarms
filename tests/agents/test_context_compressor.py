@@ -272,6 +272,7 @@ class TestSummarize:
         cc = ContextCompressor(summarizer_model="gpt-5.4")
         agent = Agent.__new__(Agent)
         agent._usage = empty_usage()
+        agent._usage_per_call = []
         resp = _make_completion_response()
         resp.usage = SimpleNamespace(
             prompt_tokens=1200,
@@ -286,6 +287,7 @@ class TestSummarize:
         assert agent.usage["input_tokens"] == 1200
         assert agent.usage["output_tokens"] == 80
         assert agent.usage["total_tokens"] == 1280
+        assert agent.usage_per_call == [agent.usage]
 
 
 # ---------------------------------------------------------------------------

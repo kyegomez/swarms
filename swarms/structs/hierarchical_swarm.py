@@ -1093,6 +1093,9 @@ class HierarchicalSwarm:
                 add_usage(
                     original._usage, getattr(member, "usage", {})
                 )
+                original._usage_per_call.extend(
+                    getattr(member, "usage_per_call", [])
+                )
 
     def batched_run(
         self,

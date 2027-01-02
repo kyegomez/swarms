@@ -569,6 +569,7 @@ class Agent:
         self.dynamic_tools = dynamic_tools
         self.tool_loader: Optional[DynamicToolLoader] = None
         self._usage = empty_usage()
+        self._usage_per_call: List[Dict[str, int]] = []
         self._mcp_schemas_cache: Optional[List[dict]] = None
 
         if max_subtask_iterations < 1:
@@ -709,7 +710,11 @@ class Agent:
             self.llm, "usage_hook", None
         ) is None and hasattr(self.llm, "usage_hook"):
             # A caller-supplied LiteLLM reports into this agent too.
-            self.llm.usage_hook = partial(add_usage, self._usage)
+            self.llm.usage_hook = partial(
+                add_usage,
+                self._usage,
+                per_call=self._usage_per_call,
+            )
 
         self.reliability_check()
 
@@ -3225,6 +3230,16 @@ class Agent:
         provider reports usage in the final chunk.
         """
         return dict(self._usage)
+
+    @property
+    def usage_per_call(self) -> List[Dict[str, int]]:
+        """Token usage of each LLM call, in the order recorded.
+
+        Returns:
+            A new list with one dict per call, keyed like usage. The
+            dicts add up to usage.
+        """
+        return [dict(call) for call in self._usage_per_call]
 
     def list_output_types(self):
         return OutputType

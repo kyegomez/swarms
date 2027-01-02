@@ -2434,6 +2434,7 @@ class TestAgentUsage:
             agent.run("x")
 
         assert agent.usage["total_tokens"] == 8
+        assert agent.usage_per_call == [agent.usage]
 
     def test_every_call_in_a_multi_loop_tool_run_is_counted(self):
         """Each loop makes two provider calls — the tool call and the tool
@@ -2488,6 +2489,12 @@ class TestAgentUsage:
             "reasoning_tokens": 0,
             "total_tokens": sum(100 * i + i for i in range(1, 7)),
         }
+        per_call = agent.usage_per_call
+        assert [call["input_tokens"] for call in per_call] == [
+            100 * i for i in range(1, 7)
+        ]
+        per_call[0]["input_tokens"] = 0
+        assert agent.usage_per_call[0]["input_tokens"] == 100
 
     def test_a_streaming_run_is_counted_from_the_final_chunk(self):
         """Streaming usage arrives in a trailing usage-only chunk; the
