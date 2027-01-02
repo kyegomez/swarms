@@ -17,10 +17,16 @@ def _as_dict(value: Any) -> dict[str, Any] | None:
 
 
 def _decode(value: str, literal: bool) -> Any:
-    with suppress(json.JSONDecodeError):
+    with suppress(ValueError, RecursionError):
         return json.loads(value)
     if literal:
-        with suppress(ValueError, SyntaxError):
+        with suppress(
+            ValueError,
+            TypeError,
+            SyntaxError,
+            MemoryError,
+            RecursionError,
+        ):
             return ast.literal_eval(value)
     return None
 
