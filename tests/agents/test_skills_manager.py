@@ -172,6 +172,26 @@ class TestLoadMetadata:
         names = {s["name"] for s in manager.load_metadata()}
         assert "empty-folder" not in names
 
+    def test_dashes_in_description_kept(self, tmp_path):
+        description = "Parse logs --- and metrics"
+        _write_skill(
+            tmp_path,
+            "logs",
+            name="logs",
+            description=description,
+            body="Above\n\n---\n\nBelow",
+        )
+        manager = SkillsManager(str(tmp_path))
+        manager.metadata = manager.load_metadata()
+        loader = DynamicSkillsLoader(str(tmp_path))
+
+        for skill in (manager.metadata[0], loader.skills_metadata[0]):
+            assert skill["description"] == description
+            assert skill["content"] == "Above\n\n---\n\nBelow"
+        assert (
+            manager.load_full_skill("logs") == "Above\n\n---\n\nBelow"
+        )
+
     def test_malformed_no_frontmatter_skipped(self, tmp_path):
         root = tmp_path / "skills"
         root.mkdir()
