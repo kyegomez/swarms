@@ -1,5 +1,6 @@
 import json
 import types
+from functools import partial
 
 from swarms import (
     Agent,
@@ -44,17 +45,20 @@ def test_total_usage_counts_each_agent_client_and_counter_once():
     b.run("t")
     workflow = ConcurrentWorkflow(agents=[a, b])
     workflow.itself = workflow
-    client = LiteLLM(model_name="gpt-5.4")
+    a.llm._accumulate_usage({"input_tokens": 5, "total_tokens": 5})
+    workflow.agent_client = a.llm
+    uncounted = partial(add_usage, empty_usage())
+    client = LiteLLM(model_name="gpt-5.4", usage_hook=uncounted)
     client.usage.update(input_tokens=7, total_tokens=7)
     workflow.client = client
     counter = {**empty_usage(), "output_tokens": 3, "total_tokens": 3}
 
     assert total_usage(workflow, [a, {"b": b}], counter, counter) == {
-        "input_tokens": 157,
+        "input_tokens": 162,
         "output_tokens": 18,
         "cached_tokens": 0,
         "reasoning_tokens": 0,
-        "total_tokens": 175,
+        "total_tokens": 180,
     }
 
 
