@@ -1,3 +1,4 @@
+import inspect
 import json
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -12,6 +13,7 @@ from swarms.tools.py_func_to_openai_func_str import (
 from swarms.tools.pydantic_to_json import (
     base_model_to_openai_function,
 )
+from swarms.tools.mcp_manager import run_async
 from swarms.tools.tool_parse_exec import parse_and_execute_json
 from swarms.utils.image_file_b64 import TextWithImages
 from swarms.utils.loguru_logger import initialize_logger
@@ -1128,6 +1130,8 @@ class BaseTool(BaseModel):
                 result = func(**arguments)
             else:
                 result = func(arguments)
+            if inspect.iscoroutine(result):
+                result = run_async(result)
             return result
         except Exception as e:
             raise ToolExecutionError(
