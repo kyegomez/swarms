@@ -3223,8 +3223,34 @@ class Agent:
         thinking, 0 when the provider does not report it), ``total_tokens``.
         Streaming calls count once their stream has been consumed, since the
         provider reports usage in the final chunk.
+
+        Includes the usage of sub-agents created with ``create_sub_agent``,
+        including tasks started with ``wait_for_completion=False``. Each
+        sub-agent is counted once, however many tasks it ran.
         """
-        return dict(self._usage)
+        return self._usage_with_sub_agents(set())
+
+    def _usage_with_sub_agents(self, seen: set) -> dict:
+        """Sum this agent's usage and that of its sub-agents, each once.
+
+        Args:
+            seen: ids of agents already counted, to skip repeats and cycles.
+
+        Returns:
+            dict: Token counts keyed like :attr:`usage`.
+        """
+        seen.add(id(self))
+        total = dict(self._usage)
+        for entry in (getattr(self, "sub_agents", None) or {}).values():
+            sub = entry.get("agent") if isinstance(entry, dict) else None
+            if sub is None or id(sub) in seen:
+                continue
+            if hasattr(sub, "_usage_with_sub_agents"):
+                add_usage(total, sub._usage_with_sub_agents(seen))
+            else:
+                seen.add(id(sub))
+                add_usage(total, getattr(sub, "usage", None) or {})
+        return total
 
     def list_output_types(self):
         return OutputType
